@@ -30,7 +30,7 @@
     connections:
       - { name: "ethernet", state: "absent" }  # remove it first because modules are a pain some times
       - { name: "wifi-retronas", state: "absent" }
-      - { name: "ethernet", ipv4addr: "{{ retronas_net_retro_ip }}/{{ retronas_net_retro_subnet }}", ipv4dns: "{{ retronas_net_retro_dns }}", ipv4method: "manual", ifname: "{{ retronas_net_retro_interface }}", type: "ethernet", ipv4never_default4: true }
+      - { name: "ethernet", ipv4addr: "{{ retronas_net_retro_ip }}/{{ retronas_net_retro_subnet }}", ipv4dns: "{{ retronas_net_retro_dns }}", ipv4method: "manual", ifname: "{{ retronas_net_retro_interface }}", type: "ethernet", ipv4never_default4: true, zone: "retronas-retro" }
 
   tasks:
 
@@ -48,6 +48,7 @@
         method4: "{{ item.ipv4method | default('manual') }}"
         ifname: "{{ item.ifname | default(omit) }}"
         route_metric4: "{{ item.metric | default(omit) }}"
+        zone: "{{ item.zone | default(omit) }}"
         state: "{{ item.state| default('present') }}"
         autoconnect: true
       with_items:

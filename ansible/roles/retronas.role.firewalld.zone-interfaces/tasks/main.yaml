@@ -1,0 +1,141 @@
+---
+#
+# Bind network interfaces to firewalld zones (see retronas/retronas#499)
+#
+# Expects:
+#   firewalld_zone_interfaces: list of { zone: "<zone name>", interface: "<ifname>" }
+#
+# - The zone XML templates are not enough on their own, NetworkManager (and the
+#   default zone) can leave the interface sitting in "public"
+# - Binds in both the permanent and runtime config, using change-interface so
+#   the interface is moved out of any other zone (no reload required, which
+#   keeps existing SSH sessions alive)
+# - If the interface is managed by a NetworkManager connection, the connection
+#   zone is set too so the binding survives reconnects and reboots
+# - Idempotent, only changes what is not already correct
+#
+- name: "{{ my_name }} - check firewall-cmd is available"
+  ansible.builtin.stat:
+    path: "{{ zi_firewall_cmd_bin }}"
+  register: zi_firewall_cmd
+
+- name: "{{ my_name }} - check nmcli is available"
+  ansible.builtin.stat:
+    path: "{{ zi_nmcli_bin }}"
+  register: zi_nmcli
+
+- name: "{{ my_name }} - zone interface sanity checks"
+  ansible.builtin.assert:
+    that:
+      - item.interface is defined
+      - item.interface | length > 0
+      - (firewalld_zone_interfaces | map(attribute='interface') | list | unique | length) == (firewalld_zone_interfaces | length)
+    fail_msg: "Each firewalld zone needs its own non-empty interface (check retronas_net_modern_interface and retronas_net_retro_interface)"
+    quiet: true
+  loop: "{{ firewalld_zone_interfaces }}"
+
+- name: "{{ my_name }} - bind interfaces to zones"
+  when: zi_firewall_cmd.stat.exists
+  block:
+
+    - name: "{{ my_name }} - get permanent zone of interface"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --get-zone-of-interface={{ item.interface }}"
+      register: zi_perm
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ firewalld_zone_interfaces }}"
+
+    - name: "{{ my_name }} - get runtime zone of interface"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --get-zone-of-interface={{ item.interface }}"
+      register: zi_run
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ firewalld_zone_interfaces }}"
+
+    - name: "{{ my_name }} - check interface exists right now"
+      ansible.builtin.stat:
+        path: "/sys/class/net/{{ item.interface }}"
+      register: zi_exists
+      loop: "{{ firewalld_zone_interfaces }}"
+
+    - name: "{{ my_name }} - make sure ssh is allowed in the zone before moving an interface"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --zone={{ item.zone }} --query-service=ssh"
+      register: zi_ssh
+      changed_when: false
+      failed_when: zi_ssh.rc != 0 and not ansible_check_mode
+      check_mode: false
+      loop: "{{ firewalld_zone_interfaces }}"
+
+    - name: "{{ my_name }} - bind interface to zone (permanent)"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --zone={{ item.item.zone }} --change-interface={{ item.item.interface }}"
+      loop: "{{ zi_perm.results }}"
+      loop_control:
+        label: "{{ item.item.interface }} -> {{ item.item.zone }}"
+      when: item.stdout | trim != item.item.zone
+      changed_when: true
+
+    - name: "{{ my_name }} - bind interface to zone (runtime)"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --zone={{ item.0.item.zone }} --change-interface={{ item.0.item.interface }}"
+      loop: "{{ zi_run.results | zip(zi_exists.results) | list }}"
+      loop_control:
+        label: "{{ item.0.item.interface }} -> {{ item.0.item.zone }}"
+      when:
+        - item.0.stdout | trim != item.0.item.zone
+        - item.1.stat.exists
+      changed_when: true
+
+- name: "{{ my_name }} - set NetworkManager connection zones"
+  when:
+    - zi_firewall_cmd.stat.exists
+    - zi_nmcli.stat.exists
+  block:
+
+    - name: "{{ my_name }} - find NetworkManager connection for interface"
+      ansible.builtin.command: "{{ zi_nmcli_bin }} -g GENERAL.CONNECTION device show {{ item.interface }}"
+      register: zi_nm_conn
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ firewalld_zone_interfaces }}"
+
+    - name: "{{ my_name }} - get NetworkManager connection zone"
+      ansible.builtin.command: "{{ zi_nmcli_bin }} -g connection.zone connection show {{ item.stdout | trim | quote }}"
+      register: zi_nm_zone
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ zi_nm_conn.results }}"
+      loop_control:
+        label: "{{ item.item.interface }}"
+      when:
+        - item.rc == 0
+        - item.stdout | trim | length > 0
+        - item.stdout | trim != '--'
+
+    - name: "{{ my_name }} - set NetworkManager connection zone"
+      ansible.builtin.command: "{{ zi_nmcli_bin }} connection modify {{ item.item.stdout | trim | quote }} connection.zone {{ item.item.item.zone }}"
+      loop: "{{ zi_nm_zone.results }}"
+      loop_control:
+        label: "{{ item.item.item.interface }} -> {{ item.item.item.zone }}"
+      when:
+        - item.skipped is not defined
+        - item.rc == 0
+        - item.stdout | trim != item.item.item.zone
+      changed_when: true
+
+- name: "{{ my_name }} - get active firewalld zones"
+  ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --get-active-zones"
+  register: zi_active
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: zi_firewall_cmd.stat.exists
+
+- name: "{{ my_name }} - zone to interface summary"
+  ansible.builtin.debug:
+    msg:
+      - "Configured: {% for z in firewalld_zone_interfaces %}{{ z.zone }}={{ z.interface }}{{ ', ' if not loop.last else '' }}{% endfor %}"
+      - "Active firewalld zones (zone, then its interfaces):"
+      - "{{ zi_active.stdout_lines | default(['firewalld not installed']) }}"

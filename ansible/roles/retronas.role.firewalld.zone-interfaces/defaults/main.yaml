@@ -1,0 +1,3 @@
+---
+zi_firewall_cmd_bin: /usr/bin/firewall-cmd
+zi_nmcli_bin: /usr/bin/nmcli
