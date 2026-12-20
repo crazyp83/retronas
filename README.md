@@ -16,3 +16,6 @@
 * [Guides](https://github.com/retronas/retronas/wiki/Guides)
 * [Coverage](https://github.com/retronas/retronas/wiki/Coverage)
 * [Other Projects](https://github.com/retronas/retronas/wiki/Other-projects-and-sites)
+
+## Docker
+This fork can run RetroNAS in Docker on macOS, Linux, Windows, and NAS hosts. See [DOCKER.md](DOCKER.md) for Compose quick start, volumes, networking, and limitations.

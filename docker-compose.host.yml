@@ -1,0 +1,11 @@
+# Overlay for Linux, TrueNAS SCALE, Unraid, and other hosts that can use host networking.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.host.yml up -d --build
+#
+# Host networking cannot be combined with published ports. RetroNAS services bind
+# directly on the host addresses, which is the closest match to a bare-metal install.
+
+services:
+  retronas:
+    network_mode: host
+    ports: !override []

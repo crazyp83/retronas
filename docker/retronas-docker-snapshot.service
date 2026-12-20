@@ -1,0 +1,14 @@
+[Unit]
+Description=Snapshot RetroNAS Docker state on shutdown
+After=retronas-docker-restore.service
+Requires=retronas-docker-restore.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sleep infinity
+ExecStop=/opt/retronas/docker/snapshot.sh
+TimeoutStopSec=60
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
