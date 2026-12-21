@@ -1,0 +1,10 @@
+[Unit]
+Description=retronas-replayos-dirs
+
+[Service]
+Environment=RNSYSTEMD=1
+Type=simple
+Restart=no
+ExecStart={{ retronas_root }}/scripts/retronas-replayos-dirs.sh
+TimeoutStartSec=0
+RemainAfterExit=no

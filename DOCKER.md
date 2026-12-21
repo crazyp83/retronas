@@ -105,6 +105,8 @@ If the NAS already runs SMB on 445, RetroNAS Samba inside a bridge container can
 
 On shutdown the container snapshots installed packages and service config. After `docker compose down && docker compose up -d`, restore puts those modules back. Keep the named volumes unless you intend to wipe the install.
 
+If you run *Install Documentation* inside the container, the wiki copy in `/opt/retronas/doc` is saved with the snapshot (`retronas-doc.tgz`) and put back on recreate. Nothing is cloned at image build time, only what you installed is kept. Removing `/opt/retronas/doc` drops the saved copy at the next snapshot.
+
 ## Environment variables
 
 Copy `docker/compose.env.example` to `.env` to customise Compose.

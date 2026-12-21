@@ -48,6 +48,7 @@ system_template:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
 
 system_links:
   - src: nec/pcengine
@@ -84,6 +85,7 @@ system_map:
     retrodeck: archimedes
     romm: acorn-archimedes
     pretty_name: Acorn Archimedes
+    replayos: ''
   - src: acorn/atom
     last: ''
     mister: AcornAtom
@@ -104,6 +106,7 @@ system_map:
     retrodeck: ''
     romm: atom
     pretty_name: Acorn Atom
+    replayos: ''
   - src: acorn/bbcmicro
     last: ''
     mister: BBCMicro
@@ -124,6 +127,7 @@ system_map:
     retrodeck: bbcmicro
     romm: bbcmicro
     pretty_name: Acorn BBC Micro
+    replayos: ''
   - src: acorn/electron
     last: ''
     mister: AcornElectron
@@ -144,6 +148,7 @@ system_map:
     retrodeck: electron
     romm: acorn-electron
     pretty_name: Acorn Electron
+    replayos: ''
   - src: amstrad/cpc
     last: ''
     mister: Amstrad
@@ -164,6 +169,7 @@ system_map:
     retrodeck: amstradcpc
     romm: acpc
     pretty_name: Amstrad CPC
+    replayos: amstrad_cpc
   - src: amstrad/pcw
     last: ''
     mister: Amstrad PCW
@@ -184,6 +190,7 @@ system_map:
     retrodeck: ''
     romm: amstrad-pcw
     pretty_name: Amstrad PCW
+    replayos: ''
   - src: amstrad/gx4000
     last: ''
     mister: ''
@@ -204,6 +211,7 @@ system_map:
     retrodeck: gx4000
     romm: 'amstrad-gx4000'
     pretty_name: Amstrad GX4000
+    replayos: ''
   - src: antonic/galaksija
     last: other/antonic_galaksija
     mister: Galaksija
@@ -224,6 +232,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Antonic Galaksija
+    replayos: ''
   - src: apf/mp1000
     last: ''
     mister: ''
@@ -244,6 +253,7 @@ system_map:
     retrodeck: ''
     romm: apf
     pretty_name: APF MP1000
+    replayos: ''
   - src: apogee/bk-01
     last: ''
     mister: ''
@@ -264,6 +274,7 @@ system_map:
     retrodeck: ''
     romm: bk-01
     pretty_name: Apogee BK-01
+    replayos: ''
   - src: apple/applei
     last: ''
     mister: APPLE-I
@@ -284,6 +295,7 @@ system_map:
     retrodeck: ''
     romm: 'apple'
     pretty_name: Apple 1
+    replayos: ''
   - src: apple/appleii
     last: ''
     mister: Apple-II
@@ -304,6 +316,7 @@ system_map:
     retrodeck: apple2
     romm: appleii
     pretty_name: Apple II
+    replayos: ''
   - src: apple/appleii
     last: ''
     mister: TK2000
@@ -324,6 +337,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: TK2000
+    replayos: ''
   - src: apple/appleiigs
     last: ''
     mister: Apple-IIgs
@@ -344,6 +358,7 @@ system_map:
     retrodeck: apple2gs
     romm: apple-iigs
     pretty_name: Apple II/GS
+    replayos: ''
   - src: apple/appleiii
     last: ''
     mister: Apple-III
@@ -364,6 +379,7 @@ system_map:
     retrodeck: ''
     romm: 'appleiii'
     pretty_name: Apple III
+    replayos: ''
   - src: apple/lisa
     last: ''
     mister: Apple-Lisa
@@ -384,6 +400,7 @@ system_map:
     retrodeck: ''
     romm: apple-lisa
     pretty_name: Apple Lisa
+    replayos: ''
   - src: apple/macintosh
     last: ''
     mister: MACPLUS
@@ -404,6 +421,7 @@ system_map:
     retrodeck: macintosh
     romm: mac
     pretty_name: Apple Macintosh
+    replayos: ''
   - src: apple/macintoshiicx
     last: ''
     mister: MACIICX
@@ -424,6 +442,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Apple Macintosh IIcx
+    replayos: ''
   - src: apple/macintoshlc
     last: ''
     mister: MacLC
@@ -444,6 +463,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Apple Macintosh LC
+    replayos: ''
   - src: apple/newton
     last: ''
     mister: ''
@@ -464,6 +484,7 @@ system_map:
     retrodeck: ''
     romm: newton
     pretty_name: Apple Newton
+    replayos: ''
   - src: apple/pippin
     last: ''
     mister: ''
@@ -484,6 +505,7 @@ system_map:
     retrodeck: ''
     romm: apple-pippin
     pretty_name: Apple Pippin
+    replayos: ''
   - src: apple/macintoshse30
     last: ''
     mister: MACSE30
@@ -504,6 +526,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Apple Macintosh SE 30
+    replayos: ''
   - src: apple/macintoshquadra800
     last: ''
     mister: MacQuadra800
@@ -524,6 +547,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Apple Macintosh Quadra 800
+    replayos: ''
   - src: arcade
     last: ''
     mister: ''
@@ -544,6 +568,7 @@ system_map:
     retrodeck: arcade
     romm: arcade
     pretty_name: Arcade
+    replayos: ''
   - src: dice
     last: ''
     mister: ''
@@ -564,6 +589,7 @@ system_map:
     retrodeck: ''
     romm: dice
     pretty_name: Dice
+    replayos: ''
   - src: mame/hbmame
     last: ''
     mister: hbmame
@@ -584,6 +610,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: HBMAME
+    replayos: ''
   - src: mame/mame
     last: ''
     mister: mame
@@ -604,6 +631,7 @@ system_map:
     retrodeck: mame
     romm: mame
     pretty_name: MAME
+    replayos: arcade_mame
   - src: mame/mess
     last: ''
     mister: ''
@@ -624,6 +652,7 @@ system_map:
     retrodeck: mess
     romm: ''
     pretty_name: MESS
+    replayos: ''
   - src: mame/mame2000
     last: ''
     mister: ''
@@ -644,6 +673,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: mame/mame2003p
     last: ''
     mister: ''
@@ -664,6 +694,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: arcade_mame_2k3p
   - src: mame/mame2003
     last: ''
     mister: ''
@@ -684,6 +715,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: mame/mame2010
     last: ''
     mister: ''
@@ -704,6 +736,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: mame/mame2015
     last: ''
     mister: ''
@@ -724,6 +757,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: mame/mame2016
     last: ''
     mister: ''
@@ -744,6 +778,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: mame/namco22
     last: ''
     mister: ''
@@ -764,6 +799,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: finalburn/fba
     last: ''
     mister: ''
@@ -784,6 +820,7 @@ system_map:
     retrodeck: fba
     romm: fba
     pretty_name: Final Burn Alpha
+    replayos: ''
   - src: finalburn/fbneo
     last: ''
     mister: ''
@@ -804,6 +841,7 @@ system_map:
     retrodeck: fbneo
     romm: fbneo
     pretty_name: Final Burn NEO
+    replayos: arcade_fbneo
   - src: gaelco
     last: ''
     mister: ''
@@ -824,6 +862,7 @@ system_map:
     retrodeck: ''
     romm: gaelco
     pretty_name: Gaelco
+    replayos: ''
   - src: snk/mvs
     last: ''
     mister: ''
@@ -844,6 +883,7 @@ system_map:
     retrodeck: ''
     romm: neogeomvs
     pretty_name: SNK MVS
+    replayos: ''
   - src: snk/hyper-neo-geo-64
     last: ''
     mister: ''
@@ -864,6 +904,7 @@ system_map:
     retrodeck: ''
     romm: hyper-neo-geo-64
     pretty_name: SNK Hyper NEO-GEO 64
+    replayos: ''
   - src: laserdisc
     last: ''
     mister: ''
@@ -884,6 +925,7 @@ system_map:
     retrodeck: daphne
     romm: daphne
     pretty_name: Daphne
+    replayos: ''
   - src: laserdisc
     last: ''
     mister: ''
@@ -904,6 +946,7 @@ system_map:
     retrodeck: laserdisc
     romm: singe
     pretty_name: LaserDisc
+    replayos: ''
   - src: pgm2
     last: ''
     mister: ''
@@ -924,6 +967,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: PGM2
+    replayos: ''
   - src: 'astral/2000'
     last: ''
     mister: ''
@@ -944,6 +988,7 @@ system_map:
     retrodeck: ''
     romm: astral-2000
     pretty_name: Astral 2000
+    replayos: ''
   - src: atari/2600
     last: ''
     mister: Atari2600
@@ -964,6 +1009,7 @@ system_map:
     retrodeck: atari2600
     romm: atari2600
     pretty_name: Atari 2600
+    replayos: atari_2600
   - src: atari/5200
     last: ''
     mister: ATARI5200
@@ -984,6 +1030,7 @@ system_map:
     retrodeck: atari5200
     romm: atari5200
     pretty_name: Atari 5200
+    replayos: atari_5200
   - src: atari/7800
     last: ''
     mister: ATARI7800
@@ -1004,6 +1051,7 @@ system_map:
     retrodeck: atari7800
     romm: atari7800
     pretty_name: Atari 7800
+    replayos: atari_7800
   - src: atari/800
     last: ''
     mister: ATARI800
@@ -1024,6 +1072,7 @@ system_map:
     retrodeck: atari800
     romm: atari800
     pretty_name: Atari 8-bit
+    replayos: ''
   - src: atari/jaguar
     last: ''
     mister: Jaguar
@@ -1044,6 +1093,7 @@ system_map:
     retrodeck: atarijaguar
     romm: jaguar
     pretty_name: Atari Jaguar
+    replayos: atari_jaguar
   - src: atari/jaguar/cd
     last: ''
     mister: ''
@@ -1064,6 +1114,7 @@ system_map:
     retrodeck: atarijaguarcd
     romm: atari-jaguar-cd
     pretty_name: Atari Jaguar CD
+    replayos: atari_jaguarcd
   - src: atari/lynx
     last: ''
     mister: AtariLynx
@@ -1084,6 +1135,7 @@ system_map:
     retrodeck: atarilynx
     romm: lynx
     pretty_name: Atari Lynx
+    replayos: atari_lynx
   - src: atari/st
     last: ''
     mister: AtariST
@@ -1104,6 +1156,7 @@ system_map:
     retrodeck: atarist
     romm: atari-st
     pretty_name: Atari ST
+    replayos: ''
   - src: atari/st/flop
     last: ''
     mister: ''
@@ -1124,6 +1177,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Atari ST (flop)
+    replayos: ''
   - src: atari/st/cart
     last: ''
     mister: ''
@@ -1144,6 +1198,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Atari ST (cart)
+    replayos: ''
   - src: atari/vcs
     last: ''
     mister: ''
@@ -1164,6 +1219,7 @@ system_map:
     retrodeck: ''
     romm: atari-vcs
     pretty_name: Atari VCS
+    replayos: ''
   - src: atari/xegs
     last: ''
     mister: ''
@@ -1184,6 +1240,7 @@ system_map:
     retrodeck: atarixe
     romm: atari-xegs
     pretty_name: Atari XE
+    replayos: ''
   - src: atmel/uzebox
     last: ''
     mister: ''
@@ -1204,6 +1261,7 @@ system_map:
     retrodeck: uzebox
     romm: uzebox
     pretty_name: Atmel Uzebox
+    replayos: ''
   - src: audiosonic
     last: ''
     mister: ''
@@ -1224,6 +1282,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Audiosonic
+    replayos: ''
   - src: bally/astrocade
     last: ''
     mister: Astrocade
@@ -1244,6 +1303,7 @@ system_map:
     retrodeck: astrocde
     romm: astrocade
     pretty_name: Bally Astrocade
+    replayos: ''
   - src: bandai/rx78
     last: ''
     mister: RX78
@@ -1264,6 +1324,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Bandai RX78
+    replayos: ''
   - src: bandai/sumfami
     last: ''
     mister: ''
@@ -1284,6 +1345,7 @@ system_map:
     retrodeck: ''
     romm: sufami-turbo
     pretty_name: Bandai Sumfami
+    replayos: ''
   - src: bandai/wonderswan
     last: ''
     mister: WonderSwan
@@ -1304,6 +1366,7 @@ system_map:
     retrodeck: wonderswan
     romm: wonderswan
     pretty_name: Bandai WonderSwan
+    replayos: ''
   - src: bandai/wonderswancolor
     last: ''
     mister: WonderSwanColor
@@ -1324,6 +1387,7 @@ system_map:
     retrodeck: wonderswancolor
     romm: wonderswan-color
     pretty_name: Bandai WonderSwan Color
+    replayos: ''
   - src: bandai/playdia
     last: ''
     mister: ''
@@ -1344,6 +1408,7 @@ system_map:
     retrodeck: ''
     romm: playdia
     pretty_name: Bandai Playdia
+    replayos: ''
   - src: bandai/terebikko
     last: ''
     mister: ''
@@ -1364,6 +1429,7 @@ system_map:
     retrodeck: ''
     romm: terebikko-slash-see-n-say-video-phone
     pretty_name: Bandai Terebikko
+    replayos: ''
   - src: bandai/swancrystal
     last: ''
     mister: ''
@@ -1384,6 +1450,7 @@ system_map:
     retrodeck: ''
     romm: swancrystal
     pretty_name: Bandai WonderSwan Crystal
+    replayos: ''
   - src: bandai/tamagotchi
     last: ''
     mister: ''
@@ -1404,6 +1471,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Bandai Tamagotchi
+    replayos: ''
   - src: bbc/bridgecompanion
     last: ''
     mister: BBCBridgeCompanion
@@ -1424,6 +1492,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: BBC Bridge Companion
+    replayos: ''
   - src: benesse/pocketchallengev2
     last: ''
     mister: PocketChallengeV2
@@ -1444,6 +1513,7 @@ system_map:
     retrodeck: ''
     romm: pocket-challenge-v2
     pretty_name: Benesse Pocket Challenge V2
+    replayos: ''
   - src: benesse/pocketchallengew
     last: ''
     mister: ''
@@ -1464,6 +1534,7 @@ system_map:
     retrodeck: ''
     romm: pocket-challenge-w
     pretty_name: Benesse Pocket Challenge W
+    replayos: ''
   - src: bitcorporation/gamate
     last: ''
     mister: Gamate
@@ -1484,6 +1555,7 @@ system_map:
     retrodeck: gamate
     romm: gamate
     pretty_name: Bit Corporation Gamate
+    replayos: ''
   - src: bitcorporation/bit60
     last: ''
     mister: ''
@@ -1504,6 +1576,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Bit Corporation Bit-60
+    replayos: ''
   - src: bitcorporation/bit70
     last: ''
     mister: ''
@@ -1524,6 +1597,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Bit Corporation Bit-70
+    replayos: ''
   - src: bitcorporation/bit90
     last: ''
     mister: ''
@@ -1544,6 +1618,7 @@ system_map:
     retrodeck: ''
     romm: bit-90
     pretty_name: Bit Corporation Bit-90
+    replayos: ''
   - src: cambridge/edsac
     last: other/cambridge_edsac
     mister: EDSAC
@@ -1564,6 +1639,7 @@ system_map:
     retrodeck: ''
     romm: edsac
     pretty_name: Cambridge EDSAC
+    replayos: ''
   - src: cambridgecomputer/z88
     last: ''
     mister: ''
@@ -1584,6 +1660,7 @@ system_map:
     retrodeck: ''
     romm: z88
     pretty_name: Cambridge Z88
+    replayos: ''
   - src: camputers/lynx
     last: other/camputers_lynx
     mister: Lynx48
@@ -1604,6 +1681,7 @@ system_map:
     retrodeck: ''
     romm: camputers-lynx
     pretty_name: Camputers Lynx
+    replayos: ''
   - src: casio/loopy
     last: ''
     mister: Loopy
@@ -1624,6 +1702,7 @@ system_map:
     retrodeck: ''
     romm: casio-loopy
     pretty_name: Casio Loopy
+    replayos: ''
   - src: casio/pv1000
     last: ''
     mister: Casio_PV-1000
@@ -1644,6 +1723,7 @@ system_map:
     retrodeck: pv1000
     romm: casio-pv-1000
     pretty_name: Casio PV1000
+    replayos: ''
   - src: casio/pv2000
     last: ''
     mister: Casio_PV-2000
@@ -1664,6 +1744,7 @@ system_map:
     retrodeck: ''
     romm: casio-pv-2000
     pretty_name: Casio PV2000
+    replayos: ''
   - src: casio/cfx-9850
     last: ''
     mister: ''
@@ -1684,6 +1765,7 @@ system_map:
     retrodeck: ''
     romm: casio-cfx-9850
     pretty_name: Casio CFX-9850
+    replayos: ''
   - src: casio/fp-1000
     last: ''
     mister: ''
@@ -1704,6 +1786,7 @@ system_map:
     retrodeck: ''
     romm: casio-fp-1000
     pretty_name: Casio FP-1000
+    replayos: ''
   - src: casio/pb-1000
     last: ''
     mister: ''
@@ -1724,6 +1807,7 @@ system_map:
     retrodeck: ''
     romm: casio-pb-1000
     pretty_name: Casio PB-1000
+    replayos: ''
   - src: cdc/cyber70
     last: ''
     mister: ''
@@ -1744,6 +1828,7 @@ system_map:
     retrodeck: ''
     romm: cdccyber70
     pretty_name: CDC Cyber70
+    replayos: ''
   - src: coleco/colecovision
     last: other/coleco_colecovision
     mister: Coleco
@@ -1764,6 +1849,7 @@ system_map:
     retrodeck: colecovision
     romm: colecovision
     pretty_name: Coleco Colecovision
+    replayos: ''
   - src: coleco/adam
     last: ''
     mister: Adam
@@ -1784,6 +1870,7 @@ system_map:
     retrodeck: adam
     romm: colecoadam
     pretty_name: Coleco Adam
+    replayos: ''
   - src: coleco/telstararcade
     last: ''
     mister: ''
@@ -1804,6 +1891,7 @@ system_map:
     retrodeck: ''
     romm: telstar-arcade
     pretty_name: Coleco Telstar Arcade
+    replayos: ''
   - src: commodore/amiga
     last: ''
     mister: Amiga
@@ -1824,6 +1912,7 @@ system_map:
     retrodeck: amiga
     romm: amiga
     pretty_name: Commodore Amiga
+    replayos: commodore_ami
   - src: commodore/amiga
     last: ''
     mister: ''
@@ -1844,6 +1933,7 @@ system_map:
     retrodeck: ags
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: commodore/amiga/iso
     last: ''
     mister: ''
@@ -1864,6 +1954,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: commodore/amiga1200
     last: ''
     mister: ''
@@ -1884,6 +1975,7 @@ system_map:
     retrodeck: amiga1200
     romm: ''
     pretty_name: Commodore Amiga 1200
+    replayos: ''
   - src: commodore/amigacd32
     last: ''
     mister: ''
@@ -1904,6 +1996,7 @@ system_map:
     retrodeck: amigacd32
     romm: amiga-cd32
     pretty_name: Commodore Amiga CD32
+    replayos: commodore_amicd
   - src: commodore/amigacdtv
     last: ''
     mister: ''
@@ -1924,6 +2017,7 @@ system_map:
     retrodeck: cdtv
     romm: commodore-cdtv
     pretty_name: Commodore Amiga CDTV
+    replayos: ''
   - src: commodore/commodore16
     last: ''
     mister: C16
@@ -1944,6 +2038,7 @@ system_map:
     retrodeck: ''
     romm: c16
     pretty_name: Commodore 16
+    replayos: ''
   - src: commodore/commodore64
     last: ''
     mister: C64
@@ -1964,6 +2059,7 @@ system_map:
     retrodeck: c64
     romm: c64
     pretty_name: Commodore 64
+    replayos: commodore_c64
   - src: commodore/commodore128
     last: ''
     mister: C128
@@ -1984,6 +2080,7 @@ system_map:
     retrodeck: ''
     romm: c128
     pretty_name: Commodore 128
+    replayos: ''
   - src: commodore/pet
     last: ''
     mister: PET2001
@@ -2004,6 +2101,7 @@ system_map:
     retrodeck: ''
     romm: cpet
     pretty_name: Commodore PET
+    replayos: ''
   - src: commodore/vic20
     last: ''
     mister: VIC20
@@ -2024,6 +2122,7 @@ system_map:
     retrodeck: vic20
     romm: vic-20
     pretty_name: Commodore VIC20
+    replayos: ''
   - src: commodore/commodoreplus4
     last: ''
     mister: ''
@@ -2044,6 +2143,7 @@ system_map:
     retrodeck: plus4
     romm: c-plus-4
     pretty_name: Commodore Plus 4
+    replayos: ''
   - src: commodore/cbmii
     last: ''
     mister: CBM-II
@@ -2064,6 +2164,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Commodore CBM-II
+    replayos: ''
   - src: compukit/uk101
     last: other/compukit_uk101
     mister: UK101
@@ -2084,6 +2185,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: CompuKit UK101
+    replayos: ''
   - src: creatronic/megaduck
     last: ''
     mister: MegaDuck
@@ -2104,6 +2206,7 @@ system_map:
     retrodeck: megaduck
     romm: mega-duck-slash-cougar-boy
     pretty_name: Creatronic Mega Duck
+    replayos: ''
   - src: dec/pdp1
     last: ''
     mister: PDP1
@@ -2124,6 +2227,7 @@ system_map:
     retrodeck: ''
     romm: pdp1
     pretty_name: DEC PDP-1
+    replayos: ''
   - src: dec/pdp7
     last: ''
     mister: ''
@@ -2144,6 +2248,7 @@ system_map:
     retrodeck: ''
     romm: pdp-7
     pretty_name: DEC PDP-7
+    replayos: ''
   - src: dec/pdp8
     last: ''
     mister: ''
@@ -2164,6 +2269,7 @@ system_map:
     retrodeck: ''
     romm: pdp-8
     pretty_name: DEC PDP-8
+    replayos: ''
   - src: dec/pdp10
     last: ''
     mister: ''
@@ -2184,6 +2290,7 @@ system_map:
     retrodeck: ''
     romm: pdp10
     pretty_name: DEC PDP-10
+    replayos: ''
   - src: dec/pdp11
     last: ''
     mister: ''
@@ -2204,6 +2311,7 @@ system_map:
     retrodeck: ''
     romm: pdp11
     pretty_name: DEC PDP-11
+    replayos: ''
   - src: dec/gt40
     last: ''
     mister: ''
@@ -2224,6 +2332,7 @@ system_map:
     retrodeck: ''
     romm: gt40
     pretty_name: DEC GT40
+    replayos: ''
   - src: dragon
     last: ''
     mister: ''
@@ -2244,6 +2353,7 @@ system_map:
     retrodeck: dragon32
     romm: dragon-32-slash-64
     pretty_name: Dragon 32/64
+    replayos: ''
   - src: dragon
     last: ''
     mister: ''
@@ -2264,6 +2374,7 @@ system_map:
     retrodeck: tanodragon
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: eaca/eg2000
     last: ''
     mister: eg2000
@@ -2284,6 +2395,7 @@ system_map:
     retrodeck: ''
     romm: colour-genie
     pretty_name: EACA EG2000 Colour Genie
+    replayos: ''
   - src: electronika/bk
     last: other/electronika_bk
     mister: BK0011M
@@ -2304,6 +2416,7 @@ system_map:
     retrodeck: ''
     romm: bk
     pretty_name: Electronika Bk
+    replayos: ''
   - src: electronika/ms-0511
     last: ''
     mister: UKNC
@@ -2324,6 +2437,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Elektronika MS-0511
+    replayos: ''
   - src: elektor/tvgc
     last: ''
     mister: ''
@@ -2344,6 +2458,7 @@ system_map:
     retrodeck: ''
     romm: elektor
     pretty_name: ''
+    replayos: ''
   - src: emerson/arcadia2001
     last: other/emerson_arcadia2001
     mister: Arcadia
@@ -2364,6 +2479,7 @@ system_map:
     retrodeck: arcadia
     romm: arcadia-2001
     pretty_name: Eemerson Arcadia 2001
+    replayos: ''
   - src: entex/adventurevision
     last: other/entex_adventurevision
     mister: AVision
@@ -2384,6 +2500,7 @@ system_map:
     retrodeck: ''
     romm: 'adventure-vision'
     pretty_name: Entex AdventureVision
+    replayos: ''
   - src: epoch_co/scv
     last: ''
     mister: SCV
@@ -2404,6 +2521,7 @@ system_map:
     retrodeck: scv
     romm: epoch-super-cassette-vision
     pretty_name: Epoch Co Super Cassette Vision
+    replayos: ''
   - src: epoch_co/cv
     last: ''
     mister: ''
@@ -2424,6 +2542,7 @@ system_map:
     retrodeck: ''
     romm: epoch-cassette-vision
     pretty_name: Epoch Co Cassette Vision
+    replayos: ''
   - src: epoch_co/galaxy2
     last: ''
     mister: EpochGalaxyII
@@ -2444,6 +2563,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Epoch Co Galaxy 2
+    replayos: ''
   - src: epoch_co/gamepocket
     last: ''
     mister: ''
@@ -2464,6 +2584,7 @@ system_map:
     retrodeck: ''
     romm: epoch-game-pocket-computer
     pretty_name: Epoch Co Game Pocket
+    replayos: ''
   - src: exidy/sorcerer
     last: ''
     mister: ''
@@ -2484,6 +2605,7 @@ system_map:
     retrodeck: ''
     romm: exidy-sorcerer
     pretty_name: Exidy Sorcerer
+    replayos: ''
   - src: fairchild/channelf
     last: other/fairchild_channelf
     mister: ChannelF
@@ -2504,6 +2626,7 @@ system_map:
     retrodeck: channelf
     romm: fairchild-channel-f
     pretty_name: Fairchild Channel F
+    replayos: ''
   - src: fantasyconsole/gametank
     last: ''
     mister: ''
@@ -2524,6 +2647,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: GameTank
+    replayos: ''
   - src: fantasyconsole/pico8
     last: ''
     mister: ''
@@ -2544,6 +2668,7 @@ system_map:
     retrodeck: pico8
     romm: ''
     pretty_name: Lexaloffle PICO-8
+    replayos: ''
   - src: fantasyconsole/tic80
     last: ''
     mister: ''
@@ -2564,6 +2689,7 @@ system_map:
     retrodeck: tic80
     romm: tic-80
     pretty_name: TIC-80
+    replayos: ''
   - src: fantasyconsole/wasm4
     last: ''
     mister: ''
@@ -2584,6 +2710,7 @@ system_map:
     retrodeck: wasm4
     romm: wasm-4
     pretty_name: ''
+    replayos: ''
   - src: fantasyconsole/microw8
     last: ''
     mister: ''
@@ -2604,6 +2731,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: fantasyconsole/pyxel
     last: ''
     mister: ''
@@ -2624,6 +2752,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: fantasyconsole/varvara
     last: ''
     mister: ''
@@ -2644,6 +2773,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: fantasyconsole/vircon32
     last: ''
     mister: ''
@@ -2664,6 +2794,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: fantasyconsole/lowresnx
     last: ''
     mister: ''
@@ -2684,6 +2815,7 @@ system_map:
     retrodeck: lowresnx
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ferranti/nimrod_computer
     last: ''
     mister: ''
@@ -2704,6 +2836,7 @@ system_map:
     retrodeck: ''
     romm: nimrod
     pretty_name: Ferranti Nimrod Computer
+    replayos: ''
   - src: fujitsu/fm-7
     last: ''
     mister: ''
@@ -2724,6 +2857,7 @@ system_map:
     retrodeck: fm7
     romm: fm-7
     pretty_name: Fujitsu FM-7
+    replayos: ''
   - src: fujitsu/fmtowns
     last: ''
     mister: FM-7
@@ -2744,6 +2878,7 @@ system_map:
     retrodeck: fmtowns
     romm: fm-towns
     pretty_name: Fujitsu FM Towns
+    replayos: ''
   - src: fujitsu/fmtownsmarty
     last: ''
     mister: Marty
@@ -2764,6 +2899,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Fujitsu FM Towns Marty
+    replayos: ''
   - src: funtech/superacan
     last: ''
     mister: SuperAcan
@@ -2784,6 +2920,7 @@ system_map:
     retrodeck: supracan
     romm: super-acan
     pretty_name: Funtech Super ACan
+    replayos: ''
   - src: gamepark/gp32
     last: ''
     mister: ''
@@ -2804,6 +2941,7 @@ system_map:
     retrodeck: ''
     romm: gp32
     pretty_name: GamePark GP32
+    replayos: ''
   - src: gamepark/gp2x
     last: ''
     mister: ''
@@ -2824,6 +2962,7 @@ system_map:
     retrodeck: ''
     romm: gp2x
     pretty_name: GamePark GP2X
+    replayos: ''
   - src: gamepark/gp2x-wiz
     last: ''
     mister: ''
@@ -2844,6 +2983,7 @@ system_map:
     retrodeck: ''
     romm: gp2x-wiz
     pretty_name: GamePark GP2X Wiz
+    replayos: ''
   - src: generalinstruments/ay38500
     last: other/generalinstrument_ay38500
     mister: AY-3-8500
@@ -2864,6 +3004,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: General Instruments AY38500
+    replayos: ''
   - src: generalinstruments/champion-2711
     last: ''
     mister: ''
@@ -2884,6 +3025,7 @@ system_map:
     retrodeck: ''
     romm: champion-2711
     pretty_name: Champion 2711
+    replayos: ''
   - src: generalinstruments/gimini8600
     last: ''
     mister: ''
@@ -2904,6 +3046,7 @@ system_map:
     retrodeck: ''
     romm: gimini
     pretty_name: GIMINI 8600
+    replayos: ''
   - src: generalinstruments/gimini8900
     last: ''
     mister: ''
@@ -2924,6 +3067,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: GIMINI 8900
+    replayos: ''
   - src: generalinstruments/gimini8950
     last: ''
     mister: ''
@@ -2944,6 +3088,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: GIMINI 8950
+    replayos: ''
   - src: hartung/gamemaster
     last: ''
     mister: ''
@@ -2964,6 +3109,7 @@ system_map:
     retrodeck: gmaster
     romm: hartung
     pretty_name: Hartung Game Master
+    replayos: ''
   - src: homelab/homelab
     last: ''
     mister: Homelab
@@ -2984,6 +3130,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Homelab
+    replayos: ''
   - src: ibm/pcxt
     last: ''
     mister: PCXT
@@ -3004,6 +3151,7 @@ system_map:
     retrodeck: pc
     romm: ''
     pretty_name: IBM PCXT
+    replayos: ''
   - src: ibm/pcxt/ega
     last: ''
     mister: PCXT-EGA
@@ -3024,6 +3172,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: IBM PCXT EGA
+    replayos: ''
   - src: ibm/pcjr
     last: ''
     mister: PCjr
@@ -3044,6 +3193,7 @@ system_map:
     retrodeck: ''
     romm: pc-jr
     pretty_name: IBM PCjr
+    replayos: ''
   - src: ibm/5100
     last: ''
     mister: ''
@@ -3064,6 +3214,7 @@ system_map:
     retrodeck: ''
     romm: ibm-5100
     pretty_name: IBM 5100
+    replayos: ''
   - src: infocom/zmachine
     last: ''
     mister: ''
@@ -3084,6 +3235,7 @@ system_map:
     retrodeck: zmachine
     romm: z-machine
     pretty_name: Infocom Zmachine
+    replayos: ''
   - src: intelligentsoftware/e128
     last: ''
     mister: Enterprise
@@ -3104,6 +3256,7 @@ system_map:
     retrodeck: ''
     romm: enterprise
     pretty_name: Intelligent Software E128
+    replayos: ''
   - src: sri/500
     last: ''
     mister: ''
@@ -3124,6 +3277,7 @@ system_map:
     retrodeck: ''
     romm: sri-5001000
     pretty_name: SRI-500/1000
+    replayos: ''
   - src: intelligentsoftware/e64
     last: ''
     mister: ''
@@ -3144,6 +3298,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Intelligent Software E64
+    replayos: ''
   - src: interact/homecomputer
     last: other/interact_homecomputer
     mister: Interact
@@ -3164,6 +3319,7 @@ system_map:
     retrodeck: ''
     romm: interact-model-one
     pretty_name: Interact Home Computer
+    replayos: ''
   - src: interton/vc4000
     last: other/interton_vc4000
     mister: VC4000
@@ -3184,6 +3340,7 @@ system_map:
     retrodeck: ''
     romm: interton-vc-4000
     pretty_name: Interton VC4000
+    replayos: ''
   - src: interton/v2000
     last: ''
     mister: ''
@@ -3204,6 +3361,7 @@ system_map:
     retrodeck: ''
     romm: interton-video-2000
     pretty_name: Interton Video 2000
+    replayos: ''
   - src: jupiter/ace
     last: other/jupiter_ace
     mister: Jupiter
@@ -3224,6 +3382,7 @@ system_map:
     retrodeck: ''
     romm: jupiter-ace
     pretty_name: Jupiter ACE
+    replayos: ''
   - src: leapfrog/clickstart
     last: ''
     mister: ''
@@ -3244,6 +3403,7 @@ system_map:
     retrodeck: ''
     romm: clickstart
     pretty_name: Leapfrog ClickStart
+    replayos: ''
   - src: leapfrog/didj
     last: ''
     mister: ''
@@ -3264,6 +3424,7 @@ system_map:
     retrodeck: ''
     romm: didj
     pretty_name: Leapfrog Didj
+    replayos: ''
   - src: leapfrog/leapster
     last: ''
     mister: ''
@@ -3284,6 +3445,7 @@ system_map:
     retrodeck: ''
     romm: leapster
     pretty_name: Leapfrog Leapster
+    replayos: ''
   - src: leapfrog/explorer
     last: ''
     mister: ''
@@ -3304,6 +3466,7 @@ system_map:
     retrodeck: ''
     romm: leapfrog-explorer
     pretty_name: Leapfrog Explorer
+    replayos: ''
   - src: leapfrog/leaptv
     last: ''
     mister: ''
@@ -3324,6 +3487,7 @@ system_map:
     retrodeck: ''
     romm: leaptv
     pretty_name: Leapfrog LeapTV
+    replayos: ''
   - src: magnavox/odyssey
     last: other/magnavox_odyssey
     mister: ''
@@ -3344,6 +3508,7 @@ system_map:
     retrodeck: ''
     romm: odyssey
     pretty_name: Magnavox Odyssey
+    replayos: ''
   - src: magnavox/odyssey2
     last: other/magnavox_odyssey2
     mister: ODYSSEY2
@@ -3364,6 +3529,7 @@ system_map:
     retrodeck: odyssey2
     romm: odyssey-2
     pretty_name: Magnavox Odyssey 2
+    replayos: ''
   - src: mattel/aquarius
     last: ''
     mister: AQUARIUS
@@ -3384,6 +3550,7 @@ system_map:
     retrodeck: ''
     romm: 'aquarius'
     pretty_name: Mattel Aquarius
+    replayos: ''
   - src: mattel/intellivision
     last: ''
     mister: Intellivision
@@ -3404,6 +3571,7 @@ system_map:
     retrodeck: intellivision
     romm: intellivision
     pretty_name: Mattel Intellivision
+    replayos: ''
   - src: mattel/intellivision_amico
     last: ''
     mister: ''
@@ -3424,6 +3592,7 @@ system_map:
     retrodeck: ''
     romm: intellivision-amico
     pretty_name: Mattel Intellivision Amico
+    replayos: ''
   - src: mattel/hyperscan
     last: ''
     mister: ''
@@ -3444,6 +3613,7 @@ system_map:
     retrodeck: ''
     romm: hyperscan
     pretty_name: Mattel Hyperscan
+    replayos: ''
   - src: microsoft/msx
     last: ''
     mister: MSX
@@ -3464,6 +3634,7 @@ system_map:
     retrodeck: msx
     romm: msx
     pretty_name: Microsoft MSX
+    replayos: microsoft_msx
   - src: microsoft/msx
     last: ''
     mister: MSX1
@@ -3484,6 +3655,7 @@ system_map:
     retrodeck: msx1
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: microsoft/msx2
     last: ''
     mister: MSX2
@@ -3504,6 +3676,7 @@ system_map:
     retrodeck: msx2
     romm: msx2
     pretty_name: Microsoft MSX2
+    replayos: microsoft_msx
   - src: microsoft/msxplus
     last: ''
     mister: ''
@@ -3524,6 +3697,7 @@ system_map:
     retrodeck: ''
     romm: msx2plus
     pretty_name: Microsoft MSX2+
+    replayos: ''
   - src: microsoft/msxturbor
     last: ''
     mister: ''
@@ -3544,6 +3718,7 @@ system_map:
     retrodeck: msxturbor
     romm: msx-turbo
     pretty_name: Microsoft MSX Turbo R
+    replayos: ''
   - src: microsoft/xbox
     last: ''
     mister: ''
@@ -3564,6 +3739,7 @@ system_map:
     retrodeck: xbox
     romm: xbox
     pretty_name: Microsoft XBOX
+    replayos: ''
   - src: microsoft/xbox/iso
     last: ''
     mister: ''
@@ -3584,6 +3760,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Microsoft XBOX (ISO)
+    replayos: ''
   - src: microsoft/xbox/games
     last: ''
     mister: ''
@@ -3604,6 +3781,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Microsoft XBOX (Games)
+    replayos: ''
   - src: microsoft/xbox360
     last: ''
     mister: ''
@@ -3624,6 +3802,7 @@ system_map:
     retrodeck: xbox360
     romm: xbox360
     pretty_name: Microsoft Xbox 360
+    replayos: ''
   - src: microsoft/xbox360/iso
     last: ''
     mister: ''
@@ -3644,6 +3823,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Microsoft Xbox 360 (ISO)
+    replayos: ''
   - src: microsoft/xbox360/games
     last: ''
     mister: ''
@@ -3664,6 +3844,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Microsoft Xbox 360 (Games)
+    replayos: ''
   - src: microsoft/xboxone
     last: ''
     mister: ''
@@ -3684,6 +3865,7 @@ system_map:
     retrodeck: ''
     romm: xboxone
     pretty_name: Microsoft Xbox One
+    replayos: ''
   - src: microsoft/xbox-series-x
     last: ''
     mister: ''
@@ -3704,6 +3886,7 @@ system_map:
     retrodeck: ''
     romm: series-x-s
     pretty_name: Microsoft Xbox Series-X
+    replayos: ''
   - src: microsoft/windows
     last: ''
     mister: ''
@@ -3724,6 +3907,7 @@ system_map:
     retrodeck: windows
     romm: win
     pretty_name: Microsoft Windows
+    replayos: ''
   - src: microsoft/windows/installers
     last: ''
     mister: ''
@@ -3744,6 +3928,7 @@ system_map:
     retrodeck: ''
     romm: windows-apps
     pretty_name: Microsoft Windows (Installers)
+    replayos: ''
   - src: microsoft/windows/windows3x
     last: ''
     mister: ''
@@ -3764,6 +3949,7 @@ system_map:
     retrodeck: windows3x
     romm: win3x
     pretty_name: Microsoft Windows 3x
+    replayos: ''
   - src: microsoft/windows/windows9x
     last: ''
     mister: ''
@@ -3784,6 +3970,7 @@ system_map:
     retrodeck: windows9x
     romm: win9x
     pretty_name: Microsoft Windows 9x
+    replayos: ''
   - src: microsoft/dos
     last: ''
     mister: ''
@@ -3804,6 +3991,7 @@ system_map:
     retrodeck: dos
     romm: dos
     pretty_name: Microsoft MS-DOS
+    replayos: ibm_pc
   - src: microsoft/windows-mobile
     last: ''
     mister: ''
@@ -3824,6 +4012,7 @@ system_map:
     retrodeck: ''
     romm: windows-mobile
     pretty_name: Microsoft Windows Mobile
+    replayos: ''
   - src: microsoft/windows-phone
     last: ''
     mister: ''
@@ -3844,6 +4033,7 @@ system_map:
     retrodeck: ''
     romm: winphone
     pretty_name: Microsoft Windows Phone
+    replayos: ''
   - src: microsoft/zune
     last: ''
     mister: ''
@@ -3864,6 +4054,7 @@ system_map:
     retrodeck: ''
     romm: zune
     pretty_name: Microsoft Zune
+    replayos: ''
   - src: milesgordon/samcoupe
     last: other/milesgordon_samcoupe
     mister: SAMCOUPE
@@ -3884,6 +4075,7 @@ system_map:
     retrodeck: samcoupe
     romm: sam-coupe
     pretty_name: Miles Gordon Sam Coupe
+    replayos: ''
   - src: miltonbradley/microvision
     last: ''
     mister: ''
@@ -3904,6 +4096,7 @@ system_map:
     retrodeck: ''
     romm: microvision
     pretty_name: Milton Bradley Microvision
+    replayos: ''
   - src: mits/altair8800
     last: other/mits_altair8800
     mister: Altair8800
@@ -3924,6 +4117,7 @@ system_map:
     retrodeck: ''
     romm: 'altair-8800'
     pretty_name: MITS Altair 8800
+    replayos: ''
   - src: mits/altair680
     last: ''
     mister: ''
@@ -3944,6 +4138,7 @@ system_map:
     retrodeck: ''
     romm: altair-680
     pretty_name: MITS Altair 680
+    replayos: ''
   - src: nabu
     last: ''
     mister: ''
@@ -3964,6 +4159,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: NABU
+    replayos: ''
   - src: nec/pc88
     last: ''
     mister: PC8801
@@ -3984,6 +4180,7 @@ system_map:
     retrodeck: pc88
     romm: pc-8800-series
     pretty_name: NEC PC88
+    replayos: ''
   - src: nec/pc98
     last: ''
     mister: Zet98
@@ -4004,6 +4201,7 @@ system_map:
     retrodeck: pc98
     romm: pc-9800-series
     pretty_name: NEC PC98
+    replayos: ''
   - src: nec/pcengine
     last: ''
     mister: ''
@@ -4024,6 +4222,7 @@ system_map:
     retrodeck: pcengine
     romm: ''
     pretty_name: NEC PC-Engine
+    replayos: nec_pce
   - src: nec/pcengine
     last: ''
     mister: TGFX16
@@ -4044,6 +4243,7 @@ system_map:
     retrodeck: tg16
     romm: tg16
     pretty_name: ''
+    replayos: ''
   - src: nec/pcenginecd
     last: ''
     mister: ''
@@ -4064,6 +4264,7 @@ system_map:
     retrodeck: pcenginecd
     romm: ''
     pretty_name: NEC PC-Engine CD
+    replayos: nec_pcecd
   - src: nec/pcenginecd
     last: ''
     mister: TGFX16-CD
@@ -4084,6 +4285,7 @@ system_map:
     retrodeck: ''
     romm: turbografx-cd
     pretty_name: ''
+    replayos: ''
   - src: nec/pcengine/supergrafx
     last: ''
     mister: ''
@@ -4104,6 +4306,7 @@ system_map:
     retrodeck: supergrafx
     romm: supergrafx
     pretty_name: NEX SuperGrafx
+    replayos: nec_pce
   - src: nec/pcfx
     last: ''
     mister: ''
@@ -4124,6 +4327,7 @@ system_map:
     retrodeck: pcfx
     romm: pc-fx
     pretty_name: NEC PCFX
+    replayos: ''
   - src: nec/pc6000
     last: ''
     mister: ''
@@ -4144,6 +4348,7 @@ system_map:
     retrodeck: ''
     romm: nec-pc-6000-series
     pretty_name: NEC PC6000
+    replayos: ''
   - src: nec/pc6001
     last: ''
     mister: ''
@@ -4164,6 +4369,7 @@ system_map:
     retrodeck: ''
     romm: pc-6001
     pretty_name: NEC PC6001
+    replayos: ''
   - src: nec/pc8000
     last: ''
     mister: ''
@@ -4184,6 +4390,7 @@ system_map:
     retrodeck: ''
     romm: pc-8000
     pretty_name: NEC PC8000
+    replayos: ''
   - src: next/cube
     last: ''
     mister: NeXT
@@ -4204,6 +4411,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: NeXTcube
+    replayos: ''
   - src: next/color
     last: ''
     mister: NeXT-Color
@@ -4224,6 +4432,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: NeXT Color
+    replayos: ''
   - src: nintendo/3ds
     last: ''
     mister: ''
@@ -4244,6 +4453,7 @@ system_map:
     retrodeck: n3ds
     romm: 3ds
     pretty_name: Nintendo 3DS
+    replayos: ''
   - src: nintendo/3ds
     last: ''
     mister: ''
@@ -4264,6 +4474,7 @@ system_map:
     retrodeck: ''
     romm: new-nintendo-3ds
     pretty_name: ''
+    replayos: ''
   - src: nintendo/ds
     last: ''
     mister: ''
@@ -4284,6 +4495,7 @@ system_map:
     retrodeck: nds
     romm: nds
     pretty_name: Nintendo DS
+    replayos: nintendo_ds
   - src: nintendo/dsi
     last: ''
     mister: ''
@@ -4304,6 +4516,7 @@ system_map:
     retrodeck: ''
     romm: nintendo-dsi
     pretty_name: Nintendo DSi
+    replayos: ''
   - src: nintendo/ereader
     last: ''
     mister: ''
@@ -4324,6 +4537,7 @@ system_map:
     retrodeck: ''
     romm: e-reader-slash-card-e-reader
     pretty_name: Nintendo eReader
+    replayos: ''
   - src: nintendo/famicom
     last: ''
     mister: NES
@@ -4344,6 +4558,7 @@ system_map:
     retrodeck: famicom
     romm: famicom
     pretty_name: Nintendo Famicom
+    replayos: nintendo_nes
   - src: nintendo/famicom
     last: ''
     mister: ''
@@ -4364,6 +4579,7 @@ system_map:
     retrodeck: nes
     romm: nes
     pretty_name: ''
+    replayos: ''
   - src: nintendo/famicom/disk
     last: ''
     mister: ''
@@ -4384,6 +4600,7 @@ system_map:
     retrodeck: fds
     romm: fds
     pretty_name: Nintendo Famicom Disk
+    replayos: nintendo_nes
   - src: nintendo/gameandwatch
     last: ''
     mister: GameNWatch
@@ -4404,6 +4621,7 @@ system_map:
     retrodeck: gameandwatch
     romm: g-and-w
     pretty_name: Nintendo Game & Watch
+    replayos: ''
   - src: nintendo/gameboy
     last: ''
     mister: GAMEBOY
@@ -4424,6 +4642,7 @@ system_map:
     retrodeck: gb
     romm: gb
     pretty_name: Nintendo Game Boy
+    replayos: nintendo_gb
   - src: nintendo/gameboy
     last: ''
     mister: ''
@@ -4444,6 +4663,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: nintendo/gameboyadvance
     last: ''
     mister: GBA
@@ -4464,6 +4684,7 @@ system_map:
     retrodeck: gba
     romm: gba
     pretty_name: Nintendo Game Boy Advance
+    replayos: nintendo_gba
   - src: nintendo/gameboycolor
     last: ''
     mister: GBC
@@ -4484,6 +4705,7 @@ system_map:
     retrodeck: gbc
     romm: gbc
     pretty_name: Nintendo Game Boy Color
+    replayos: nintendo_gbc
   - src: nintendo/gameboycolor
     last: ''
     mister: ''
@@ -4504,6 +4726,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: nintendo/gamecube/iso
     last: ''
     mister: ''
@@ -4524,6 +4747,7 @@ system_map:
     retrodeck: gc
     romm: ngc
     pretty_name: Nintendo - Gamecube (ISO)
+    replayos: nintendo_gc
   - src: nintendo/nintendo64
     last: ''
     mister: N64
@@ -4544,6 +4768,7 @@ system_map:
     retrodeck: n64
     romm: n64
     pretty_name: Nintendo 64
+    replayos: nintendo_n64
   - src: nintendo/nintendo64dd
     last: ''
     mister: ''
@@ -4564,6 +4789,7 @@ system_map:
     retrodeck: n64dd
     romm: 64dd
     pretty_name: Nintendo 64DD
+    replayos: ''
   - src: nintendo/pokemini
     last: ''
     mister: PokemonMini
@@ -4584,6 +4810,7 @@ system_map:
     retrodeck: pokemini
     romm: pokemon-mini
     pretty_name: Nintendo Pokemini
+    replayos: ''
   - src: nintendo/satellaview
     last: ''
     mister: ''
@@ -4604,6 +4831,7 @@ system_map:
     retrodeck: satellaview
     romm: satellaview
     pretty_name: Nintendo SatellaView
+    replayos: ''
   - src: nintendo/superfamicom/msu1
     last: ''
     mister: ''
@@ -4624,6 +4852,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Nintendo Super Famicom (MSU1)
+    replayos: ''
   - src: nintendo/superfamicom/sufami
     last: ''
     mister: ''
@@ -4644,6 +4873,7 @@ system_map:
     retrodeck: sufami
     romm: ''
     pretty_name: Nintendo Super Famicom (Sufami)
+    replayos: ''
   - src: nintendo/superfamicom
     last: ''
     mister: SNES
@@ -4664,6 +4894,7 @@ system_map:
     retrodeck: snes
     romm: snes
     pretty_name: Nintendo Super Famicom
+    replayos: nintendo_snes
   - src: nintendo/superfamicom
     last: ''
     mister: ''
@@ -4684,6 +4915,7 @@ system_map:
     retrodeck: sfc
     romm: sfam
     pretty_name: ''
+    replayos: ''
   - src: nintendo/supergameboy
     last: ''
     mister: SGB
@@ -4704,6 +4936,7 @@ system_map:
     retrodeck: sgb
     romm: ''
     pretty_name: Nintendo Super Game Boy
+    replayos: ''
   - src: nintendo/supergameboy/msu1
     last: ''
     mister: ''
@@ -4724,6 +4957,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Nintendo Super Game Boy (MSU1)
+    replayos: ''
   - src: nintendo/virtualboy
     last: ''
     mister: VirtualBoy
@@ -4744,6 +4978,7 @@ system_map:
     retrodeck: virtualboy
     romm: virtualboy
     pretty_name: Nintendo Virtual Boy
+    replayos: nintendo_vb
   - src: nintendo/virtualconsole
     last: ''
     mister: ''
@@ -4764,6 +4999,7 @@ system_map:
     retrodeck: ''
     romm: vc
     pretty_name: Nintendo Virtual Console
+    replayos: ''
   - src: nintendo/wii
     last: ''
     mister: ''
@@ -4784,6 +5020,7 @@ system_map:
     retrodeck: wii
     romm: wii
     pretty_name: Nintendo Wii
+    replayos: nintendo_wii
   - src: nintendo/wiid
     last: ''
     mister: ''
@@ -4804,6 +5041,7 @@ system_map:
     retrodeck: wiiu
     romm: wiiu
     pretty_name: Nintendo Wii (Digital)
+    replayos: ''
   - src: nintendo/wiiu
     last: ''
     mister: ''
@@ -4824,6 +5062,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Nintendo Wii-U
+    replayos: ''
   - src: nintendo/nintendo-playstation
     last: ''
     mister: ''
@@ -4844,6 +5083,7 @@ system_map:
     retrodeck: ''
     romm: super-nes-cd-rom-system
     pretty_name: Nintendo PlayStation
+    replayos: ''
   - src: nichibutsu/myvision
     last: ''
     mister: MyVision
@@ -4864,6 +5104,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Nichibutsu MyVision
+    replayos: ''
   - src: nokia/n-gage
     last: ''
     mister: ''
@@ -4884,6 +5125,7 @@ system_map:
     retrodeck: ngage
     romm: ngage
     pretty_name: Nokia N-Gage
+    replayos: ''
   - src: nokia/n-gage2
     last: ''
     mister: ''
@@ -4904,6 +5146,7 @@ system_map:
     retrodeck: ''
     romm: ngage2
     pretty_name: Nokia N-Gage (Service)
+    replayos: ''
   - src: oric/atmos
     last: ''
     mister: ''
@@ -4924,6 +5167,7 @@ system_map:
     retrodeck: ''
     romm: atmos
     pretty_name: Oric ATMOS
+    replayos: ''
   - src: oric/tangerine
     last: ''
     mister: Oric
@@ -4944,6 +5188,7 @@ system_map:
     retrodeck: oric
     romm: ''
     pretty_name: Oric Tangerine
+    replayos: ''
   - src: oric/telestrat
     last: ''
     mister: TeleStrat
@@ -4964,6 +5209,7 @@ system_map:
     retrodeck: ''
     romm: oric
     pretty_name: Oric Telestrat
+    replayos: ''
   - src: ouya/ouya
     last: ''
     mister: ''
@@ -4984,6 +5230,7 @@ system_map:
     retrodeck: ''
     romm: ouya
     pretty_name: OUYA
+    replayos: ''
   - src: panic/playdate
     last: ''
     mister: ''
@@ -5004,6 +5251,7 @@ system_map:
     retrodeck: ''
     romm: playdate
     pretty_name: Panic Playdate
+    replayos: ''
   - src: panasonic/3do
     last: other/3do
     mister: 3DO
@@ -5024,6 +5272,7 @@ system_map:
     retrodeck: 3do
     romm: 3do
     pretty_name: Panasonic 3DO
+    replayos: panasonic_3do
   - src: panasonic/jungle
     last: ''
     mister: ''
@@ -5044,6 +5293,7 @@ system_map:
     retrodeck: ''
     romm: panasonic-jungle
     pretty_name: Panasonic Jungle
+    replayos: ''
   - src: pelvarazdin/orao
     last: other/pelvarazdin_orao
     mister: ORAO
@@ -5064,6 +5314,7 @@ system_map:
     retrodeck: ''
     romm: orao
     pretty_name: Pelvarazdin Orao
+    replayos: ''
   - src: philips/cdi
     last: ''
     mister: CD-i
@@ -5084,6 +5335,7 @@ system_map:
     retrodeck: cdimono1
     romm: philips-cd-i
     pretty_name: Philips CDI
+    replayos: philips_cdi
   - src: philips/p2000t
     last: ''
     mister: ''
@@ -5104,6 +5356,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Philips P2000T
+    replayos: ''
   - src: philips/videopacplus
     last: ''
     mister: ''
@@ -5124,6 +5377,7 @@ system_map:
     retrodeck: videopac
     romm: videopac-g7400
     pretty_name: Philips Videopac+
+    replayos: ''
   - src: philips/vg5000
     last: ''
     mister: ''
@@ -5144,6 +5398,7 @@ system_map:
     retrodeck: ''
     romm: philips-vg-5000
     pretty_name: Philips VG5000
+    replayos: ''
   - src: sega/32x
     last: ''
     mister: S32X
@@ -5164,6 +5419,7 @@ system_map:
     retrodeck: sega32x
     romm: sega32
     pretty_name: SEGA 32X
+    replayos: sega_32x
   - src: sega/aicomputer
     last: ''
     mister: ''
@@ -5184,6 +5440,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: SEGA AI Computer
+    replayos: ''
   - src: sega/atomiswave
     last: ''
     mister: ''
@@ -5204,6 +5461,7 @@ system_map:
     retrodeck: atomiswave
     romm: atomiswave
     pretty_name: SEGA Atomiswave
+    replayos: arcade_dc
   - src: sega/advancedpicobeena
     last: ''
     mister: ''
@@ -5224,6 +5482,7 @@ system_map:
     retrodeck: ''
     romm: advanced-pico-beena
     pretty_name: SEGA Advanced Pico Beena
+    replayos: ''
   - src: sega/chihiro
     last: ''
     mister: ''
@@ -5244,6 +5503,7 @@ system_map:
     retrodeck: ''
     romm: chihiro
     pretty_name: SEGA Chihiro
+    replayos: ''
   - src: sega/dreamcast
     last: ''
     mister: ''
@@ -5264,6 +5524,7 @@ system_map:
     retrodeck: dreamcast
     romm: dc
     pretty_name: SEGA Dreamcast
+    replayos: sega_dc
   - src: sega/dreamcast/vmu
     last: ''
     mister: ''
@@ -5284,6 +5545,7 @@ system_map:
     retrodeck: ''
     romm: vmu
     pretty_name: SEGA Dreamcast VMU
+    replayos: ''
   - src: sega/gamegear
     last: ''
     mister: GameGear
@@ -5304,6 +5566,7 @@ system_map:
     retrodeck: gamegear
     romm: gamegear
     pretty_name: SEGA Game Gear
+    replayos: sega_gg
   - src: sega/hikaru
     last: ''
     mister: ''
@@ -5324,6 +5587,7 @@ system_map:
     retrodeck: ''
     romm: hikaru
     pretty_name: SEGA Hikaru
+    replayos: ''
   - src: sega/mastersystem
     last: ''
     mister: SMS
@@ -5344,6 +5608,7 @@ system_map:
     retrodeck: mastersystem
     romm: sms
     pretty_name: SEGA Master System
+    replayos: sega_sms
   - src: sega/megacd
     last: ''
     mister: MegaCD
@@ -5364,6 +5629,7 @@ system_map:
     retrodeck: megacd
     romm: segacd
     pretty_name: SEGA Mega CD
+    replayos: sega_cd
   - src: sega/megacd32x
     last: ''
     mister: ''
@@ -5384,6 +5650,7 @@ system_map:
     retrodeck: ''
     romm: segacd32
     pretty_name: SEGA Mega CD + 32x
+    replayos: ''
   - src: sega/megadrive
     last: ''
     mister: Genesis
@@ -5404,6 +5671,7 @@ system_map:
     retrodeck: genesis
     romm: genesis
     pretty_name: SEGA Mega Drive
+    replayos: sega_smd
   - src: sega/megadrive
     last: ''
     mister: MegaDrive
@@ -5424,6 +5692,7 @@ system_map:
     retrodeck: megadrive
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: sega/megadrive/msu
     last: ''
     mister: ''
@@ -5444,6 +5713,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: SEGA Mega Drive (MSU)
+    replayos: ''
   - src: sega/megadrive
     last: ''
     mister: ''
@@ -5464,6 +5734,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: sega/model1
     last: ''
     mister: ''
@@ -5484,6 +5755,7 @@ system_map:
     retrodeck: ''
     romm: model1
     pretty_name: SEGA Model 1
+    replayos: ''
   - src: sega/model2
     last: ''
     mister: ''
@@ -5504,6 +5776,7 @@ system_map:
     retrodeck: model2
     romm: model2
     pretty_name: SEGA Model 2
+    replayos: ''
   - src: sega/model3
     last: ''
     mister: ''
@@ -5524,6 +5797,7 @@ system_map:
     retrodeck: model3
     romm: model3
     pretty_name: SEGA Model 3
+    replayos: ''
   - src: sega/naomi
     last: ''
     mister: ''
@@ -5544,6 +5818,7 @@ system_map:
     retrodeck: naomi
     romm: naomi
     pretty_name: SEGA Naomi
+    replayos: arcade_dc
   - src: sega/naomi2
     last: ''
     mister: ''
@@ -5564,6 +5839,7 @@ system_map:
     retrodeck: naomi2
     romm: naomi2
     pretty_name: SEGA Naomi 2
+    replayos: ''
   - src: sega/naomigd
     last: ''
     mister: ''
@@ -5584,6 +5860,7 @@ system_map:
     retrodeck: naomigd
     romm: naomigd
     pretty_name: SEGA Naomi GD
+    replayos: ''
   - src: sega/pico
     last: ''
     mister: ''
@@ -5604,6 +5881,7 @@ system_map:
     retrodeck: ''
     romm: sega-pico
     pretty_name: SEGA Pico
+    replayos: ''
   - src: sega/saturn
     last: ''
     mister: Saturn
@@ -5624,6 +5902,7 @@ system_map:
     retrodeck: saturn
     romm: saturn
     pretty_name: SEGA Saturn
+    replayos: sega_st
   - src: sega/sg1000
     last: ''
     mister: SG1000
@@ -5644,6 +5923,7 @@ system_map:
     retrodeck: sg-1000
     romm: sg1000
     pretty_name: SEGA SG-1000
+    replayos: sega_sg
   - src: sega/triforce
     last: ''
     mister: ''
@@ -5664,6 +5944,7 @@ system_map:
     retrodeck: triforce
     romm: triforce
     pretty_name: SEGA Triforce
+    replayos: arcade_triforce
   - src: sega/sc3000
     last: ''
     mister: ''
@@ -5684,6 +5965,7 @@ system_map:
     retrodeck: ''
     romm: sc3000
     pretty_name: SEGA SC-3000
+    replayos: ''
   - src: sega/systemsp
     last: ''
     mister: ''
@@ -5704,6 +5986,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: SEGA System SP
+    replayos: ''
   - src: sega/stv
     last: ''
     mister: ''
@@ -5724,6 +6007,7 @@ system_map:
     retrodeck: stv
     romm: stv
     pretty_name: SEGA STV
+    replayos: arcade_stv
   - src: sega/system16
     last: ''
     mister: ''
@@ -5744,6 +6028,7 @@ system_map:
     retrodeck: ''
     romm: system16
     pretty_name: SEGA System 16
+    replayos: ''
   - src: sega/system32
     last: ''
     mister: ''
@@ -5764,6 +6049,7 @@ system_map:
     retrodeck: ''
     romm: system32
     pretty_name: SEGA System 32
+    replayos: ''
   - src: sega/lindbergh
     last: ''
     mister: ''
@@ -5784,6 +6070,7 @@ system_map:
     retrodeck: ''
     romm: lindbergh
     pretty_name: SEGA Lindbergh
+    replayos: ''
   - src: sharp/mz
     last: ''
     mister: SharpMZ
@@ -5804,6 +6091,7 @@ system_map:
     retrodeck: ''
     romm: sharp-mz-80k7008001500
     pretty_name: Sharp MZ 80k/700/800/1500
+    replayos: ''
   - src: sharp/mzb
     last: ''
     mister: ''
@@ -5824,6 +6112,7 @@ system_map:
     retrodeck: ''
     romm: sharp-mz-80b20002500
     pretty_name: Sharp MZ-80B/2000/2500
+    replayos: ''
   - src: sharp/mz2200
     last: ''
     mister: ''
@@ -5844,6 +6133,7 @@ system_map:
     retrodeck: ''
     romm: sharp-mz-2200
     pretty_name: Sharp MZ-2200
+    replayos: ''
   - src: sharp/x1
     last: ''
     mister: ''
@@ -5864,6 +6154,7 @@ system_map:
     retrodeck: x1
     romm: x1
     pretty_name: Sharp X1
+    replayos: ''
   - src: sharp/x68000
     last: ''
     mister: X68000
@@ -5884,6 +6175,7 @@ system_map:
     retrodeck: x68000
     romm: sharp-x68000
     pretty_name: Sharp X68000
+    replayos: sharp_x68k
   - src: sharp/zaurus
     last: ''
     mister: ''
@@ -5904,6 +6196,7 @@ system_map:
     retrodeck: ''
     romm: sharp-zaurus
     pretty_name: Sharp Zaurus
+    replayos: ''
   - src: sinclair/ql
     last: ''
     mister: QL
@@ -5924,6 +6217,7 @@ system_map:
     retrodeck: ''
     romm: sinclair-ql
     pretty_name: Sinclair QL
+    replayos: ''
   - src: sinclair/zx80
     last: ''
     mister: ''
@@ -5944,6 +6238,7 @@ system_map:
     retrodeck: ''
     romm: zx80
     pretty_name: Sinclair ZX80
+    replayos: ''
   - src: sinclair/zx81
     last: ''
     mister: ZX81
@@ -5964,6 +6259,7 @@ system_map:
     retrodeck: zx81
     romm: zx81
     pretty_name: Sinclair ZX81
+    replayos: ''
   - src: sinclair/zxspectrum
     last: ''
     mister: Spectrum
@@ -5984,6 +6280,7 @@ system_map:
     retrodeck: zxspectrum
     romm: zxs
     pretty_name: Sinclair ZX Spectrum
+    replayos: sinclair_zx
   - src: sinclair/zxspectrum
     last: ''
     mister: ''
@@ -6004,6 +6301,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: sinclair/zxspectrum
     last: ''
     mister: zx48
@@ -6024,6 +6322,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: sinclair/zxspectrum
     last: ''
     mister: ZXNext
@@ -6044,6 +6343,7 @@ system_map:
     retrodeck: zxnext
     romm: zx-spectrum-next
     pretty_name: ''
+    replayos: ''
   - src: vectrex
     last: other/vectrex
     mister: VECTREX
@@ -6064,6 +6364,7 @@ system_map:
     retrodeck: vectrex
     romm: vectrex
     pretty_name: Vectrex
+    replayos: ''
   - src: snk/neogeo
     last: ''
     mister: NEOGEO
@@ -6084,6 +6385,7 @@ system_map:
     retrodeck: neogeo
     romm: neogeoaes
     pretty_name: SNK NEO-GEO
+    replayos: snk_ng
   - src: snk/neogeox
     last: ''
     mister: ''
@@ -6104,6 +6406,7 @@ system_map:
     retrodeck: ''
     romm: neo-geo-x
     pretty_name: SNK NEO-GEO X
+    replayos: ''
   - src: snk/neogeopocket
     last: ''
     mister: NeoGeoPocket
@@ -6124,6 +6427,7 @@ system_map:
     retrodeck: ngp
     romm: neo-geo-pocket
     pretty_name: SNK NEO-GEO Pocket
+    replayos: snk_ngp
   - src: snk/neogeopocketcolor
     last: ''
     mister: NGPC
@@ -6144,6 +6448,7 @@ system_map:
     retrodeck: ngpc
     romm: neo-geo-pocket-color
     pretty_name: SNK NEO-GEO Pocket Color
+    replayos: snk_ngp
   - src: snk/neogeocd
     last: ''
     mister: NeoGeo-CD
@@ -6164,6 +6469,7 @@ system_map:
     retrodeck: neogeocd
     romm: neo-geo-cd
     pretty_name: SNK NEO-GEO CD
+    replayos: snk_ngcd
   - src: sony/playstation1
     last: ''
     mister: PSX
@@ -6184,6 +6490,7 @@ system_map:
     retrodeck: psx
     romm: psx
     pretty_name: Sony PlayStation
+    replayos: sony_psx
   - src: sony/playstation1/iso
     last: ''
     mister: ''
@@ -6204,6 +6511,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation (ISO)
+    replayos: ''
   - src: sony/playstation1/vcd
     last: ''
     mister: ''
@@ -6224,6 +6532,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation (VCD)
+    replayos: ''
   - src: sony/playstation2
     last: ''
     mister: ''
@@ -6244,6 +6553,7 @@ system_map:
     retrodeck: ps2
     romm: ps2
     pretty_name: Sony PlayStation 2
+    replayos: sony_ps2
   - src: sony/playstation2/cd
     last: ''
     mister: ''
@@ -6264,6 +6574,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 2 (CD)
+    replayos: ''
   - src: sony/playstation2/dvd
     last: ''
     mister: ''
@@ -6284,6 +6595,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 2 (DVD)
+    replayos: ''
   - src: sony/playstation3
     last: ''
     mister: ''
@@ -6304,6 +6616,7 @@ system_map:
     retrodeck: ps3
     romm: ps3
     pretty_name: Sony PlayStation 3
+    replayos: ''
   - src: sony/playstation3/games
     last: ''
     mister: ''
@@ -6324,6 +6637,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 3 (Games)
+    replayos: ''
   - src: sony/playstation3/iso
     last: ''
     mister: ''
@@ -6344,6 +6658,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 3 (ISO)
+    replayos: ''
   - src: sony/playstation3/psn
     last: ''
     mister: ''
@@ -6364,6 +6679,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 3 (PSN)
+    replayos: ''
   - src: sony/playstation3/pkg
     last: ''
     mister: ''
@@ -6384,6 +6700,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 3 (PKG)
+    replayos: ''
   - src: sony/playstation4
     last: ''
     mister: ''
@@ -6404,6 +6721,7 @@ system_map:
     retrodeck: ps4
     romm: ps4
     pretty_name: Sony PlayStation 4
+    replayos: ''
   - src: sony/playstation4/pkg
     last: ''
     mister: ''
@@ -6424,6 +6742,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 4 (PKG)
+    replayos: ''
   - src: sony/playstationportable
     last: ''
     mister: ''
@@ -6444,6 +6763,7 @@ system_map:
     retrodeck: psp
     romm: psp
     pretty_name: Sony PlayStation Portable
+    replayos: sony_psp
   - src: sony/playstationportable/iso
     last: ''
     mister: ''
@@ -6464,6 +6784,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation Portable (ISO)
+    replayos: ''
   - src: sony/playstationportable/minis
     last: ''
     mister: ''
@@ -6484,6 +6805,7 @@ system_map:
     retrodeck: ''
     romm: psp-minis
     pretty_name: Sony PlayStation Portable (Minis)
+    replayos: ''
   - src: sony/playstationportable/psn
     last: ''
     mister: ''
@@ -6504,6 +6826,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation Portable (PSN)
+    replayos: ''
   - src: sony/playstationvita
     last: ''
     mister: ''
@@ -6524,6 +6847,7 @@ system_map:
     retrodeck: psvita
     romm: psvita
     pretty_name: Sony PlayStation Vita
+    replayos: ''
   - src: sony/pocketstation
     last: ''
     mister: ''
@@ -6544,6 +6868,7 @@ system_map:
     retrodeck: ''
     romm: pocketstation
     pretty_name: Sony PocketStation
+    replayos: ''
   - src: sony/smc777
     last: ''
     mister: PocketStation
@@ -6564,6 +6889,7 @@ system_map:
     retrodeck: ''
     romm: smc-777
     pretty_name: Sony SMC-777
+    replayos: ''
   - src: sord/m5
     last: other/sord_m5
     mister: Sord M5
@@ -6584,6 +6910,7 @@ system_map:
     retrodeck: ''
     romm: sord-m5
     pretty_name: Sord M5
+    replayos: ''
   - src: spectravideo/sv328
     last: other/spectravideo_sv328
     mister: SVI328
@@ -6604,6 +6931,7 @@ system_map:
     retrodeck: spectravideo
     romm: spectravideo
     pretty_name: SpectraVideo SV328
+    replayos: ''
   - src: tandy/vis
     last: ''
     mister: ''
@@ -6624,6 +6952,7 @@ system_map:
     retrodeck: ''
     romm: tandy-vis
     pretty_name: Tandy VIS
+    replayos: ''
   - src: tandy/trs80
     last: ''
     mister: TRS-80
@@ -6644,6 +6973,7 @@ system_map:
     retrodeck: trs-80
     romm: trs-80
     pretty_name: Tandy TRS-80
+    replayos: ''
   - src: tandy/trs80colorcomputer1
     last: ''
     mister: ''
@@ -6664,6 +6994,7 @@ system_map:
     retrodeck: coco
     romm: trs-80-color-computer
     pretty_name: Tandy Color Computer 1
+    replayos: ''
   - src: tandy/trs80colorcomputer2
     last: ''
     mister: CoCo2
@@ -6684,6 +7015,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Tandy Color Computer 2
+    replayos: ''
   - src: tandy/trs80colorcomputer3
     last: ''
     mister: COCO3
@@ -6704,6 +7036,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Tandy Color Computer 3
+    replayos: ''
   - src: tandy/trs80mc10
     last: ''
     mister: AliceMC10
@@ -6724,6 +7057,7 @@ system_map:
     retrodeck: ''
     romm: trs-80-mc-10
     pretty_name: Tandy TRS-80 MC10
+    replayos: ''
   - src: tandy/trs80model100
     last: ''
     mister: ''
@@ -6744,6 +7078,7 @@ system_map:
     retrodeck: ''
     romm: trs-80-model-100
     pretty_name: Tandy TRS-80 Model 100
+    replayos: ''
   - src: tandy/1000
     last: ''
     mister: Tandy1000
@@ -6764,6 +7099,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Tandy 1000
+    replayos: ''
   - src: tapwave/zodiac
     last: ''
     mister: ''
@@ -6784,6 +7120,7 @@ system_map:
     retrodeck: ''
     romm: zodiac
     pretty_name: Tapwave Zodiac
+    replayos: ''
   - src: tatung/einstein
     last: other/tatung_einstein
     mister: TatungEinstein
@@ -6804,6 +7141,7 @@ system_map:
     retrodeck: ''
     romm: tatung-einstein
     pretty_name: Tatung Einstein
+    replayos: ''
   - src: telstar/ay-3-8500
     last: ''
     mister: ''
@@ -6824,6 +7162,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8500
     pretty_name: Telstar AY-3-8500
+    replayos: ''
   - src: telstar/ay-3-8603
     last: ''
     mister: ''
@@ -6844,6 +7183,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8603
     pretty_name: Telstar AY-3-8603
+    replayos: ''
   - src: telstar/ay-3-8605
     last: ''
     mister: ''
@@ -6864,6 +7204,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8605
     pretty_name: Telstar AY-3-8605
+    replayos: ''
   - src: telstar/ay-3-8606
     last: ''
     mister: ''
@@ -6884,6 +7225,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8606
     pretty_name: Telstar AY-3-8606
+    replayos: ''
   - src: telstar/ay-3-8607
     last: ''
     mister: ''
@@ -6904,6 +7246,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8607
     pretty_name: Telstar AY-3-8607
+    replayos: ''
   - src: telstar/ay-3-8610
     last: ''
     mister: ''
@@ -6924,6 +7267,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8610
     pretty_name: Telstar AY-3-8610
+    replayos: ''
   - src: telstar/ay-3-8710
     last: ''
     mister: ''
@@ -6944,6 +7288,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8710
     pretty_name: Telstar AY-3-8710
+    replayos: ''
   - src: telstar/ay-3-8760
     last: ''
     mister: ''
@@ -6964,6 +7309,7 @@ system_map:
     retrodeck: ''
     romm: ay-3-8760
     pretty_name: Telstar AY-3-8760
+    replayos: ''
   - src: tesla/ondraspo186
     last: other/tesla_ondraspo186
     mister: Ondra_SPO186
@@ -6984,6 +7330,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Tesla Ondraspo18
+    replayos: ''
   - src: tesla/pmd85
     last: other/tesla_pmd85
     mister: PMD85
@@ -7004,6 +7351,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Tesla PMD85
+    replayos: ''
   - src: texas_instruments/ti82
     last: ''
     mister: ''
@@ -7024,6 +7372,7 @@ system_map:
     retrodeck: ''
     romm: ti-82
     pretty_name: Texas Instruments TI-82
+    replayos: ''
   - src: texas_instruments/ti83
     last: ''
     mister: ''
@@ -7044,6 +7393,7 @@ system_map:
     retrodeck: ''
     romm: ti-83
     pretty_name: Texas Instruments TI-83
+    replayos: ''
   - src: texas_instruments/ti99
     last: ''
     mister: ''
@@ -7064,6 +7414,7 @@ system_map:
     retrodeck: ti99
     romm: ti-99
     pretty_name: Texas Instruments TI-99
+    replayos: ''
   - src: texas_instruments/ti994a
     last: ''
     mister: TI-99_4A
@@ -7084,6 +7435,7 @@ system_map:
     retrodeck: ''
     romm: ti-994a
     pretty_name: Texas Instruments TI-99/4A
+    replayos: ''
   - src: thomson/thomson
     last: ''
     mister: ''
@@ -7104,6 +7456,7 @@ system_map:
     retrodeck: moto
     romm: thomson-to
     pretty_name: Thomson
+    replayos: ''
   - src: thomson/to8
     last: ''
     mister: ''
@@ -7124,6 +7477,7 @@ system_map:
     retrodeck: to8
     romm: ''
     pretty_name: Thomson TO8
+    replayos: ''
   - src: thomson/mo5
     last: ''
     mister: ''
@@ -7144,6 +7498,7 @@ system_map:
     retrodeck: ''
     romm: thomson-mo5
     pretty_name: Thomson MO5
+    replayos: ''
   - src: tiger/gamecom
     last: gamecom
     mister: GameCom
@@ -7164,6 +7519,7 @@ system_map:
     retrodeck: gamecom
     romm: game-dot-com
     pretty_name: Tiger Game.com
+    replayos: ''
   - src: tiger/r-zone
     last: ''
     mister: ''
@@ -7184,6 +7540,7 @@ system_map:
     retrodeck: ''
     romm: r-zone
     pretty_name: Tiger R-Zone
+    replayos: ''
   - src: timetop/gameking
     last: ''
     mister: GameKing
@@ -7204,6 +7561,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Timetop GameKing
+    replayos: ''
   - src: tomytronic/scramble
     last: ''
     mister: TomyScramble
@@ -7224,6 +7582,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: TomyTronic Scramble
+    replayos: ''
   - src: tomytronic/tutor
     last: ''
     mister: TomyTutor
@@ -7244,6 +7603,7 @@ system_map:
     retrodeck: ''
     romm: tomy-tutor
     pretty_name: TomyTronic Tutor
+    replayos: ''
   - src: tsukuda/othellomultivision
     last: ''
     mister: ''
@@ -7264,6 +7624,7 @@ system_map:
     retrodeck: multivision
     romm: multivision
     pretty_name: Tsukuda Othello Multivision
+    replayos: ''
   - src: umtech/videobrain
     last: ''
     mister: VideoBrain
@@ -7284,6 +7645,7 @@ system_map:
     retrodeck: ''
     romm: videobrain
     pretty_name: Umtech VideoBrain
+    replayos: ''
   - src: rca/cosmac
     last: ''
     mister: ''
@@ -7304,6 +7666,7 @@ system_map:
     retrodeck: ''
     romm: fred-cosmac
     pretty_name: COSMAC
+    replayos: ''
   - src: rca/cosmacelf
     last: ''
     mister: ''
@@ -7324,6 +7687,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: COSMAC Elf
+    replayos: ''
   - src: rca/cosmacvip
     last: ''
     mister: ''
@@ -7344,6 +7708,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: COSMAC VIP
+    replayos: ''
   - src: researchmachines/380z
     last: ''
     mister: ''
@@ -7364,6 +7729,7 @@ system_map:
     retrodeck: ''
     romm: research-machines-380z
     pretty_name: Research Machines 380Z
+    replayos: ''
   - src: rca/studioii
     last: ''
     mister: Studio-II
@@ -7384,6 +7750,7 @@ system_map:
     retrodeck: ''
     romm: rca-studio-ii
     pretty_name: RCA Studio II
+    replayos: ''
   - src: vmlabs/nuon
     last: ''
     mister: ''
@@ -7404,6 +7771,7 @@ system_map:
     retrodeck: ''
     romm: nuon
     pretty_name: VMLabs Nuon
+    replayos: ''
   - src: vector/06c
     last: other/vector06c
     mister: VECTOR06
@@ -7424,6 +7792,7 @@ system_map:
     retrodeck: ''
     romm: 06c
     pretty_name: Vector 06c
+    replayos: ''
   - src: videos/bdiso
     last: ''
     mister: ''
@@ -7444,6 +7813,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Videos BD
+    replayos: ''
   - src: videos/dvdiso
     last: ''
     mister: ''
@@ -7464,6 +7834,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Videos DVD
+    replayos: ''
   - src: videotechnology/creativision
     last: vtech/creativision
     mister: CreatiVision
@@ -7484,6 +7855,7 @@ system_map:
     retrodeck: crvision
     romm: creativision
     pretty_name: VTech CreatiVision
+    replayos: ''
   - src: videotechnology/vtechlaser200
     last: ''
     mister: ''
@@ -7504,6 +7876,7 @@ system_map:
     retrodeck: ''
     romm: laser200
     pretty_name: VTech Laser 200
+    replayos: ''
   - src: videotechnology/vtechlaser
     last: other/videotechnology_vtechlaser
     mister: Laser
@@ -7524,6 +7897,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: VTech Laser
+    replayos: ''
   - src: videotechnology/vsmile
     last: ''
     mister: ''
@@ -7544,6 +7918,7 @@ system_map:
     retrodeck: vsmile
     romm: vsmile
     pretty_name: VTech vSmile
+    replayos: ''
   - src: videotechnology/socrates
     last: ''
     mister: ''
@@ -7564,6 +7939,7 @@ system_map:
     retrodeck: ''
     romm: socrates
     pretty_name: VTech Socrates
+    replayos: ''
   - src: videotechnology/vflash
     last: ''
     mister: ''
@@ -7584,6 +7960,7 @@ system_map:
     retrodeck: ''
     romm: vflash
     pretty_name: VTech V.Flash
+    replayos: ''
   - src: videoton/tvcomputer
     last: ''
     mister: ''
@@ -7604,6 +7981,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Videoton TV-Computer
+    replayos: ''
   - src: watara/supervision
     last: ''
     mister: SuperVision
@@ -7624,6 +8002,7 @@ system_map:
     retrodeck: supervision
     romm: supervision
     pretty_name: Watara Supervision
+    replayos: ''
   - src: bandai/supervision8000
     last: ''
     mister: SuperVision8000
@@ -7644,6 +8023,7 @@ system_map:
     retrodeck: ''
     romm: super-vision-8000
     pretty_name: Super Vision 800
+    replayos: ''
   - src: pebble
     last: ''
     mister: ''
@@ -7664,6 +8044,7 @@ system_map:
     retrodeck: ''
     romm: pebble
     pretty_name: Pebble Watch
+    replayos: ''
   - src: pinball/fpinball
     last: ''
     mister: ''
@@ -7684,6 +8065,7 @@ system_map:
     retrodeck: fpinball
     romm: ''
     pretty_name: Future Pinball
+    replayos: ''
   - src: pinball/vpinball
     last: ''
     mister: ''
@@ -7704,6 +8086,7 @@ system_map:
     retrodeck: vpinball
     romm: pinball
     pretty_name: Virtual Pinball
+    replayos: ''
   - src: plex/arcade
     last: ''
     mister: ''
@@ -7724,6 +8107,7 @@ system_map:
     retrodeck: ''
     romm: plex-arcade
     pretty_name: Plex Arcade
+    replayos: ''
   - src: pokitto
     last: ''
     mister: ''
@@ -7744,6 +8128,7 @@ system_map:
     retrodeck: ''
     romm: pokitto
     pretty_name: pokitto
+    replayos: ''
   - src: polymorphicsystems/poly-88
     last: ''
     mister: ''
@@ -7764,6 +8149,7 @@ system_map:
     retrodeck: ''
     romm: poly-88
     pretty_name: Poly 88
+    replayos: ''
   - src: polymorphicsystems/system-8813
     last: ''
     mister: ''
@@ -7784,6 +8170,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Polymega
+    replayos: ''
   - src: playmaji/polymega
     last: ''
     mister: ''
@@ -7804,6 +8191,7 @@ system_map:
     retrodeck: ''
     romm: polymega
     pretty_name: Polymega
+    replayos: ''
   - src: capcom/cps1
     last: ''
     mister: ''
@@ -7824,6 +8212,7 @@ system_map:
     retrodeck: cps1
     romm: cps1
     pretty_name: Capcom CPS-1
+    replayos: ''
   - src: capcom/cps2
     last: ''
     mister: ''
@@ -7844,6 +8233,7 @@ system_map:
     retrodeck: cps2
     romm: cps2
     pretty_name: Capcom CPS-2
+    replayos: ''
   - src: capcom/cps3
     last: ''
     mister: ''
@@ -7864,6 +8254,7 @@ system_map:
     retrodeck: cps3
     romm: cps3
     pretty_name: Capcom CPS-3
+    replayos: ''
   - src: symbian/symbianos
     last: ''
     mister: ''
@@ -7884,6 +8275,7 @@ system_map:
     retrodeck: symbian
     romm: symbian
     pretty_name: SymbianOS
+    replayos: ''
   - src: palm/palmos
     last: ''
     mister: ''
@@ -7904,6 +8296,7 @@ system_map:
     retrodeck: palm
     romm: palm-os
     pretty_name: Palm OS
+    replayos: ''
   - src: zeebo/zeebo
     last: ''
     mister: ''
@@ -7924,6 +8317,7 @@ system_map:
     retrodeck: ''
     romm: zeebo
     pretty_name: Zeebo
+    replayos: ''
   - src: zpa/iq151
     last: ''
     mister: IQ151
@@ -7944,6 +8338,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: IQ151
+    replayos: ''
   - src: dist/image
     last: ''
     mister: ''
@@ -7964,6 +8359,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: dist/iso
     last: ''
     mister: ''
@@ -7984,6 +8380,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: dist/project
     last: ''
     mister: ''
@@ -8004,6 +8401,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: engine/cannonball
     last: ''
     mister: ''
@@ -8024,6 +8422,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Cannonball
+    replayos: ''
   - src: engine/devilutionx
     last: ''
     mister: ''
@@ -8044,6 +8443,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: DevolutionX
+    replayos: ''
   - src: engine/dxx
     last: ''
     mister: ''
@@ -8064,6 +8464,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: DXX
+    replayos: ''
   - src: engine/easyrpg
     last: ''
     mister: ''
@@ -8084,6 +8485,7 @@ system_map:
     retrodeck: easyrpg
     romm: ''
     pretty_name: EasyRPG
+    replayos: ''
   - src: engine/eduke
     last: ''
     mister: ''
@@ -8104,6 +8506,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: EDuke
+    replayos: ''
   - src: engine/etlegacy
     last: ''
     mister: ''
@@ -8124,6 +8527,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ETLegacy
+    replayos: ''
   - src: engine/fury
     last: ''
     mister: ''
@@ -8144,6 +8548,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Fury
+    replayos: ''
   - src: engine/ikemen
     last: ''
     mister: ''
@@ -8164,6 +8569,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: IKEMen
+    replayos: ''
   - src: engine/mugen
     last: ''
     mister: ''
@@ -8184,6 +8590,7 @@ system_map:
     retrodeck: mugen
     romm: mugen
     pretty_name: Mugen
+    replayos: ''
   - src: engine/openbor
     last: ''
     mister: ''
@@ -8204,6 +8611,7 @@ system_map:
     retrodeck: openbor
     romm: openbor
     pretty_name: OpenBOR
+    replayos: ''
   - src: engine/openlara
     last: ''
     mister: ''
@@ -8224,6 +8632,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: OpenLara
+    replayos: ''
   - src: engine/puzzlescript
     last: ''
     mister: ''
@@ -8244,6 +8653,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Puzzle Script
+    replayos: ''
   - src: engine/raze
     last: ''
     mister: ''
@@ -8264,6 +8674,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Raze
+    replayos: ''
   - src: engine/rpgmaker
     last: ''
     mister: ''
@@ -8284,6 +8695,7 @@ system_map:
     retrodeck: ''
     romm: rpg-maker
     pretty_name: RPG Maker
+    replayos: ''
   - src: engine/smbx
     last: ''
     mister: ''
@@ -8304,6 +8716,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: SMBX
+    replayos: ''
   - src: engine/solarus
     last: ''
     mister: ''
@@ -8324,6 +8737,7 @@ system_map:
     retrodeck: solarus
     romm: ''
     pretty_name: Solarus
+    replayos: ''
   - src: engine/sonicretro
     last: ''
     mister: ''
@@ -8344,6 +8758,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sonic Retro
+    replayos: ''
   - src: engine/stratagus
     last: ''
     mister: ''
@@ -8364,6 +8779,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Stratagus
+    replayos: ''
   - src: engine/theforceengine
     last: ''
     mister: ''
@@ -8384,6 +8800,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Force Engine
+    replayos: ''
   - src: engine/xash3d
     last: ''
     mister: ''
@@ -8404,6 +8821,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: XHash3D
+    replayos: ''
   - src: idstuff/catacomb
     last: ''
     mister: ''
@@ -8424,6 +8842,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: idstuff/doom
     last: ''
     mister: ''
@@ -8444,6 +8863,7 @@ system_map:
     retrodeck: doom
     romm: doom
     pretty_name: DOOM
+    replayos: ''
   - src: idstuff/doom3
     last: ''
     mister: ''
@@ -8464,6 +8884,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: DOOM3
+    replayos: ''
   - src: idstuff/ecwolf
     last: ''
     mister: ''
@@ -8484,6 +8905,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ECWolf
+    replayos: ''
   - src: idstuff/prboom
     last: ''
     mister: ''
@@ -8504,6 +8926,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: PRBOOM
+    replayos: ''
   - src: idstuff/quake
     last: ''
     mister: ''
@@ -8524,6 +8947,7 @@ system_map:
     retrodeck: quake
     romm: ''
     pretty_name: Quake
+    replayos: ''
   - src: idstuff/quake2
     last: ''
     mister: ''
@@ -8544,6 +8968,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Quake 2
+    replayos: ''
   - src: idstuff/quake3
     last: ''
     mister: ''
@@ -8564,6 +8989,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Quake 3
+    replayos: ''
   - src: idstuff/rtcw
     last: ''
     mister: ''
@@ -8584,6 +9010,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: RTCW
+    replayos: ''
   - src: idstuff/wolfenstein3d
     last: ''
     mister: ''
@@ -8604,6 +9031,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Wolf3D
+    replayos: ''
   - src: media/vgmplay
     last: ''
     mister: ''
@@ -8624,6 +9052,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: VGMPlay
+    replayos: ''
   - src: media/karaoke
     last: ''
     mister: ''
@@ -8644,6 +9073,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: media/mplayer
     last: ''
     mister: ''
@@ -8664,6 +9094,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: media/imageviewer
     last: ''
     mister: ''
@@ -8684,6 +9115,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: media/library
     last: ''
     mister: ''
@@ -8704,6 +9136,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: media/screenshots
     last: ''
     mister: ''
@@ -8724,6 +9157,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: media/recordings
     last: ''
     mister: ''
@@ -8744,6 +9178,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: other/arduboy
     last: ''
     mister: Arduboy
@@ -8764,6 +9199,7 @@ system_map:
     retrodeck: arduboy
     romm: arduboy
     pretty_name: Arduboy
+    replayos: ''
   - src: other/chip8
     last: ''
     mister: ''
@@ -8784,6 +9220,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: CHIP-8
+    replayos: ''
   - src: other/flash
     last: ''
     mister: ''
@@ -8804,6 +9241,7 @@ system_map:
     retrodeck: flash
     romm: ''
     pretty_name: Flash
+    replayos: ''
   - src: other/flashback
     last: ''
     mister: ''
@@ -8824,6 +9262,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: other/galaksija
     last: ''
     mister: ''
@@ -8844,6 +9283,7 @@ system_map:
     retrodeck: ''
     romm: galaksija
     pretty_name: Galaksija
+    replayos: ''
   - src: other/games
     last: ''
     mister: ''
@@ -8864,6 +9304,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: other/intel_x86
     last: ''
     mister: AO486
@@ -8884,6 +9325,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Intel X86
+    replayos: ''
   - src: other/pc-50x-family
     last: ''
     mister: ''
@@ -8904,6 +9346,7 @@ system_map:
     retrodeck: ''
     romm: pc-50x-family
     pretty_name: PC-50x-family
+    replayos: ''
   - src: other/radio_86rk
     last: ''
     mister: APOGEE
@@ -8924,6 +9367,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Radio 86RK
+    replayos: ''
   - src: other/scummvm
     last: ''
     mister: ''
@@ -8944,6 +9388,7 @@ system_map:
     retrodeck: scummvm
     romm: scummvm
     pretty_name: ScummVM
+    replayos: scummvm
   - src: other/searle_multicomp
     last: ''
     mister: MultiComp
@@ -8964,6 +9409,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Searle Multicomp
+    replayos: ''
   - src: other/specialist_mx
     last: ''
     mister: SPMX
@@ -8984,6 +9430,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Specialist MX
+    replayos: ''
   - src: other/zxevolution
     last: ''
     mister: TSConf
@@ -9004,6 +9451,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ZX Evolution
+    replayos: ''
   - src: platform/chailove
     last: ''
     mister: ''
@@ -9024,6 +9472,7 @@ system_map:
     retrodeck: chailove
     romm: ''
     pretty_name: ChailLove
+    replayos: ''
   - src: platform/amazon/fire-tv
     last: ''
     mister: ''
@@ -9044,6 +9493,7 @@ system_map:
     retrodeck: ''
     romm: amazon-fire-tv
     pretty_name: ''
+    replayos: ''
   - src: platform/android
     last: ''
     mister: ''
@@ -9064,6 +9514,7 @@ system_map:
     retrodeck: android
     romm: android
     pretty_name: Android
+    replayos: ''
   - src: platform/android/apps
     last: ''
     mister: ''
@@ -9084,6 +9535,7 @@ system_map:
     retrodeck: androidapps
     romm: ''
     pretty_name: Android (Apps)
+    replayos: ''
   - src: platform/android/games
     last: ''
     mister: ''
@@ -9104,6 +9556,7 @@ system_map:
     retrodeck: androidgames
     romm: ''
     pretty_name: Android (Games)
+    replayos: ''
   - src: platform/blackberry
     last: ''
     mister: ''
@@ -9124,6 +9577,7 @@ system_map:
     retrodeck: ''
     romm: blackberry
     pretty_name: Blackberry
+    replayos: ''
   - src: platform/browser
     last: ''
     mister: ''
@@ -9144,6 +9598,7 @@ system_map:
     retrodeck: ''
     romm: browser
     pretty_name: ''
+    replayos: ''
   - src: platform/cpm
     last: ''
     mister: ''
@@ -9164,6 +9619,7 @@ system_map:
     retrodeck: ''
     romm: cpm
     pretty_name: CP/M
+    replayos: ''
   - src: platform/doja
     last: ''
     mister: ''
@@ -9184,6 +9640,7 @@ system_map:
     retrodeck: ''
     romm: doja
     pretty_name: DoJa
+    replayos: ''
   - src: platform/dangeros
     last: ''
     mister: ''
@@ -9204,6 +9661,7 @@ system_map:
     retrodeck: ''
     romm: danger-os
     pretty_name: Danger OS
+    replayos: ''
   - src: platform/evercade
     last: ''
     mister: ''
@@ -9224,6 +9682,7 @@ system_map:
     retrodeck: ''
     romm: evercade
     pretty_name: Evercade
+    replayos: ''
   - src: platform/exen
     last: ''
     mister: ''
@@ -9244,6 +9703,7 @@ system_map:
     retrodeck: ''
     romm: exen
     pretty_name: ExEn
+    replayos: ''
   - src: platform/gamemaker
     last: ''
     mister: ''
@@ -9264,6 +9724,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Gamemaker
+    replayos: ''
   - src: platform/glulx
     last: ''
     mister: ''
@@ -9284,6 +9745,7 @@ system_map:
     retrodeck: ''
     romm: glulx
     pretty_name: Glulx
+    replayos: ''
   - src: platform/google/stadia
     last: ''
     mister: ''
@@ -9304,6 +9766,7 @@ system_map:
     retrodeck: ''
     romm: stadia
     pretty_name: Google Stadia
+    replayos: ''
   - src: platform/handheld
     last: ''
     mister: ''
@@ -9324,6 +9787,7 @@ system_map:
     retrodeck: ''
     romm: handheld-electronic-lcd
     pretty_name: Handheld
+    replayos: ''
   - src: platform/ios
     last: ''
     mister: ''
@@ -9344,6 +9808,7 @@ system_map:
     retrodeck: ''
     romm: ios
     pretty_name: iOS
+    replayos: ''
   - src: platform/java
     last: ''
     mister: ''
@@ -9364,6 +9829,7 @@ system_map:
     retrodeck: j2me
     romm: j2me
     pretty_name: Java
+    replayos: ''
   - src: platform/kaios
     last: ''
     mister: ''
@@ -9384,6 +9850,7 @@ system_map:
     retrodeck: ''
     romm: kaios
     pretty_name: KaiOS
+    replayos: ''
   - src: platform/lcdgames
     last: ''
     mister: ''
@@ -9404,6 +9871,7 @@ system_map:
     retrodeck: lcdgames
     romm: ''
     pretty_name: LCD Games
+    replayos: ''
   - src: platform/legacy-computer
     last: ''
     mister: ''
@@ -9424,6 +9892,7 @@ system_map:
     retrodeck: ''
     romm: legacy-computer
     pretty_name: ''
+    replayos: ''
   - src: platform/linux
     last: ''
     mister: ''
@@ -9444,6 +9913,7 @@ system_map:
     retrodeck: ''
     romm: linux
     pretty_name: ''
+    replayos: ''
   - src: platform/maemo
     last: ''
     mister: ''
@@ -9464,6 +9934,7 @@ system_map:
     retrodeck: ''
     romm: maemo
     pretty_name: Maemo
+    replayos: ''
   - src: platform/meego
     last: ''
     mister: ''
@@ -9484,6 +9955,7 @@ system_map:
     retrodeck: ''
     romm: meego
     pretty_name: MeeGo
+    replayos: ''
   - src: platform/mobile
     last: ''
     mister: ''
@@ -9504,6 +9976,7 @@ system_map:
     retrodeck: ''
     romm: mobile
     pretty_name: ''
+    replayos: ''
   - src: platform/mophun
     last: ''
     mister: ''
@@ -9524,6 +9997,7 @@ system_map:
     retrodeck: ''
     romm: mophun
     pretty_name: Mophun
+    replayos: ''
   - src: platform/mre
     last: ''
     mister: ''
@@ -9544,6 +10018,7 @@ system_map:
     retrodeck: ''
     romm: mre
     pretty_name: MediaTek MRE
+    replayos: ''
   - src: platform/onlive-game-system
     last: ''
     mister: ''
@@ -9564,6 +10039,7 @@ system_map:
     retrodeck: ''
     romm: onlive-game-system
     pretty_name: ''
+    replayos: ''
   - src: platform/os2
     last: ''
     mister: ''
@@ -9584,6 +10060,7 @@ system_map:
     retrodeck: ''
     romm: os2
     pretty_name: IBM OS/2
+    replayos: ''
   - src: platform/pc-booter
     last: ''
     mister: ''
@@ -9604,6 +10081,7 @@ system_map:
     retrodeck: ''
     romm: pc-booter
     pretty_name: PC Booter
+    replayos: ''
   - src: platform/plugnplay
     last: ''
     mister: ''
@@ -9624,6 +10102,7 @@ system_map:
     retrodeck: ''
     romm: plug-and-play
     pretty_name: ''
+    replayos: ''
   - src: platform/pygame
     last: ''
     mister: ''
@@ -9644,6 +10123,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: PyGame
+    replayos: ''
   - src: platform/steam
     last: ''
     mister: ''
@@ -9664,6 +10144,7 @@ system_map:
     retrodeck: ''
     romm: steam
     pretty_name: Steam
+    replayos: ''
   - src: platform/thepowdertoy
     last: ''
     mister: ''
@@ -9684,6 +10165,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Powder Toy
+    replayos: ''
   - src: platform/gvm
     last: ''
     mister: ''
@@ -9704,6 +10186,7 @@ system_map:
     retrodeck: ''
     romm: gvm
     pretty_name: GVM
+    replayos: ''
   - src: platform/scmp
     last: ''
     mister: ''
@@ -9724,6 +10207,7 @@ system_map:
     retrodeck: ''
     romm: scmp
     pretty_name: SC/MP
+    replayos: ''
   - src: platform/signetics2650
     last: ''
     mister: ''
@@ -9744,6 +10228,7 @@ system_map:
     retrodeck: ''
     romm: signetics-2650
     pretty_name: Signetics 2650
+    replayos: ''
   - src: platform/skvm
     last: ''
     mister: ''
@@ -9764,6 +10249,7 @@ system_map:
     retrodeck: ''
     romm: sk-vm
     pretty_name: SK-VM
+    replayos: ''
   - src: platform/tads
     last: ''
     mister: ''
@@ -9784,6 +10270,7 @@ system_map:
     retrodeck: ''
     romm: tads
     pretty_name: TADS Interpreter
+    replayos: ''
   - src: platform/zinc
     last: ''
     mister: ''
@@ -9804,6 +10291,7 @@ system_map:
     retrodeck: ''
     romm: zinc
     pretty_name: ZiNc Interpreter
+    replayos: ''
   - src: platform/gnex
     last: ''
     mister: ''
@@ -9824,6 +10312,7 @@ system_map:
     retrodeck: ''
     romm: gnex
     pretty_name: GNEX
+    replayos: ''
   - src: platform/hugo
     last: ''
     mister: ''
@@ -9844,6 +10333,7 @@ system_map:
     retrodeck: ''
     romm: hugo
     pretty_name: Hugo
+    replayos: ''
   - src: ports
     last: ''
     mister: ''
@@ -9864,6 +10354,7 @@ system_map:
     retrodeck: ports
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/2048
     last: ''
     mister: ''
@@ -9884,6 +10375,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/abuse
     last: ''
     mister: ''
@@ -9904,6 +10396,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/bomberman
     last: ''
     mister: ''
@@ -9924,6 +10417,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/cave3rd
     last: ''
     mister: ''
@@ -9944,6 +10438,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/cavestory
     last: ''
     mister: ''
@@ -9964,6 +10459,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/cdogs
     last: ''
     mister: ''
@@ -9984,6 +10480,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/commanderkeen
     last: ''
     mister: ''
@@ -10004,6 +10501,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/corsixth
     last: ''
     mister: ''
@@ -10024,6 +10522,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/dinothawr
     last: ''
     mister: ''
@@ -10044,6 +10543,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/dungeoncrawlstonesoup
     last: ''
     mister: ''
@@ -10064,6 +10564,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/fallout1
     last: ''
     mister: ''
@@ -10084,6 +10585,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/fallout2
     last: ''
     mister: ''
@@ -10104,6 +10606,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/flappybird
     last: ''
     mister: ''
@@ -10124,6 +10627,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/hcl
     last: ''
     mister: ''
@@ -10144,6 +10648,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/hurrican
     last: ''
     mister: ''
@@ -10164,6 +10669,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/jazzjackrabbit
     last: ''
     mister: ''
@@ -10184,6 +10690,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/jazzjackrabbit2
     last: ''
     mister: ''
@@ -10204,6 +10711,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/jumpnbump
     last: ''
     mister: ''
@@ -10224,6 +10732,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/lutro
     last: ''
     mister: ''
@@ -10244,6 +10753,7 @@ system_map:
     retrodeck: lutro
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/minecraft
     last: ''
     mister: ''
@@ -10264,6 +10774,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/pong
     last: ''
     mister: ''
@@ -10284,6 +10795,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/princeofpersia
     last: ''
     mister: ''
@@ -10304,6 +10816,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/rickdangerous
     last: ''
     mister: ''
@@ -10324,6 +10837,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/sonic3
     last: ''
     mister: ''
@@ -10344,6 +10858,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/sonicmania
     last: ''
     mister: ''
@@ -10364,6 +10879,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/superbroswar
     last: ''
     mister: ''
@@ -10384,6 +10900,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/tombraider
     last: ''
     mister: ''
@@ -10404,6 +10921,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/tombraider2
     last: ''
     mister: ''
@@ -10424,6 +10942,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/tyrian
     last: ''
     mister: ''
@@ -10444,6 +10963,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/urquan-masters
     last: ''
     mister: ''
@@ -10464,6 +10984,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/zeldaclassic
     last: ''
     mister: ''
@@ -10484,6 +11005,7 @@ system_map:
     retrodeck: ''
     romm: zelda-classic
     pretty_name: Zelda Classic
+    replayos: ''
   - src: tools/240ptestsuite
     last: ''
     mister: ''
@@ -10504,6 +11026,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: 240p Test Suite
+    replayos: ''
   - src: tools/flatpak
     last: ''
     mister: ''
@@ -10524,6 +11047,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: tools/moonlight
     last: ''
     mister: ''
@@ -10544,6 +11068,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: tools/odcommander
     last: ''
     mister: ''
@@ -10564,6 +11089,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: other/lightgun
     last: ''
     mister: ''
@@ -10584,6 +11110,7 @@ system_map:
     retrodeck: ''
     romm: namco2x6
     pretty_name: namco2x6
+    replayos: ''
   - src: technosys_research_labs/aamber-pegasus
     last: ''
     mister: ''
@@ -10604,6 +11131,7 @@ system_map:
     retrodeck: ''
     romm: pegasus
     pretty_name: 'Aamber Pegasus'
+    replayos: ''
   - src: abc/80
     last: ''
     mister: ''
@@ -10624,6 +11152,7 @@ system_map:
     retrodeck: ''
     romm: abc-80
     pretty_name: 'ABC 80'
+    replayos: ''
   - src: 'worlds-of-wonder/action-max'
     last: ''
     mister: ''
@@ -10644,6 +11173,7 @@ system_map:
     retrodeck: ''
     romm: action-max
     pretty_name: WoW Action Max
+    replayos: ''
   - src: matra-and-hachetter-ordinateur/alice
     last: ''
     mister: ''
@@ -10664,6 +11194,7 @@ system_map:
     retrodeck: ''
     romm: alice-3290
     pretty_name: 'Alice 32/90'
+    replayos: ''
   - src: ports/halflife
     last: ''
     mister: ''
@@ -10684,6 +11215,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: 'Half Life'
+    replayos: ''
   - src: other/laseractive
     last: ''
     mister: ''
@@ -10704,6 +11236,7 @@ system_map:
     retrodeck: ''
     romm: laseractive
     pretty_name: 'LaserActive'
+    replayos: ''
   - src: other/blacknut
     last: ''
     mister: ''
@@ -10724,6 +11257,7 @@ system_map:
     retrodeck: ''
     romm: blacknut
     pretty_name: Blacknut
+    replayos: ''
   - src: computer_power_and_light/compal80
     last: ''
     mister: ''
@@ -10744,6 +11278,7 @@ system_map:
     retrodeck: ''
     romm: compal-80
     pretty_name: Compal 80
+    replayos: ''
   - src: compucolor/compucolor8001
     last: ''
     mister: ''
@@ -10764,6 +11299,7 @@ system_map:
     retrodeck: ''
     romm: compucolor-i
     pretty_name: Compucolor 8001
+    replayos: ''
   - src: compucolor/compucolorii
     last: ''
     mister: ''
@@ -10784,6 +11320,7 @@ system_map:
     retrodeck: ''
     romm: compucolor-ii
     pretty_name: Compucolor II
+    replayos: ''
   - src: compucorp/100-series
     last: ''
     mister: ''
@@ -10804,6 +11341,7 @@ system_map:
     retrodeck: ''
     romm: compucorp-programmable-calculator
     pretty_name: Compucorp 100 Series Calculator
+    replayos: ''
   - src: compucorp/200-series
     last: ''
     mister: ''
@@ -10824,6 +11362,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Compucorp 200 Series Calculator
+    replayos: ''
   - src: compucorp/300-series
     last: ''
     mister: ''
@@ -10844,6 +11383,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Compucorp 300 Series Calculator
+    replayos: ''
   - src: compucorp/400-series
     last: ''
     mister: ''
@@ -10864,6 +11404,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Compucorp 400 Series Calculator
+    replayos: ''
   - src: cybervision/2001
     last: ''
     mister: ''
@@ -10884,6 +11425,7 @@ system_map:
     retrodeck: ''
     romm: cybervision
     pretty_name: CyberVision 2001
+    replayos: ''
   - src: grey_innovation/digiblast
     last: ''
     mister: ''
@@ -10904,6 +11446,7 @@ system_map:
     retrodeck: ''
     romm: digiblast
     pretty_name: digiBlast
+    replayos: ''
   - src: ecd/micromind
     last: ''
     mister: ''
@@ -10924,6 +11467,7 @@ system_map:
     retrodeck: ''
     romm: ecd-micromind
     pretty_name: ECD Micromind
+    replayos: ''
   - src: bgr/excalibur64
     last: ''
     mister: ''
@@ -10944,6 +11488,7 @@ system_map:
     retrodeck: ''
     romm: excalibur-64
     pretty_name: Excalibur 64
+    replayos: ''
   - src: exelvision/exl100
     last: ''
     mister: ''
@@ -10964,6 +11509,7 @@ system_map:
     retrodeck: ''
     romm: exelvision
     pretty_name: Exelvision EXL100
+    replayos: ''
   - src: zapitigames/gamewave
     last: ''
     mister: ''
@@ -10984,6 +11530,7 @@ system_map:
     retrodeck: ''
     romm: game-wave
     pretty_name: Game Wave
+    replayos: ''
   - src: playjam/gamestick
     last: ''
     mister: ''
@@ -11004,6 +11551,7 @@ system_map:
     retrodeck: ''
     romm: gamestick
     pretty_name: GameStick
+    replayos: ''
   - src: tigertelmatics/gizmondo
     last: ''
     mister: ''
@@ -11024,6 +11572,7 @@ system_map:
     retrodeck: ''
     romm: gizmondo
     pretty_name: Gizmondo
+    replayos: ''
   - src: heathkit/h11
     last: ''
     mister: ''
@@ -11044,6 +11593,7 @@ system_map:
     retrodeck: ''
     romm: heathkit-h11
     pretty_name: Heathkit H11
+    replayos: ''
   - src: heathkit/h8
     last: ''
     mister: ''
@@ -11064,6 +11614,7 @@ system_map:
     retrodeck: ''
     romm: heathzenith
     pretty_name: Heath/Zenith H8/H89
+    replayos: ''
   - src: hitachi/basicmasterjr
     last: ''
     mister: BasicMasterJr
@@ -11084,6 +11635,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Hitachi BasicMaster Jr
+    replayos: ''
   - src: hitachi/s1
     last: ''
     mister: ''
@@ -11104,6 +11656,7 @@ system_map:
     retrodeck: ''
     romm: hitachi-s1
     pretty_name: Hitachi S1
+    replayos: ''
   - src: hp/hp-9800
     last: ''
     mister: ''
@@ -11124,6 +11677,7 @@ system_map:
     retrodeck: ''
     romm: hp-9800
     pretty_name: HP 9800
+    replayos: ''
   - src: hp/hp3000
     last: hp3000
     mister: ''
@@ -11144,6 +11698,7 @@ system_map:
     retrodeck: ''
     romm: hp3000
     pretty_name: HP 3000
+    replayos: ''
   - src: hp/hp2100
     last: hp2100
     mister: ''
@@ -11164,6 +11719,7 @@ system_map:
     retrodeck: ''
     romm: hp2100
     pretty_name: HP 2100
+    replayos: ''
   - src: iircade
     last: ''
     mister: ''
@@ -11184,6 +11740,7 @@ system_map:
     retrodeck: ''
     romm: iircade
     pretty_name: iiRcade
+    replayos: ''
   - src: imlac/pds1
     last: ''
     mister: ''
@@ -11204,6 +11761,7 @@ system_map:
     retrodeck: ''
     romm: imlac-pds1
     pretty_name: Imlac PDS-1
+    replayos: ''
   - src: jolt
     last: ''
     mister: ''
@@ -11224,6 +11782,7 @@ system_map:
     retrodeck: ''
     romm: jolt
     pretty_name: Jolt
+    replayos: ''
   - src: mos/kim1
     last: ''
     mister: ''
@@ -11244,6 +11803,7 @@ system_map:
     retrodeck: ''
     romm: kim-1
     pretty_name: KIM-1
+    replayos: ''
   - src: matsushita/jr
     last: ''
     mister: JR100
@@ -11264,6 +11824,7 @@ system_map:
     retrodeck: ''
     romm: matsushitapanasonic-jr
     pretty_name: Matsushita/Panasonic JR
+    replayos: ''
   - src: memotech/mtx
     last: ''
     mister: ''
@@ -11284,6 +11845,7 @@ system_map:
     retrodeck: ''
     romm: memotech-mtx
     pretty_name: Memotech MTX
+    replayos: ''
   - src: memotech/mtx512
     last: ''
     mister: ''
@@ -11304,6 +11866,7 @@ system_map:
     retrodeck: ''
     romm: mtx512
     pretty_name: Memotech MTX512
+    replayos: ''
   - src: meraelzab/meritum
     last: ''
     mister: ''
@@ -11324,6 +11887,7 @@ system_map:
     retrodeck: ''
     romm: meritum
     pretty_name: Mera-Elzab Meritum
+    replayos: ''
   - src: appliedtechnology/microbee
     last: ''
     mister: ''
@@ -11344,6 +11908,7 @@ system_map:
     retrodeck: ''
     romm: microbee
     pretty_name: Microbee
+    replayos: ''
   - src: tangeringcomputersystems/microtan65
     last: ''
     mister: ''
@@ -11364,6 +11929,7 @@ system_map:
     retrodeck: ''
     romm: microtan-65
     pretty_name: Microtan 65
+    replayos: ''
   - src: nascom/1
     last: ''
     mister: ''
@@ -11384,6 +11950,7 @@ system_map:
     retrodeck: ''
     romm: nascom
     pretty_name: Nascom 1
+    replayos: ''
   - src: grundybusinesssystem/newbrain
     last: ''
     mister: ''
@@ -11404,6 +11971,7 @@ system_map:
     retrodeck: ''
     romm: newbrain
     pretty_name: NewBrain
+    replayos: ''
   - src: northstarcomputers/northstar
     last: ''
     mister: ''
@@ -11424,6 +11992,7 @@ system_map:
     retrodeck: ''
     romm: northstar
     pretty_name: NorthStar
+    replayos: ''
   - src: noval/760
     last: ''
     mister: ''
@@ -11444,6 +12013,7 @@ system_map:
     retrodeck: ''
     romm: noval-760
     pretty_name: Noval 760
+    replayos: ''
   - src: ohioscientific
     last: ''
     mister: ''
@@ -11464,6 +12034,7 @@ system_map:
     retrodeck: ''
     romm: ohio-scientific
     pretty_name: Ohio Scientific
+    replayos: ''
   - src: namco/system22
     last: ''
     mister: ''
@@ -11484,6 +12055,7 @@ system_map:
     retrodeck: ''
     romm: system-32
     pretty_name: Namco System 22
+    replayos: ''
   - src: namco/357_359
     last: ''
     mister: ''
@@ -11504,6 +12076,7 @@ system_map:
     retrodeck: ''
     romm: namco3xx
     pretty_name: Namco 357/359
+    replayos: ''
   - src: soundic/sd2x0
     last: ''
     mister: ''
@@ -11524,6 +12097,7 @@ system_map:
     retrodeck: ''
     romm: sd-200270290
     pretty_name: Soundic Soundicvision SD-200/270/290
+    replayos: ''
   - src: taito/type-x
     last: ''
     mister: ''
@@ -11544,6 +12118,7 @@ system_map:
     retrodeck: ''
     romm: type-x
     pretty_name: Taito Type X
+    replayos: ''
   - src: taito/x55
     last: ''
     mister: ''
@@ -11564,6 +12139,7 @@ system_map:
     retrodeck: ''
     romm: taito-x-55
     pretty_name: Taito X-55
+    replayos: ''
   - src: tektronix/4050
     last: ''
     mister: ''
@@ -11584,6 +12160,7 @@ system_map:
     retrodeck: ''
     romm: tektronix-4050
     pretty_name: Tektronix 4050
+    replayos: ''
   - src: nvphilipsgloeilampenfabrieken/telespieles2201
     last: ''
     mister: ''
@@ -11604,6 +12181,7 @@ system_map:
     retrodeck: ''
     romm: tele-spiel
     pretty_name: Tele-Spiel ES-2201
+    replayos: ''
   - src: tikidata/tiki100
     last: ''
     mister: ''
@@ -11624,6 +12202,7 @@ system_map:
     retrodeck: ''
     romm: tiki-100
     pretty_name: Tiki-100
+    replayos: ''
   - src: timex/sinclair2068
     last: ''
     mister: ''
@@ -11644,6 +12223,7 @@ system_map:
     retrodeck: ''
     romm: timex-sinclair-2068
     pretty_name: Timex Sinclair 2068
+    replayos: ''
   - src: fuze/tomahawkf1
     last: ''
     mister: ''
@@ -11664,6 +12244,7 @@ system_map:
     retrodeck: ''
     romm: tomahawk-f1
     pretty_name: Tomahawk F1
+    replayos: ''
   - src: computerdatasystems/versatile
     last: ''
     mister: ''
@@ -11684,6 +12265,7 @@ system_map:
     retrodeck: ''
     romm: versatile
     pretty_name: Versatile
+    replayos: ''
   - src: wang/2200
     last: ''
     mister: ''
@@ -11704,6 +12286,7 @@ system_map:
     retrodeck: ''
     romm: wang2200
     pretty_name: Wang 2200
+    replayos: ''
   - src: ssd/xavixport
     last: ''
     mister: ''
@@ -11724,6 +12307,7 @@ system_map:
     retrodeck: ''
     romm: xavixport
     pretty_name: XaviXPORT
+    replayos: ''
   - src: xerox/alto
     last: ''
     mister: ''
@@ -11744,6 +12328,7 @@ system_map:
     retrodeck: ''
     romm: xerox-alto
     pretty_name: Xerox Alto
+    replayos: ''
   - src: transam/triton
     last: ''
     mister: ''
@@ -11764,6 +12349,7 @@ system_map:
     retrodeck: ''
     romm: triton
     pretty_name: Transam Triton
+    replayos: ''
   - src: samsung/tizen
     last: ''
     mister: ''
@@ -11784,6 +12370,7 @@ system_map:
     retrodeck: ''
     romm: tizen
     pretty_name: Samsung Tizen
+    replayos: ''
   - src: samsung/bada
     last: ''
     mister: ''
@@ -11804,6 +12391,7 @@ system_map:
     retrodeck: ''
     romm: bada
     pretty_name: Samsung Bada
+    replayos: ''
   - src: idealcomputer
     last: ''
     mister: ''
@@ -11824,6 +12412,7 @@ system_map:
     retrodeck: ''
     romm: ideal-computer
     pretty_name: Ideal-Computer
+    replayos: ''
   - src: platform/brew
     last: ''
     mister: ''
@@ -11844,6 +12433,7 @@ system_map:
     retrodeck: ''
     romm: brew
     pretty_name: BREW
+    replayos: ''
   - src: brightthings/bubble
     last: ''
     mister: ''
@@ -11864,6 +12454,7 @@ system_map:
     retrodeck: ''
     romm: bubble
     pretty_name: Bright Things Bubble
+    replayos: ''
   - src: micronique/hector1
     last: ''
     mister: ''
@@ -11884,6 +12475,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Hector 1
+    replayos: ''
   - src: micronique/hector2hr
     last: ''
     mister: ''
@@ -11904,6 +12496,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Hector 2 HR
+    replayos: ''
   - src: micronique/hector2hrplus
     last: ''
     mister: ''
@@ -11924,6 +12517,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Hector 2HR+
+    replayos: ''
   - src: micronique/hectorhrx
     last: ''
     mister: ''
@@ -11944,6 +12538,7 @@ system_map:
     retrodeck: ''
     romm: hrx
     pretty_name: Hector HRX
+    replayos: ''
   - src: micronique/hectormx
     last: ''
     mister: ''
@@ -11964,6 +12559,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Hector MX
+    replayos: ''
   - src: superfunfun/sureshothd
     last: ''
     mister: ''
@@ -11984,6 +12580,7 @@ system_map:
     retrodeck: ''
     romm: sure-shot-hd
     pretty_name: Sure Shot HD
+    replayos: ''
   - src: gakken/compactvisiontvboy
     last: ''
     mister: ''
@@ -12004,6 +12601,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Compact Vision TV Boy
+    replayos: ''
   - src: cray/xmp
     last: ''
     mister: Cray-XMP
@@ -12024,6 +12622,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Cray XMP
+    replayos: ''
   - src: soyuz/neon
     last: ''
     mister: Neon
@@ -12044,6 +12643,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Soyuz Neon
+    replayos: ''
   - src: sgi/indy
     last: ''
     mister: SGIIndy
@@ -12064,6 +12664,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: SGI Indy
+    replayos: ''
   - src: sun/2
     last: ''
     mister: Sun-2
@@ -12084,6 +12685,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sun 2
+    replayos: ''
   - src: sun/3
     last: ''
     mister: Sun-3
@@ -12104,6 +12706,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sun 3
+    replayos: ''
   - src: sun/sparcstation
     last: ''
     mister: SunSparcStation
@@ -12124,6 +12727,7 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sun SparcStation
+    replayos: ''
 
 system_unsupported:
   - src: dvd-player
@@ -12146,6 +12750,7 @@ system_unsupported:
     retrodeck: ''
     romm: dvd-player
     pretty_name: ''
+    replayos: ''
   - src: hd-dvd-player
     last: ''
     mister: ''
@@ -12166,6 +12771,7 @@ system_unsupported:
     retrodeck: ''
     romm: hd-dvd-player
     pretty_name: ''
+    replayos: ''
   - src: blu-ray-player
     last: ''
     mister: ''
@@ -12186,6 +12792,7 @@ system_unsupported:
     retrodeck: ''
     romm: blu-ray-player
     pretty_name: ''
+    replayos: ''
   - src: meta-quest-2
     last: ''
     mister: ''
@@ -12206,6 +12813,7 @@ system_unsupported:
     retrodeck: ''
     romm: meta-quest-2
     pretty_name: ''
+    replayos: ''
   - src: meta-quest-3
     last: ''
     mister: ''
@@ -12226,6 +12834,7 @@ system_unsupported:
     retrodeck: ''
     romm: meta-quest-3
     pretty_name: ''
+    replayos: ''
   - src: oculus-go
     last: ''
     mister: ''
@@ -12246,6 +12855,7 @@ system_unsupported:
     retrodeck: ''
     romm: oculus-go
     pretty_name: ''
+    replayos: ''
   - src: oculus-quest
     last: ''
     mister: ''
@@ -12266,6 +12876,7 @@ system_unsupported:
     retrodeck: ''
     romm: oculus-quest
     pretty_name: ''
+    replayos: ''
   - src: oculus-rift
     last: ''
     mister: ''
@@ -12286,6 +12897,7 @@ system_unsupported:
     retrodeck: ''
     romm: oculus-rift
     pretty_name: ''
+    replayos: ''
   - src: sony/playstation-vr
     last: ''
     mister: ''
@@ -12306,6 +12918,7 @@ system_unsupported:
     retrodeck: ''
     romm: psvr
     pretty_name: ''
+    replayos: ''
   - src: sony/psvr2
     last: ''
     mister: ''
@@ -12326,6 +12939,7 @@ system_unsupported:
     retrodeck: ''
     romm: psvr2
     pretty_name: ''
+    replayos: ''
   - src: gear-vr
     last: ''
     mister: ''
@@ -12346,6 +12960,7 @@ system_unsupported:
     retrodeck: ''
     romm: gear-vr
     pretty_name: ''
+    replayos: ''
   - src: airconsole
     last: ''
     mister: ''
@@ -12366,6 +12981,7 @@ system_unsupported:
     retrodeck: ''
     romm: airconsole
     pretty_name: ''
+    replayos: ''
   - src: donner30
     last: ''
     mister: ''
@@ -12386,6 +13002,7 @@ system_unsupported:
     retrodeck: ''
     romm: donner30
     pretty_name: ''
+    replayos: ''
   - src: ooparts
     last: ''
     mister: ''
@@ -12406,6 +13023,7 @@ system_unsupported:
     retrodeck: ''
     romm: ooparts
     pretty_name: ''
+    replayos: ''
   - src: sol-20
     last: ''
     mister: ''
@@ -12426,6 +13044,7 @@ system_unsupported:
     retrodeck: ''
     romm: sol-20
     pretty_name: ''
+    replayos: ''
   - src: plato
     last: ''
     mister: ''
@@ -12446,6 +13065,7 @@ system_unsupported:
     retrodeck: ''
     romm: plato
     pretty_name: ''
+    replayos: ''
   - src: sdssigma7
     last: ''
     mister: ''
@@ -12466,6 +13086,7 @@ system_unsupported:
     retrodeck: ''
     romm: sdssigma7
     pretty_name: ''
+    replayos: ''
   - src: edsac
     last: ''
     mister: ''
@@ -12486,6 +13107,7 @@ system_unsupported:
     retrodeck: ''
     romm: edsac
     pretty_name: ''
+    replayos: ''
   - src: sri/500
     last: ''
     mister: ''
@@ -12506,6 +13128,7 @@ system_unsupported:
     retrodeck: ''
     romm: sri-5001000
     pretty_name: SRI-500/1000
+    replayos: ''
   - src: swtpc/6800
     last: ''
     mister: ''
@@ -12526,6 +13149,7 @@ system_unsupported:
     retrodeck: ''
     romm: swtpc-6800
     pretty_name: SWTPC 6800
+    replayos: ''
   - src: timeshare
     last: ''
     mister: ''
@@ -12546,6 +13170,7 @@ system_unsupported:
     retrodeck: ''
     romm: call-a-computer
     pretty_name: ''
+    replayos: ''
   - src: pcv2
     last: ''
     mister: ''
@@ -12566,6 +13191,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: startrekvoyager
     last: ''
     mister: ''
@@ -12586,6 +13212,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: vvvvvv
     last: ''
     mister: ''
@@ -12606,6 +13233,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: 8bit-productions/commanderx16
     last: ''
     mister: ''
@@ -12626,6 +13254,7 @@ system_unsupported:
     retrodeck: ''
     romm: commander-x16
     pretty_name: 'Commander X16'
+    replayos: ''
   - src: ports/rott
     last: ''
     mister: ''
@@ -12646,6 +13275,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/bstone
     last: ''
     mister: ''
@@ -12666,6 +13296,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/jkdf2
     last: ''
     mister: ''
@@ -12686,6 +13317,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/jknight
     last: ''
     mister: ''
@@ -12706,6 +13338,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/mohaa
     last: ''
     mister: ''
@@ -12726,6 +13359,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/bennugd
     last: ''
     mister: ''
@@ -12746,6 +13380,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/julius
     last: ''
     mister: ''
@@ -12766,6 +13401,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: ''
+    replayos: ''
   - src: ports/corsixth
     last: ''
     mister: ''
@@ -12786,6 +13422,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: 'Theme Hospital'
+    replayos: ''
   - src: paprium
     last: ''
     mister: Paprium
@@ -12806,6 +13443,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: Paprium
+    replayos: ''
   - src: opengoal
     last: ''
     mister: ''
@@ -12826,6 +13464,7 @@ system_unsupported:
     retrodeck: ''
     romm: ''
     pretty_name: OpenGOAL
+    replayos: ''
   - src: teknoparrot
     last: ''
     mister: ''
@@ -12846,3 +13485,4 @@ system_unsupported:
     retrodeck: ''
     romm: teknoparrot
     pretty_name: TeknoParrot
+    replayos: ''

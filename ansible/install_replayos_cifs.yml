@@ -1,0 +1,102 @@
+---
+# ReplayOS folder layout for RetroNAS
+#
+# ReplayOS (https://www.replayos.com/folders/) keeps everything in
+#   roms/<system>   saves/<system>   bios (flat)   captures/ config/ replays/ skins/
+# on the storage unit it uses (SD, USB, NVMe or NFS). Point ReplayOS at the
+# "replayos" folder created here, over NFS (or CIFS).
+#
+# NFS clients cannot follow symlinks that point outside the mounted folder, so
+# unlike the other frontends roms/<system> is NOT symlinked. The files are
+# hardlinked from the main roms tree by retronas-replayos-dirs (same filesystem
+# required, no extra disk space used).
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "ReplayOS"
+    my_file: "install_replayos_cifs"
+    module_name: "replayos_cifs"
+    system_key: "replayos"
+    system_key_dirs: true
+    nolink: true
+
+    top_level_paths: &top_level_paths
+      - { name: "roms",  enabled: yes, generic: "roms",  systems: yes }
+      - { name: "saves", enabled: yes, generic: "saves", systems: yes }
+      - { name: "bios",  enabled: yes, generic: "bios",  systems: no }
+
+    templates:
+      - { name: "retronas-replayos-dirs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+
+    systemd_units:
+      - { name: "retronas-replayos-dirs", type: 'service' }
+      - { name: "retronas-replayos-dirs", type: 'timer' }
+
+  tasks:
+
+    - name: "{{ my_name }} - Include systems map"
+      ansible.builtin.include_vars: "retronas_systems.yml"
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.import_role:
+        name: retronas.role.romdir
+
+    - ansible.builtin.import_role:
+        name: retronas.role.createdirs
+      vars:
+        top_level_paths: *top_level_paths
+
+    - ansible.builtin.import_role:
+        name: retronas.role.samba
+
+    - ansible.builtin.import_role:
+        name: retronas.role.samba.system
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - create startup service(s) instance"
+      ansible.builtin.template:
+        src: templates/{{ my_file }}/{{ item.name }}.{{ item.type }}.j2
+        dest: /etc/systemd/system/{{ item.name }}.{{ item.type }}
+        owner: root
+        group: root
+        mode: "0644"
+      with_items: "{{ systemd_units }}"
+      notify: "{{ my_name }} daemon-reload"
+
+    - name: "{{ my_name }} - hardlink ROMs into the ReplayOS layout"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/retronas-replayos-dirs.sh"
+      environment:
+        RNSYSTEMD: "1"
+      register: replayos_link
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - ROM link result"
+      ansible.builtin.debug:
+        msg: "{{ replayos_link.stdout_lines | default([]) }}"
+
+    - name: "{{ my_name }} - ROM link warning"
+      ansible.builtin.debug:
+        msg: "Some ROMs could not be linked, check the output above (roms and replayos must be on the same filesystem)"
+      when: replayos_link.rc | default(0) != 0
+
+    - name: "{{ my_name }} - patch up perms"
+      ansible.builtin.shell: "chown -R {{ retronas_user }}:{{ retronas_group }} {{ retronas_path }}/{{ system_key }}"
+      become: true
+      changed_when: false
+
+    - name: "Import system-config role"
+      ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+
+    - name: "{{ my_name }} daemon-reload"
+      ansible.builtin.systemd:
+        daemon_reload: true
