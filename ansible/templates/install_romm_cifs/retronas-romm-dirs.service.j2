@@ -2,6 +2,7 @@
 Description=retronas-romm-dirs
 
 [Service]
+Environment=RNSYSTEMD=1
 Type=simple
 Restart=no
 ExecStart={{ retronas_root }}/scripts/retronas-romm-dirs.sh
