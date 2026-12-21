@@ -1,6 +1,4 @@
 .git
-.gitignore
-doc
 log
 cache
 bin
