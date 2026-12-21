@@ -40,9 +40,9 @@ update_config() {
   fi
 }
 
-ETH_DEV=$(ip -4 -br a | awk '/^e[nt]/{print $1}' | head -n1)
+ETH_DEV=$(ip -4 -br a | awk '/^e[nt]/{sub(/@.*/, "", $1); print $1}' | head -n1)
 [ ! -z $ETH_DEV ] && ETH_IP=$(ip -4 -br a show dev $ETH_DEV | awk '!/127/{sub(/\/[0-9].+$/, ""); print $3}' | head -n1)
-WL_DEV=$(ip -4 -br a | awk '/^wl/{print $1}' | head -n1)
+WL_DEV=$(ip -4 -br a | awk '/^wl/{sub(/@.*/, "", $1); print $1}' | head -n1)
 [ ! -z $WL_DEV ] && WL_IP=$(ip -4 -br a show dev $WL_DEV | awk '!/127/{sub(/\/[0-9].+$/, ""); print $3}' | head -n1)
 
 #########################################################################################################

@@ -157,6 +157,11 @@ Docker is a practical way to run RetroNAS without dedicating a PC or VM, and som
 - Kernel modules, USB gadget devices, and some FUSE/NBD workflows need extra device passthrough.
 - Cockpit on port 9090 works only if that port is free and published.
 - A NAS that already serves SMB/NFS on the standard ports will conflict with a bridge-mode RetroNAS container.
+- Bridge mode (the default) only publishes fixed ports, so these do not work through the published ports. Use host networking or macvlan for them:
+  - **TFTP**: the data reply comes from a random UDP port, which does not survive NAT.
+  - **Passive FTP**: ProFTPD picks a random data port that is not published. Active FTP clients are not affected on a LAN, but passive clients (most modern ones) can log in and then fail to list or transfer.
+  - **NFSv3**: `rpc.mountd` and `rpc.statd` use random ports. NFSv4 only needs 2049.
+  - **Broadcast discovery** (NetBIOS name browsing, mDNS/Bonjour) only reaches the container's private bridge network.
 
 Use a VM or bare metal when you need the full RetroNAS network-preset feature set.
 
