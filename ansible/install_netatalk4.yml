@@ -177,6 +177,17 @@
       with_items: "{{ afp_settings }}"
       notify: "{{ my_name }} - Restart service"
 
+    # Opt-in Samba interoperability, see retronas_netatalk_samba_interop in retronas_vars.yml.default
+    # WARNING: ea = samba is NOT compatible with ea = sys, never switch a volume that already has data
+    - name: "{{ my_name }} - set Samba compatible extended attributes (retronas_netatalk_samba_interop)"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "retronas"
+        option: "ea"
+        value: "samba"
+      when: retronas_netatalk_samba_interop | default(false) | bool
+      notify: "{{ my_name }} - Restart service"
+
     - name: "{{ my_name }} - atalkd"
       ansible.builtin.lineinfile:
         path: /opt/retronas/bin/netatalk4/etc/atalkd.conf

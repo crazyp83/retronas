@@ -36,6 +36,42 @@
       - { zone: "retro",  service: "cockpit" }
       - { zone: "modern", service: "cockpit" }
 
+    # Services that may have been installed BEFORE zoned networking was enabled.
+    # Their installers only open firewalld ports when the retronas zones already
+    # exist, so re-apply those rules here (see retronas/retronas#166).
+    #   path:  a file that only exists when the service is installed
+    #   rules: same format as firewalld_rules in the installers
+    firewalld_installed_services:
+      - name: "samba"
+        path: "/usr/sbin/smbd"
+        rules:
+          - { zone: "retro",  service: "samba" }
+          - { zone: "modern", service: "retronas-samba-modern" }
+      - name: "proftpd"
+        path: "/usr/sbin/proftpd"
+        rules:
+          - { zone: "retro",  service: "ftp" }
+          - { zone: "modern", service: "ftp" }
+      - name: "nfs"
+        path: "/usr/sbin/rpc.nfsd"
+        rules:
+          - { zone: "retro",  service: "nfs" }
+          - { zone: "modern", service: "nfs" }
+      - name: "tftpd-hpa"
+        path: "/usr/sbin/in.tftpd"
+        rules:
+          - { zone: "retro",  service: "tftp" }
+      - name: "lighttpd"
+        path: "/usr/sbin/lighttpd"
+        rules:
+          - { zone: "retro",  service: "http" }
+          - { zone: "retro",  service: "https" }
+      - name: "nginx"
+        path: "/usr/sbin/nginx"
+        rules:
+          - { zone: "retro",  service: "http" }
+          - { zone: "retro",  service: "https" }
+
   tasks:
 
     - name: "{{ my_name }} - Load RetroNAS config"
@@ -57,6 +93,36 @@
 
     - ansible.builtin.import_role:
         name: retronas.role.firewalld.port
+
+    # The zones exist now, so open the ports of anything that was installed earlier.
+    # Idempotent (ansible.posix.firewalld only changes missing rules) and skipped
+    # when firewalld is not running or a service is not installed.
+    - name: "{{ my_name }} - check firewalld is running"
+      ansible.builtin.command: /usr/bin/firewall-cmd --state
+      register: fz_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - look for already installed services"
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      register: fz_installed
+      loop: "{{ firewalld_installed_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "{{ my_name }} - re-apply firewall rules for already installed services"
+      ansible.posix.firewalld:
+        zone: "retronas-{{ item.1.zone }}"
+        service: "{{ item.1.service }}"
+        permanent: true
+        state: enabled
+        immediate: true
+      loop: "{{ fz_installed.results | selectattr('stat.exists') | map(attribute='item') | subelements('rules') }}"
+      loop_control:
+        label: "{{ item.0.name }}: {{ item.1.service }} -> retronas-{{ item.1.zone }}"
+      when: fz_state.rc == 0
 
     # the zones exist and have ssh/cockpit by now, so it is safe to move the interfaces
     - ansible.builtin.import_role:

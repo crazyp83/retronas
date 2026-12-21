@@ -25,3 +25,21 @@ retronas_net_wifi_router: "10.99.2.1"
 retronas_net_wifi_ntp: "10.99.2.1"
 retronas_net_wifi_dns: "10.99.1.1"
 retronas_net_3dsqr_interface: "eth0"
+
+# Samba + Netatalk 3/4 interoperability (opt-in, default false)
+#
+# false: Netatalk keeps its default "ea = sys" extended attribute format and
+#        Samba is configured as before.
+# true:  the RetroNAS share is written by Netatalk with "ea = samba" and Samba
+#        loads vfs_catia/vfs_fruit/vfs_streams_xattr so both protocols read and
+#        write the same Finder info / resource fork metadata.
+#
+# WARNING: "ea = sys" and "ea = samba" metadata are NOT compatible and there is no
+# automatic conversion. Do not enable this on a volume that already holds data
+# written with "ea = sys", it can lose Finder metadata and extended attributes.
+# Enable it BEFORE copying files in, or migrate by copying the files between
+# volumes with an AFP client. Re-run the Samba and Netatalk installers afterwards.
+# SMB client caching (oplocks/leases) is turned off for the share when enabled,
+# that is required for safe sharing but is slower. Do not share Time Machine
+# volumes over both protocols.
+retronas_netatalk_samba_interop: false

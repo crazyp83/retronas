@@ -12,3 +12,24 @@ create mask = 0775
 directory mask = 0775
 follow symlinks = yes
 wide links = yes
+{% if retronas_netatalk_samba_interop | default(false) | bool %}
+
+## Netatalk 3/4 interoperability (retronas_netatalk_samba_interop: true)
+## Pairs with "ea = samba" in the Netatalk retronas share. Do NOT enable on a
+## volume that was written with Netatalk "ea = sys", the formats are incompatible.
+## Settings follow https://netatalk.io/manual/en/Configuration.html
+ea support = yes
+vfs objects = catia fruit streams_xattr
+fruit:metadata = netatalk
+fruit:resource = file
+fruit:encoding = native
+streams_xattr:prefix = user.
+streams_xattr:store_stream_type = no
+# no SMB client caching on a volume that AFP clients also change
+oplocks = no
+level2 oplocks = no
+smb2 leases = no
+map archive = no
+# hide Netatalk's invisible files from Windows clients (hide files, not veto files)
+hide files = /.DS_Store/Network Trash Folder/TheFindByContentFolder/TheVolumeSettingsFolder/Temporary Items/.TemporaryItems/.VolumeIcon.icns/Icon?/.FBCIndex/.FBCLockFolder/
+{% endif %}

@@ -1,7 +1,16 @@
-#!/bin/sh
+#!/bin/bash
+_CONFIG=/opt/retronas/config/retronas.cfg
+source $_CONFIG
+source ${LIBDIR}/common.sh
 
 cd /opt/retronas/ansible
+
 /usr/bin/git reset --hard HEAD
 /usr/bin/git pull
 /usr/bin/ansible-playbook {{ my_file }}.yml
 
+# RNSYSTEMD is set by the systemd unit, only pause when run interactively from the menu
+if [ -z "${RNSYSTEMD:-}" ]
+then
+  PAUSE
+fi
