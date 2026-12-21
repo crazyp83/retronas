@@ -36,6 +36,13 @@ check_result() {
 
 echo -e "... Checking system compatiblity ... \n"
 
+if [ -f /.dockerenv ] || [ "${RETRONAS_DOCKER:-0}" = "1" ] || [ "${container:-}" = "docker" ]
+then
+  echo " Container/Docker environment detected"
+  echo " systemd must be PID 1 for service installers. See DOCKER.md."
+  echo ""
+fi
+
 MESSAGE="Ansible version (${ANSIBLE_VERSION})"
 [ ${ANSIBLE_VERSION} -lt  ${TARGET_ANSIBLE_VERSION} ] && check_result 1 || check_result 0
 

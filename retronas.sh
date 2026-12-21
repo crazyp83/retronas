@@ -93,6 +93,12 @@ export LANG=$(echo $LANG | sed -r 's/(\.| )UTF(-?)8//gi')
 export NCURSES_NO_UTF8_ACS=1
 
 
+### Docker images update by rebuild; skip in-container git unless opted in
+if RN_IN_DOCKER && [ "${RETRONAS_DOCKER_GITOPS:-0}" != "1" ]
+then
+  DISABLE_GITOPS=1
+fi
+
 ### Manage install through git
 if [ $DISABLE_GITOPS -eq 0 ] && [ ! -f ${USER_CONFIG}/disable_gitops ] && [ -f ${RNDIR}/.git/config ]
 then

@@ -1,0 +1,70 @@
+# Default RetroNAS Compose stack.
+# Bridge networking with published ports: works on macOS, Windows, Linux, and most NAS UIs.
+# For Linux/TrueNAS/Unraid host networking, add: -f docker-compose.host.yml
+
+name: retronas
+
+services:
+  retronas:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: retronas:local
+    container_name: retronas
+    hostname: retronas
+    privileged: true
+    cgroup: host
+    restart: unless-stopped
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 60s
+    tty: true
+    stdin_open: true
+    environment:
+      TZ: ${TZ:-UTC}
+      RETRONAS_DOCKER: "1"
+      RETRONAS_USER: ${RETRONAS_USER:-}
+      RETRONAS_GROUP: ${RETRONAS_GROUP:-}
+      RETRONAS_PATH: ${RETRONAS_PATH:-}
+      RETRONAS_UID: ${RETRONAS_UID:-}
+      RETRONAS_GID: ${RETRONAS_GID:-}
+      RETRONAS_PASSWORD: ${RETRONAS_PASSWORD:-}
+      RETRONAS_DOCKER_GITOPS: ${RETRONAS_DOCKER_GITOPS:-0}
+      RETRONAS_FORCE_ENV: ${RETRONAS_FORCE_ENV:-0}
+    volumes:
+      - retronas-data:/data/retronas
+      - retronas-etc:/opt/retronas/etc
+      - retronas-log:/opt/retronas/log
+      - retronas-cache:/opt/retronas/cache
+      - retronas-state:/var/lib/retronas-docker
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    ports:
+      # Samba / SMB
+      - "${RETRONAS_SMB_PORT:-445}:445"
+      - "139:139"
+      - "137:137/udp"
+      - "138:138/udp"
+      # AFP / Netatalk
+      - "548:548"
+      # NFS
+      - "2049:2049"
+      - "111:111"
+      - "111:111/udp"
+      # FTP, HTTP, Cockpit, rsync
+      - "21:21"
+      - "80:80"
+      - "443:443"
+      - "873:873"
+      - "9090:9090"
+      # TFTP
+      - "69:69/udp"
+
+volumes:
+  retronas-data:
+  retronas-etc:
+  retronas-log:
+  retronas-cache:
+  retronas-state:

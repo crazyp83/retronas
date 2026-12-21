@@ -11,3 +11,4 @@ ansible/collections
 cache/*
 
 .fuse*
+.env

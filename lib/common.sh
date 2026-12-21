@@ -4,6 +4,34 @@ set -u
 
 export SC="systemctl --no-pager --full"
 
+#
+# True when RetroNAS is running inside Docker or a similar container.
+#
+RN_IN_DOCKER() {
+    [ "${RETRONAS_DOCKER:-0}" = "1" ] && return 0
+    [ -f /.dockerenv ] && return 0
+    [ -f /run/.containerenv ] && return 0
+    [ "${container:-}" = "docker" ] && return 0
+    grep -qaE 'docker|containerd|kubepods|libpod' /proc/1/cgroup 2>/dev/null && return 0
+    return 1
+}
+
+#
+# systemd is required for RetroNAS service actions. Containers must boot systemd as PID 1.
+#
+RN_SYSTEMD_AVAILABLE() {
+    local STATE
+    STATE=$(systemctl is-system-running 2>/dev/null || true)
+    case "${STATE}" in
+        running|degraded)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
 ###############################################################################
 #
 # Logging
@@ -435,6 +463,15 @@ RN_SYSTEMD_STOP() {
 RN_SYSTEMD() {
     local SERVICE="$1"
     local COMMAND="${2:-status}"
+
+    if ! RN_SYSTEMD_AVAILABLE
+    then
+        RN_LOG "systemd is not available in this environment."
+        if RN_IN_DOCKER
+        then
+            RN_LOG "Start the RetroNAS container with the default systemd entrypoint. See DOCKER.md."
+        fi
+    fi
 
     RN_SERVICE_STATUS "${SC} ${COMMAND} ${SERVICE}"
 

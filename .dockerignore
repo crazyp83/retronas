@@ -1,0 +1,14 @@
+.git
+.gitignore
+doc
+log
+cache
+bin
+src
+etc
+ansible/retronas_vars.yml
+ansible/collections
+config/installed.json
+**/.fuse*
+**/*~
+**/.DS_Store

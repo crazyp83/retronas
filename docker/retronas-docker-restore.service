@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore RetroNAS Docker state and installed services
+After=local-fs.target
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/retronas/docker/restore.sh
+TimeoutStartSec=180
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
