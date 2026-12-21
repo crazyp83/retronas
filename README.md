@@ -33,3 +33,63 @@ Netatalk and enables `vfs objects = catia fruit streams_xattr` (plus matching
 automatic conversion. Enable this before putting data on the volume, or migrate by
 copying files between volumes with an AFP client. See the
 [Netatalk manual](https://netatalk.io/manual/en/Configuration.html).
+
+## Optional: ROM import, DAT mode (igir)
+
+The classic ROM Import tool matches ROMs against the SmokeMonster SMDB files. Those are no longer
+updated (most were last touched in 2024), so there is a second, optional mode built on
+[igir](https://igir.io/) and the standard No-Intro, Redump and TOSEC DATs. It lives in the ROM Import
+menu as *DAT Mode (igir)*. Both modes can be used side by side, they do not share any files.
+
+Install it from *DAT Mode (igir)* > *Install*. This downloads the igir release binary (pinned version,
+checksum verified, no Node.js needed) into `/opt/retronas/bin/igir`, creates the folders below and
+installs `/opt/retronas/scripts/romimport-dat.sh`.
+
+| Folder (under your RetroNAS path) | What it is for |
+| --- | --- |
+| `romimport/input` | drop your ROMs here (archives, loose files, subfolders are fine) |
+| `romimport-dat/dats/libretro` | DATs downloaded from [libretro-database](https://github.com/libretro/libretro-database), cached so later runs work offline |
+| `romimport-dat/dats/custom` | your own DATs (see below) |
+| `romimport-dat/reports` | CSV reports from the dry run |
+| `roms/<system>` | output, one folder per RetroNAS system |
+
+The DAT cache is kept outside `romimport/` on purpose: the SMDB tool scans that folder recursively and
+would hash every DAT.
+
+```
+romimport-dat.sh                 # copy matching ROMs for every system
+romimport-dat.sh -s sega/saturn  # one system (ids from -l)
+romimport-dat.sh -1              # 1G1R: one game per title (USA, World, Europe, Japan; English)
+romimport-dat.sh -m link         # hardlink instead of copy (same filesystem only)
+romimport-dat.sh -t              # test: check the input folder against the DATs, writes nothing
+romimport-dat.sh -n              # dry run: found/missing CSV report per system, writes no ROMs
+romimport-dat.sh -u              # refresh the DATs first (-U: refresh only, -O: never use the network)
+romimport-dat.sh -a              # use every mapped DAT (adds TOSEC and libretro DATs) not just the best one
+romimport-dat.sh -V              # re-read written files and verify them
+```
+
+Source files are never deleted or changed, there is no clean up option in this mode. DATs are downloaded
+the first time a system needs them. By default each system uses No-Intro plus Redump, falling back to TOSEC,
+then to the libretro curated DATs. `ansible/retronas_romimport_dat.yml` maps 132 RetroNAS systems to 157
+libretro-database DATs (every file name verified against the repository).
+
+**Your own DATs.** Put `.dat`/`.xml`/`.zip` DATs in `romimport-dat/dats/custom`:
+
+* `custom/<system id>/*.dat` is used for that system, for example `custom/nintendo/switch/` or
+  `custom/mame/mame/`. This works for systems that have no libretro DAT.
+* `custom/*.dat` named like a libretro DAT replaces it (a trailing date such as
+  `(20260101-000000)` is ignored), for example a fresh No-Intro "Nintendo - Game Boy (20260101-000000).dat".
+* any other DAT in `custom/` is sorted by igir's own console detection into the matching `roms/<system>`
+  folder. If nothing is written, move it into `custom/<system id>/`.
+
+Notes:
+
+* The libretro DATs have no parent/clone data, igir works titles out from the names for 1G1R. DATs with
+  real parent/clone data (No-Intro "Parent-Clone" DATs) in `custom/` give better results.
+* libretro Redump DATs list the data tracks only, without `.cue`/`.gdi` sheets. For complete disc sets put an
+  official Redump DAT in `custom/`.
+* Arcade (MAME, FBNeo, HBMAME, Neo Geo) is not mapped: the libretro MAME and FBNeo DATs are old and arcade sets
+  have to match your emulator version. Use a current DAT in `custom/`.
+* RomM verifies and fetches metadata on its own. Keep Hasheous, IGDB, SteamGridDB and RetroAchievements enabled
+  in RomM, the *RomM* Install menu entry exposes `roms/` to it. Importing with DATs first just means the files
+  RomM scans already carry their verified No-Intro/Redump names.

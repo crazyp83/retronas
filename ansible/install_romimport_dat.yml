@@ -1,0 +1,102 @@
+---
+- hosts: localhost
+
+  vars:
+    my_name: "ROM Import DAT mode"
+    my_file: "install_romimport_dat"
+    module_name: "romimport_dat"
+
+    # igir release binary (no Node.js needed, Debian 12/13 ship a Node.js that is too old for igir)
+    # https://github.com/emmercm/igir/releases, sha256 from the release asset digests
+    igir_version: "5.8.1"
+    igir_assets:
+      x86_64:
+        name: "igir-5.8.1-Linux-amd64.tar.gz"
+        sha256: "baa12c8d203af5d27edd3945ffb07c5cb8fffc41c2c9628d1b46896c9a4f0f3c"
+      aarch64:
+        name: "igir-5.8.1-Linux-arm64v8.tar.gz"
+        sha256: "f9b598aaacacc46d34c7739915ad9bafbaa3bffbdc08232b67102929ce20c76d"
+
+    packages:
+      - curl
+      - tar
+      - gzip
+      - util-linux
+
+    paths:
+      - { name: "romimport",     dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "input",         dest: "{{ retronas_path }}/romimport", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+      - { name: "romimport-dat", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+      - { name: "dats",          dest: "{{ retronas_path }}/romimport-dat", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+      - { name: "libretro",      dest: "{{ retronas_path }}/romimport-dat/dats", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+      - { name: "custom",        dest: "{{ retronas_path }}/romimport-dat/dats", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+      - { name: "reports",       dest: "{{ retronas_path }}/romimport-dat", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0775" }
+
+    templates:
+      - { name: "romimport-dat.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Include systems map"
+      ansible.builtin.include_vars: "retronas_systems.yml"
+
+    - name: "{{ my_name }} - Include DAT map"
+      ansible.builtin.include_vars: "retronas_romimport_dat.yml"
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Check architecture"
+      ansible.builtin.assert:
+        that: ansible_facts['architecture'] in igir_assets
+        fail_msg: "igir has no Linux build for {{ ansible_facts['architecture'] }} (x86_64 and aarch64 only)"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - igir directory"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/bin/igir-release/{{ igir_version }}"
+        state: directory
+
+    - name: "{{ my_name }} - Download igir {{ igir_version }}"
+      ansible.builtin.get_url:
+        url: "https://github.com/emmercm/igir/releases/download/v{{ igir_version }}/{{ igir_assets[ansible_facts['architecture']].name }}"
+        dest: "{{ retronas_root }}/bin/igir-release/{{ igir_assets[ansible_facts['architecture']].name }}"
+        checksum: "sha256:{{ igir_assets[ansible_facts['architecture']].sha256 }}"
+        mode: "0644"
+
+    - name: "{{ my_name }} - Unpack igir {{ igir_version }}"
+      ansible.builtin.unarchive:
+        src: "{{ retronas_root }}/bin/igir-release/{{ igir_assets[ansible_facts['architecture']].name }}"
+        dest: "{{ retronas_root }}/bin/igir-release/{{ igir_version }}"
+        remote_src: true
+        creates: "{{ retronas_root }}/bin/igir-release/{{ igir_version }}/igir"
+
+    - name: "{{ my_name }} - Make igir executable"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/bin/igir-release/{{ igir_version }}/igir"
+        mode: "0755"
+
+    - name: "{{ my_name }} - Link igir into the RetroNAS bin directory"
+      ansible.builtin.file:
+        src: "igir-release/{{ igir_version }}/igir"
+        dest: "{{ retronas_root }}/bin/igir"
+        state: link
+        force: true
+
+    - name: "{{ my_name }} - Check igir runs"
+      ansible.builtin.command: "{{ retronas_root }}/bin/igir --help"
+      register: igir_check
+      changed_when: false
+      failed_when: "'igir copy' not in igir_check.stdout"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

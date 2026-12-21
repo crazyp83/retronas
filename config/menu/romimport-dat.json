@@ -1,0 +1,122 @@
+{
+    "menu":
+    {
+        "title": "ROM Import - DAT Mode (igir)",
+        "description": "This uses igir with standard No-Intro, Redump and TOSEC DATs (from libretro-database, cached locally) plus any DATs you add yourself to verify, rename and sort ROMs.||Place ROMs in the romimport/input directory. Your files are copied and never deleted.||Add your own DATs (current MAME, Switch, official Redump...) to romimport-dat/dats/custom||Works alongside the SmokeMonster SMDB tool",
+        "id":"romimport-dat-menu",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id":"",
+                "prompt": "",
+                "type": "menu",
+                "group":"",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index":"02",
+                "title": "Install",
+                "description": "Install igir and the DAT mapping",
+                "id":"romimport_dat",
+                "prompt": "Install",
+                "type": "install",
+                "group":"",
+                "command": "romimport_dat",
+                "args": ""
+            },
+            {
+                "index":"03",
+                "title": "Update DATs",
+                "description": "Refresh the cached DATs from libretro-database",
+                "id":"romimport-dat-update",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "update"
+            },
+            {
+                "index":"04",
+                "title": "Import All",
+                "description": "Copy matching ROMs for every system",
+                "id":"romimport-dat-import",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "import"
+            },
+            {
+                "index":"05",
+                "title": "Import All (1G1R)",
+                "description": "One game per title, USA/World/Europe/Japan preferred",
+                "id":"romimport-dat-import-1g1r",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "import-1g1r"
+            },
+            {
+                "index":"06",
+                "title": "Import By System",
+                "description": "Import a specific system",
+                "id":"romimportdatsystem",
+                "prompt": "",
+                "type": "modal",
+                "group":"",
+                "command": "romimportdatsystem",
+                "args": ""
+            },
+            {
+                "index":"07",
+                "title": "Import All (Hardlink)",
+                "description": "Hardlink instead of copy (same filesystem only)",
+                "id":"romimport-dat-link",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "link"
+            },
+            {
+                "index":"08",
+                "title": "Test Input",
+                "description": "Check the files in romimport/input against the DATs, writes nothing",
+                "id":"romimport-dat-test",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "test"
+            },
+            {
+                "index":"09",
+                "title": "Dry Run Report",
+                "description": "Write a found/missing CSV report per system, writes no ROMs",
+                "id":"romimport-dat-report",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "report"
+            },
+            {
+                "index":"99",
+                "title": "Documentation",
+                "description": "Read the service documentation",
+                "id":"",
+                "prompt": "",
+                "type": "documentation",
+                "group":"",
+                "command": "ROM-import-dat.md",
+                "args": ""
+            }
+        ]
+    }
+}
