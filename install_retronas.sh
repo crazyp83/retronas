@@ -3,6 +3,7 @@
 set -u
 
 GITREPO='https://github.com/retronas/retronas.git'
+GITBRANCH=''
 FORCE=0
 TARGET=/opt/retronas
 
@@ -11,7 +12,8 @@ MYID=$( whoami )
 _usage() {
   echo "Usage $0" 
   echo "-h this help"
-  echo "-o override git repo/branch to install from"
+  echo "-o override git repo to install from (URL)"
+  echo "-b branch to check out after cloning (e.g. testing)"
   echo "-f force re-installation (EXPERT)"
   exit 0
 }
@@ -24,7 +26,7 @@ then
   exit 1
 fi
 
-OPTSTRING="fho:"
+OPTSTRING="fho:b:"
 while getopts $OPTSTRING ARG
 do
   case $ARG in
@@ -33,6 +35,9 @@ do
       ;;
     o)
       GITREPO="${OPTARG}"
+      ;;
+    b)
+      GITBRANCH="${OPTARG}"
       ;;
     f)
       FORCE=1
@@ -58,7 +63,12 @@ then
   echo
   echo "Downloading RetroNAS...from ${GITREPO}"
   cd /opt
-  git clone "$GITREPO"
+  if [ -n "${GITBRANCH}" ]
+  then
+    git clone --branch "${GITBRANCH}" "$GITREPO" "${TARGET}"
+  else
+    git clone "$GITREPO" "${TARGET}"
+  fi
   CLONE_RC=$?
 
   if [ ${CLONE_RC} -eq 0 ]
@@ -68,7 +78,7 @@ then
     # docs
     if [ ! -f ${TARGET}/doc/.git/config ]
     then
-      echo "Downloading RetroNAS documentation ...from ${GITREPO}"
+      echo "Downloading RetroNAS documentation ...from https://github.com/retronas/retronas.wiki.git"
       git clone https://github.com/retronas/retronas.wiki.git  ${TARGET}/doc
     fi
 
@@ -83,5 +93,6 @@ then
     echo
   else
     echo "Installation FAILED, check previous messages"
+    exit 1
   fi
 fi
