@@ -62,7 +62,7 @@ dat(t + '/mirror/metadat/no-intro/Atari - 2600.dat', 'Atari - 2600', a)
 g = [('Tetris (World)', b'GB-tetris' * 100)]
 with zipfile.ZipFile(inp + 'tetris.zip', 'w') as z: z.writestr('whatever.gb', g[0][1])
 dat(t + '/mirror/metadat/no-intro/Nintendo - Game Boy.dat', 'Nintendo - Game Boy', g)
-# a custom Switch DAT (no libretro DAT exists for Switch)
+# a custom Switch DAT in custom/<system>/ (added to the libretro Switch DAT)
 s = [('Custom Switch Game (World)', b'switch-game' * 200)]
 rom(inp + 'cs.nsp', s[0][1])
 dat(t + '/data/romimport-dat/dats/custom/nintendo/switch/Nintendo - Switch.dat', 'Nintendo - Nintendo Switch', s)
@@ -80,7 +80,7 @@ BEFORE="$(sums "${IN}")"
 
 echo "== list / help / bad arguments"
 check "-l lists atari/2600"          '"${S}" -l | grep -q "^id: atari/2600, Atari - 2600.dat"'
-check "-l lists custom-only switch"   '"${S}" -l | grep -q "^id: nintendo/switch, (custom DAT only)"'
+check "-l lists nintendo/switch"        '"${S}" -l | grep -q "^id: nintendo/switch, Nintendo - Nintendo Switch.dat"'
 check "-h works"                      '"${S}" -h | grep -q "1G1R"'
 check "bad mode rejected"             '! "${S}" -m bogus -s atari/2600 >/dev/null 2>&1'
 check "unknown system rejected"       '! "${S}" -s nope/nothing >/dev/null 2>&1'
@@ -134,7 +134,7 @@ check "source files still untouched"  '[ "$(sums "${IN}")" = "${BEFORE}" ]'
 
 echo "== custom DATs"
 "${S}" -s nintendo/switch > "${T}/run10.log" 2>&1
-check "custom/<system>/ DAT works for a system without a libretro DAT" '[ -e "${T}/data/roms/nintendo/switch/Custom Switch Game (World).bin" ]'
+check "custom/<system>/ DAT works alongside the libretro DAT" '[ -e "${T}/data/roms/nintendo/switch/Custom Switch Game (World).bin" ]'
 # a dated top level DAT replaces the libretro DAT of the same name
 python3 - "${T}" <<'PY'
 import sys, zlib, hashlib

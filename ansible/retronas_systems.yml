@@ -800,6 +800,27 @@ system_map:
     romm: ''
     pretty_name: ''
     replayos: ''
+  - src: mame/advmame
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: mame-advmame
+    pretty_name: 'AdvanceMAME'
+    replayos: ''
   - src: finalburn/fba
     last: ''
     mister: ''
@@ -1072,6 +1093,27 @@ system_map:
     retrodeck: atari800
     romm: atari800
     pretty_name: Atari 8-bit
+    replayos: ''
+  - src: atari/8bit
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: atari8bit
+    pretty_name: 'Atari 8-bit Family'
     replayos: ''
   - src: atari/jaguar
     last: ''
@@ -2018,6 +2060,27 @@ system_map:
     romm: commodore-cdtv
     pretty_name: Commodore Amiga CDTV
     replayos: ''
+  - src: commodore/amigacd
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: amiga-cd
+    pretty_name: 'Commodore Amiga CD'
+    replayos: ''
   - src: commodore/commodore16
     last: ''
     mister: C16
@@ -2666,7 +2729,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: pico8
-    romm: ''
+    romm: pico
     pretty_name: Lexaloffle PICO-8
     replayos: ''
   - src: fantasyconsole/tic80
@@ -3464,7 +3527,7 @@ system_map:
     igdb: leapster-explorer-slash-leadpad-explorer
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: leapfrog-explorer
+    romm: leapster-explorer-slash-leadpad-explorer
     pretty_name: Leapfrog Explorer
     replayos: ''
   - src: leapfrog/leaptv
@@ -5063,6 +5126,48 @@ system_map:
     romm: ''
     pretty_name: Nintendo Wii-U
     replayos: ''
+  - src: nintendo/switch
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: switch
+    pretty_name: 'Nintendo Switch'
+    replayos: ''
+  - src: nintendo/switch2
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: switch-2
+    pretty_name: 'Nintendo Switch 2'
+    replayos: ''
   - src: nintendo/nintendo-playstation
     last: ''
     mister: ''
@@ -5293,6 +5398,27 @@ system_map:
     retrodeck: ''
     romm: panasonic-jungle
     pretty_name: Panasonic Jungle
+    replayos: ''
+  - src: panasonic/m2
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: panasonic-m2
+    pretty_name: 'Panasonic M2'
     replayos: ''
   - src: pelvarazdin/orao
     last: other/pelvarazdin_orao
@@ -6742,6 +6868,27 @@ system_map:
     retrodeck: ''
     romm: ''
     pretty_name: Sony PlayStation 4 (PKG)
+    replayos: ''
+  - src: sony/playstation5
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: ps5
+    pretty_name: 'Sony PlayStation 5'
     replayos: ''
   - src: sony/playstationportable
     last: ''
@@ -11153,6 +11300,27 @@ system_map:
     romm: abc-80
     pretty_name: 'ABC 80'
     replayos: ''
+  - src: abc/800
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: abc-800
+    pretty_name: 'Luxor ABC 800'
+    replayos: ''
   - src: 'worlds-of-wonder/action-max'
     last: ''
     mister: ''
@@ -12729,6 +12897,90 @@ system_map:
     pretty_name: Sun SparcStation
     replayos: ''
 
+  - src: palmtex/supermicro
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: palmtex
+    pretty_name: 'Palmtex Super Micro'
+    replayos: ''
+  - src: openpandora/pandora
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: pandora
+    pretty_name: 'OpenPandora'
+    replayos: ''
+  - src: radofin/1292apvs
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: 1292-advanced-programmable-video-system
+    pretty_name: '1292 Advanced Programmable Video System'
+    replayos: ''
+  - src: shg/blackpoint
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: black-point
+    pretty_name: 'SHG Black Point'
+    replayos: ''
 system_unsupported:
   - src: dvd-player
     last: ''

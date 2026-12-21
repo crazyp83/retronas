@@ -45,6 +45,7 @@ romimport_dat_map:
   - { src: atari/5200, nointro: ["Atari - 5200.dat"], tosec: ["Atari - 5200.dat"] }
   - { src: atari/7800, nointro: ["Atari - 7800.dat"], tosec: ["Atari - 7800.dat"] }
   - { src: atari/800, nointro: ["Atari - 8-bit Family.dat"], tosec: ["Atari - 8-bit Family.dat"] }
+  - { src: atari/8bit, nointro: ["Atari - 8-bit Family.dat"], tosec: ["Atari - 8-bit Family.dat"] }
   - { src: atari/jaguar, nointro: ["Atari - Jaguar.dat"], tosec: ["Atari - Jaguar.dat"] }
   - { src: atari/jaguar/cd, redump: ["Atari - Jaguar CD.dat"] }
   - { src: atari/lynx, nointro: ["Atari - Lynx.dat"], tosec: ["Atari - Lynx.dat"] }
@@ -104,6 +105,7 @@ romimport_dat_map:
   - { src: nintendo/gamecube/iso, redump: ["Nintendo - GameCube.dat"] }
   - { src: nintendo/nintendo64, nointro: ["Nintendo - Nintendo 64.dat"] }
   - { src: nintendo/nintendo64dd, nointro: ["Nintendo - Nintendo 64DD.dat"] }
+  - { src: nintendo/switch, libretro: ["Nintendo - Nintendo Switch.dat"] }
   - { src: nintendo/pokemini, nointro: ["Nintendo - Pokemon Mini.dat"] }
   - { src: nintendo/satellaview, nointro: ["Nintendo - Satellaview.dat"] }
   - { src: nintendo/superfamicom/sufami, nointro: ["Nintendo - Sufami Turbo.dat"] }
