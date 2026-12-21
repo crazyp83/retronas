@@ -96,7 +96,7 @@ romimport-dat.sh -V              # re-read written files and verify them
 
 Source files are never deleted or changed, there is no clean up option in this mode. DATs are downloaded
 the first time a system needs them. By default each system uses No-Intro plus Redump, falling back to TOSEC,
-then to the libretro curated DATs. `ansible/retronas_romimport_dat.yml` maps 132 RetroNAS systems to 157
+then to the libretro curated DATs. `ansible/retronas_romimport_dat.yml` maps 134 RetroNAS systems to 160
 libretro-database DATs (every file name verified against the repository).
 
 **Your own DATs.** Put `.dat`/`.xml`/`.zip` DATs in `romimport-dat/dats/custom`:
