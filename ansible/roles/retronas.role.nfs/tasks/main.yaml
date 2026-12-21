@@ -32,5 +32,11 @@
   with_items:
     - nfs-kernel-server
 
+# nfs-kernel-server is already running (started by the package install) with an
+# empty exports file by the time the template is written, so re-export now
+- name: "{{ my_name }} - apply exports"
+  ansible.builtin.command: exportfs -ra
+  changed_when: false
+
 - ansible.builtin.import_role:
     name: retronas.role.firewalld.port
