@@ -74,6 +74,12 @@ fi
 install -m 0644 /opt/retronas/docker/retronas-docker-restore.service /etc/systemd/system/retronas-docker-restore.service
 install -m 0644 /opt/retronas/docker/retronas-docker-snapshot.service /etc/systemd/system/retronas-docker-snapshot.service
 
+# Restore documentation installed with Install Documentation (never overwrite an existing doc dir)
+if [ -f "${STATE_DIR}/retronas-doc.tgz" ] && [ ! -e "${RNDIR}/doc" ]; then
+  log "restoring ${RNDIR}/doc"
+  tar -C "${RNDIR}" -xzf "${STATE_DIR}/retronas-doc.tgz" || log "could not restore ${RNDIR}/doc"
+fi
+
 if [ -f "${STATE_DIR}/var-lib-samba.tgz" ]; then
   tar -C / -xzf "${STATE_DIR}/var-lib-samba.tgz" || true
 fi

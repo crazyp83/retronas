@@ -748,6 +748,17 @@
       },
       {
         "index": "069",
+        "title": "replayos",
+        "description": "ReplayOS folder layout (NFS/Samba)",
+        "id": "replayos_cifs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "samba",
+        "command": "replayos_cifs",
+        "args": ""
+      },
+      {
+        "index": "070",
         "title": "retroarch-cifs",
         "description": "RetroArch Based Systems CIFS config",
         "id": "retroarch-cifs",
@@ -758,7 +769,7 @@
         "args": ""
       },
       {
-        "index": "070",
+        "index": "071",
         "title": "retrodeck-cifs",
         "description": "Samba for RetroDeck",
         "id": "retrodeck-cifs",
@@ -769,7 +780,7 @@
         "args": ""
       },
       {
-        "index": "071",
+        "index": "072",
         "title": "rom import",
         "description": "Import roms via Smokemonster SMDBs",
         "id": "romimport",
@@ -780,7 +791,7 @@
         "args": ""
       },
       {
-        "index": "072",
+        "index": "073",
         "title": "romm",
         "description": "RomM CIFS config",
         "id": "romm_cifs",
@@ -791,7 +802,7 @@
         "args": ""
       },
       {
-        "index": "073",
+        "index": "074",
         "title": "sabretools",
         "description": "Dat Manager (x86_64 only)",
         "id": "sabretools",
@@ -802,7 +813,7 @@
         "args": ""
       },
       {
-        "index": "074",
+        "index": "075",
         "title": "samba",
         "description": "LANMan, NTLMv1/v2, NetBIOS, SMB1/2/3, CIFS file sharing",
         "id": "samba",
@@ -813,7 +824,7 @@
         "args": ""
       },
       {
-        "index": "075",
+        "index": "076",
         "title": "seaweedfs",
         "description": "SeaweedFS for local S3 storage",
         "id": "seaweedfs",
@@ -824,7 +835,7 @@
         "args": ""
       },
       {
-        "index": "076",
+        "index": "077",
         "title": "sidecart",
         "description": "Atari ST sidecart support",
         "id": "sidecart",
@@ -835,7 +846,7 @@
         "args": ""
       },
       {
-        "index": "077",
+        "index": "078",
         "title": "sit",
         "description": "Create StuffIt archives on Unix systems",
         "id": "sit",
@@ -846,7 +857,7 @@
         "args": ""
       },
       {
-        "index": "078",
+        "index": "079",
         "title": "sslcert",
         "description": "Manage a self-signed ssl certificate",
         "id": "sslcert",
@@ -857,7 +868,7 @@
         "args": ""
       },
       {
-        "index": "079",
+        "index": "080",
         "title": "syncthing",
         "description": "File sync tool",
         "id": "syncthing",
@@ -868,7 +879,7 @@
         "args": ""
       },
       {
-        "index": "080",
+        "index": "081",
         "title": "tcpser",
         "description": "Hayes modem emulator",
         "id": "tcpser",
@@ -879,7 +890,7 @@
         "args": ""
       },
       {
-        "index": "081",
+        "index": "082",
         "title": "telnet",
         "description": "unencrypted remote access shell",
         "id": "telnet",
@@ -890,7 +901,7 @@
         "args": ""
       },
       {
-        "index": "082",
+        "index": "083",
         "title": "tftpd-hpa",
         "description": "TFTP, Trivial File Transfer Protocol file sharing",
         "id": "tftpd-hpa",
@@ -901,7 +912,7 @@
         "args": ""
       },
       {
-        "index": "083",
+        "index": "084",
         "title": "tnfs",
         "description": "Atari 8-bit and ZX Spectrum",
         "id": "tnfs",
@@ -912,7 +923,7 @@
         "args": ""
       },
       {
-        "index": "084",
+        "index": "085",
         "title": "troubleshooting",
         "description": "Troubleshooting tools, iperf3, tcpdump, ethtool, smarttools, etc",
         "id": "troubleshooting",
@@ -923,7 +934,7 @@
         "args": ""
       },
       {
-        "index": "085",
+        "index": "086",
         "title": "ucon64",
         "description": "Multipurpose Swiss Army Knife Backup/Copier tool",
         "id": "ucon64",
@@ -933,7 +944,7 @@
         "command": "ucon64"
       },
       {
-        "index": "086",
+        "index": "087",
         "title": "udpbd",
         "description": "PS2 block device service",
         "id": "ps2_udpbd",
@@ -944,7 +955,7 @@
         "args": ""
       },
       {
-        "index": "087",
+        "index": "088",
         "title": "waybackproxy",
         "description": "Retrocomputer web proxy for Wayback and OOcities",
         "id": "waybackproxy",
@@ -955,7 +966,7 @@
         "args": ""
       },
       {
-        "index": "088",
+        "index": "089",
         "title": "webone",
         "description": "HTTP 1.x proxy for a HTTP 2.x world",
         "id": "webone",
@@ -966,7 +977,7 @@
         "args": ""
       },
       {
-        "index": "089",
+        "index": "090",
         "title": "wrp",
         "description": "Proxy for retro computers, uses image maps",
         "id": "wrp",
@@ -977,7 +988,7 @@
         "args": ""
       },
       {
-        "index": "090",
+        "index": "091",
         "title": "x360",
         "description": "Microsoft XBox360 SMB config",
         "id": "xbox360",
@@ -988,7 +999,7 @@
         "args": ""
       },
       {
-        "index": "091",
+        "index": "092",
         "title": "x360 netiso",
         "description": "Xbox360 NetISO service",
         "id": "xbox360_netiso",
@@ -999,7 +1010,7 @@
         "args": ""
       },
       {
-        "index": "092",
+        "index": "093",
         "title": "xbox",
         "description": "Microsoft XBOX SMB config, for use w/Project Stellar",
         "id": "xbox",
@@ -1010,7 +1021,7 @@
         "args": ""
       },
       {
-        "index": "093",
+        "index": "094",
         "title": "xboxmanager",
         "description": "Experimental xbox manager (cockpit)",
         "id": "xboxmanager",
@@ -1021,7 +1032,7 @@
         "args": ""
       },
       {
-        "index": "094",
+        "index": "095",
         "title": "xlink-kai",
         "description": "XLink Kai Gaming Network",
         "id": "xlinkkai",
@@ -1032,7 +1043,7 @@
         "args": ""
       },
       {
-        "index": "095",
+        "index": "096",
         "title": "ytree",
         "description": "Ytree File Manager (Xtree clone)",
         "id": "ytree",
@@ -1043,7 +1054,7 @@
         "args": ""
       },
       {
-        "index": "096",
+        "index": "097",
         "title": "zterm",
         "description": "Zmodem transfer suite",
         "id": "zterm",

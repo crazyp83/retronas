@@ -1,0 +1,94 @@
+#!/bin/bash
+#
+# retronas-replayos-dirs
+#
+# Keeps {{ retronas_path }}/replayos/roms/<ReplayOS folder> in step with the main
+# RetroNAS roms tree {{ retronas_path }}/roms/<system>.
+#
+# ReplayOS usually mounts RetroNAS over NFS and a client cannot follow a symlink
+# that points outside the mounted folder, so this uses hardlinks instead:
+#  - the directory layout is copied, files are hardlinked (no extra space used)
+#  - roms and replayos must be on the same filesystem
+#  - existing files are never overwritten or removed. A ROM deleted from roms/
+#    keeps its link in replayos/roms until you delete it there too
+#  - several RetroNAS systems can share one ReplayOS folder (e.g. arcade_dc)
+#
+# The system names come from ansible/retronas_systems.yml (replayos key)
+
+set -u
+
+_CONFIG=/opt/retronas/config/retronas.cfg
+source $_CONFIG
+source ${LIBDIR}/common.sh
+
+SRC_ROOT="{{ retronas_path }}/roms"
+DST_ROOT="{{ retronas_path }}/replayos/roms"
+RN_OWNER="{{ retronas_user }}"
+RN_GROUP="{{ retronas_group }}"
+
+MAP=(
+{% for item in system_map if item.replayos is defined and item.replayos | length > 0 %}
+  "{{ item.src }}|{{ item.replayos }}"
+{% endfor %}
+)
+
+LINKED=0
+FAILED=0
+
+mk_dir() {
+  install -d -o "${RN_OWNER}" -g "${RN_GROUP}" -m 2775 "${1}"
+}
+
+mirror_system() {
+  local SRC="${SRC_ROOT}/${1}"
+  local DST="${DST_ROOT}/${2}"
+  local D F
+
+  [ -d "${SRC}" ] || return 0
+
+  if ! mk_dir "${DST}"
+  then
+    echo "ERROR: could not create ${DST}"
+    FAILED=$((FAILED + 1))
+    return 1
+  fi
+
+  if [ "$(stat -c %d "${SRC}")" != "$(stat -c %d "${DST}")" ]
+  then
+    echo "ERROR: ${SRC} and ${DST} are on different filesystems, hardlinks are not possible"
+    FAILED=$((FAILED + 1))
+    return 1
+  fi
+
+  while IFS= read -r -d '' D
+  do
+    mk_dir "${DST}/${D}" || FAILED=$((FAILED + 1))
+  done < <(cd "${SRC}" && find . -mindepth 1 -type d -print0)
+
+  while IFS= read -r -d '' F
+  do
+    [ -e "${DST}/${F}" ] && continue
+    if ln "${SRC}/${F}" "${DST}/${F}"
+    then
+      LINKED=$((LINKED + 1))
+    else
+      echo "ERROR: could not link ${SRC}/${F}"
+      FAILED=$((FAILED + 1))
+    fi
+  done < <(cd "${SRC}" && find . -type f -print0)
+}
+
+for ENTRY in "${MAP[@]}"
+do
+  mirror_system "${ENTRY%%|*}" "${ENTRY##*|}"
+done
+
+echo "ReplayOS: linked ${LINKED} new file(s), ${FAILED} error(s)"
+
+# RNSYSTEMD is set by the systemd unit, only pause when run interactively from the menu
+if [ -z "${RNSYSTEMD:-}" ]
+then
+  PAUSE
+fi
+
+[ "${FAILED}" -eq 0 ]

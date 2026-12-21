@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+#
+# romimport-cleanup.py
+#
+# Helper for romimport.sh. Finds files in the romimport input folder whose
+# contents are VERIFIED as imported, and (only when asked to) deletes them.
+#
+# A source file is only a candidate when ALL of this is true:
+#   - it is a regular, non-empty file (symlinks are never touched)
+#   - its SHA256 (or, for a zip, the SHA256 of every file inside it) matches
+#     an entry in a system database (SMDB) that was part of this run
+#   - for every matching database entry, the file that import created in the
+#     output folder exists and has exactly the same SHA256
+# Anything unmatched, partly matched, unreadable or not verifiable is kept.
+#
+# Nothing is deleted by "scan". "delete" re-verifies every file again just
+# before removing it and never touches files outside the input folder.
+#
+# manifest file: one system per line, "<output dir><TAB><smdb file>"
+
+import argparse
+import hashlib
+import os
+import sys
+import zipfile
+import zlib
+
+CHUNK = 1024 * 1024
+REPORT_SUFFIXES = ("_missing.txt", "_mismatch.txt")
+MAX_SHOWN = 200
+
+
+def sha256_stream(fh):
+    h = hashlib.sha256()
+    while True:
+        block = fh.read(CHUNK)
+        if not block:
+            break
+        h.update(block)
+    return h.hexdigest()
+
+
+def sha256_file(path):
+    with open(path, "rb") as fh:
+        return sha256_stream(fh)
+
+
+class System(object):
+    def __init__(self, out, smdb):
+        self.out = os.path.realpath(out)
+        self.smdb = smdb
+        self.by_sha = {}
+        self.by_crc = {}
+        self.load()
+
+    def load(self):
+        with open(self.smdb, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                fields = line.rstrip("\r\n").split("\t")
+                if len(fields) < 2 or "/" not in fields[1]:
+                    continue
+                sha = fields[0].strip().lower()
+                # same as build_pack.py --drop_initial_directory
+                rel = os.path.normpath(fields[1].split("/", 1)[1])
+                if rel.startswith("..") or os.path.isabs(rel):
+                    continue
+                self.by_sha.setdefault(sha, []).append(rel)
+                if len(fields) > 4 and fields[4].strip():
+                    self.by_crc.setdefault(fields[4].strip().lower(), []).append((rel, sha))
+
+
+def load_manifest(path):
+    systems = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if not line:
+                continue
+            out, smdb = line.split("\t", 1)
+            if os.path.isdir(out) and os.path.isfile(smdb):
+                systems.append(System(out, smdb))
+    return systems
+
+
+def dest_matches(system, rel, expected_sha, cache):
+    path = os.path.join(system.out, rel)
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    if path not in cache:
+        try:
+            cache[path] = sha256_file(path)
+        except OSError:
+            cache[path] = None
+    return cache[path] == expected_sha
+
+
+def check_zip(path, systems, cache):
+    try:
+        with zipfile.ZipFile(path) as z:
+            members = [i for i in z.infolist() if not i.is_dir()]
+            if not members:
+                return False, "empty archive"
+            for info in members:
+                if info.file_size == 0:
+                    return False, "archive contains an empty file"
+                crc = "{0:08x}".format(info.CRC & 0xffffffff)
+                cands = []
+                for s in systems:
+                    for rel, dsha in s.by_crc.get(crc, []):
+                        cands.append((s, rel, dsha))
+                if not cands:
+                    return False, "no database match for " + info.filename
+                with z.open(info) as member:
+                    msha = sha256_stream(member)
+                for s, rel, dsha in cands:
+                    if dsha != msha:
+                        return False, "hash differs from database for " + info.filename
+                    if not dest_matches(s, rel, msha, cache):
+                        return False, "imported copy missing or different: " + rel
+        return True, "all files in archive verified"
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, zlib.error, EOFError) as err:
+        return False, "unreadable archive (" + str(err) + ")"
+
+
+def evaluate(path, systems, cache):
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False, "not a regular file"
+    try:
+        if os.path.getsize(path) == 0:
+            return False, "empty file"
+        sha = sha256_file(path)
+    except OSError as err:
+        return False, "unreadable (" + str(err) + ")"
+    matches = []
+    for s in systems:
+        for rel in s.by_sha.get(sha, []):
+            matches.append((s, rel))
+    if matches:
+        for s, rel in matches:
+            if not dest_matches(s, rel, sha, cache):
+                return False, "imported copy missing or different: " + rel
+        return True, "verified"
+    if not zipfile.is_zipfile(path):
+        return False, "no database match"
+    return check_zip(path, systems, cache)
+
+
+def walk_inputs(input_dir, systems):
+    outs = [s.out for s in systems]
+    for dirpath, dirnames, filenames in os.walk(input_dir):
+        real = os.path.realpath(dirpath)
+        if any(real == o or real.startswith(o + os.sep) for o in outs):
+            dirnames[:] = []
+            continue
+        dirnames.sort()
+        for name in sorted(filenames):
+            if name.endswith(REPORT_SUFFIXES):
+                continue
+            yield os.path.join(dirpath, name)
+
+
+def human(n):
+    n = float(n)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if n < 1024 or unit == "TiB":
+            return "{0:.1f} {1}".format(n, unit)
+        n /= 1024
+
+
+def cmd_scan(args):
+    input_dir = os.path.realpath(args.input)
+    systems = load_manifest(args.manifest)
+    if not systems:
+        print("No usable system databases/output folders, nothing to check.")
+        return 0
+    cache = {}
+    found = []
+    kept = 0
+    reasons = {}
+    total = 0
+    for path in walk_inputs(input_dir, systems):
+        ok, why = evaluate(path, systems, cache)
+        if ok:
+            found.append(path)
+            total += os.path.getsize(path)
+        else:
+            kept += 1
+            reasons[why.split(":")[0].split(" (")[0]] = reasons.get(why.split(":")[0].split(" (")[0], 0) + 1
+    with open(args.list, "wb") as out:
+        for path in found:
+            out.write(os.fsencode(path) + b"\0")
+    print("Checked against {0} system database(s).".format(len(systems)))
+    print("Verified as imported (safe to remove): {0} file(s), {1}".format(len(found), human(total)))
+    for path in found[:MAX_SHOWN]:
+        print("  " + os.path.relpath(path, input_dir))
+    if len(found) > MAX_SHOWN:
+        print("  ... and {0} more".format(len(found) - MAX_SHOWN))
+    print("Kept (not verified, will NOT be touched): {0} file(s)".format(kept))
+    for why in sorted(reasons):
+        print("  {0:6d}  {1}".format(reasons[why], why))
+    return 0
+
+
+def prune_empty_parents(path, input_dir):
+    parent = os.path.dirname(path)
+    while parent != input_dir and parent.startswith(input_dir + os.sep):
+        try:
+            os.rmdir(parent)
+        except OSError:
+            break
+        parent = os.path.dirname(parent)
+
+
+def cmd_delete(args):
+    input_dir = os.path.realpath(args.input)
+    systems = load_manifest(args.manifest)
+    if not systems:
+        print("No usable system databases/output folders, nothing deleted.")
+        return 1
+    outs = [s.out for s in systems]
+    with open(args.list, "rb") as fh:
+        paths = [os.fsdecode(p) for p in fh.read().split(b"\0") if p]
+    cache = {}
+    deleted = 0
+    skipped = 0
+    failed = 0
+    for path in paths:
+        real_parent = os.path.realpath(os.path.dirname(path))
+        inside = real_parent == input_dir or real_parent.startswith(input_dir + os.sep)
+        in_out = any(real_parent == o or real_parent.startswith(o + os.sep) for o in outs)
+        if not inside or in_out or os.path.islink(path):
+            print("SKIP (unsafe location): " + path)
+            skipped += 1
+            continue
+        ok, why = evaluate(path, systems, cache)
+        if not ok:
+            print("SKIP (no longer verified: " + why + "): " + path)
+            skipped += 1
+            continue
+        try:
+            os.unlink(path)
+        except OSError as err:
+            print("FAILED: " + path + " (" + str(err) + ")")
+            failed += 1
+            continue
+        deleted += 1
+        prune_empty_parents(path, input_dir)
+    print("Deleted {0} file(s), skipped {1}, failed {2}.".format(deleted, skipped, failed))
+    return 1 if failed else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify and clean up imported romimport files")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name in ("scan", "delete"):
+        p = sub.add_parser(name)
+        p.add_argument("--input", required=True, help="romimport input folder")
+        p.add_argument("--manifest", required=True, help="file with 'outdir<TAB>smdb' lines")
+        p.add_argument("--list", required=True, help="NUL separated candidate list (written by scan, read by delete)")
+    args = parser.parse_args()
+    if not os.path.isdir(args.input):
+        print("Input folder not found: " + args.input)
+        return 1
+    if args.cmd == "scan":
+        return cmd_scan(args)
+    return cmd_delete(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

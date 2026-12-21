@@ -48,6 +48,41 @@ do
   fi
 done
 
+# /opt/retronas/doc (Install Documentation) must survive container recreate
+if grep -q 'retronas-doc.tgz' "${ROOT}/docker/snapshot.sh" && grep -q 'retronas-doc.tgz' "${ROOT}/docker/restore.sh"; then
+  pass "doc directory is snapshotted and restored"
+else
+  fail "snapshot.sh and restore.sh should persist /opt/retronas/doc (retronas-doc.tgz)"
+fi
+
+# functional round trip of the doc persistence snippets, no root or docker needed
+DOC_TMP="$(mktemp -d)"
+mkdir -p "${DOC_TMP}/rn/doc/sub" "${DOC_TMP}/state"
+echo "hello" > "${DOC_TMP}/rn/doc/sub/page.md"
+snap_doc="$(sed -n '/^DOC_TGZ=/,/^fi$/p' "${ROOT}/docker/snapshot.sh")"
+rest_doc="$(sed -n '/^# Restore documentation/,/^fi$/p' "${ROOT}/docker/restore.sh")"
+if [ -n "${snap_doc}" ] && [ -n "${rest_doc}" ]; then
+  if ( RNDIR="${DOC_TMP}/rn"; STATE_DIR="${DOC_TMP}/state"; log() { :; }; eval "${snap_doc}" ) \
+    && rm -rf "${DOC_TMP}/rn/doc" \
+    && ( RNDIR="${DOC_TMP}/rn"; STATE_DIR="${DOC_TMP}/state"; log() { :; }; eval "${rest_doc}" ) \
+    && [ "$(cat "${DOC_TMP}/rn/doc/sub/page.md" 2>/dev/null)" = "hello" ]; then
+    pass "doc directory round trip (snapshot, recreate, restore)"
+  else
+    fail "doc directory round trip"
+  fi
+  # removing the docs must drop the stale snapshot
+  rm -rf "${DOC_TMP}/rn/doc"
+  ( RNDIR="${DOC_TMP}/rn"; STATE_DIR="${DOC_TMP}/state"; eval "${snap_doc}" )
+  if [ ! -e "${DOC_TMP}/state/retronas-doc.tgz" ]; then
+    pass "stale doc snapshot is removed"
+  else
+    fail "stale doc snapshot was kept"
+  fi
+else
+  fail "could not extract doc persistence snippets"
+fi
+rm -rf "${DOC_TMP}"
+
 if grep -q 'FROM debian:trixie' "${ROOT}/Dockerfile"; then
   pass "Dockerfile uses Debian 13 (trixie)"
 else

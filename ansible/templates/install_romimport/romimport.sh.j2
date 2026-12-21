@@ -8,6 +8,12 @@ FORCE=0
 XTERMINATE=0
 TARGET=""
 MODE="build"
+CLEANUP=0
+CLEANONLY=0
+DRYRUN=0
+INPUT="{{retronas_path}}/romimport"
+CLEANER="{{retronas_root}}/scripts/romimport-cleanup.py"
+MANIFEST=""
 
 declare -A SYSTEMS
 
@@ -17,6 +23,14 @@ SYSTEMS=(
   {% endfor %}
 )
 
+
+cleanup_temp() {
+  if [ -n "${MANIFEST}" ]
+  then
+    rm -f "${MANIFEST}"
+  fi
+}
+trap cleanup_temp EXIT
 
 ## REQUIREMENTS
 [ ! -d "${TDIR}" ] &&  echo "Cannot locate ROM import SMBD directory. Please add it from the Install Things menu." && exit 1
@@ -39,10 +53,19 @@ _usage() {
   echo "-h this help"
   echo "-t target system"
   echo "-l list available targets"
+  echo "-v verify instead of import"
+  echo ""
+  echo "Optional clean up of the romimport folder (never runs by default):"
+  echo "-c import, then offer to delete the source files that were verified as imported"
+  echo "-C no import, only offer to delete source files already verified as imported"
+  echo "-n dry run for -c/-C, list what would be deleted but delete nothing"
+  echo ""
+  echo "Clean up only ever removes files whose SHA256 matches the database AND whose"
+  echo "imported copy exists with identical content. You must type DELETE to confirm."
   exit 0
 }
 
-OPTSTRING="hlt:v"
+OPTSTRING="hlt:vcCn"
 while getopts $OPTSTRING ARG
 do
   case $ARG in
@@ -59,11 +82,33 @@ do
     v)
       MODE="verify"
       ;;
+    c)
+      CLEANUP=1
+      ;;
+    C)
+      CLEANUP=1
+      CLEANONLY=1
+      ;;
+    n)
+      DRYRUN=1
+      ;;
   esac
 done
 
+if [ "${CLEANUP}" -eq 1 ] && [ "${MODE}" = "verify" ]
+then
+  echo "Clean up cannot be combined with verify (-v)."
+  exit 1
+fi
+
+if [ "${DRYRUN}" -eq 1 ] && [ "${CLEANUP}" -eq 0 ]
+then
+  echo "-n only applies together with -c or -C."
+  exit 1
+fi
+
 run_buildpack() {
-  IFS=$'\n'
+  local IFS=$'\n'
   local ODIR="${1}"
   local SMDB="${2}"
   local MSDB="$(basename $(echo $SMDB) .txt)"
@@ -74,7 +119,7 @@ run_buildpack() {
 }
 
 run_verifypack() {
-  IFS=$'\n'
+  local IFS=$'\n'
   local ODIR="${1}"
   local SMDB="${2}"
   local MSDB="$(basename $(echo $SMDB) .txt)"
@@ -93,6 +138,80 @@ updateSMDB() {
   git pull
 }
 
+# remember which systems (output dir + database) took part in this run
+register_system() {
+  local ODIR="${1}"
+  local SMDB="${2}"
+  printf '%s\t%s\n' "${ODIR}" "${TDIR}/${SMDB}" >> "${MANIFEST}"
+}
+
+# Optional, opt-in. Only removes files from the romimport folder that are
+# verified as imported (see romimport-cleanup.py). Never runs automatically.
+cleanup_imported() {
+  local IFS=$' \t\n'
+  local LIST ANSWER COUNT RC
+
+  if [ ! -s "${MANIFEST}" ]
+  then
+    echo "No systems were processed, nothing to clean up."
+    return 0
+  fi
+
+  if [ ! -f "${CLEANER}" ]
+  then
+    echo "Clean up helper not found (${CLEANER}), run the ROM Import Install step again."
+    return 1
+  fi
+
+  LIST="$(mktemp)"
+  echo ""
+  echo "Checking romimport folder for files that were verified as imported..."
+  if ! python3 "${CLEANER}" scan --input "${INPUT}" --manifest "${MANIFEST}" --list "${LIST}"
+  then
+    echo "Check failed, nothing was deleted."
+    rm -f "${LIST}"
+    return 1
+  fi
+
+  if [ ! -s "${LIST}" ]
+  then
+    echo "Nothing to clean up."
+    rm -f "${LIST}"
+    return 0
+  fi
+
+  if [ "${DRYRUN}" -eq 1 ]
+  then
+    echo "Dry run, nothing was deleted."
+    rm -f "${LIST}"
+    return 0
+  fi
+
+  if [ ! -t 0 ]
+  then
+    echo "Refusing to delete without an interactive terminal. Nothing was deleted."
+    rm -f "${LIST}"
+    return 1
+  fi
+
+  COUNT=$(tr -cd '\0' < "${LIST}" | wc -c)
+  echo ""
+  echo "The ${COUNT} file(s) listed above will be PERMANENTLY deleted from ${INPUT}."
+  echo "Their imported copies are verified and stay in the ROM folders."
+  read -r -p "Type DELETE to continue, anything else cancels: " ANSWER
+  if [ "${ANSWER}" != "DELETE" ]
+  then
+    echo "Cancelled. No files were deleted."
+    rm -f "${LIST}"
+    return 0
+  fi
+
+  python3 "${CLEANER}" delete --input "${INPUT}" --manifest "${MANIFEST}" --list "${LIST}"
+  RC=$?
+  rm -f "${LIST}"
+  return ${RC}
+}
+
 auditsystem() {
 
   local SYSTEM="${1:-IAMNOTFOUND}"
@@ -106,16 +225,23 @@ auditsystem() {
     then 
       echo '------------------------'
       echo "Analysing with ${SMDB}"
-      case $MODE in
-        verify)
-          echo "Verify ${ODIR}"
-          run_verifypack "${ODIR}" "${SMDB}"
-          ;;
-        *)
-          echo "Outputting to ${ODIR}"
-          run_buildpack "${ODIR}" "${SMDB}"
-          ;;
-      esac
+      if [ "${CLEANONLY}" -eq 1 ]
+      then
+        # clean up only, no import
+        register_system "${ODIR}" "${SMDB}"
+      else
+        case $MODE in
+          verify)
+            echo "Verify ${ODIR}"
+            run_verifypack "${ODIR}" "${SMDB}"
+            ;;
+          *)
+            echo "Outputting to ${ODIR}"
+            # only systems that imported without error are used for clean up
+            run_buildpack "${ODIR}" "${SMDB}" && register_system "${ODIR}" "${SMDB}"
+            ;;
+        esac
+      fi
       echo -e '------------------------\n'
     else
       echo "Failed to find output directory ${ODIR}"
@@ -125,7 +251,13 @@ auditsystem() {
   fi
 }
 
-updateSMDB
+MANIFEST="$(mktemp)"
+
+if [ "${CLEANONLY}" -eq 0 ]
+then
+  updateSMDB
+fi
+
 if [ -z "${TARGET}" ]
 then
   for SYSTEM in ${!SYSTEMS[@]}
@@ -134,4 +266,9 @@ then
   done
 else
   auditsystem ${TARGET}
+fi
+
+if [ "${CLEANUP}" -eq 1 ]
+then
+  cleanup_imported
 fi

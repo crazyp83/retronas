@@ -2,7 +2,7 @@
     "menu": 
     {
         "title": "ROM Import Tool",
-        "description": "This uses Frederic Mahe's Python scripts and Smokemonster's SMDB databases to manage ROMs.||ROMs are matched by checksum, renamed and placed into the matching directory structure.||Place ROMs in the romimport directory",
+        "description": "This uses Frederic Mahe's Python scripts and Smokemonster's SMDB databases to manage ROMs.||ROMs are matched by checksum, renamed and placed into the matching directory structure.||Place ROMs in the romimport directory||Optional: after importing, the Clean Up options can remove ONLY the source files that were verified as imported (database hash matches and an identical copy exists). Nothing is deleted unless you type DELETE to confirm",
         "id":"romimport-menu",
         "prompt": "",
         "type": "menu",
@@ -48,6 +48,39 @@
                 "group":"",
                 "command": "romverifysystem",
                 "args": ""
+            },
+            {
+                "index":"06",
+                "title": "Preview Clean Up",
+                "description": "List imported files that could be removed from romimport (deletes nothing)",
+                "id":"romimport-clean-preview",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-clean",
+                "args": "preview"
+            },
+            {
+                "index":"07",
+                "title": "Clean Up Imported Files",
+                "description": "Remove files from romimport that are verified as imported (asks first)",
+                "id":"romimport-clean",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-clean",
+                "args": "clean"
+            },
+            {
+                "index":"08",
+                "title": "Import All and Clean Up",
+                "description": "Import every system, then offer to remove verified source files (asks first)",
+                "id":"romimport-import-clean",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-clean",
+                "args": "import"
             },
             {
                 "index":"99",

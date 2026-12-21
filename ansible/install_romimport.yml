@@ -15,6 +15,7 @@
 
     templates:
       - { name: "romimport.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "romimport-cleanup.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
 
   tasks:
 

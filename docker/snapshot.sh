@@ -42,6 +42,21 @@ tar -C / -czf "${STATE_DIR}/etc-overlay.tgz" \
   --exclude='usr/local/bin/retronas' \
   "${TAR_PATHS[@]}"
 
+# Documentation from the Install Documentation menu lives in /opt/retronas/doc (git clone of the
+# RetroNAS wiki). It is not in the image, so keep whatever the user installed.
+DOC_TGZ="${STATE_DIR}/retronas-doc.tgz"
+if [ -d "${RNDIR}/doc" ]; then
+  if tar -C "${RNDIR}" -czf "${DOC_TGZ}.tmp" doc; then
+    mv -f "${DOC_TGZ}.tmp" "${DOC_TGZ}"
+  else
+    rm -f "${DOC_TGZ}.tmp"
+    echo "[retronas-docker] warning: could not snapshot ${RNDIR}/doc, keeping the previous copy" >&2
+  fi
+else
+  # documentation was never installed or was removed, do not bring back an old copy
+  rm -f "${DOC_TGZ}"
+fi
+
 if [ -d /var/lib/samba ]; then
   tar -C / -czf "${STATE_DIR}/var-lib-samba.tgz" --warning=no-file-ignored var/lib/samba || true
 fi
