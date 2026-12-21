@@ -49,7 +49,7 @@
       - { name: "ps3netsrv-perms.timer",    dest: "/usr/lib/systemd/system" }
 
     firewalld_rules:
-      - { zones: retro, service: ps3netsrv }
+      - { zone: retro, service: ps3netsrv }
 
   tasks:
 

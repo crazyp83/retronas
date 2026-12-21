@@ -14,10 +14,10 @@
 - hosts: localhost
 
   vars:
-    - my_name: "MiSTer CIFS"
-    - my_file: "install_mister_cifs"
+    my_name: "MiSTer CIFS"
+    my_file: "install_mister_cifs"
 
-    - top_level_paths:
+    top_level_paths:
         - { name: "games",      enabled: yes,  generic: "roms",        systems: yes }
         - { name: "saves",      enabled: yes,  generic: "saves",       systems: yes }
         - { name: "savestates", enabled: yes,  generic: "savestates",  systems: yes }

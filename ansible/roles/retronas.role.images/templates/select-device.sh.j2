@@ -10,7 +10,7 @@ DEVICES+=("quit")
 
 {% raw %}
 
-if ${#DEVICES[@]} -le 1 ]
+if [ ${#DEVICES[@]} -le 1 ]
 then
   echo "No targets found, exiting ... "
   exit 1
@@ -19,7 +19,7 @@ fi
 select SDEVICE in "${DEVICES[@]}"
 do
     DEVICE="$(echo ${SDEVICE} | awk -F ' ' '{print $1}')"
-    [ $SDEVICE == "quit" ] && echo "User requested exit ..." && exit 0
+    [ "${SDEVICE}" == "quit" ] && echo "User requested exit ..." && exit 0
     [ ! -z "${DEVICE}" ] && break
 done
 

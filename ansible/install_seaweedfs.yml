@@ -14,8 +14,8 @@
       - pwgen
 
     firewalld_rules:
-      - { zones: retro, service: "{{ my_name }}" }
-      - { zones: modern, service: "{{ my_name }}" }
+      - { zone: retro, service: "{{ my_name }}" }
+      - { zone: modern, service: "{{ my_name }}" }
 
     firewall_templates:
       - "{{ my_name }}"

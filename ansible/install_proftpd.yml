@@ -16,8 +16,8 @@
       - { name: "ftp.service", dest: "/etc/avahi/services" }
 
     firewalld_rules:
-      - { name: ftp, zone: retro }
-      - { name: ftp, zone: modern }
+      - { service: ftp, zone: retro }
+      - { service: ftp, zone: modern }
 
   tasks:
 

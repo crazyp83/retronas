@@ -19,7 +19,7 @@
       - { name: "open-oscar-server.service", dest: "/etc/systemd/system/" }
 
     firewalld_rules:
-      - { zones: retro, service: retronas-open-oscar-server }
+      - { zone: retro, service: retronas-open-oscar-server }
 
     firewalld_templates:
       - { name: retronas-open-oscar-server }

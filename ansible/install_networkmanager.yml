@@ -7,7 +7,7 @@
     my_file: "install_{{ my_name }}"
     my_services: "NetworkManager.service"
 
-    collections:
+    acollections:
       - { collection: community.general, creates: community/general/nmcli }
 
   tasks:

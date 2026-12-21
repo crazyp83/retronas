@@ -161,7 +161,7 @@
                 "args": ""
             },
             {
-                "index":"06",
+                "index":"07",
                 "title": "Mode",
                 "description": "Device Mode",
                 "id":"tcpser-edit-mode-input",
@@ -193,7 +193,7 @@
                 "args": ""
             },
             {
-                "index": "01",
+                "index": "02",
                 "title": "Listen Port",
                 "description": "", 
                 "id":"",

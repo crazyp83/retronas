@@ -2,6 +2,12 @@
 
 #set -e
 
+usage() {
+  echo " -m mode [report-only, all]"
+  echo " -p playbook [install_playbook.yml]"
+  exit 1
+}
+
 MODE="all"
 PLAYBOOK="install_*.yml"
 
@@ -25,12 +31,6 @@ KNOWN=/opt/retronas/scripts/maint/tests/test-installers.known
 
 cd /opt/retronas/ansible
 [ ! -d ${OUTPATH} ] && mkdir -p $OUTPATH
-
-usage() {
-  echo " -m mode [report-only, all]"
-  echo " -p playbook [install_playbook.yml]"
-  exit 1
-}
 
 fail_report(){
   local FAILMSG="${1:-fatal}"

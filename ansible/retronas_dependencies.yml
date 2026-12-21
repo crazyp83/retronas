@@ -45,7 +45,7 @@
       ansible.builtin.file:
         path: "{{ retronas_path }}"
         owner: "{{ retronas_user }}"
-        group: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
         mode: "2775"
         state: directory
 
