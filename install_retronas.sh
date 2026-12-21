@@ -59,10 +59,11 @@ then
   echo "Downloading RetroNAS...from ${GITREPO}"
   cd /opt
   git clone "$GITREPO"
-  chmod a+x /opt/retronas/retronas.sh
+  CLONE_RC=$?
 
-  if [ $? -eq 0 ]
+  if [ ${CLONE_RC} -eq 0 ]
   then
+    chmod a+x /opt/retronas/retronas.sh
 
     # docs
     if [ ! -f ${TARGET}/doc/.git/config ]

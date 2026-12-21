@@ -94,7 +94,7 @@
     ansible.builtin.file:
       path: "/etc/kaiengine.conf"
       owner: "{{ retronas_user }}"
-      group: "{{ retronas_user }}"
+      group: "{{ retronas_group }}"
       mode: '0640'
     notify: "{{ my_name }} - Restart service(s)"
 

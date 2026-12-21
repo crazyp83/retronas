@@ -19,7 +19,7 @@
       - { name: "retro-aim-server.service", dest: "/etc/systemd/system/" }
 
     firewalld_rules:
-      - { zones: retro, service: retronas-retroaimserver }
+      - { zone: retro, service: retronas-retroaimserver }
 
     firewalld_templates:
       - { name: retronas-retroaimserver }

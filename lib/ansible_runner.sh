@@ -17,10 +17,16 @@ cd "${ANDIR}"
 function run_ansible {
     local PLAYBOOK="${1}"
     [ ! -f ${PLAYBOOK} ] && echo "Failed to find playbook: ${PLAYBOOK}" && exit 1
-    ${ANSCMD} "${PLAYBOOK}"
+    local RC=0
+    ${ANSCMD} "${PLAYBOOK}" || RC=$?
+    if [ ${RC} -ne 0 ]
+    then
+        echo "Playbook failed with exit code ${RC}: ${PLAYBOOK}"
+        exit ${RC}
+    fi
 }
 
-[ -z "${1}" ] && echo "No options passed" && exit 1
+[ -z "${1:-}" ] && echo "No options passed" && exit 1
 [ ! -f ${ANSCMD} ] && echo "Ansible is not installed, install it first" && exit 1
 
 IFS=':' read -r -a PLAYBOOKS <<< "${1}"

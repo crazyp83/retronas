@@ -24,7 +24,7 @@
       - { name: "create_filebone_na.py", dest: "/opt/mysticbbs", force: "yes" }
 
     firewalld_rules:
-      - { zones: retro, service: retronas-mysticbbs }
+      - { zone: retro, service: retronas-mysticbbs }
 
     firewalld_templates:
       - { name: retronas-mysticbbs }

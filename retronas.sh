@@ -10,6 +10,7 @@ source ${LIBDIR}/common.sh
 DISABLE_GITOPS=0
 CF="$ANCFG"
 TCHOICE=""
+ASKTERM=0
 
 #
 # CHECK we are running as ROOT
@@ -28,7 +29,7 @@ _usage() {
   exit 0
 }
 
-OPTSTRING="hdgvat:"
+OPTSTRING="hdglvat:"
 while getopts $OPTSTRING ARG
 do
   case $ARG in
@@ -39,13 +40,13 @@ do
       DISABLE_GITOPS=1
       ;;
     t)
-      TCHOICE=${"":-OPTARG}
+      TCHOICE="${OPTARG}"
       ;;
     v)
       TCHOICE=vt100
       ;;
     a)
-      TICHOICE="ASK"
+      ASKTERM=1
       ;;
     d)
       # redisplay agreement
@@ -54,6 +55,7 @@ do
     l)
       # display license
       cat $RNDIR/LICENSE
+      exit 0
       ;;
     *)
       _usage
@@ -124,7 +126,7 @@ fi
 
 ### Set term emulation,
 RNSECONDS=3
-if [ "${TICHOICE}" == "ASK" ]
+if [ "${ASKTERM}" -eq 1 ]
 then
   CLEAR
   echo
@@ -133,11 +135,12 @@ then
   echo "1) Current - ${TERM} (default in 3s)"
   echo "2) vt100 (best for telnet and retro computers)"
   echo
-  read -r $TCHOICE -t 5 -n 1 -p "Please choose: "
+  read -r -t ${RNSECONDS} -n 1 -p "Please choose: " TCHOICE || true
+  echo
 fi
 
 case "${TCHOICE}" in
-  VT100|vt100|2*)
+  VT100|vt100|vterm|VTERM|2*)
     echo "Setting TERM to vt100"
     export TERM=vt100
     ;;

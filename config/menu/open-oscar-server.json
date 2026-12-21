@@ -59,7 +59,7 @@
                 "prompt": "",
                 "type": "service_stop",
                 "group":"",
-                "command": "retro-aims-erver",
+                "command": "open-oscar-server",
                 "args": ""
             },
             {
