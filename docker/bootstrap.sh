@@ -26,57 +26,131 @@ read_cfg_value() {
   printf '%s' "${value}"
 }
 
+# Set a top-level key in retronas_vars.yml. The value goes through the environment
+# (not sed or awk -v) so characters like | & \ and / in paths cannot break the edit.
 set_cfg_value() {
   local key="$1"
   local value="$2"
-  if grep -q "^${key}:" "${ANCFG}"; then
-    sed -i "s|^${key}:.*|${key}: \"${value}\"|" "${ANCFG}"
-  else
-    printf '%s: "%s"\n' "${key}" "${value}" >> "${ANCFG}"
-  fi
+  local tmp
+  # Escape for a double-quoted YAML scalar.
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  tmp="$(mktemp)"
+  RN_KEY="${key}" RN_VALUE="${value}" awk '
+    BEGIN { key = ENVIRON["RN_KEY"]; value = ENVIRON["RN_VALUE"]; found = 0 }
+    index($0, key ":") == 1 { print key ": \"" value "\""; found = 1; next }
+    { print }
+    END { if (!found) print key ": \"" value "\"" }
+  ' "${ANCFG}" > "${tmp}"
+  cat "${tmp}" > "${ANCFG}"
+  rm -f "${tmp}"
 }
 
+# First unused id (>= 60000) in the passwd or group database.
+free_id() {
+  local db="$1"
+  local id=60000
+  while getent "${db}" "${id}" >/dev/null 2>&1; do
+    id=$((id + 1))
+  done
+  printf '%s' "${id}"
+}
+
+is_number() {
+  [[ "${1}" =~ ^[0-9]+$ ]]
+}
+
+# Make sure group $1 exists with gid $2 (optional).
+# If another group already owns that gid, the image default "retronas" group is renamed
+# to the requested name when possible, otherwise the other group is moved to a free gid.
 ensure_group() {
   local group="$1"
   local gid="${2:-}"
+  local owner=""
+
+  if [ -n "${gid}" ] && ! is_number "${gid}"; then
+    log "ignoring non-numeric RETRONAS_GID=${gid}"
+    gid=""
+  fi
+
+  if [ -n "${gid}" ]; then
+    owner="$(getent group "${gid}" | cut -d: -f1 || true)"
+  fi
+
+  if [ -n "${owner}" ] && [ "${owner}" != "${group}" ]; then
+    if [ "${owner}" = "retronas" ] && ! getent group "${group}" >/dev/null 2>&1; then
+      log "renaming group ${owner} to ${group} (gid ${gid})"
+      groupmod -n "${group}" "${owner}" || log "could not rename group ${owner}"
+    else
+      local newgid
+      newgid="$(free_id group)"
+      log "gid ${gid} is used by group ${owner}; moving ${owner} to gid ${newgid}"
+      groupmod -g "${newgid}" "${owner}" || log "could not move group ${owner}"
+    fi
+  fi
+
   if getent group "${group}" >/dev/null 2>&1; then
     if [ -n "${gid}" ]; then
-      groupmod -g "${gid}" "${group}" 2>/dev/null || true
+      groupmod -g "${gid}" "${group}" 2>/dev/null || log "could not set gid ${gid} on group ${group}"
     fi
-    return
+    return 0
   fi
-  if [ -n "${gid}" ]; then
-    groupadd --gid "${gid}" "${group}"
-  else
-    groupadd "${group}"
+  if [ -n "${gid}" ] && groupadd --gid "${gid}" "${group}"; then
+    return 0
   fi
+  groupadd "${group}"
 }
 
+# Make sure user $1 exists with primary group $2 and uid $3 (optional).
+# If another user already owns that uid, the image default "retronas" user is renamed to the
+# requested name when possible, otherwise the other user is moved to a free uid.
 ensure_user() {
   local user="$1"
   local group="$2"
   local uid="${3:-}"
-  if id -u "${user}" >/dev/null 2>&1; then
-    usermod -g "${group}" "${user}" >/dev/null 2>&1 || true
-    if [ -n "${uid}" ]; then
-      usermod -u "${uid}" "${user}" >/dev/null 2>&1 || true
-    fi
-    return
+  local owner=""
+
+  if [ -n "${uid}" ] && ! is_number "${uid}"; then
+    log "ignoring non-numeric RETRONAS_UID=${uid}"
+    uid=""
   fi
+
   if [ -n "${uid}" ]; then
-    useradd --uid "${uid}" --gid "${group}" --create-home --shell /bin/bash "${user}"
-  else
-    useradd --gid "${group}" --create-home --shell /bin/bash "${user}"
+    owner="$(getent passwd "${uid}" | cut -d: -f1 || true)"
   fi
+
+  if [ -n "${owner}" ] && [ "${owner}" != "${user}" ]; then
+    if [ "${owner}" = "retronas" ] && ! id -u "${user}" >/dev/null 2>&1; then
+      log "renaming user ${owner} to ${user} (uid ${uid})"
+      usermod -l "${user}" -d "/home/${user}" -m "${owner}" || log "could not rename user ${owner}"
+    else
+      local newuid
+      newuid="$(free_id passwd)"
+      log "uid ${uid} is used by user ${owner}; moving ${owner} to uid ${newuid}"
+      usermod -u "${newuid}" "${owner}" || log "could not move user ${owner}"
+    fi
+  fi
+
+  if id -u "${user}" >/dev/null 2>&1; then
+    usermod -g "${group}" "${user}" >/dev/null 2>&1 || log "could not set primary group ${group} on ${user}"
+    if [ -n "${uid}" ] && [ "$(id -u "${user}")" != "${uid}" ]; then
+      usermod -u "${uid}" "${user}" >/dev/null 2>&1 || log "could not set uid ${uid} on ${user}"
+    fi
+    return 0
+  fi
+  if [ -n "${uid}" ] && useradd --uid "${uid}" --gid "${group}" --create-home --shell /bin/bash "${user}"; then
+    return 0
+  fi
+  useradd --gid "${group}" --create-home --shell /bin/bash "${user}"
 }
 
 mkdir -p "${STATE_DIR}" "${RNDIR}/etc" "${RNDIR}/log" "${RNDIR}/cache" "${RNDIR}/bin"
 
-if [ -f "${STATE_DIR}/retronas_vars.yml" ] && [ ! -f "${ANCFG}" ]; then
+# A saved copy from a previous run always wins over the image default, so edits survive
+# container recreation. The default only seeds a brand new install.
+if [ -f "${STATE_DIR}/retronas_vars.yml" ]; then
   cp "${STATE_DIR}/retronas_vars.yml" "${ANCFG}"
-fi
-
-if [ ! -f "${ANCFG}" ]; then
+elif [ ! -f "${ANCFG}" ]; then
   cp "${ANDEFAULT}" "${ANCFG}"
 fi
 

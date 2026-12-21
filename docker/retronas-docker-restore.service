@@ -6,7 +6,7 @@ Before=multi-user.target
 [Service]
 Type=oneshot
 ExecStart=/opt/retronas/docker/restore.sh
-TimeoutStartSec=180
+TimeoutStartSec=600
 RemainAfterExit=yes
 
 [Install]
