@@ -1322,7 +1322,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: rx78
     pretty_name: Bandai RX78
     replayos: ''
   - src: bandai/sumfami
@@ -2645,7 +2645,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: gametank
     pretty_name: GameTank
     replayos: ''
   - src: fantasyconsole/pico8
@@ -2750,7 +2750,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: pyxel
     pretty_name: ''
     replayos: ''
   - src: fantasyconsole/varvara
@@ -2792,7 +2792,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: vircon32
     pretty_name: ''
     replayos: ''
   - src: fantasyconsole/lowresnx
@@ -2813,7 +2813,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: lowresnx
-    romm: ''
+    romm: lowresnx
     pretty_name: ''
     replayos: ''
   - src: ferranti/nimrod_computer
@@ -5354,7 +5354,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: p2000t
     pretty_name: Philips P2000T
     replayos: ''
   - src: philips/videopacplus
@@ -5438,7 +5438,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: segaai
     pretty_name: SEGA AI Computer
     replayos: ''
   - src: sega/atomiswave
@@ -7979,7 +7979,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: tvc
     pretty_name: Videoton TV-Computer
     replayos: ''
   - src: watara/supervision
@@ -8063,7 +8063,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: fpinball
-    romm: ''
+    romm: fpinball
     pretty_name: Future Pinball
     replayos: ''
   - src: pinball/vpinball
@@ -8420,7 +8420,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: cannonball
     pretty_name: Cannonball
     replayos: ''
   - src: engine/devilutionx
@@ -8441,7 +8441,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: devilutionx
     pretty_name: DevolutionX
     replayos: ''
   - src: engine/dxx
@@ -8462,7 +8462,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: dxx-rebirth
     pretty_name: DXX
     replayos: ''
   - src: engine/easyrpg
@@ -8504,7 +8504,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: eduke32
     pretty_name: EDuke
     replayos: ''
   - src: engine/etlegacy
@@ -8525,7 +8525,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: etlegacy
     pretty_name: ETLegacy
     replayos: ''
   - src: engine/fury
@@ -8546,7 +8546,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: fury
     pretty_name: Fury
     replayos: ''
   - src: engine/ikemen
@@ -8567,7 +8567,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: ikemen
     pretty_name: IKEMen
     replayos: ''
   - src: engine/mugen
@@ -8630,7 +8630,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: openlara
     pretty_name: OpenLara
     replayos: ''
   - src: engine/puzzlescript
@@ -8672,7 +8672,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: raze
     pretty_name: Raze
     replayos: ''
   - src: engine/rpgmaker
@@ -8714,7 +8714,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: thextech
     pretty_name: SMBX
     replayos: ''
   - src: engine/solarus
@@ -8735,7 +8735,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: solarus
-    romm: ''
+    romm: solarus
     pretty_name: Solarus
     replayos: ''
   - src: engine/sonicretro
@@ -8756,7 +8756,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: sonicretro
     pretty_name: Sonic Retro
     replayos: ''
   - src: engine/stratagus
@@ -8798,7 +8798,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: theforceengine
     pretty_name: Force Engine
     replayos: ''
   - src: engine/xash3d
@@ -8840,7 +8840,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: catacomb
     pretty_name: ''
     replayos: ''
   - src: idstuff/doom
@@ -8882,7 +8882,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: doom3
     pretty_name: DOOM3
     replayos: ''
   - src: idstuff/ecwolf
@@ -8903,7 +8903,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: ecwolf
     pretty_name: ECWolf
     replayos: ''
   - src: idstuff/prboom
@@ -8945,7 +8945,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: quake
-    romm: ''
+    romm: quake
     pretty_name: Quake
     replayos: ''
   - src: idstuff/quake2
@@ -8966,7 +8966,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: quake2
     pretty_name: Quake 2
     replayos: ''
   - src: idstuff/quake3
@@ -8987,7 +8987,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: quake3
     pretty_name: Quake 3
     replayos: ''
   - src: idstuff/rtcw
@@ -9008,7 +9008,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: rtcw
     pretty_name: RTCW
     replayos: ''
   - src: idstuff/wolfenstein3d
@@ -9050,7 +9050,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: vgmplay
     pretty_name: VGMPlay
     replayos: ''
   - src: media/karaoke
@@ -9260,7 +9260,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: reminiscence
     pretty_name: ''
     replayos: ''
   - src: other/galaksija
@@ -10121,7 +10121,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: pygame
     pretty_name: PyGame
     replayos: ''
   - src: platform/steam
@@ -10394,7 +10394,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: abuse
     pretty_name: ''
     replayos: ''
   - src: ports/bomberman
@@ -10415,7 +10415,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: mrboom
     pretty_name: ''
     replayos: ''
   - src: ports/cave3rd
@@ -10457,7 +10457,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: cavestory
     pretty_name: ''
     replayos: ''
   - src: ports/cdogs
@@ -10478,7 +10478,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: cdogs
     pretty_name: ''
     replayos: ''
   - src: ports/commanderkeen
@@ -10499,7 +10499,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: cgenius
     pretty_name: ''
     replayos: ''
   - src: ports/corsixth
@@ -10520,7 +10520,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: corsixth
     pretty_name: ''
     replayos: ''
   - src: ports/dinothawr
@@ -10541,7 +10541,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: dinothawr
     pretty_name: ''
     replayos: ''
   - src: ports/dungeoncrawlstonesoup
@@ -10583,7 +10583,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: fallout1-ce
     pretty_name: ''
     replayos: ''
   - src: ports/fallout2
@@ -10604,7 +10604,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: fallout2-ce
     pretty_name: ''
     replayos: ''
   - src: ports/flappybird
@@ -10646,7 +10646,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: hcl
     pretty_name: ''
     replayos: ''
   - src: ports/hurrican
@@ -10667,7 +10667,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: hurrican
     pretty_name: ''
     replayos: ''
   - src: ports/jazzjackrabbit
@@ -10688,7 +10688,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: openjazz
     pretty_name: ''
     replayos: ''
   - src: ports/jazzjackrabbit2
@@ -10709,7 +10709,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: jazz2
     pretty_name: ''
     replayos: ''
   - src: ports/jumpnbump
@@ -10751,7 +10751,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: lutro
-    romm: ''
+    romm: lutro
     pretty_name: ''
     replayos: ''
   - src: ports/minecraft
@@ -10793,7 +10793,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: gong
     pretty_name: ''
     replayos: ''
   - src: ports/princeofpersia
@@ -10814,7 +10814,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: sdlpop
     pretty_name: ''
     replayos: ''
   - src: ports/rickdangerous
@@ -10835,7 +10835,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: xrick
     pretty_name: ''
     replayos: ''
   - src: ports/sonic3
@@ -10856,7 +10856,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: sonic3-air
     pretty_name: ''
     replayos: ''
   - src: ports/sonicmania
@@ -10877,7 +10877,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: sonic-mania
     pretty_name: ''
     replayos: ''
   - src: ports/superbroswar
@@ -10898,7 +10898,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: superbroswar
     pretty_name: ''
     replayos: ''
   - src: ports/tombraider
@@ -10919,7 +10919,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: traider
     pretty_name: ''
     replayos: ''
   - src: ports/tombraider2
@@ -10961,7 +10961,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: tyrian
     pretty_name: ''
     replayos: ''
   - src: ports/urquan-masters
@@ -10982,7 +10982,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: uqm
     pretty_name: ''
     replayos: ''
   - src: ports/zeldaclassic
@@ -11213,7 +11213,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: halflife
     pretty_name: 'Half Life'
     replayos: ''
   - src: other/laseractive
@@ -12599,7 +12599,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: ctvboy
     pretty_name: Compact Vision TV Boy
     replayos: ''
   - src: cray/xmp

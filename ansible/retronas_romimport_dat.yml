@@ -1,0 +1,172 @@
+---
+#                 ____________________________________
+#            .-:=[ RetroNAS ROM Import - DAT mapping ]=:-.
+#
+# Maps RetroNAS systems (src in retronas_systems.yml) to the DAT files published
+# in https://github.com/libretro/libretro-database that igir uses to match,
+# verify and sort ROMs (see install_romimport_dat.yml / romimport-dat.sh).
+#
+# Every file name below was checked against the libretro-database tree
+# (master branch, DATs versioned 2026.11.14) and comes from the system's own
+# retroarch: key in retronas_systems.yml, so nothing here is guessed.
+#
+# providers (path in libretro-database):
+#   nointro   metadat/no-intro   cartridge / handheld / cassette systems
+#   redump    metadat/redump     optical disc systems
+#   tosec     metadat/tosec      home computers
+#   libretro  dat                libretro curated DATs, only used for systems
+#                                that have none of the three above
+#
+# Default selection per system: nointro + redump, else tosec, else libretro.
+# Arcade sets (MAME, FBNeo, HBMAME, DICE, Atomiswave, Neo Geo) are deliberately
+# not mapped: the libretro MAME / FBNeo DATs are old and arcade sets need a DAT
+# that matches your emulator version. Drop a current DAT into
+# romimport-dat/dats/custom/<system>/ instead (for example custom/mame/mame/).
+#
+# microsoft/dos is not mapped: libretro's DOS.dat contains a game name that igir
+# rejects ("game name is unsafe for directory traversal"), so the whole DAT is
+# skipped. Use a DAT from your own collection in custom/microsoft/dos/ if needed.
+#
+# Add or fix a mapping by editing this file only, then re-run the installer.
+
+romimport_dat_url: "https://raw.githubusercontent.com/libretro/libretro-database/master"
+
+romimport_dat_providers:
+  - { key: nointro,  dir: metadat/no-intro }
+  - { key: redump,   dir: metadat/redump }
+  - { key: tosec,    dir: metadat/tosec }
+  - { key: libretro, dir: dat }
+
+romimport_dat_map:
+  - { src: amstrad/cpc, tosec: ["Amstrad - CPC.dat"] }
+  - { src: amstrad/gx4000, tosec: ["Amstrad - GX4000.dat"] }
+  - { src: apple/appleii, tosec: ["Apple - II.dat"] }
+  - { src: atari/2600, nointro: ["Atari - 2600.dat"], tosec: ["Atari - 2600.dat"] }
+  - { src: atari/5200, nointro: ["Atari - 5200.dat"], tosec: ["Atari - 5200.dat"] }
+  - { src: atari/7800, nointro: ["Atari - 7800.dat"], tosec: ["Atari - 7800.dat"] }
+  - { src: atari/800, nointro: ["Atari - 8-bit Family.dat"], tosec: ["Atari - 8-bit Family.dat"] }
+  - { src: atari/jaguar, nointro: ["Atari - Jaguar.dat"], tosec: ["Atari - Jaguar.dat"] }
+  - { src: atari/jaguar/cd, redump: ["Atari - Jaguar CD.dat"] }
+  - { src: atari/lynx, nointro: ["Atari - Lynx.dat"], tosec: ["Atari - Lynx.dat"] }
+  - { src: atari/st, nointro: ["Atari - ST.dat"], tosec: ["Atari - ST.dat"] }
+  - { src: atmel/uzebox, libretro: ["Uzebox.dat"] }
+  - { src: bandai/wonderswan, nointro: ["Bandai - WonderSwan.dat"] }
+  - { src: bandai/wonderswancolor, nointro: ["Bandai - WonderSwan Color.dat"] }
+  - { src: casio/loopy, nointro: ["Casio - Loopy.dat"] }
+  - { src: casio/pv1000, nointro: ["Casio - PV-1000.dat"] }
+  - { src: coleco/colecovision, nointro: ["Coleco - ColecoVision.dat"] }
+  - { src: commodore/amiga, nointro: ["Commodore - Amiga.dat"], tosec: ["Commodore - Amiga.dat"] }
+  - { src: commodore/amigacd32, redump: ["Commodore - CD32.dat"] }
+  - { src: commodore/amigacdtv, redump: ["Commodore - CDTV.dat"] }
+  - { src: commodore/commodore64, nointro: ["Commodore - 64.dat"] }
+  - { src: commodore/pet, tosec: ["Commodore - PET.dat"] }
+  - { src: commodore/vic20, nointro: ["Commodore - VIC-20.dat"] }
+  - { src: commodore/commodoreplus4, nointro: ["Commodore - Plus-4.dat"] }
+  - { src: emerson/arcadia2001, nointro: ["Emerson - Arcadia 2001.dat"] }
+  - { src: entex/adventurevision, nointro: ["Entex - Adventure Vision.dat"] }
+  - { src: epoch_co/scv, nointro: ["Epoch - Super Cassette Vision.dat"] }
+  - { src: epoch_co/cv, tosec: ["Epoch - Cassette Vision.dat"] }
+  - { src: fairchild/channelf, nointro: ["Fairchild - Channel F.dat"] }
+  - { src: fantasyconsole/pico8, libretro: ["PICO-8.dat"] }
+  - { src: fantasyconsole/tic80, libretro: ["TIC-80.dat"] }
+  - { src: fantasyconsole/wasm4, libretro: ["WASM-4.dat"] }
+  - { src: fantasyconsole/microw8, libretro: ["MicroW8.dat"] }
+  - { src: fantasyconsole/vircon32, libretro: ["Vircon32.dat"] }
+  - { src: fantasyconsole/lowresnx, libretro: ["LowRes NX.dat"] }
+  - { src: fujitsu/fmtowns, redump: ["Fujitsu - FM Towns.dat"] }
+  - { src: funtech/superacan, nointro: ["Funtech - Super Acan.dat"] }
+  - { src: gamepark/gp32, nointro: ["GamePark - GP32.dat"] }
+  - { src: hartung/gamemaster, nointro: ["Hartung - Game Master.dat"] }
+  - { src: infocom/zmachine, tosec: ["Infocom - Z-Machine.dat"] }
+  - { src: intelligentsoftware/e128, libretro: ["Enterprise - 128.dat"] }
+  - { src: interton/vc4000, nointro: ["Interton - VC 4000.dat"] }
+  - { src: leapfrog/leapster, nointro: ["LeapFrog - Leapster Learning Game System.dat"] }
+  - { src: magnavox/odyssey2, nointro: ["Magnavox - Odyssey2.dat"] }
+  - { src: mattel/intellivision, nointro: ["Mattel - Intellivision.dat"], tosec: ["Mattel - Intellivision.dat"] }
+  - { src: microsoft/msx, nointro: ["Microsoft - MSX.dat"] }
+  - { src: microsoft/msx2, nointro: ["Microsoft - MSX2.dat"] }
+  - { src: microsoft/xbox, redump: ["Microsoft - Xbox.dat"] }
+  - { src: nec/pc88, tosec: ["NEC - PC-88.dat"] }
+  - { src: nec/pc98, redump: ["NEC - PC-98.dat"], tosec: ["NEC - PC-98.dat"] }
+  - { src: nec/pcengine, nointro: ["NEC - PC Engine - TurboGrafx 16.dat"] }
+  - { src: nec/pcenginecd, redump: ["NEC - PC Engine CD - TurboGrafx-CD.dat"] }
+  - { src: nec/pcengine/supergrafx, nointro: ["NEC - PC Engine SuperGrafx.dat"] }
+  - { src: nec/pcfx, redump: ["NEC - PC-FX.dat"] }
+  - { src: nintendo/3ds, nointro: ["Nintendo - Nintendo 3DS.dat"] }
+  - { src: nintendo/ds, nointro: ["Nintendo - Nintendo DS.dat"] }
+  - { src: nintendo/dsi, nointro: ["Nintendo - Nintendo DSi.dat"] }
+  - { src: nintendo/ereader, nointro: ["Nintendo - e-Reader.dat"] }
+  - { src: nintendo/famicom, nointro: ["Nintendo - Nintendo Entertainment System.dat"], tosec: ["Nintendo - Nintendo Entertainment System.dat"] }
+  - { src: nintendo/famicom/disk, nointro: ["Nintendo - Family Computer Disk System.dat"] }
+  - { src: nintendo/gameboy, nointro: ["Nintendo - Game Boy.dat"], tosec: ["Nintendo - Game Boy.dat"] }
+  - { src: nintendo/gameboyadvance, nointro: ["Nintendo - Game Boy Advance.dat"], tosec: ["Nintendo - Game Boy Advance.dat"] }
+  - { src: nintendo/gameboycolor, nointro: ["Nintendo - Game Boy Color.dat"], tosec: ["Nintendo - Game Boy Color.dat"] }
+  - { src: nintendo/gamecube/iso, redump: ["Nintendo - GameCube.dat"] }
+  - { src: nintendo/nintendo64, nointro: ["Nintendo - Nintendo 64.dat"] }
+  - { src: nintendo/nintendo64dd, nointro: ["Nintendo - Nintendo 64DD.dat"] }
+  - { src: nintendo/pokemini, nointro: ["Nintendo - Pokemon Mini.dat"] }
+  - { src: nintendo/satellaview, nointro: ["Nintendo - Satellaview.dat"] }
+  - { src: nintendo/superfamicom/sufami, nointro: ["Nintendo - Sufami Turbo.dat"] }
+  - { src: nintendo/superfamicom, nointro: ["Nintendo - Super Nintendo Entertainment System.dat"], tosec: ["Nintendo - Super Nintendo Entertainment System.dat"] }
+  - { src: nintendo/virtualboy, nointro: ["Nintendo - Virtual Boy.dat"] }
+  - { src: nintendo/wii, redump: ["Nintendo - Wii.dat"] }
+  - { src: nintendo/wiid, nointro: ["Nintendo - Wii (Digital).dat"] }
+  - { src: panasonic/3do, redump: ["The 3DO Company - 3DO.dat"] }
+  - { src: philips/cdi, redump: ["Philips - CD-i.dat"] }
+  - { src: philips/videopacplus, nointro: ["Philips - Videopac+.dat"] }
+  - { src: sega/32x, nointro: ["Sega - 32X.dat"], tosec: ["Sega - 32X.dat"] }
+  - { src: sega/dreamcast, redump: ["Sega - Dreamcast.dat"] }
+  - { src: sega/gamegear, nointro: ["Sega - Game Gear.dat"], tosec: ["Sega - Game Gear.dat"] }
+  - { src: sega/mastersystem, nointro: ["Sega - Master System - Mark III.dat"], tosec: ["Sega - Master System - Mark III.dat"] }
+  - { src: sega/megacd, redump: ["Sega - Mega-CD - Sega CD.dat"] }
+  - { src: sega/megadrive, nointro: ["Sega - Mega Drive - Genesis.dat"], tosec: ["Sega - Mega Drive - Genesis.dat"] }
+  - { src: sega/naomi, redump: ["Sega - Naomi.dat"] }
+  - { src: sega/naomi2, redump: ["Sega - Naomi 2.dat"] }
+  - { src: sega/pico, nointro: ["Sega - PICO.dat"], tosec: ["Sega - PICO.dat"] }
+  - { src: sega/saturn, redump: ["Sega - Saturn.dat"] }
+  - { src: sega/sg1000, nointro: ["Sega - SG-1000.dat"], tosec: ["Sega - SG-1000.dat"] }
+  - { src: sharp/x1, nointro: ["Sharp - X1.dat"], tosec: ["Sharp - X1.dat"] }
+  - { src: sharp/x68000, nointro: ["Sharp - X68000.dat"], tosec: ["Sharp - X68000.dat"] }
+  - { src: sinclair/zx81, libretro: ["Sinclair - ZX 81.dat"] }
+  - { src: sinclair/zxspectrum, nointro: ["Sinclair - ZX Spectrum +3.dat"], tosec: ["Sinclair - ZX Spectrum.dat"] }
+  - { src: vectrex, nointro: ["GCE - Vectrex.dat"] }
+  - { src: snk/neogeopocket, nointro: ["SNK - Neo Geo Pocket.dat"] }
+  - { src: snk/neogeopocketcolor, nointro: ["SNK - Neo Geo Pocket Color.dat"] }
+  - { src: snk/neogeocd, redump: ["SNK - Neo Geo CD.dat"] }
+  - { src: sony/playstation1, redump: ["Sony - PlayStation.dat"] }
+  - { src: sony/playstation2, redump: ["Sony - PlayStation 2.dat"] }
+  - { src: sony/playstation3, redump: ["Sony - PlayStation 3.dat"] }
+  - { src: sony/playstation3/psn, nointro: ["Sony - PlayStation 3 (PSN).dat"] }
+  - { src: sony/playstationportable, nointro: ["Sony - PlayStation Portable.dat"], redump: ["Sony - PlayStation Portable.dat"] }
+  - { src: sony/playstationportable/psn, nointro: ["Sony - PlayStation Portable (PSN).dat"] }
+  - { src: sony/playstationvita, nointro: ["Sony - PlayStation Vita.dat"] }
+  - { src: spectravideo/sv328, tosec: ["Spectravideo - SVI-318 - SVI-328.dat"] }
+  - { src: thomson/thomson, tosec: ["Thomson - MOTO.dat"] }
+  - { src: tiger/gamecom, nointro: ["Tiger - Game.com.dat"] }
+  - { src: rca/studioii, nointro: ["RCA - Studio II.dat"] }
+  - { src: videotechnology/creativision, nointro: ["VTech - CreatiVision.dat"] }
+  - { src: videotechnology/vsmile, nointro: ["VTech - V.Smile.dat"] }
+  - { src: videoton/tvcomputer, libretro: ["Videoton - TV-Computer.dat"] }
+  - { src: watara/supervision, nointro: ["Watara - Supervision.dat"] }
+  - { src: engine/cannonball, libretro: ["Cannonball.dat"] }
+  - { src: engine/puzzlescript, libretro: ["PuzzleScript.dat"] }
+  - { src: engine/rpgmaker, libretro: ["RPG Maker.dat"] }
+  - { src: idstuff/doom, libretro: ["DOOM.dat"] }
+  - { src: idstuff/quake, libretro: ["Quake.dat"] }
+  - { src: idstuff/quake2, libretro: ["Quake II.dat"] }
+  - { src: idstuff/quake3, libretro: ["Quake III.dat"] }
+  - { src: idstuff/wolfenstein3d, libretro: ["Wolfenstein 3D.dat"] }
+  - { src: other/arduboy, nointro: ["Arduboy Inc - Arduboy.dat"] }
+  - { src: other/chip8, libretro: ["CHIP-8.dat"] }
+  - { src: other/flashback, libretro: ["Flashback.dat"] }
+  - { src: other/scummvm, libretro: ["ScummVM.dat"] }
+  - { src: platform/chailove, libretro: ["ChaiLove.dat"] }
+  - { src: platform/handheld, libretro: ["Handheld Electronic Game.dat"] }
+  - { src: platform/java, nointro: ["Mobile - J2ME.dat"] }
+  - { src: ports/bomberman, libretro: ["MrBoom.dat"] }
+  - { src: ports/cavestory, libretro: ["Cave Story.dat"] }
+  - { src: ports/dinothawr, libretro: ["Dinothawr.dat"] }
+  - { src: ports/jumpnbump, libretro: ["Jump 'n Bump.dat"] }
+  - { src: ports/lutro, libretro: ["Lutro.dat"] }
+  - { src: ports/rickdangerous, libretro: ["Rick Dangerous.dat"] }
+  - { src: ports/tombraider, libretro: ["Tomb Raider.dat"] }

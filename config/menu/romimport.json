@@ -28,6 +28,17 @@
                 "command": "romimport"
             },
             {
+                "index":"03",
+                "title": "DAT Mode (igir)",
+                "description": "Import via igir and No-Intro/Redump/TOSEC DATs",
+                "id":"romimport-dat",
+                "prompt": "",
+                "type": "dialog",
+                "group":"",
+                "command": "romimport-dat",
+                "args": ""
+            },
+            {
                 "index":"04",
                 "title": "Import By System",
                 "description": "Import a Specific System",
