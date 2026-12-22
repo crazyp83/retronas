@@ -4,7 +4,7 @@
 # Menu wrapper for ROM Import DAT mode (see romimport-dat.sh)
 # Source files are never deleted, the default mode copies.
 #
-# usage: romimport-dat-menu.sh <update|import|import-1g1r|link|test|report>
+# usage: romimport-dat-menu.sh <update|import|import-1g1r|link|test|report|hasheous>
 #
 
 set -u
@@ -34,12 +34,42 @@ case ${ACTION} in
   report)
     ARGS="-n"
     ;;
+  hasheous)
+    ARGS="-H"
+    ;;
   *)
-    echo "Unknown action, expected update, import, import-1g1r, link, test or report"
+    echo "Unknown action, expected update, import, import-1g1r, link, test, report or hasheous"
     PAUSE
     exit 1
     ;;
 esac
+
+if [ "${ACTION}" = "hasheous" ]
+then
+  # online and opt-in: say what is sent and ask first
+  if [ ! -x /opt/retronas/scripts/romimport-dat.sh ] || [ ! -r /opt/retronas/scripts/romimport-dat-hasheous.py ]
+  then
+    echo "ROM Import DAT mode is not installed (or needs updating), please use the Install option first."
+    PAUSE
+    exit 1
+  fi
+  echo "Identify Unmatched (Hasheous)"
+  echo ""
+  echo "This looks up the files in romimport/input that no local DAT matches in the free"
+  echo "Hasheous database (hasheous.org). It needs the internet and is online only."
+  echo "Only file checksums (MD5, SHA1, CRC32) are sent, never file names or the files."
+  echo "Your files are not changed. Results go to the screen and a CSV in romimport-dat/reports."
+  echo ""
+  read -r -p "Continue? [y/N] " HASHEOUS_OK
+  case "${HASHEOUS_OK}" in
+    y|Y|yes|YES) ;;
+    *) echo "Cancelled, nothing was sent."; PAUSE; exit 0 ;;
+  esac
+  echo ""
+  DROP_ROOT /opt/retronas/scripts/romimport-dat.sh ${ARGS}
+  PAUSE
+  exit 0
+fi
 
 if [ ! -x /opt/retronas/scripts/romimport-dat.sh ] || [ ! -x /opt/retronas/bin/igir ]
 then

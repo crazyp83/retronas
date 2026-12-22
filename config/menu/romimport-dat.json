@@ -107,6 +107,17 @@
                 "args": "report"
             },
             {
+                "index":"10",
+                "title": "Identify Unmatched (Hasheous)",
+                "description": "Online, opt-in: look up files no local DAT matches in the free Hasheous database (sends checksums only)",
+                "id":"romimport-dat-hasheous",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "romimport-dat-menu",
+                "args": "hasheous"
+            },
+            {
                 "index":"99",
                 "title": "Documentation",
                 "description": "Read the service documentation",
