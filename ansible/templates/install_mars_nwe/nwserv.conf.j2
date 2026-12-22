@@ -1,0 +1,104 @@
+## RetroNAS config.
+## Written once by install_mars_nwe.yml and NOT overwritten when you run the installer again.
+## Edit it freely (the file is only readable by root, it can hold the NetWare passwords).
+## Delete it and run the installer again to get a fresh one. Restart with: systemctl restart mars-nwe
+##
+## Full description of every section: {{ mars_nwe_src }}/opt/nw.ini.cmake (or the comments in the sample
+## nwserv.conf of MARS_NWE).
+##
+## Security: NetWare 3.x and IPX are from the 1990s. Use this on your private retro network only.
+
+# Section 1: volumes.  1  NAME  linux-directory  flags  dir-mode file-mode
+#   k = lower case file names on disk, i = ignore case, O = OS/2 namespace (long file names for Windows 9x/XP)
+#   t = trustees.  Do NOT add 'o': it turns off long file names and is only needed for huge inode numbers.
+#   Without 'o' every inode number must be below 0x0FFFFFFF (fine on ext4).
+1   SYS   {{ mars_nwe_sys_path }}/   kt   711 600
+{% for v in mars_nwe_volumes %}
+1   {{ v.name }}   {{ v.path }}/   {{ v.flags | default('kiO') }}   {{ v.dirmode | default('775') }} {{ v.filemode | default('664') }}
+{% endfor %}
+
+# Section 2: server name (what SLIST and the Windows network neighbourhood show)
+2   {{ mars_nwe_server_name }}
+
+# Section 3: internal IPX network. 'auto' = made from the IP address of this machine, which is unique on a LAN.
+3   {{ mars_nwe_internal_net }}   1
+
+# Section 4: IPX network number, interface and frame type, one line per frame type.
+#   The network numbers must be unique on your network and the same on every NetWare server on the segment.
+#   DOS clients choose a frame type on their own (802.2 is the default of NetWare 3.12 and later, 802.3 of
+#   NetWare 3.11 and older), serving both is the safe choice. Add ethernet_ii if your clients use it.
+{% for f in mars_nwe_frames %}
+4   {{ f.net }}   {{ mars_nwe_interface }}   {{ f.frame }}   {{ f.ticks | default(1) }}
+{% endfor %}
+
+# Section 5: special device flags (0x0 = remove interfaces and routes that were added when the server stops)
+5   0x0
+
+# Section 6: reported NetWare version (1 = 3.11, 2 = 3.12) and flags. Needed for long file names.
+6   {{ mars_nwe_server_version }}   0x0
+
+# Section 7: password handling of the clients (0 = clients must encrypt passwords)
+7   0
+
+# Section 8: special flags. 0x40 = report at most 2 GB of free space (old DOS clients get confused by more).
+8   {{ mars_nwe_flags }}
+
+# Section 9: default creation modes for directories and files (octal), volumes can set their own in section 1
+9   0775   0664
+
+# Sections 10 and 11: group and user that a client that is not logged in (login directory only) is mapped to
+10   65534
+11   65534
+
+# Section 12: the supervisor. Mapped to the RetroNAS user so files it creates belong to RetroNAS.
+#   Without a password the supervisor login is disabled.
+12   SUPERVISOR   {{ retronas_user }}{{ '   ' + mars_nwe_supervisor_password if mars_nwe_supervisor_password | length > 0 else '' }}
+
+# Section 13: NetWare user mapped to the RetroNAS Linux user ('-' = no password, 0x1 = the user cannot change it)
+13   {{ mars_nwe_user }}   {{ retronas_user }}   {{ mars_nwe_password if mars_nwe_password | length > 0 else '-' }}   0x1
+
+# Section 15: do not map every Linux login automatically
+15   0
+
+# Section 16: checks on startup (creates SYS:LOGIN, SYS:PUBLIC, SYS:SYSTEM and SYS:MAIL when missing)
+16   1
+
+17   0x0
+18   0x0
+
+# Section 40ff: work folders
+40   /var/spool/mars_nwe/.volcache
+41   /var/spool/mars_nwe/.locks
+42   /var/spool/mars_nwe
+45   /var/lib/mars_nwe/bindery
+46   /var/lib/mars_nwe/attrib
+47   /var/lib/mars_nwe/trustees
+
+# Sections 100-106: how much each part logs (0 = nothing, 1 = important messages)
+100   0
+101   1
+102   1
+103   1
+104   0
+105   1
+106   1
+
+# Sections 200-202: nwserv runs as a daemon and logs to syslog (journalctl -u mars-nwe)
+200   1
+201   syslog
+202   0x0
+
+# Sections 210, 211: seconds until the server is down after a stop, RIP/SAP broadcast interval
+210   10
+211   60
+
+# Section 300: no routing info file
+300   0
+
+# Section 310: send watchdogs only to nearby networks
+310   7
+
+# Sections 400-402: station file ({{ mars_nwe_prefix }}/etc/mars_nwe/nwserv.stations), nearest server handling
+400   {{ mars_nwe_prefix }}/etc/mars_nwe/nwserv.stations
+401   0
+402   0

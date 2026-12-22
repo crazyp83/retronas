@@ -1,0 +1,319 @@
+---
+# MARS_NWE: Novell NetWare 3.x file server emulator for DOS / Windows 3.x / Windows 9x clients
+#
+# IMPORTANT, how this works on a modern kernel:
+#   MARS_NWE speaks IPX through the Linux KERNEL IPX stack (socket(AF_IPX, ...)). It has no userspace IPX
+#   transport (no AF_PACKET, no pcap, no UDP encapsulation). The Linux kernel removed IPX in 4.18, and the
+#   Debian kernels (12 "bookworm" 6.1, 13 "trixie" 6.12) do not have it. This playbook therefore builds the
+#   maintained out-of-tree IPX module (https://github.com/pasis/ipx, taken from the Linux kernel, GPL-2.0)
+#   with DKMS, so it is rebuilt automatically for every new Debian kernel (needs the matching
+#   linux-headers package). It needs the in-kernel "llc" and "psnap" modules, which Debian kernels have.
+#
+#   Consequences:
+#     - Containers (Docker, LXC) cannot load kernel modules. Install this on the host / in a full VM only.
+#     - IPX is a layer 2 protocol: the clients must be on the same Ethernet segment (bridged network, no NAT).
+#     - UEFI Secure Boot: the DKMS module must be signed with an enrolled MOK, else modprobe is refused.
+#
+# MARS_NWE itself is built from a pinned commit of the maintained mirror of Mario Fetka's repository
+# (https://gitea.disconnected-by-peer.at/mars_nwe/mars-nwe, GitHub mirror geosone/mars-nwe), with one fix for
+# 64-bit systems (uint32 was an 8 byte type) and without the DOS utility submodules.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "mars-nwe"
+    my_file: "install_mars_nwe"
+    module_name: "mars_nwe"
+
+    # pinned sources
+    mars_nwe_repo: "https://github.com/geosone/mars-nwe"
+    mars_nwe_commit: "080bfb34b8fe5a6404479114002bb93d63f86b0b"
+    mars_nwe_version_tag: "0.99.pl25-2024-07-31"
+    ipx_repo: "https://github.com/pasis/ipx"
+    ipx_commit: "2aa8748f9806e4440e678c85a4fa85a9429f94de"
+    ipx_dkms_version: "0~git2aa8748"
+
+    mars_nwe_src: "{{ retronas_root }}/src/mars-nwe"
+    mars_nwe_prefix: "{{ retronas_root }}/bin/mars_nwe"
+    mars_nwe_sys_path: "/var/mars_nwe/SYS"
+
+    # settings, override in retronas_vars.yml (see the README)
+    mars_nwe_interface: "{{ retronas_net_mars_nwe_interface | default(ansible_default_ipv4.interface | default('eth0')) }}"
+    mars_nwe_server_name: "{{ retronas_mars_nwe_server_name | default('RETRONAS') | upper }}"
+    mars_nwe_internal_net: "{{ retronas_mars_nwe_internal_net | default('auto') }}"
+    mars_nwe_frames: "{{ retronas_mars_nwe_frames | default([{'frame': '802.2', 'net': '0x00008022'}, {'frame': '802.3', 'net': '0x00008023'}]) }}"
+    mars_nwe_user: "{{ retronas_mars_nwe_user | default('GUEST') | upper }}"
+    mars_nwe_password: "{{ retronas_mars_nwe_password | default('') }}"
+    mars_nwe_supervisor_password: "{{ retronas_mars_nwe_supervisor_password | default('') }}"
+    mars_nwe_server_version: "{{ retronas_mars_nwe_server_version | default(2) }}"
+    mars_nwe_flags: "{{ retronas_mars_nwe_flags | default('0x40') }}"
+    mars_nwe_volumes: "{{ retronas_mars_nwe_volumes | default([{'name': 'DOS', 'path': retronas_path + '/dos', 'flags': 'kiO', 'dirmode': '775', 'filemode': '664'}]) }}"
+
+    packages:
+      - build-essential
+      - cmake
+      - git
+      - dkms
+      - kmod
+      - pahole
+      - libgdbm-dev
+      - libcrypt-dev
+      - "linux-headers-{{ ansible_kernel }}"
+
+    sys_dirs:
+      - "{{ mars_nwe_sys_path }}"
+      - "{{ mars_nwe_sys_path }}/login"
+      - "{{ mars_nwe_sys_path }}/public"
+      - "{{ mars_nwe_sys_path }}/system"
+      - "{{ mars_nwe_sys_path }}/mail"
+      - "/var/lib/mars_nwe"
+      - "/var/spool/mars_nwe"
+      - "/var/log/mars_nwe"
+
+    templates:
+      - { name: "install_mars_nwe.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "mars-nwe-status.sh",  dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "mars-nwe.service",    dest: "/etc/systemd/system" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Gather facts"
+      ansible.builtin.setup:
+        gather_subset:
+          - network
+          - virtual
+
+    - name: "{{ my_name }} - Check this is a full machine with its own kernel"
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+          - ansible_virtualization_type | default('') not in ['docker', 'podman', 'container', 'lxc', 'systemd-nspawn']
+        fail_msg: >-
+          MARS_NWE needs the Linux IPX kernel module and a Debian based system. A container (Docker, LXC) cannot
+          load kernel modules. Install it on the RetroNAS host or in a full virtual machine instead.
+
+    - name: "{{ my_name }} - Check the network interface"
+      ansible.builtin.assert:
+        that:
+          - mars_nwe_interface | length > 0
+          - mars_nwe_interface in ansible_facts.interfaces
+        fail_msg: >-
+          Network interface "{{ mars_nwe_interface }}" not found. Set retronas_net_mars_nwe_interface in
+          retronas_vars.yml to the Ethernet interface your DOS / Windows 9x PCs are connected to.
+
+    - name: "{{ my_name }} - Check the NetWare user name (max 47 characters, no spaces)"
+      ansible.builtin.assert:
+        that:
+          - mars_nwe_user is match('^[A-Z0-9_-]{1,47}$')
+          - mars_nwe_server_name is match('^[A-Z0-9_-]{1,47}$')
+        fail_msg: "retronas_mars_nwe_user and retronas_mars_nwe_server_name may only use letters, numbers, - and _ (max 47 characters)."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - Check the kernel has the modules the IPX module needs (llc, psnap)"
+      ansible.builtin.command: "modinfo -n {{ item }}"
+      loop:
+        - llc
+        - psnap
+      register: ipx_deps
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Stop here if the kernel cannot support IPX"
+      ansible.builtin.fail:
+        msg: >-
+          The running kernel ({{ ansible_kernel }}) has no "{{ item.item }}" module (CONFIG_LLC). The IPX module
+          cannot be built for it. Use the standard Debian kernel (linux-image-amd64 / linux-image-arm64).
+      when: item.rc != 0
+      loop: "{{ ipx_deps.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "{{ my_name }} - Get the IPX kernel module source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ ipx_repo }}"
+        dest: "/usr/src/ipx-{{ ipx_dkms_version }}"
+        version: "{{ ipx_commit }}"
+        force: true
+
+    - name: "{{ my_name }} - DKMS config for the IPX module"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/dkms.conf.j2"
+        dest: "/usr/src/ipx-{{ ipx_dkms_version }}/dkms.conf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Build and install the IPX module with DKMS for the running kernel"
+      ansible.builtin.shell: |
+        set -e
+        V="{{ ipx_dkms_version }}"
+        K="{{ ansible_kernel }}"
+        [ -n "$(dkms status -m ipx -v "${V}")" ] || dkms add -m ipx -v "${V}"
+        if dkms status -m ipx -v "${V}" -k "${K}" | grep -q ": installed"
+        then
+          echo "ALREADY_INSTALLED"
+        else
+          dkms install -m ipx -v "${V}" -k "${K}"
+        fi
+      args:
+        executable: /bin/bash
+      register: ipx_dkms
+      changed_when: "'ALREADY_INSTALLED' not in ipx_dkms.stdout"
+
+    - name: "{{ my_name }} - Load the IPX module at boot"
+      ansible.builtin.copy:
+        content: |
+          # RetroNAS MARS_NWE, IPX kernel module (DKMS)
+          ipx
+        dest: "/etc/modules-load.d/retronas-ipx.conf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Load the IPX module now"
+      ansible.builtin.command: "modprobe ipx"
+      register: ipx_modprobe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Check the kernel now has IPX"
+      ansible.builtin.stat:
+        path: /proc/net/ipx
+      register: ipx_proc
+
+    - name: "{{ my_name }} - Stop here if IPX is not loaded"
+      ansible.builtin.fail:
+        msg: >-
+          The IPX kernel module built but could not be loaded ({{ ipx_modprobe.stderr | default('no error text') }}).
+          With UEFI Secure Boot the module must be signed with an enrolled key (see "dkms" and "mokutil"), or Secure
+          Boot must be turned off. MARS_NWE cannot run without it.
+      when: not ipx_proc.stat.exists
+
+    - name: "{{ my_name }} - Get the MARS_NWE source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ mars_nwe_repo }}"
+        dest: "{{ mars_nwe_src }}"
+        version: "{{ mars_nwe_commit }}"
+        force: true
+
+    - name: "{{ my_name }} - Check for a previous build of this version"
+      ansible.builtin.stat:
+        path: "{{ mars_nwe_prefix }}/.built-{{ mars_nwe_commit }}"
+      register: mars_nwe_built
+
+    - name: "{{ my_name }} - Create MARS_NWE directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ sys_dirs }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Build and install MARS_NWE from source"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_mars_nwe.sh"
+      when: not mars_nwe_built.stat.exists
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Look for the volume folders"
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop: "{{ mars_nwe_volumes }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: mars_nwe_vol_stat
+
+    - name: "{{ my_name }} - Create the volume folders that are missing"
+      ansible.builtin.file:
+        path: "{{ item.item.path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      when: not item.stat.exists
+      loop: "{{ mars_nwe_vol_stat.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "{{ my_name }} - Warn about file systems with huge inode numbers"
+      ansible.builtin.command: "stat -f -c %T {{ item.path }}"
+      loop: "{{ mars_nwe_volumes }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: mars_nwe_fstype
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - File system note"
+      ansible.builtin.debug:
+        msg: >-
+          Volume {{ item.item.name }} is on "{{ item.stdout | default('unknown') }}". MARS_NWE (without the 'o' volume flag, which
+          would turn off long file names) needs every inode number below 268435455 (0x0FFFFFFF). That is fine on
+          ext4, but ZFS, btrfs, XFS and NFS shares can have bigger ones, and then files are not shown correctly.
+      when: item.stdout | default('') not in ['ext2/ext3', 'ext4', 'ext2', 'ext3']
+      loop: "{{ mars_nwe_fstype.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "{{ my_name }} - nwserv.conf (not overwritten when you run the installer again, delete it to get a new one)"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/nwserv.conf.j2"
+        dest: "{{ mars_nwe_prefix }}/etc/mars_nwe/nwserv.conf"
+        owner: root
+        group: root
+        mode: "0600"
+        force: no
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Login script (yours to edit, never overwritten)"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/netlog.dat.j2"
+        dest: "{{ mars_nwe_sys_path }}/public/net$log.dat"
+        owner: root
+        group: root
+        mode: "0644"
+        force: no
+
+    - name: "{{ my_name }} - enable startup service"
+      ansible.builtin.service:
+        name: "mars-nwe.service"
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Check the server is up"
+      ansible.builtin.command: "systemctl is-active mars-nwe.service"
+      register: mars_nwe_active
+      changed_when: false
+      failed_when: false
+      retries: 5
+      delay: 2
+      until: mars_nwe_active.rc == 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "mars-nwe.service is {{ mars_nwe_active.stdout }}."
+          - "NetWare server {{ mars_nwe_server_name }} on {{ mars_nwe_interface }}, frame types {{ mars_nwe_frames | map(attribute='frame') | join(', ') }}."
+          - "Login as {{ mars_nwe_user }}{{ ' (no password)' if mars_nwe_password | length == 0 else '' }}. Volumes: SYS, {{ mars_nwe_volumes | map(attribute='name') | join(', ') }}."
+          - "Check it with: {{ retronas_root }}/scripts/mars-nwe-status.sh"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+
+    - name: "{{ my_name }} - Restart service"
+      ansible.builtin.service:
+        name: "mars-nwe.service"
+        state: restarted
+        daemon_reload: true

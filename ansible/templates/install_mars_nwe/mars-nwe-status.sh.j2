@@ -1,0 +1,27 @@
+#!/bin/bash
+#
+# RetroNAS MARS_NWE status: service, IPX kernel module, IPX interfaces and routes.
+#
+echo "== mars-nwe.service"
+systemctl --no-pager --lines=0 status mars-nwe.service 2>&1 | head -5
+
+echo
+echo "== IPX kernel module"
+if [ -d /proc/net/ipx ]
+then
+  echo "loaded (DKMS: $(dkms status -m ipx 2>/dev/null | head -1))"
+else
+  echo "NOT loaded. Run: modprobe ipx   (Secure Boot needs a signed module)"
+fi
+
+echo
+echo "== IPX interfaces"
+cat /proc/net/ipx/interface 2>/dev/null || echo "none"
+
+echo
+echo "== IPX routes"
+cat /proc/net/ipx/route 2>/dev/null || echo "none"
+
+echo
+echo "== Last log lines"
+journalctl --no-pager -n 15 -u mars-nwe.service 2>/dev/null
