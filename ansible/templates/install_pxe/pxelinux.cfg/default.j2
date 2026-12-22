@@ -1,0 +1,40 @@
+# RetroNAS PXE boot menu (BIOS PXELINUX and UEFI syslinux.efi)
+#
+# This file is yours to edit, the installer and pxe-rebuild-menu.sh never overwrite it.
+# Entries for the .img, .ima and .iso files in {{ pxe_path }}/images are
+# generated into pxelinux.cfg/images.cfg and included below.
+# The menu boots the local disk after 10 seconds, so a machine that PXE boots by accident carries on.
+
+UI menu.c32
+PROMPT 0
+TIMEOUT 100
+ONTIMEOUT local
+MENU TITLE RetroNAS PXE Boot Menu
+MENU AUTOBOOT Booting from the local disk in # seconds
+
+LABEL local
+  MENU LABEL Boot from ^local disk
+  MENU DEFAULT
+  LOCALBOOT 0
+
+# generated entries for the files in the images folder
+INCLUDE pxelinux.cfg/images.cfg
+
+# Your own entries, for example a FreeDOS floppy image copied to images/freedos.img
+# (memdisk works on BIOS machines only, it cannot boot on UEFI).
+#
+#LABEL freedos
+#  MENU LABEL FreeDOS floppy
+#  KERNEL memdisk
+#  INITRD images/freedos.img
+#
+# A CD image needs "iso":
+#LABEL tools-cd
+#  MENU LABEL Utilities CD
+#  KERNEL memdisk
+#  INITRD images/tools.iso
+#  APPEND iso
+#
+#LABEL reboot
+#  MENU LABEL ^Reboot
+#  KERNEL reboot.c32

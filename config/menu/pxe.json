@@ -1,0 +1,100 @@
+{
+    "menu": 
+    {
+        "title": "PXE boot",
+        "description": "PXE network boot server for old PCs.||dnsmasq runs in proxyDHCP mode (your router keeps handing out IP addresses), tftpd-hpa serves the boot files.||Copy .img, .ima and .iso boot disks into the pxe/images folder of your RetroNAS path (Samba share: pxe), then choose Rebuild Boot Menu.",
+        "id":"pxe",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu", 
+                "id":"",
+                "prompt": "",
+                "type": "menu",
+                "group":"",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index":"02",
+                "title": "Install",
+                "description": "Install PXE boot (dnsmasq proxyDHCP, tftpd-hpa, PXELINUX)",
+                "id":"pxe",
+                "prompt": "",
+                "type": "install",
+                "group":"",
+                "command": "pxe",
+                "args": ""
+            },
+            {
+                "index":"03",
+                "title": "Rebuild Boot Menu",
+                "description": "Add the images folder (.img, .ima, .iso) to the boot menu",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-rebuild-menu",
+                "args": ""
+            },
+            {
+                "index":"20",
+                "title": "Start",
+                "description": "Start the PXE (proxyDHCP) service",
+                "id":"",
+                "prompt": "",
+                "type": "service_start",
+                "group":"",
+                "command": "dnsmasq",
+                "args": ""
+            },
+            {
+                "index":"21",
+                "title": "Status",
+                "description": "Query PXE (dnsmasq proxyDHCP) service status",
+                "id":"",
+                "prompt": "",
+                "type":"service_status",
+                "group":"",
+                "command": "dnsmasq",
+                "args": ""
+            },
+            {
+                "index":"22",
+                "title": "Stop",
+                "description": "Stop the PXE (proxyDHCP) service",
+                "id":"",
+                "prompt": "",
+                "type": "service_stop",
+                "group":"",
+                "command": "dnsmasq",
+                "args": ""
+            },
+            {
+                "index":"23",
+                "title": "TFTP Status",
+                "description": "Query the TFTP service status",
+                "id":"",
+                "prompt": "",
+                "type":"service_status",
+                "group":"",
+                "command": "tftpd-hpa",
+                "args": ""
+            },
+            {
+                "index":"99",
+                "title": "Documentation",
+                "description": "Read the PXE boot documentation",
+                "id":"",
+                "prompt": "",
+                "type": "documentation",
+                "group":"",
+                "command": "pxe.md",
+                "args": ""
+            }
+        ]
+    }
+}

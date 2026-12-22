@@ -46,6 +46,39 @@ names come from the ReplayOS folder documentation. ReplayOS has no RetroNAS equi
 `native_games`, and its Naomi/Atomiswave (`arcade_dc`), NES/FDS, MSX/MSX2 and Neo Geo Pocket/Color systems
 share a folder. Not tested on ReplayOS hardware yet.
 
+## Optional: PXE boot
+
+The *Install* menu entry *pxe* turns RetroNAS into a network boot server (PXE) for old PCs that have no
+working disk. It installs `pxelinux`, `syslinux-common`, `syslinux-efi` and `dnsmasq` (same package names on
+Debian 12 and 13), sets up `tftpd-hpa` if it is not there yet, and creates `<retronas_path>/pxe`.
+
+**proxyDHCP, your router stays in charge.** `dnsmasq` runs with `dhcp-range=<your network>,proxy` and
+`port=0`. It never hands out IP addresses and has no DNS server, so it cannot fight with your router,
+`systemd-resolved` or another DHCP server. The PC gets its address from your router as usual and `dnsmasq`
+only adds "boot file `pxe/pxelinux.0` from this server" (BIOS) or `pxe/efi64/syslinux.efi` (UEFI x64). The
+settings are in `/etc/dnsmasq.d/retronas-pxe.conf` (it is not overwritten when you run the installer again).
+The network is detected from the default route, set `retronas_pxe_network` in `retronas_vars.yml` to override it.
+This cannot run next to *dnsmasq-retro* (both need UDP 67), the installer stops with a message if that is installed.
+With the RetroNAS firewalld zones, UDP 67, 69 and 4011 are opened in the retro zone only.
+
+| Folder (under your RetroNAS path) | What it is for |
+| --- | --- |
+| `pxe/images` | drop your boot disks here: `.img` / `.ima` floppy or disk images, `.iso` CD images |
+| `pxe/pxelinux.cfg/default` | the boot menu, yours to edit (never overwritten) |
+| `pxe/pxelinux.cfg/images.cfg` | generated entries for `pxe/images` |
+| `pxe/` and `pxe/efi64/` | PXELINUX, `memdisk`, `syslinux.efi` and the menu modules, copied from the Debian packages |
+
+The images folder is the Samba share `pxe` (and is also inside the main `retronas` share), so you can copy
+files to it from a Mac or PC. After adding or removing images run *PXE boot > Rebuild Boot Menu*
+(or `/opt/retronas/scripts/pxe-rebuild-menu.sh`). It writes one menu entry per file, sub folders are fine.
+File names may only use letters, numbers and `. _ - +` (PXELINUX cannot handle spaces), other files are skipped
+with a warning. An optional `<image>.opts` file next to an image holds extra `memdisk` options such as `floppy`,
+`harddisk` or `raw`. The menu boots the local disk after 10 seconds.
+
+Notes: `memdisk` loads the whole image into RAM and only works on BIOS (legacy) PCs, so an ISO must fit in the
+memory of the client. UEFI clients get the menu too but cannot boot `memdisk` images. No boot images are
+included, copy your own FreeDOS, MS-DOS or Windows 98 boot disk images into `pxe/images`.
+
 ## Optional: Samba + Netatalk interoperability
 
 By default Netatalk 3/4 stores Mac metadata with `ea = sys`. To share the RetroNAS
