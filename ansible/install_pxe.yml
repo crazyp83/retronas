@@ -7,6 +7,11 @@
 # - PXELINUX (BIOS) and syslinux.efi (UEFI x64) show a menu. Drop floppy/disk images (.img, .ima) and
 #   CD images (.iso) into {{ retronas_path }}/pxe/images and run "Rebuild Boot Menu"
 #   (pxe-rebuild-menu.sh). Images boot through memdisk, which is BIOS only.
+# - Optional extras (not needed for the base install), fetched on request with pxe-fetch-extras.sh
+#   (PXE boot menu: "Install FreeDOS Boot Image", "Install / Update netboot.xyz"):
+#     FreeDOS 1.4 boot floppy -> {{ retronas_path }}/pxe/images/freedos-1.4-boot.img (+ .opts)
+#     netboot.xyz BIOS + UEFI -> {{ retronas_path }}/pxe/netboot.xyz/ (BIOS: PXELINUX menu entry,
+#                                UEFI: second boot choice from dnsmasq, see pxe-rebuild-menu.sh)
 #
 # Debian 12 (bookworm) and 13 (trixie) package files used here (checked against both releases):
 #   pxelinux        /usr/lib/PXELINUX/pxelinux.0
@@ -30,6 +35,8 @@
       - syslinux-common
       - syslinux-efi
       - dnsmasq
+      - curl
+      - unzip
 
     my_services:
       - dnsmasq
@@ -81,6 +88,7 @@
     templates:
       - { name: "default",             sub: "pxelinux.cfg", dest: "{{ pxe_path }}/pxelinux.cfg", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", force: no }
       - { name: "pxe-rebuild-menu.sh",                              dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "pxe-fetch-extras.sh",                              dest: "{{ retronas_root }}/scripts", mode: "0755" }
 
   tasks:
 

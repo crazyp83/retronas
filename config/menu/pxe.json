@@ -2,7 +2,7 @@
     "menu": 
     {
         "title": "PXE boot",
-        "description": "PXE network boot server for old PCs.||dnsmasq runs in proxyDHCP mode (your router keeps handing out IP addresses), tftpd-hpa serves the boot files.||Copy .img, .ima and .iso boot disks into the pxe/images folder of your RetroNAS path (Samba share: pxe), then choose Rebuild Boot Menu.",
+        "description": "PXE network boot server for old PCs.||dnsmasq runs in proxyDHCP mode (your router keeps handing out IP addresses), tftpd-hpa serves the boot files.||Copy .img, .ima and .iso boot disks into the pxe/images folder of your RetroNAS path (Samba share: pxe), then choose Rebuild Boot Menu.||Optional extras: Install FreeDOS Boot Image (official FreeDOS 1.4 boot floppy) and Install / Update netboot.xyz (network boot menu for BIOS and UEFI x64).",
         "id":"pxe",
         "prompt": "",
         "type": "menu",
@@ -39,6 +39,50 @@
                 "group":"",
                 "command": "pxe-rebuild-menu",
                 "args": ""
+            },
+            {
+                "index":"04",
+                "title": "Install FreeDOS Boot Image",
+                "description": "Download the official FreeDOS 1.4 boot floppy (checked against its SHA-256) into pxe/images",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "freedos"
+            },
+            {
+                "index":"05",
+                "title": "Refresh FreeDOS Boot Image",
+                "description": "Download the FreeDOS 1.4 boot floppy again and replace freedos-1.4-boot.img",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "freedos -f"
+            },
+            {
+                "index":"06",
+                "title": "Install / Update netboot.xyz",
+                "description": "Download netboot.xyz (BIOS and UEFI x64) from boot.netboot.xyz and add it to the boot menu",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "netbootxyz"
+            },
+            {
+                "index":"07",
+                "title": "Remove netboot.xyz",
+                "description": "Remove netboot.xyz from the boot menu and delete its files",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "remove-netbootxyz"
             },
             {
                 "index":"20",

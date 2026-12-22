@@ -122,7 +122,29 @@ with a warning. An optional `<image>.opts` file next to an image holds extra `me
 
 Notes: `memdisk` loads the whole image into RAM and only works on BIOS (legacy) PCs, so an ISO must fit in the
 memory of the client. UEFI clients get the menu too but cannot boot `memdisk` images. No boot images are
-included, copy your own FreeDOS, MS-DOS or Windows 98 boot disk images into `pxe/images`.
+included by default, copy your own MS-DOS or Windows 98 boot disk images into `pxe/images`, or use the extras below.
+
+**Optional extras** (nothing here is needed for the base install, run them from *PXE boot* or call
+`/opt/retronas/scripts/pxe-fetch-extras.sh <command>`):
+
+| PXE menu entry | Command | What it does |
+| --- | --- | --- |
+| Install FreeDOS Boot Image | `freedos` | downloads `FD14-FloppyEdition.zip` from the official FreeDOS site ([ibiblio.org](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/)), checks the SHA-256 that FreeDOS publishes, and installs the 1.44 MB boot floppy as `pxe/images/freedos-1.4-boot.img` (+ `.opts` with `floppy`). A file that is already there is never replaced. |
+| Refresh FreeDOS Boot Image | `freedos -f` | the same, but replaces `freedos-1.4-boot.img` (your `.opts` file is kept) |
+| Install / Update netboot.xyz | `netbootxyz` | downloads `netboot.xyz.kpxe` (BIOS) and `netboot.xyz.efi` (UEFI x64) from `https://boot.netboot.xyz/ipxe/`, checks them against `netboot.xyz-sha256-checksums.txt` and puts them in `pxe/netboot.xyz` |
+| Remove netboot.xyz | `remove-netbootxyz` | deletes both files and the menu entries again |
+
+The FreeDOS 1.4 boot floppy is the installer boot disk of the FreeDOS Floppy Edition. It starts FreeDOS and its
+setup program, it does not need a disk drive in the client but the rest of the installation needs the FreeDOS
+install media. Like every `memdisk` image it is BIOS only.
+
+netboot.xyz opens the netboot.xyz menu of operating system installers and tools, it downloads those over the
+internet when you pick one (the client needs internet access). *BIOS clients* get a `netboot.xyz` entry in the
+PXELINUX menu (`PXE netboot.xyz/netboot.xyz.kpxe`). `syslinux.efi` cannot start other EFI programs, so for
+*UEFI x64 clients* `pxe-rebuild-menu.sh` writes `/etc/dnsmasq.d/retronas-pxe.netbootxyz.conf` with a second
+`pxe-service` boot choice (`pxe/netboot.xyz/netboot.xyz.efi`) and restarts dnsmasq. The PXE firmware of a UEFI
+client then offers a choice between the RetroNAS menu and netboot.xyz, how that choice is shown depends on the
+firmware. Both are removed again by *Remove netboot.xyz*, or by deleting the files and rebuilding the menu.
 
 ## Optional: MARS_NWE (Novell NetWare file server for DOS and Windows 9x)
 
