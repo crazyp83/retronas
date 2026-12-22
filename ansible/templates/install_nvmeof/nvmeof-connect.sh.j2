@@ -1,0 +1,612 @@
+#!/bin/bash
+{% raw %}
+#
+# nvmeof-connect
+#
+# RetroNAS NVMe-oF (NVMe over TCP) client helper. Works with TrueNAS SCALE (25.10 and newer) and any
+# other standard NVMe/TCP target. Settings live in /etc/nvme/retronas-nvmeof.conf.
+#
+#   nvmeof-connect.sh [-n] [-c conffile] <command> [options] [pause]
+#
+#   hostnqn      show this machine's host NQN (creates /etc/nvme/hostnqn and hostid if they are missing)
+#   discover     list the subsystems the target offers          (-a ADDRESS -p PORT, or the config file)
+#   list         show the connected NVMe namespaces (nvme list, nvme list-subsys, lsblk)
+#   configure    ask for the target settings, write the config file, optionally connect right away
+#   connect      connect to the configured target once, then mount the filesystem if one is configured
+#   disconnect   unmount the configured filesystem and disconnect the configured target
+#   status       show the config, connection and mount state
+#   check        read and validate the config file, change nothing
+#   auto         what retronas-nvmeof.service runs at boot: waits for the network and the target, retries
+#                the connect, waits for udev, then mounts. Exits 1 if it cannot, so systemd retries.
+#
+#   -n           dry run: print the nvme/mount commands instead of running them, nothing is changed
+#   -c FILE      use another config file
+#   pause        wait for Enter at the end (used by the RetroNAS menu)
+#   --quiet      less output (used by the systemd unit)
+#
+# SAFETY: this script never formats anything. There is no mkfs, no wipefs, no partitioning. It connects
+# and mounts a filesystem that already exists (format the namespace yourself, once, on purpose). It only
+# disconnects the controllers of the configured target, never "nvme disconnect-all".
+#
+# Environment overrides (used by the tests): NVME_BIN MOUNT_BIN UMOUNT_BIN MOUNTPOINT_BIN UDEVADM_BIN
+# MODPROBE_BIN LSBLK_BIN NVME_DIR SYS_NVME BY_UUID_DIR NVMEOF_CONF NVMEOF_NO_ROOT_CHECK NVMEOF_NO_PROBE
+
+set -u
+
+NVMEOF_CONF="${NVMEOF_CONF:-/etc/nvme/retronas-nvmeof.conf}"
+NVME_DIR="${NVME_DIR:-/etc/nvme}"
+NVME_BIN="${NVME_BIN:-nvme}"
+MOUNT_BIN="${MOUNT_BIN:-mount}"
+UMOUNT_BIN="${UMOUNT_BIN:-umount}"
+MOUNTPOINT_BIN="${MOUNTPOINT_BIN:-mountpoint}"
+UDEVADM_BIN="${UDEVADM_BIN:-udevadm}"
+MODPROBE_BIN="${MODPROBE_BIN:-modprobe}"
+LSBLK_BIN="${LSBLK_BIN:-lsblk}"
+SYS_NVME="${SYS_NVME:-/sys/class/nvme}"
+BY_UUID_DIR="${BY_UUID_DIR:-/dev/disk/by-uuid}"
+
+DRYRUN=0
+QUIET=0
+PAUSE_AT_END=0
+OPT_ADDRESS=""
+OPT_PORT=""
+ORIG_ARGS=("$@")
+
+# ---- defaults, overwritten by the config file -------------------------------------------------------
+reset_conf() {
+  NVMEOF_ADDRESS=""
+  NVMEOF_PORT="4420"
+  NVMEOF_SUBSYSTEM_NQN=""
+  NVMEOF_FS_UUID=""
+  NVMEOF_MOUNTPOINT=""
+  NVMEOF_MOUNT_OPTIONS="defaults,nofail,_netdev"
+  NVMEOF_RETRIES="12"
+  NVMEOF_RETRY_DELAY="5"
+  NVMEOF_DEVICE_TIMEOUT="30"
+  NVMEOF_CTRL_LOSS_TMO=""
+  NVMEOF_RECONNECT_DELAY=""
+}
+
+CONF_KEYS="NVMEOF_ADDRESS NVMEOF_PORT NVMEOF_SUBSYSTEM_NQN NVMEOF_FS_UUID NVMEOF_MOUNTPOINT NVMEOF_MOUNT_OPTIONS NVMEOF_RETRIES NVMEOF_RETRY_DELAY NVMEOF_DEVICE_TIMEOUT NVMEOF_CTRL_LOSS_TMO NVMEOF_RECONNECT_DELAY"
+
+# ---- output -----------------------------------------------------------------------------------------
+say()  { [ "${QUIET}" -eq 1 ] || echo "nvmeof: $*"; }
+info() { echo "nvmeof: $*"; }
+warn() { echo "nvmeof: WARNING: $*" >&2; }
+err()  { echo "nvmeof: ERROR: $*" >&2; }
+
+# run a command, or only print it in dry run mode
+run() {
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] $*"
+    return 0
+  fi
+  "$@"
+}
+
+# ---- config file ------------------------------------------------------------------------------------
+# The file is parsed, never sourced: only KEY=value lines for the known keys are accepted.
+parse_conf() {
+  local file="$1" line key val
+  reset_conf
+  if [ ! -r "${file}" ]; then
+    err "config file ${file} not found, run the configure step first"
+    return 1
+  fi
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%%#*}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [ -z "${line}" ] && continue
+    if [[ ! "${line}" =~ ^([A-Z_]+)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+      warn "ignoring line in ${file}: ${line}"
+      continue
+    fi
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    if [[ "${val}" =~ ^\"(.*)\"$ ]] || [[ "${val}" =~ ^\'(.*)\'$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    fi
+    case " ${CONF_KEYS} " in
+      *" ${key} "*) printf -v "${key}" '%s' "${val}" ;;
+      *) warn "ignoring unknown setting ${key} in ${file}" ;;
+    esac
+  done < "${file}"
+  return 0
+}
+
+valid_ip() {
+  local ip="$1" o
+  if [[ "${ip}" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    for o in 1 2 3 4; do
+      [ "${BASH_REMATCH[$o]}" -le 255 ] || return 1
+    done
+    return 0
+  fi
+  [[ "${ip}" =~ ^[0-9A-Fa-f:]+$ && "${ip}" == *:*:* ]]
+}
+valid_port()  { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+valid_nqn()   { [[ "$1" =~ ^nqn\.[0-9]{4}-[0-9]{2}\.[A-Za-z0-9._:+-]+$ ]]; }
+valid_uuid()  { [[ "$1" =~ ^[A-Za-z0-9-]+$ ]]; }
+valid_mnt()   { [[ "$1" =~ ^/[A-Za-z0-9._/+@-]+$ ]] && [[ "$1" != *..* ]]; }
+valid_opts()  { [[ "$1" =~ ^[A-Za-z0-9_=,.:/@+-]+$ ]]; }
+valid_num()   { [[ "$1" =~ ^[0-9]+$ ]]; }
+valid_snum()  { [[ "$1" =~ ^-?[0-9]+$ ]]; }
+
+# prints the problems, returns 1 if there are any. An empty address is a problem only if $1 = need-address
+validate_conf() {
+  local need="${1:-}" bad=0
+  if [ -z "${NVMEOF_ADDRESS}" ]; then
+    [ "${need}" = "need-address" ] && { err "NVMEOF_ADDRESS is empty (the IP address of the NVMe/TCP target)"; bad=1; }
+  elif ! valid_ip "${NVMEOF_ADDRESS}"; then
+    err "NVMEOF_ADDRESS \"${NVMEOF_ADDRESS}\" is not an IPv4 or IPv6 address"; bad=1
+  fi
+  valid_port "${NVMEOF_PORT}" || { err "NVMEOF_PORT \"${NVMEOF_PORT}\" is not a port number (1-65535)"; bad=1; }
+  if [ -n "${NVMEOF_SUBSYSTEM_NQN}" ] && ! valid_nqn "${NVMEOF_SUBSYSTEM_NQN}"; then
+    err "NVMEOF_SUBSYSTEM_NQN \"${NVMEOF_SUBSYSTEM_NQN}\" does not look like an NQN (nqn.YYYY-MM.reverse.domain:name)"; bad=1
+  fi
+  if [ -n "${NVMEOF_FS_UUID}" ] && ! valid_uuid "${NVMEOF_FS_UUID}"; then
+    err "NVMEOF_FS_UUID \"${NVMEOF_FS_UUID}\" is not a filesystem UUID (see: blkid, lsblk -f)"; bad=1
+  fi
+  if [ -n "${NVMEOF_MOUNTPOINT}" ] && ! valid_mnt "${NVMEOF_MOUNTPOINT}"; then
+    err "NVMEOF_MOUNTPOINT \"${NVMEOF_MOUNTPOINT}\" must be a full path (no spaces, not /)"; bad=1
+  fi
+  if [ -n "${NVMEOF_FS_UUID}" ] && [ -z "${NVMEOF_MOUNTPOINT}" ]; then
+    err "NVMEOF_FS_UUID is set but NVMEOF_MOUNTPOINT is empty"; bad=1
+  fi
+  if [ -z "${NVMEOF_FS_UUID}" ] && [ -n "${NVMEOF_MOUNTPOINT}" ]; then
+    err "NVMEOF_MOUNTPOINT is set but NVMEOF_FS_UUID is empty (the filesystem is found by UUID, never by device name)"; bad=1
+  fi
+  valid_opts "${NVMEOF_MOUNT_OPTIONS}" || { err "NVMEOF_MOUNT_OPTIONS has characters that are not allowed"; bad=1; }
+  valid_num "${NVMEOF_RETRIES}"        || { err "NVMEOF_RETRIES must be a number"; bad=1; }
+  valid_num "${NVMEOF_RETRY_DELAY}"    || { err "NVMEOF_RETRY_DELAY must be a number of seconds"; bad=1; }
+  valid_num "${NVMEOF_DEVICE_TIMEOUT}" || { err "NVMEOF_DEVICE_TIMEOUT must be a number of seconds"; bad=1; }
+  if [ -n "${NVMEOF_CTRL_LOSS_TMO}" ] && ! valid_snum "${NVMEOF_CTRL_LOSS_TMO}"; then
+    err "NVMEOF_CTRL_LOSS_TMO must be a number of seconds (-1 = never give up)"; bad=1
+  fi
+  if [ -n "${NVMEOF_RECONNECT_DELAY}" ] && ! valid_num "${NVMEOF_RECONNECT_DELAY}"; then
+    err "NVMEOF_RECONNECT_DELAY must be a number of seconds"; bad=1
+  fi
+  return "${bad}"
+}
+
+load_conf() {
+  parse_conf "${NVMEOF_CONF}" || return 1
+  validate_conf "$1"
+}
+
+write_conf() {
+  local file="${NVMEOF_CONF}" tmp
+  mkdir -p "$(dirname "${file}")" || return 1
+  tmp="$(mktemp "${file}.XXXXXX")" || return 1
+  cat > "${tmp}" <<EOF
+# RetroNAS NVMe-oF (NVMe over TCP) client settings, written by nvmeof-connect.sh configure.
+# You can edit this file by hand. Check it with: nvmeof-connect.sh check
+
+# IP address and port of the NVMe/TCP target (TrueNAS: the IP of the NVMe-oF port, default 4420)
+NVMEOF_ADDRESS="${NVMEOF_ADDRESS}"
+NVMEOF_PORT="${NVMEOF_PORT}"
+
+# Subsystem NQN to connect to. Leave empty to connect to every subsystem the target offers (connect-all).
+NVMEOF_SUBSYSTEM_NQN="${NVMEOF_SUBSYSTEM_NQN}"
+
+# Optional: mount an EXISTING filesystem from the namespace. Both must be set, or both empty.
+# RetroNAS never formats anything. Find the UUID with: lsblk -f  (or blkid)
+NVMEOF_FS_UUID="${NVMEOF_FS_UUID}"
+NVMEOF_MOUNTPOINT="${NVMEOF_MOUNTPOINT}"
+NVMEOF_MOUNT_OPTIONS="${NVMEOF_MOUNT_OPTIONS}"
+
+# Boot behaviour: how often (and how many seconds apart) to retry while the network or the target is not ready
+NVMEOF_RETRIES="${NVMEOF_RETRIES}"
+NVMEOF_RETRY_DELAY="${NVMEOF_RETRY_DELAY}"
+# Seconds to wait for the filesystem to show up after connecting
+NVMEOF_DEVICE_TIMEOUT="${NVMEOF_DEVICE_TIMEOUT}"
+
+# Optional kernel reconnect tuning, empty = nvme-cli defaults (ctrl_loss_tmo 600, reconnect_delay 10)
+NVMEOF_CTRL_LOSS_TMO="${NVMEOF_CTRL_LOSS_TMO}"
+NVMEOF_RECONNECT_DELAY="${NVMEOF_RECONNECT_DELAY}"
+EOF
+  chmod 0644 "${tmp}" && mv -f "${tmp}" "${file}"
+}
+
+# ---- host NQN / host id -----------------------------------------------------------------------------
+new_uuid() { cat /proc/sys/kernel/random/uuid 2>/dev/null; }
+
+ensure_host() {
+  local nqn id f_nqn="${NVME_DIR}/hostnqn" f_id="${NVME_DIR}/hostid"
+  if [ ! -s "${f_nqn}" ]; then
+    if [ "${DRYRUN}" -eq 1 ]; then
+      echo "[dry-run] would create ${f_nqn} (nvme gen-hostnqn)"
+    else
+      mkdir -p "${NVME_DIR}" || return 1
+      nqn="$("${NVME_BIN}" gen-hostnqn 2>/dev/null | head -n1)"
+      if [[ ! "${nqn}" =~ ^nqn\. ]]; then
+        nqn="nqn.2014-08.org.nvmexpress:uuid:$(new_uuid)"
+      fi
+      printf '%s\n' "${nqn}" > "${f_nqn}" && chmod 0644 "${f_nqn}" || return 1
+      info "created ${f_nqn}"
+    fi
+  fi
+  if [ ! -s "${f_id}" ]; then
+    if [ "${DRYRUN}" -eq 1 ]; then
+      echo "[dry-run] would create ${f_id}"
+    else
+      nqn="$(head -n1 "${f_nqn}")"
+      id="${nqn##*uuid:}"
+      if [[ ! "${id}" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]]; then
+        id="$(new_uuid)"
+      fi
+      printf '%s\n' "${id}" > "${f_id}" && chmod 0644 "${f_id}" || return 1
+      info "created ${f_id}"
+    fi
+  fi
+  return 0
+}
+
+host_nqn() { [ -s "${NVME_DIR}/hostnqn" ] && head -n1 "${NVME_DIR}/hostnqn"; }
+
+cmd_hostnqn() {
+  ensure_host || { err "could not create the host NQN in ${NVME_DIR}"; return 1; }
+  local nqn
+  nqn="$(host_nqn)"
+  [ -n "${nqn}" ] || { echo "(dry run, no host NQN yet)"; return 0; }
+  echo
+  echo "Host NQN : ${nqn}"
+  echo "Host ID  : $(head -n1 "${NVME_DIR}/hostid" 2>/dev/null)"
+  echo
+  echo "TrueNAS: if the subsystem does not allow any host, open Shares > NVMe-oF Subsystems, edit the"
+  echo "subsystem, and add this Host NQN under Hosts (or allow any host)."
+}
+
+# ---- kernel module ----------------------------------------------------------------------------------
+load_module() {
+  [ -d /sys/module/nvme_tcp ] && return 0
+  run "${MODPROBE_BIN}" nvme-tcp 2>/dev/null && return 0
+  [ "${DRYRUN}" -eq 1 ] && return 0
+  err "could not load the nvme-tcp kernel module (does this kernel have it? In a container or VM it must come from the host)"
+  return 1
+}
+
+# ---- controllers ------------------------------------------------------------------------------------
+# prints the names (nvme0, nvme1 ...) of the TCP controllers that belong to the configured target
+target_ctrls() {
+  local d name addr transport sub
+  for d in "${SYS_NVME}"/nvme*; do
+    [ -d "${d}" ] || continue
+    name="${d##*/}"
+    transport="$(cat "${d}/transport" 2>/dev/null)"
+    [ "${transport}" = "tcp" ] || continue
+    addr="$(cat "${d}/address" 2>/dev/null)"
+    [[ ",${addr}," == *",traddr=${NVMEOF_ADDRESS},"* ]] || continue
+    [[ ",${addr}," == *",trsvcid=${NVMEOF_PORT},"* ]] || continue
+    if [ -n "${NVMEOF_SUBSYSTEM_NQN}" ]; then
+      sub="$(cat "${d}/subsysnqn" 2>/dev/null)"
+      [ "${sub}" = "${NVMEOF_SUBSYSTEM_NQN}" ] || continue
+    fi
+    echo "${name}"
+  done
+}
+
+probe_target() {
+  [ "${DRYRUN}" -eq 1 ] && return 0
+  [ "${NVMEOF_NO_PROBE:-0}" = "1" ] && return 0
+  timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${NVMEOF_ADDRESS}" "${NVMEOF_PORT}" 2>/dev/null
+}
+
+connect_opts() {
+  CONNECT_OPTS=(-t tcp -a "${NVMEOF_ADDRESS}" -s "${NVMEOF_PORT}")
+  [ -n "${NVMEOF_CTRL_LOSS_TMO}" ]   && CONNECT_OPTS+=(--ctrl-loss-tmo="${NVMEOF_CTRL_LOSS_TMO}")
+  [ -n "${NVMEOF_RECONNECT_DELAY}" ] && CONNECT_OPTS+=(--reconnect-delay="${NVMEOF_RECONNECT_DELAY}")
+  return 0
+}
+
+# one connect attempt, safe to repeat. Returns 0 if the target is connected afterwards.
+connect_once() {
+  local have rc
+  have="$(target_ctrls | paste -sd' ' -)"
+  connect_opts
+  if [ -n "${NVMEOF_SUBSYSTEM_NQN}" ]; then
+    if [ -n "${have}" ]; then
+      say "already connected to ${NVMEOF_SUBSYSTEM_NQN} (${have})"
+      return 0
+    fi
+    run "${NVME_BIN}" connect "${CONNECT_OPTS[@]}" -n "${NVMEOF_SUBSYSTEM_NQN}" || return 1
+  else
+    # connect-all asks the discovery controller and connects what is not connected yet
+    run "${NVME_BIN}" connect-all "${CONNECT_OPTS[@]}"
+    rc=$?
+    if [ "${rc}" -ne 0 ]; then
+      have="$(target_ctrls | paste -sd' ' -)"
+      [ -n "${have}" ] || return 1
+      warn "connect-all returned ${rc}, but ${have} is connected, carrying on"
+    fi
+  fi
+  return 0
+}
+
+# ---- mount ------------------------------------------------------------------------------------------
+mount_fs() {
+  [ -n "${NVMEOF_FS_UUID}" ] && [ -n "${NVMEOF_MOUNTPOINT}" ] || { say "no filesystem configured, not mounting"; return 0; }
+  local dev="${BY_UUID_DIR}/${NVMEOF_FS_UUID}" waited=0
+  run "${UDEVADM_BIN}" settle --timeout="${NVMEOF_DEVICE_TIMEOUT}"
+  if [ "${DRYRUN}" -ne 1 ]; then
+    while [ ! -e "${dev}" ]; do
+      if [ "${waited}" -ge "${NVMEOF_DEVICE_TIMEOUT}" ]; then
+        err "no filesystem with UUID ${NVMEOF_FS_UUID} appeared after ${NVMEOF_DEVICE_TIMEOUT}s."
+        err "Is the namespace formatted? RetroNAS never formats. Check: nvmeof-connect.sh list (lsblk -f)"
+        return 1
+      fi
+      sleep 1
+      waited=$((waited + 1))
+      [ $((waited % 5)) -eq 0 ] && "${UDEVADM_BIN}" settle --timeout=5 2>/dev/null
+    done
+  fi
+  if "${MOUNTPOINT_BIN}" -q "${NVMEOF_MOUNTPOINT}" 2>/dev/null; then
+    say "${NVMEOF_MOUNTPOINT} is already mounted"
+    return 0
+  fi
+  if [ ! -d "${NVMEOF_MOUNTPOINT}" ]; then
+    run mkdir -p "${NVMEOF_MOUNTPOINT}" || return 1
+  elif [ -n "$(ls -A "${NVMEOF_MOUNTPOINT}" 2>/dev/null)" ]; then
+    warn "${NVMEOF_MOUNTPOINT} is not empty, its files will be hidden while the filesystem is mounted"
+  fi
+  run "${MOUNT_BIN}" -o "${NVMEOF_MOUNT_OPTIONS}" "UUID=${NVMEOF_FS_UUID}" "${NVMEOF_MOUNTPOINT}" || {
+    err "mounting UUID=${NVMEOF_FS_UUID} on ${NVMEOF_MOUNTPOINT} failed"
+    return 1
+  }
+  say "mounted UUID=${NVMEOF_FS_UUID} on ${NVMEOF_MOUNTPOINT}"
+}
+
+# ---- commands ---------------------------------------------------------------------------------------
+cmd_discover() {
+  local addr port
+  if [ -n "${OPT_ADDRESS}" ]; then
+    addr="${OPT_ADDRESS}"; port="${OPT_PORT:-4420}"
+  else
+    load_conf need-address || return 1
+    addr="${NVMEOF_ADDRESS}"; port="${NVMEOF_PORT}"
+  fi
+  if ! valid_ip "${addr}" || ! valid_port "${port}"; then err "bad address or port"; return 1; fi
+  load_module || return 1
+  ensure_host || return 1
+  info "asking ${addr}:${port} which subsystems it offers"
+  run "${NVME_BIN}" discover -t tcp -a "${addr}" -s "${port}"
+}
+
+cmd_list() {
+  echo "== nvme list"
+  "${NVME_BIN}" list 2>&1
+  echo
+  echo "== nvme list-subsys"
+  "${NVME_BIN}" list-subsys 2>&1
+  echo
+  echo "== filesystems on NVMe devices (use the UUID in the config file)"
+  "${LSBLK_BIN}" -o NAME,SIZE,TYPE,FSTYPE,UUID,MOUNTPOINTS 2>/dev/null | awk 'NR==1 || /nvme/'
+  return 0
+}
+
+cmd_connect() {
+  load_conf need-address || return 1
+  load_module || return 1
+  ensure_host || return 1
+  info "connecting to ${NVMEOF_ADDRESS}:${NVMEOF_PORT} ${NVMEOF_SUBSYSTEM_NQN:+(${NVMEOF_SUBSYSTEM_NQN})}"
+  if ! connect_once; then
+    err "connect failed. Check the address and port, that the subsystem allows this host NQN ($(host_nqn)), and that the target's NVMe-oF port is up"
+    return 1
+  fi
+  mount_fs || return 1
+  info "done"
+}
+
+cmd_disconnect() {
+  load_conf need-address || return 1
+  local c rc=0 ctrls
+  if [ -n "${NVMEOF_MOUNTPOINT}" ] && "${MOUNTPOINT_BIN}" -q "${NVMEOF_MOUNTPOINT}" 2>/dev/null; then
+    say "unmounting ${NVMEOF_MOUNTPOINT}"
+    if ! run "${UMOUNT_BIN}" "${NVMEOF_MOUNTPOINT}"; then
+      err "${NVMEOF_MOUNTPOINT} is busy, not disconnecting (stop whatever uses it first)"
+      return 1
+    fi
+  fi
+  ctrls="$(target_ctrls)"
+  if [ -z "${ctrls}" ]; then
+    say "not connected to ${NVMEOF_ADDRESS}:${NVMEOF_PORT}, nothing to disconnect"
+    return 0
+  fi
+  for c in ${ctrls}; do
+    say "disconnecting ${c}"
+    run "${NVME_BIN}" disconnect -d "${c}" || rc=1
+  done
+  return "${rc}"
+}
+
+cmd_status() {
+  load_conf "" || return 1
+  echo "Config file : ${NVMEOF_CONF}"
+  echo "Target      : ${NVMEOF_ADDRESS:-(not set)}:${NVMEOF_PORT}"
+  echo "Subsystem   : ${NVMEOF_SUBSYSTEM_NQN:-(all subsystems the target offers)}"
+  echo "Filesystem  : ${NVMEOF_FS_UUID:-(none, connect only)} -> ${NVMEOF_MOUNTPOINT:-(none)}"
+  echo "Host NQN    : $(host_nqn || echo '(not created yet)')"
+  if [ -n "${NVMEOF_ADDRESS}" ]; then
+    local ctrls
+    ctrls="$(target_ctrls | paste -sd' ' -)"
+    echo "Connected   : ${ctrls:-no}"
+  fi
+  if [ -n "${NVMEOF_MOUNTPOINT}" ]; then
+    if "${MOUNTPOINT_BIN}" -q "${NVMEOF_MOUNTPOINT}" 2>/dev/null; then echo "Mounted     : yes"; else echo "Mounted     : no"; fi
+  fi
+  return 0
+}
+
+cmd_check() {
+  load_conf "" || return 1
+  echo "config OK: ${NVMEOF_CONF}"
+  [ -z "${NVMEOF_ADDRESS}" ] && echo "(no target address set yet, run configure)"
+  return 0
+}
+
+# the boot service
+cmd_auto() {
+  parse_conf "${NVMEOF_CONF}" || { info "no config file, nothing to do"; return 0; }
+  if [ -z "${NVMEOF_ADDRESS}" ]; then
+    info "no target configured yet, nothing to do (run: nvmeof-connect.sh configure)"
+    return 0
+  fi
+  validate_conf need-address || return 1
+  load_module || return 1
+  ensure_host || return 1
+  local n=0 ok=0
+  # network-online.target is only a hint (it can be early on ifupdown/DHCP setups), so also wait here
+  while [ "${n}" -lt "${NVMEOF_RETRIES}" ]; do
+    n=$((n + 1))
+    if ! probe_target; then
+      say "attempt ${n}/${NVMEOF_RETRIES}: ${NVMEOF_ADDRESS}:${NVMEOF_PORT} not reachable yet (network or target still starting)"
+    elif connect_once; then
+      ok=1
+      break
+    else
+      say "attempt ${n}/${NVMEOF_RETRIES}: connect failed"
+    fi
+    [ "${n}" -lt "${NVMEOF_RETRIES}" ] && sleep "${NVMEOF_RETRY_DELAY}"
+  done
+  if [ "${ok}" -ne 1 ]; then
+    err "could not connect to ${NVMEOF_ADDRESS}:${NVMEOF_PORT} after ${NVMEOF_RETRIES} attempts"
+    return 1
+  fi
+  mount_fs || return 1
+  info "connected${NVMEOF_MOUNTPOINT:+ and mounted on ${NVMEOF_MOUNTPOINT}}"
+}
+
+# ---- interactive configure --------------------------------------------------------------------------
+ask() { # ask VAR "prompt" validator [empty-ok]
+  local var="$1" prompt="$2" check="$3" empty="${4:-}" cur reply
+  cur="${!var}"
+  while true; do
+    if ! read -r -p "${prompt}${cur:+ [${cur}]}: " reply; then
+      err "no input"; return 1
+    fi
+    [ -z "${reply}" ] && reply="${cur}"
+    [ "${reply}" = "-" ] && reply=""
+    if [ -z "${reply}" ]; then
+      if [ "${empty}" = "empty-ok" ]; then printf -v "${var}" '%s' ""; return 0; fi
+      echo "A value is needed here."
+      continue
+    fi
+    if "${check}" "${reply}"; then
+      printf -v "${var}" '%s' "${reply}"
+      return 0
+    fi
+    echo "That does not look right, try again."
+  done
+}
+
+yesno() { # yesno "question" default(y/n)
+  local reply def="${2:-y}"
+  read -r -p "$1 [${def}]: " reply || reply=""
+  reply="${reply:-${def}}"
+  [[ "${reply}" =~ ^[Yy] ]]
+}
+
+cmd_configure() {
+  parse_conf "${NVMEOF_CONF}" >/dev/null 2>&1 || reset_conf
+  echo "NVMe-oF (NVMe over TCP) target settings. Press Enter to keep the value in [brackets]."
+  echo "Type - to clear an optional value."
+  echo
+  ensure_host || return 1
+  echo "Host NQN of this machine: $(host_nqn)"
+  echo "(TrueNAS: add it to the subsystem's allowed hosts unless the subsystem allows any host)"
+  echo
+  ask NVMEOF_ADDRESS "Target IP address" valid_ip || return 1
+  ask NVMEOF_PORT "Target port" valid_port || return 1
+  if yesno "Ask the target which subsystems it offers now?" y; then
+    OPT_ADDRESS="${NVMEOF_ADDRESS}"; OPT_PORT="${NVMEOF_PORT}"
+    cmd_discover || warn "discovery failed, you can still type the subsystem NQN by hand"
+    OPT_ADDRESS=""; OPT_PORT=""
+    echo
+  fi
+  echo "Subsystem NQN: copy one from the list above. Leave empty to connect to all subsystems."
+  ask NVMEOF_SUBSYSTEM_NQN "Subsystem NQN" valid_nqn empty-ok || return 1
+  echo
+  echo "Optional: mount an existing filesystem. You need its UUID (after the first connect see: lsblk -f)."
+  echo "Leave the UUID empty to only connect."
+  ask NVMEOF_FS_UUID "Filesystem UUID" valid_uuid empty-ok || return 1
+  if [ -n "${NVMEOF_FS_UUID}" ]; then
+    [ -z "${NVMEOF_MOUNTPOINT}" ] && NVMEOF_MOUNTPOINT="/mnt/nvmeof"
+    ask NVMEOF_MOUNTPOINT "Mount point" valid_mnt || return 1
+  else
+    NVMEOF_MOUNTPOINT=""
+  fi
+  validate_conf need-address || return 1
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] would write ${NVMEOF_CONF}"
+  else
+    write_conf || { err "could not write ${NVMEOF_CONF}"; return 1; }
+    info "saved ${NVMEOF_CONF}"
+  fi
+  echo
+  if yesno "Connect now?" y; then
+    cmd_connect || return 1
+    if [ -z "${NVMEOF_FS_UUID}" ]; then
+      echo
+      cmd_list
+      echo
+      echo "To mount a filesystem on boot, note its UUID above and run configure again."
+    fi
+  fi
+  return 0
+}
+
+usage() {
+  sed -n '/^# nvmeof-connect$/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# ---- main -------------------------------------------------------------------------------------------
+dispatch() {
+  case "${CMD}" in
+    hostnqn)    cmd_hostnqn ;;
+    discover)   cmd_discover ;;
+    list)       cmd_list ;;
+    configure)  cmd_configure ;;
+    connect)    cmd_connect ;;
+    disconnect) cmd_disconnect ;;
+    status)     cmd_status ;;
+    check)      cmd_check ;;
+    auto)       cmd_auto ;;
+    help|"")    usage ;;
+    *)          err "unknown command ${CMD}"; usage; return 2 ;;
+  esac
+}
+
+CMD=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) DRYRUN=1 ;;
+    -c) shift; NVMEOF_CONF="${1:-}" ;;
+    -a) shift; OPT_ADDRESS="${1:-}" ;;
+    -p) shift; OPT_PORT="${1:-}" ;;
+    --quiet) QUIET=1 ;;
+    pause) PAUSE_AT_END=1 ;;
+    -h|--help|help) CMD="${CMD:-help}" ;;
+    -*) err "unknown option $1"; exit 2 ;;
+    *) [ -z "${CMD}" ] && CMD="$1" ;;   # the RetroNAS menu passes its arguments twice, later words are ignored
+  esac
+  shift
+done
+
+if [ "${CMD}" != "help" ] && [ "${CMD}" != "check" ] && [ -n "${CMD}" ] && [ "${DRYRUN}" -ne 1 ] \
+   && [ "${NVMEOF_NO_ROOT_CHECK:-0}" != "1" ] && [ "$(id -u)" -ne 0 ]; then
+  exec sudo -E "$0" "${ORIG_ARGS[@]}"
+fi
+
+reset_conf
+dispatch
+RC=$?
+
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  echo
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo
+fi
+exit "${RC}"
+{% endraw %}

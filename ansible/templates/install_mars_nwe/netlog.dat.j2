@@ -1,0 +1,7 @@
+NO_DEFAULT
+MAP DISPLAY OFF
+MAP ERRORS OFF
+MAP INS S1:=SYS:PUBLIC
+{% for v in mars_nwe_volumes %}
+MAP ROOT {{ 'RSTUVWXYZ'[loop.index0] }}:={{ v.name }}:
+{% endfor %}

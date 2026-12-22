@@ -55,3 +55,14 @@ retronas_net_mgmt_exclusive: false
 # that is required for safe sharing but is slower. Do not share Time Machine
 # volumes over both protocols.
 retronas_netatalk_samba_interop: false
+
+# MARS_NWE (NetWare file server), all optional, see the MARS_NWE section of README.md.
+# The installer writes nwserv.conf once, delete {{ retronas_root }}/bin/mars_nwe/etc/mars_nwe/nwserv.conf and run it again after changing these.
+#retronas_net_mars_nwe_interface: "eth0"      # default: the interface of the default route
+#retronas_mars_nwe_server_name: "RETRONAS"
+#retronas_mars_nwe_user: "GUEST"              # NetWare login, mapped to retronas_user
+#retronas_mars_nwe_password: ""               # empty = no password
+#retronas_mars_nwe_supervisor_password: ""    # empty = SUPERVISOR login disabled
+#retronas_mars_nwe_frames:
+#  - { frame: "802.2", net: "0x00008022" }
+#  - { frame: "802.3", net: "0x00008023" }

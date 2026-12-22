@@ -1,0 +1,78 @@
+{
+    "menu": 
+    {
+        "title": "MARS_NWE NetWare",
+        "description": "Novell NetWare 3.x file server for DOS, Windows 3.x and Windows 9x clients.||Needs the Linux IPX kernel module (built with DKMS), so it only installs on a real machine or a full virtual machine, not in a container. IPX is a layer 2 protocol, the clients must be on the same Ethernet segment.",
+        "id":"mars-nwe",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu", 
+                "id":"",
+                "prompt": "",
+                "type": "menu",
+                "group":"",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index":"02",
+                "title": "Install",
+                "description": "Install MARS_NWE (IPX kernel module with DKMS, NetWare server)",
+                "id":"mars_nwe",
+                "prompt": "",
+                "type": "install",
+                "group":"",
+                "command": "mars_nwe",
+                "args": ""
+            },
+            {
+                "index":"03",
+                "title": "IPX Status",
+                "description": "Show the service, the IPX module, IPX interfaces and routes",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "mars-nwe-status",
+                "args": ""
+            },
+            {
+                "index":"20",
+                "title": "Start",
+                "description": "Start the MARS_NWE NetWare server",
+                "id":"",
+                "prompt": "",
+                "type": "service_start",
+                "group":"",
+                "command": "mars-nwe",
+                "args": ""
+            },
+            {
+                "index":"21",
+                "title": "Status",
+                "description": "Query the MARS_NWE service status",
+                "id":"",
+                "prompt": "",
+                "type":"service_status",
+                "group":"",
+                "command": "mars-nwe",
+                "args": ""
+            },
+            {
+                "index":"22",
+                "title": "Stop",
+                "description": "Stop the MARS_NWE NetWare server",
+                "id":"",
+                "prompt": "",
+                "type": "service_stop",
+                "group":"",
+                "command": "mars-nwe",
+                "args": ""
+            }
+        ]
+    }
+}
