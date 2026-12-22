@@ -49,6 +49,28 @@
                 "group":"",
                 "command": "network-setup-wifiap",
                 "args": ""
+            },
+            {
+                "index":"32",
+                "title": "firewalld-zones",
+                "description": "Assign NICs / VLANs to the firewalld zones (multi-NIC)",
+                "id":"firewalld-zones-config",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "firewalld-zones-config",
+                "args": "menu"
+            },
+            {
+                "index":"33",
+                "title": "firewalld-zones-list",
+                "description": "List the interfaces and their firewalld zones",
+                "id":"firewalld-zones-list",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "firewalld-zones-config",
+                "args": "list"
             }
         ]
     }

@@ -46,6 +46,51 @@ names come from the ReplayOS folder documentation. ReplayOS has no RetroNAS equi
 `native_games`, and its Naomi/Atomiswave (`arcade_dc`), NES/FDS, MSX/MSX2 and Neo Geo Pocket/Color systems
 share a folder. Not tested on ReplayOS hardware yet.
 
+## Optional: Multi-NIC / VLAN firewalld zones
+
+The zoned networking preset (*Network > manual > firewalld-zoning*) was written for a Raspberry Pi with two NICs:
+`eth0` is the `retronas-retro` zone and `wlan0` is the `retronas-modern` zone, and retro devices cannot reach the
+modern LAN. On a VM or a box with more NICs (Proxmox / TrueNAS VMs with `ens18`, `ens19`, VLAN interfaces such as
+`eth0.20`) you can now put **any number of interfaces in each zone** and add an optional management zone.
+
+Nothing changes if you do not set anything: with the lists below left empty the two legacy variables
+`retronas_net_retro_interface` and `retronas_net_modern_interface` are used exactly like before.
+
+| Variable in `retronas_vars.yml` | Meaning |
+| --- | --- |
+| `retronas_net_retro_interfaces` | list of NICs / VLANs for `retronas-retro`, for example `["ens19", "ens19.20"]` |
+| `retronas_net_modern_interfaces` | list of NICs / VLANs for `retronas-modern` |
+| `retronas_net_mgmt_interfaces` | list of NICs / VLANs for the optional `retronas-mgmt` zone. A non-empty list enables the zone |
+| `retronas_net_mgmt_exclusive` | `true`: `ssh` and `cockpit` are **only** open in `retronas-mgmt`, closed in retro and modern (default `false`) |
+
+* `retronas-mgmt` allows `ssh` and `cockpit` only, and there is a `DROP` policy from `retronas-retro` to
+  `retronas-mgmt` next to the existing retro to modern one, so retro devices can reach neither.
+* With `retronas_net_mgmt_exclusive: false` (default) `ssh` and `cockpit` stay open in retro and modern as well, the
+  management zone is simply one more place to reach them. Installers that open `ssh`/`cockpit` (OpenSSH, Cockpit)
+  honour the setting when they are run later.
+* An interface can only be in one zone. Names are checked (max 15 characters, `eth0`, `ens19`, `eth0.20`).
+* DHCP and DNS (`dnsmasq-retro`, `dhcpcd`, the NetworkManager retro connection) still serve the **first** retro
+  interface, it is copied to `retronas_net_retro_interface`. Other retro interfaces only get the firewall zone, give
+  them their own DHCP if you need it.
+* When the lists change, interfaces that are no longer configured are moved out of the retronas zones (firewalld puts
+  them in its default zone).
+
+The easy way is the menu item *Network > config > firewalld-zones* (`scripts/static/firewalld-zones-config.sh`). It
+lists the live interfaces with their IP addresses, asks for the interfaces of each zone, writes the variables and
+re-runs the firewalld zones playbook, which also re-applies the firewall rules of the services you already installed.
+It **refuses to lock you out**: with exclusive ssh it checks that the interface of your current ssh session is a
+management interface and that a management interface exists with an IP address. Use `--allow-lockout` only with
+console access.
+
+```
+firewalld-zones-config.sh list
+firewalld-zones-config.sh check --retro "ens19 ens19.20" --modern ens18 --mgmt ens20 --exclusive
+firewalld-zones-config.sh set   --retro "ens19 ens19.20" --modern ens18 --mgmt ens20 --apply
+firewalld-zones-config.sh reset --apply    # back to the classic two NIC layout
+```
+
+Tests: `PATH=/workspace/rnvenv/bin:$PATH scripts/maint/tests/test-firewalld-multinic.sh` (needs `ansible-playbook`).
+
 ## Optional: PXE boot
 
 The *Install* menu entry *pxe* turns RetroNAS into a network boot server (PXE) for old PCs that have no

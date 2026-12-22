@@ -2,9 +2,15 @@
 <zone target="%%REJECT%%">
   <short>Modern</short>
   <description>Connection out to your main Modern network</description>
+{% if not (zl_mgmt_exclusive | default(false)) %}
   <service name="cockpit"/>
+{% endif %}
   <service name="retronas-samba-modern"/>
+{% if not (zl_mgmt_exclusive | default(false)) %}
   <service name="ssh"/>
+{% endif %}
   <masquerade/>
-  <interface name="{{ retronas_net_modern_interface}}"/>
+{% for nic in zl_modern_interfaces | default([retronas_net_modern_interface]) %}
+  <interface name="{{ nic }}"/>
+{% endfor %}
 </zone>
