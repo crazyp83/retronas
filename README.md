@@ -79,6 +79,65 @@ Notes: `memdisk` loads the whole image into RAM and only works on BIOS (legacy) 
 memory of the client. UEFI clients get the menu too but cannot boot `memdisk` images. No boot images are
 included, copy your own FreeDOS, MS-DOS or Windows 98 boot disk images into `pxe/images`.
 
+## Optional: MARS_NWE (Novell NetWare file server for DOS and Windows 9x)
+
+The *Install* menu entry *mars-nwe* installs [MARS_NWE](https://github.com/geosone/mars-nwe) (a mirror of
+[Mario Fetka's repository](https://gitea.disconnected-by-peer.at/mars_nwe/mars-nwe)), a free NetWare 3.x
+emulator. DOS, Windows 3.x and Windows 9x PCs with a NetWare client can then log in and map RetroNAS folders as
+network drives, the way they did with a real NetWare server.
+
+**It needs a kernel module, this is the catch.** MARS_NWE only speaks IPX through the Linux *kernel* IPX stack
+(`socket(AF_IPX)`), it has no userspace IPX transport. The Linux kernel dropped IPX in 4.18 and the Debian 12
+and 13 kernels do not have it. The installer therefore builds the maintained out-of-tree
+[IPX module](https://github.com/pasis/ipx) (a copy of the old kernel code, GPL-2.0) with **DKMS**, so it is rebuilt
+for every Debian kernel update (it needs the matching `linux-headers` package and the `llc`/`psnap` modules that
+the standard Debian kernels have). The installer loads the module and stops with an error if that does not work.
+
+What this means for you:
+
+- **Not in Docker or LXC.** Containers cannot load kernel modules, the installer refuses to run there. Use a
+  Debian 12/13 machine or a full virtual machine.
+- **Same Ethernet segment.** IPX is a layer 2 protocol and cannot be routed over IP. The VM needs a bridged
+  network, the old PCs must be on the same switch or LAN. IPX is not IP traffic, so no firewalld ports are opened.
+- **UEFI Secure Boot** refuses unsigned modules. Turn Secure Boot off or sign the DKMS module with an enrolled key.
+- **Private network only.** NetWare 3.x and its protocol are from the 1990s, MARS_NWE has not had a security
+  review in decades and runs as root. Do not put it on a network you do not trust.
+
+The source is pinned to one commit and built with `cmake` (GCC 14 on Debian 13 compiles it, with many warnings but no errors). One fix is
+applied on the way: `uint32` is declared as `unsigned long`, which is 8 bytes on 64-bit Linux and breaks the
+bindery and the network structures. The DOS utility sub-repositories are not needed by the server and are left out.
+
+| What | Where |
+| --- | --- |
+| Binaries | `/opt/retronas/bin/mars_nwe/sbin` (`nwserv`, `nwbind`, `ncpserv`, `nwconn`, ...) |
+| Config | `/opt/retronas/bin/mars_nwe/etc/mars_nwe/nwserv.conf` (written once, never overwritten, root only) |
+| Volumes | `SYS` (`/var/mars_nwe/SYS`: `LOGIN`, `PUBLIC`, `SYSTEM`, `MAIL`) and `DOS` (`<retronas_path>/dos`, long file names on) |
+| Login script | `SYS/public/net$log.dat` (maps `DOS:` to `R:`, yours to edit, never overwritten) |
+| Service | `mars-nwe.service` (`nwserv`), logs go to `journalctl -u mars-nwe` |
+| Check | menu *mars-nwe > IPX Status* or `/opt/retronas/scripts/mars-nwe-status.sh` |
+
+**Connecting.** The server is called `RETRONAS` and has a `GUEST` user without password that is mapped to the
+RetroNAS Linux user, so files created from DOS belong to `retronas` and show up in Samba and the other shares.
+The `SUPERVISOR` login stays disabled until you set `retronas_mars_nwe_supervisor_password`. Set
+`retronas_mars_nwe_password` to protect the `GUEST` user. The server announces the frame types **802.2** (default of
+NetWare 3.12+) and **802.3** (NetWare 3.11 and older) on the interface of your default route, change them with
+`retronas_net_mars_nwe_interface` and `retronas_mars_nwe_frames` in `retronas_vars.yml` (see `retronas_vars.yml.default`).
+
+- **DOS:** load your IPX/ODI or Novell NetWare client (LSL, your network card's ODI driver, IPXODI, and NETX or
+  VLM) with the frame type on auto (or 802.2/802.3), then `LOGIN RETRONAS/GUEST`. DOS needs `LOGIN.EXE` and
+  `MAP.EXE` in `SYS/login` and `SYS/public`: copy them from the NetWare DOS client kit (the freely available
+  NetWare DOS client disks, files are not included here) into `/var/mars_nwe/SYS/login` and `/var/mars_nwe/SYS/public`.
+- **Windows 95/98/ME:** add *Client for NetWare Networks* (Microsoft) and the *IPX/SPX-compatible Protocol*, set
+  *Preferred server* to `RETRONAS`, log in as `GUEST`. Long file names work (OS/2 namespace).
+- **Windows NT 4 / 2000 / XP:** *Client Service for NetWare* or Novell Client, bindery login (no tree, no context).
+
+Volume flags are `kiO` (lower case file names, ignore case, long file names). Without the `o` flag every inode
+number on the volume must be below 268435455, true for ext4 but not always on ZFS, btrfs, XFS or NFS, the installer
+prints a note when your RetroNAS path is not on ext4. MARS_NWE does not make 8.3 aliases for long names, so plain DOS clients only see files
+whose names are valid 8.3 names (keep DOS files in `dos/` in 8.3 form). **Test status:** the source build, the
+DKMS module build against the Debian 13 kernel headers and the generated config are checked by
+`scripts/maint/tests/test-mars-nwe.sh`. Loading the module and logging in from a retro PC needs a Debian machine
+with a bridged network and has not been tried yet.
 ## Optional: NVMe-oF (NVMe over TCP) client
 
 The *Install* menu entry *nvme-of* turns RetroNAS into an NVMe over TCP client, for example for an NVMe-oF

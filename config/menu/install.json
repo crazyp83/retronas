@@ -433,6 +433,17 @@
       },
       {
         "index": "040",
+        "title": "mars-nwe",
+        "description": "Novell NetWare 3.x file server (MARS_NWE, IPX via DKMS)",
+        "id": "mars-nwe",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "mars-nwe",
+        "args": ""
+      },
+      {
+        "index": "041",
         "title": "mc",
         "description": "Midnight Commander (Norton clone)",
         "id": "mc",
@@ -443,7 +454,7 @@
         "args": ""
       },
       {
-        "index": "041",
+        "index": "042",
         "title": "megatools",
         "description": "command line client application for Mega",
         "id": "megatools",
@@ -454,7 +465,7 @@
         "args": ""
       },
       {
-        "index": "042",
+        "index": "043",
         "title": "minicom",
         "description": "minicom terminal",
         "id": "minicom",
@@ -465,7 +476,7 @@
         "args": ""
       },
       {
-        "index": "043",
+        "index": "044",
         "title": "mister",
         "description": "MiSTer FPGA CIFS config",
         "id": "mister_cifs",
@@ -476,7 +487,7 @@
         "args": ""
       },
       {
-        "index": "044",
+        "index": "045",
         "title": "mister-organize",
         "description": "MiSTer Organize",
         "id": "mister-organize",
@@ -487,7 +498,7 @@
         "args": ""
       },
       {
-        "index": "045",
+        "index": "046",
         "title": "mystic",
         "description": "Mystic BBS",
         "id": "mysticbbs",
@@ -498,7 +509,7 @@
         "args": ""
       },
       {
-        "index": "046",
+        "index": "047",
         "title": "nabu",
         "description": "NABU Internet Adapter",
         "id": "nabu",
@@ -509,7 +520,7 @@
         "args": ""
       },
       {
-        "index": "047",
+        "index": "048",
         "title": "nbd client",
         "description": "Network Block Device Client",
         "id": "nbd-client",
@@ -519,7 +530,7 @@
         "command": "nbd-client"
       },
       {
-        "index": "048",
+        "index": "049",
         "title": "netatalk4",
         "description": "Apple AFP file sharing / AppleTalk, etc",
         "id": "netatalk4",
@@ -530,7 +541,7 @@
         "args": ""
       },
       {
-        "index": "049",
+        "index": "050",
         "title": "netdrive",
         "description": "mTCP Netdrive",
         "id": "mtcp-netdrive",
@@ -541,7 +552,7 @@
         "args": ""
       },
       {
-        "index": "050",
+        "index": "051",
         "title": "netlink",
         "description": "Sega Saturn Netlink tunneling service",
         "id": "netlink",
@@ -552,7 +563,7 @@
         "args": ""
       },
       {
-        "index": "051",
+        "index": "052",
         "title": "netmount",
         "description": "DOS NetMount service",
         "id": "netmount",
@@ -563,7 +574,7 @@
         "args": ""
       },
       {
-        "index": "052",
+        "index": "053",
         "title": "netn00t",
         "description": "Netboot Sega Naomi/Triforce arcade boards",
         "id": "netn00t",
@@ -574,7 +585,7 @@
         "args": ""
       },
       {
-        "index": "053",
+        "index": "054",
         "title": "nfs",
         "description": "NFS versions 2, 3 and 4",
         "id": "nfs",
@@ -585,7 +596,7 @@
         "args": ""
       },
       {
-        "index": "054",
+        "index": "055",
         "title": "nginx",
         "description": "Install nginx with directory listing enabled",
         "id": "nginx",
@@ -596,7 +607,7 @@
         "args": ""
       },
       {
-        "index": "055",
+        "index": "056",
         "title": "ntp",
         "description": "Network Time Protocol Server",
         "id": "ntp",
@@ -607,7 +618,7 @@
         "args": ""
       },
       {
-        "index": "056",
+        "index": "057",
         "title": "nvme-of",
         "description": "NVMe over TCP client (TrueNAS NVMe-oF)",
         "id": "nvmeof",
@@ -618,7 +629,7 @@
         "args": ""
       },
       {
-        "index": "057",
+        "index": "058",
         "title": "open-iscsi",
         "description": "iSCSI support",
         "id": "open_iscsi",
@@ -629,7 +640,7 @@
         "args": ""
       },
       {
-        "index": "058",
+        "index": "059",
         "title": "open-oscar-server",
         "description": "OSCAR Protocol Server",
         "id": "open-oscar-server",
@@ -640,7 +651,7 @@
         "args": ""
       },
       {
-        "index": "059",
+        "index": "060",
         "title": "openssh",
         "description": "SSH/SFTP/SCP Secure Shell command line and file transfer",
         "id": "openssh",
@@ -651,7 +662,7 @@
         "args": ""
       },
       {
-        "index": "060",
+        "index": "061",
         "title": "pfsshell/pfsfuse",
         "description": "PS2 HDD filesystem tools",
         "id": "pfsshell",
@@ -661,7 +672,7 @@
         "command": "pfsshell"
       },
       {
-        "index": "061",
+        "index": "062",
         "title": "pi1541",
         "description": "Setup a pi1541 SD card",
         "id": "pi1541",
@@ -671,7 +682,7 @@
         "command": "pi1541"
       },
       {
-        "index": "062",
+        "index": "063",
         "title": "piscsi",
         "description": "PISCSI project",
         "id": "piscsi",
@@ -681,7 +692,7 @@
         "command": "piscsi"
       },
       {
-        "index": "063",
+        "index": "064",
         "title": "playstation 3",
         "description": "ps3netsrv for CFW/HEN + webMAN-MOD",
         "id": "",
@@ -692,7 +703,7 @@
         "args": ""
       },
       {
-        "index": "064",
+        "index": "065",
         "title": "proftpd",
         "description": "FTP, File Transfer Protocol file sharing",
         "id": "proftpd",
@@ -703,7 +714,7 @@
         "args": ""
       },
       {
-        "index": "065",
+        "index": "066",
         "title": "ps2",
         "description": "OpenPS2Loader SMB config",
         "id": "ps2_openps2loader",
@@ -714,7 +725,7 @@
         "args": ""
       },
       {
-        "index": "066",
+        "index": "067",
         "title": "pxe",
         "description": "PXE network boot server (proxyDHCP, memdisk images)",
         "id": "pxe",
@@ -725,7 +736,7 @@
         "args": ""
       },
       {
-        "index": "067",
+        "index": "068",
         "title": "pygopherd",
         "description": "Gopher protocol server",
         "id": "pygopherd",
@@ -736,7 +747,7 @@
         "args": ""
       },
       {
-        "index": "068",
+        "index": "069",
         "title": "rclone",
         "description": "rclone + webui",
         "id": "rclone",
@@ -747,7 +758,7 @@
         "args": ""
       },
       {
-        "index": "069",
+        "index": "070",
         "title": "recalbox",
         "description": "Recalbox CIFS config",
         "id": "recalbox-cifs",
@@ -758,7 +769,7 @@
         "args": ""
       },
       {
-        "index": "070",
+        "index": "071",
         "title": "redumper",
         "description": "Redumper project",
         "id": "redumper",
@@ -769,7 +780,7 @@
         "args": ""
       },
       {
-        "index": "071",
+        "index": "072",
         "title": "replayos",
         "description": "ReplayOS folder layout (NFS/Samba)",
         "id": "replayos_cifs",
@@ -780,7 +791,7 @@
         "args": ""
       },
       {
-        "index": "072",
+        "index": "073",
         "title": "retroarch-cifs",
         "description": "RetroArch Based Systems CIFS config",
         "id": "retroarch-cifs",
@@ -791,7 +802,7 @@
         "args": ""
       },
       {
-        "index": "073",
+        "index": "074",
         "title": "retrodeck-cifs",
         "description": "Samba for RetroDeck",
         "id": "retrodeck-cifs",
@@ -802,7 +813,7 @@
         "args": ""
       },
       {
-        "index": "074",
+        "index": "075",
         "title": "rom import",
         "description": "Import roms via Smokemonster SMDBs",
         "id": "romimport",
@@ -813,7 +824,7 @@
         "args": ""
       },
       {
-        "index": "075",
+        "index": "076",
         "title": "romm",
         "description": "RomM CIFS config",
         "id": "romm_cifs",
@@ -824,7 +835,7 @@
         "args": ""
       },
       {
-        "index": "076",
+        "index": "077",
         "title": "sabretools",
         "description": "Dat Manager (x86_64 only)",
         "id": "sabretools",
@@ -835,7 +846,7 @@
         "args": ""
       },
       {
-        "index": "077",
+        "index": "078",
         "title": "samba",
         "description": "LANMan, NTLMv1/v2, NetBIOS, SMB1/2/3, CIFS file sharing",
         "id": "samba",
@@ -846,7 +857,7 @@
         "args": ""
       },
       {
-        "index": "078",
+        "index": "079",
         "title": "seaweedfs",
         "description": "SeaweedFS for local S3 storage",
         "id": "seaweedfs",
@@ -857,7 +868,7 @@
         "args": ""
       },
       {
-        "index": "079",
+        "index": "080",
         "title": "sidecart",
         "description": "Atari ST sidecart support",
         "id": "sidecart",
@@ -868,7 +879,7 @@
         "args": ""
       },
       {
-        "index": "080",
+        "index": "081",
         "title": "sit",
         "description": "Create StuffIt archives on Unix systems",
         "id": "sit",
@@ -879,7 +890,7 @@
         "args": ""
       },
       {
-        "index": "081",
+        "index": "082",
         "title": "sslcert",
         "description": "Manage a self-signed ssl certificate",
         "id": "sslcert",
@@ -890,7 +901,7 @@
         "args": ""
       },
       {
-        "index": "082",
+        "index": "083",
         "title": "syncthing",
         "description": "File sync tool",
         "id": "syncthing",
@@ -901,7 +912,7 @@
         "args": ""
       },
       {
-        "index": "083",
+        "index": "084",
         "title": "tcpser",
         "description": "Hayes modem emulator",
         "id": "tcpser",
@@ -912,7 +923,7 @@
         "args": ""
       },
       {
-        "index": "084",
+        "index": "085",
         "title": "telnet",
         "description": "unencrypted remote access shell",
         "id": "telnet",
@@ -923,7 +934,7 @@
         "args": ""
       },
       {
-        "index": "085",
+        "index": "086",
         "title": "tftpd-hpa",
         "description": "TFTP, Trivial File Transfer Protocol file sharing",
         "id": "tftpd-hpa",
@@ -934,7 +945,7 @@
         "args": ""
       },
       {
-        "index": "086",
+        "index": "087",
         "title": "tnfs",
         "description": "Atari 8-bit and ZX Spectrum",
         "id": "tnfs",
@@ -945,7 +956,7 @@
         "args": ""
       },
       {
-        "index": "087",
+        "index": "088",
         "title": "troubleshooting",
         "description": "Troubleshooting tools, iperf3, tcpdump, ethtool, smarttools, etc",
         "id": "troubleshooting",
@@ -956,7 +967,7 @@
         "args": ""
       },
       {
-        "index": "088",
+        "index": "089",
         "title": "ucon64",
         "description": "Multipurpose Swiss Army Knife Backup/Copier tool",
         "id": "ucon64",
@@ -966,7 +977,7 @@
         "command": "ucon64"
       },
       {
-        "index": "089",
+        "index": "090",
         "title": "udpbd",
         "description": "PS2 block device service",
         "id": "ps2_udpbd",
@@ -977,7 +988,7 @@
         "args": ""
       },
       {
-        "index": "090",
+        "index": "091",
         "title": "waybackproxy",
         "description": "Retrocomputer web proxy for Wayback and OOcities",
         "id": "waybackproxy",
@@ -988,7 +999,7 @@
         "args": ""
       },
       {
-        "index": "091",
+        "index": "092",
         "title": "webone",
         "description": "HTTP 1.x proxy for a HTTP 2.x world",
         "id": "webone",
@@ -999,7 +1010,7 @@
         "args": ""
       },
       {
-        "index": "092",
+        "index": "093",
         "title": "wrp",
         "description": "Proxy for retro computers, uses image maps",
         "id": "wrp",
@@ -1010,7 +1021,7 @@
         "args": ""
       },
       {
-        "index": "093",
+        "index": "094",
         "title": "x360",
         "description": "Microsoft XBox360 SMB config",
         "id": "xbox360",
@@ -1021,7 +1032,7 @@
         "args": ""
       },
       {
-        "index": "094",
+        "index": "095",
         "title": "x360 netiso",
         "description": "Xbox360 NetISO service",
         "id": "xbox360_netiso",
@@ -1032,7 +1043,7 @@
         "args": ""
       },
       {
-        "index": "095",
+        "index": "096",
         "title": "xbox",
         "description": "Microsoft XBOX SMB config, for use w/Project Stellar",
         "id": "xbox",
@@ -1043,7 +1054,7 @@
         "args": ""
       },
       {
-        "index": "096",
+        "index": "097",
         "title": "xboxmanager",
         "description": "Experimental xbox manager (cockpit)",
         "id": "xboxmanager",
@@ -1054,7 +1065,7 @@
         "args": ""
       },
       {
-        "index": "097",
+        "index": "098",
         "title": "xlink-kai",
         "description": "XLink Kai Gaming Network",
         "id": "xlinkkai",
@@ -1065,7 +1076,7 @@
         "args": ""
       },
       {
-        "index": "098",
+        "index": "099",
         "title": "ytree",
         "description": "Ytree File Manager (Xtree clone)",
         "id": "ytree",
@@ -1076,7 +1087,7 @@
         "args": ""
       },
       {
-        "index": "099",
+        "index": "100",
         "title": "zterm",
         "description": "Zmodem transfer suite",
         "id": "zterm",
