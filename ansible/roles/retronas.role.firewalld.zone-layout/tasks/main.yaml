@@ -1,0 +1,88 @@
+---
+#
+# Works out which network interfaces belong to which retronas firewalld zone.
+# Supports the classic two NIC layout (one retro, one modern interface) and
+# multi-NIC / VLAN layouts (several interfaces per zone plus an optional
+# retronas-mgmt zone), see the "Multi-NIC / VLAN zoned networking" section in
+# the README.
+#
+# Reads (retronas_vars.yml, all optional except the two legacy interfaces):
+#   retronas_net_retro_interface      legacy single retro NIC     (default eth0)
+#   retronas_net_modern_interface     legacy single modern NIC    (default wlan0)
+#   retronas_net_retro_interfaces     list of retro NICs/VLANs    (default [])
+#   retronas_net_modern_interfaces    list of modern NICs/VLANs   (default [])
+#   retronas_net_mgmt_interfaces      list of management NICs/VLANs, a non-empty
+#                                     list enables the retronas-mgmt zone (default [])
+#   retronas_net_mgmt_exclusive       true = ssh + cockpit are ONLY open in
+#                                     retronas-mgmt, never in retro/modern (default false)
+#
+# A list may be a YAML list ["eth0", "eth0.20"] or a plain string "eth0, eth0.20"
+# (commas and/or spaces). An empty list falls back to the legacy single interface
+# so existing installs behave exactly as before.
+#
+# Sets facts:
+#   zl_retro_interfaces, zl_modern_interfaces, zl_mgmt_interfaces  (lists)
+#   zl_mgmt_enabled, zl_mgmt_exclusive, zl_multinic                (booleans)
+#   firewalld_zone_interfaces   list of { zone, interface } for retronas.role.firewalld.zone-interfaces
+#
+- name: "{{ my_name }} - zone layout, reset"
+  ansible.builtin.set_fact:
+    zl_parsed: {}
+    zl_zone_interfaces_built: []
+
+- name: "{{ my_name }} - zone layout, parse interface lists"
+  ansible.builtin.set_fact:
+    zl_parsed: "{{ zl_parsed | default({}) | combine({item.key: (item.value if item.value is not string else (item.value | regex_replace('[^A-Za-z0-9_.:@-]+', ' ') | split())) | map('trim') | reject('equalto', '') | unique | list}) }}"
+  loop:
+    - { key: "retro",  value: "{{ retronas_net_retro_interfaces  | default([], true) }}" }
+    - { key: "modern", value: "{{ retronas_net_modern_interfaces | default([], true) }}" }
+    - { key: "mgmt",   value: "{{ retronas_net_mgmt_interfaces   | default([], true) }}" }
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: "{{ my_name }} - zone layout, effective interfaces"
+  ansible.builtin.set_fact:
+    zl_retro_interfaces: "{{ zl_parsed.retro if (zl_parsed.retro | length) > 0 else [retronas_net_retro_interface] }}"
+    zl_modern_interfaces: "{{ zl_parsed.modern if (zl_parsed.modern | length) > 0 else [retronas_net_modern_interface] }}"
+    zl_mgmt_interfaces: "{{ zl_parsed.mgmt }}"
+    zl_mgmt_enabled: "{{ (zl_parsed.mgmt | length) > 0 }}"
+    zl_mgmt_exclusive: "{{ (zl_parsed.mgmt | length) > 0 and (retronas_net_mgmt_exclusive | default(false, true) | bool) }}"
+    zl_multinic: "{{ (zl_parsed.retro | length) > 0 or (zl_parsed.modern | length) > 0 or (zl_parsed.mgmt | length) > 0 }}"
+
+- name: "{{ my_name }} - zone layout, sanity checks"
+  ansible.builtin.assert:
+    that:
+      - (zl_retro_interfaces + zl_modern_interfaces + zl_mgmt_interfaces) | select('match', '^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,14}$') | list | length == (zl_retro_interfaces + zl_modern_interfaces + zl_mgmt_interfaces) | length
+      - (zl_retro_interfaces + zl_modern_interfaces + zl_mgmt_interfaces) | unique | length == (zl_retro_interfaces + zl_modern_interfaces + zl_mgmt_interfaces) | length
+      - not (retronas_net_mgmt_exclusive | default(false, true) | bool) or zl_mgmt_enabled
+    fail_msg: >-
+      Invalid firewalld zone interfaces. Each interface name must be a valid Linux
+      interface name (max 15 characters, for example eth0, ens19 or eth0.20), an interface
+      can only be in one zone, and retronas_net_mgmt_exclusive needs at least one
+      interface in retronas_net_mgmt_interfaces (otherwise ssh and cockpit would be
+      closed everywhere).
+      retro={{ zl_retro_interfaces }} modern={{ zl_modern_interfaces }} mgmt={{ zl_mgmt_interfaces }}
+    quiet: true
+
+- name: "{{ my_name }} - zone layout, build the zone to interface list"
+  ansible.builtin.set_fact:
+    zl_zone_interfaces_built: "{{ zl_zone_interfaces_built + [{'zone': item.0.zone, 'interface': item.1}] }}"
+  loop: "{{ zl_zone_defs | subelements('ifs') }}"
+  loop_control:
+    label: "{{ item.1 }} -> {{ item.0.zone }}"
+  vars:
+    zl_zone_defs:
+      - { zone: "retronas-modern", ifs: "{{ zl_modern_interfaces }}" }
+      - { zone: "retronas-retro",  ifs: "{{ zl_retro_interfaces }}" }
+      - { zone: "retronas-mgmt",   ifs: "{{ zl_mgmt_interfaces }}" }
+
+- name: "{{ my_name }} - zone layout, publish the zone to interface list"
+  ansible.builtin.set_fact:
+    firewalld_zone_interfaces: "{{ zl_zone_interfaces_built }}"
+
+- name: "{{ my_name }} - zone layout, summary"
+  ansible.builtin.debug:
+    msg:
+      - "retronas-retro:  {{ zl_retro_interfaces | join(', ') }}"
+      - "retronas-modern: {{ zl_modern_interfaces | join(', ') }}"
+      - "retronas-mgmt:   {{ (zl_mgmt_interfaces | join(', ')) if zl_mgmt_enabled else 'not enabled' }}{{ ' (ssh + cockpit exclusive)' if zl_mgmt_exclusive else '' }}"

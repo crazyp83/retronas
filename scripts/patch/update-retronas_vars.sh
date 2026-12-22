@@ -72,3 +72,21 @@ update_config "${OLDWIFINTP}"         "retronas_net_wifi_ntp"                   
 update_config "${OLDWIFIDNS}"         "retronas_net_wifi_dns"                     0
 # 2024-06-10
 update_config "${OLDW3DSQRIP}"        "retronas_net_3dsqr_interface"              0
+# multi-NIC / VLAN firewalld zones, the list values have to be copied as they are (update_config would quote them)
+update_config_literal() {
+  local MATCH=$1
+  if ! grep -q "^${MATCH}:" ${ANCFG}
+  then
+    if grep -q "^${MATCH}:" ${ANDCFG}
+    then
+      grep "^${MATCH}:" ${ANDCFG} >> ${ANCFG}
+    else
+      echo "Failed to match on $MATCH the default config may be broken"
+      exit 1
+    fi
+  fi
+}
+update_config_literal "retronas_net_retro_interfaces"
+update_config_literal "retronas_net_modern_interfaces"
+update_config_literal "retronas_net_mgmt_interfaces"
+update_config_literal "retronas_net_mgmt_exclusive"

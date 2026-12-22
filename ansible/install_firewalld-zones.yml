@@ -12,12 +12,19 @@
     my_file: "install_{{ my_name }}"
     module_name: "firewalld-zones"
 
-    templates:
+    # the retronas-mgmt zone + its policy are only installed when retronas_net_mgmt_interfaces is set
+    templates: "{{ firewalld_templates_base + (firewalld_templates_mgmt if (zl_mgmt_enabled | default(false) | bool) else []) }}"
+
+    firewalld_templates_mgmt:
+      - { name: "retro_to_mgmt.xml",                  sub: "policies",    dest: "/etc/{{ my_service }}/policies",                 force: no }
+      - { name: "retronas-mgmt.xml",                  sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
+
+    firewalld_templates_base:
       - { name: "retro_to_modern.xml",                sub: "policies",    dest: "/etc/{{ my_service }}/policies",                 force: no }
       - { name: "retronas-samba-modern.xml",          sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-ps3netsrv.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
-      - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no } 
+      - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
     paths:
       - { name: "{{ my_service }}",               dest: "/etc",                  state: "directory", mode: "0750" }
@@ -25,10 +32,10 @@
       - { name: "{{ my_service }}/services",      dest: "/etc",                  state: "directory", mode: "0750" }
       - { name: "{{ my_service }}/zones",         dest: "/etc",                  state: "directory", mode: "0750" }
 
-    # interfaces bound to each zone (see retronas/retronas#499)
-    firewalld_zone_interfaces:
-      - { zone: "retronas-modern", interface: "{{ retronas_net_modern_interface }}" }
-      - { zone: "retronas-retro",  interface: "{{ retronas_net_retro_interface }}" }
+    # interfaces bound to each zone (see retronas/retronas#499) are worked out by the
+    # retronas.role.firewalld.zone-layout role (firewalld_zone_interfaces): the legacy
+    # retronas_net_modern_interface / retronas_net_retro_interface, or the multi-NIC / VLAN
+    # lists retronas_net_{retro,modern,mgmt}_interfaces
 
     firewalld_rules:
       - { zone: "retro",  service: "ssh" }
@@ -78,10 +85,23 @@
       ansible.builtin.include_vars: retronas_vars.yml
 
     - ansible.builtin.import_role:
+        name: retronas.role.firewalld.zone-layout
+
+    - ansible.builtin.import_role:
         name: retronas.role.paths
 
     - ansible.builtin.import_role:
         name: retronas.role.templates
+
+    # the management zone was switched off (retronas_net_mgmt_interfaces is empty again)
+    - name: "{{ my_name }} - remove the retronas-mgmt zone and policy when not configured"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/etc/{{ my_service }}/zones/retronas-mgmt.xml"
+        - "/etc/{{ my_service }}/policies/retro_to_mgmt.xml"
+      when: not (zl_mgmt_enabled | bool)
 
     - name: "{{ my_name }} - Reload firewalld to pickup the new zones"
       ansible.builtin.service:
@@ -125,8 +145,12 @@
       when: fz_state.rc == 0
 
     # the zones exist and have ssh/cockpit by now, so it is safe to move the interfaces
+    # zi_prune moves interfaces that are no longer configured out of the retronas zones,
+    # only done for multi-NIC layouts (or when forced with -e zi_prune=true)
     - ansible.builtin.import_role:
         name: retronas.role.firewalld.zone-interfaces
+      vars:
+        zi_prune: "{{ zl_multinic | bool }}"
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config

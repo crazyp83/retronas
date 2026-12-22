@@ -7,7 +7,15 @@
     path: /etc/firewalld/zones/retronas-retro.xml
   register: firewalld_services
 
-- name: "{{ my_name }} - enable firewall rule (service)"
+- name: "{{ my_name }} - checking the management zone is installed"
+  ansible.builtin.stat:
+    path: /etc/firewalld/zones/retronas-mgmt.xml
+  register: firewalld_mgmt_zone
+
+- name: "{{ my_name }} - work out the service rules (management zone aware)"
+  ansible.builtin.include_tasks: effective.yaml
+
+- name: "{{ my_name }} - enable firewall rule (service template)"
   ansible.builtin.template:
     src: "templates/{{ my_file }}/{{ item.name }}.xml.j2"
     dest: "/etc/firewalld/services/{{ item.name }}.xml"
@@ -42,9 +50,12 @@
     zone: "retronas-{{ item.zone | default('retro') }}"
     service: "{{ item.service | default('ssh') }}"
     permanent: true
-    state: enabled
+    state: "{{ item.state | default('enabled') }}"
     immediate: true
-  loop: "{{ firewalld_rules }}"
+  loop: "{{ firewalld_rules_effective }}"
+  loop_control:
+    label: "retronas-{{ item.zone | default('retro') }}: {{ item.service | default('ssh') }} ({{ item.state | default('enabled') }})"
   when:
     - firewalld_rules is defined
     - firewalld_services.stat.exists
+    - (item.zone | default('retro')) != 'mgmt' or firewalld_mgmt_zone.stat.exists

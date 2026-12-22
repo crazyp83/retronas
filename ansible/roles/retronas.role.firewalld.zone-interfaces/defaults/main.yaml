@@ -1,3 +1,10 @@
 ---
 zi_firewall_cmd_bin: /usr/bin/firewall-cmd
 zi_nmcli_bin: /usr/bin/nmcli
+# the retronas zones whose interface lists are checked when pruning
+zi_retronas_zones:
+  - retronas-retro
+  - retronas-modern
+  - retronas-mgmt
+# remove interfaces from the retronas zones that are no longer configured
+zi_prune: false

@@ -7,5 +7,7 @@
   <service name="ntp"/>
   <service name="mdns"/>
   <protocol value="icmp"/>
-  <interface name="{{ retronas_net_retro_interface}}"/>
+{% for nic in zl_retro_interfaces | default([retronas_net_retro_interface]) %}
+  <interface name="{{ nic }}"/>
+{% endfor %}
 </zone>
