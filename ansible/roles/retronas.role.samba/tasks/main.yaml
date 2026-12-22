@@ -16,6 +16,14 @@
     value: "{{ item.value }}"
   loop: "{{ config_opts }}"
 
+- name: "{{ my_name }} - remove unknown samba parameters left by older installs"
+  ansible.builtin.ini_file:
+    path: /etc/samba/smb.conf
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    state: absent
+  loop: "{{ obsolete_config_opts }}"
+
 - name: "{{ my_name }} - restarted/enabled"
   ansible.builtin.service:
     name: "{{ item }}"

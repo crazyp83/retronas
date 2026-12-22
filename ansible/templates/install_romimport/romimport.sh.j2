@@ -125,7 +125,7 @@ run_verifypack() {
   local MSDB="$(basename $(echo $SMDB) .txt)"
 
   cd "${TDIR}"
-  python3 verify_pack.py --folder "{{retronas_path}}/${ODIR}" --database "${SMDB}" --drop_initial_directory --mismatch "{{retronas_path}}/romimport/${MSDB}_mismatch.txt"
+  python3 verify_pack.py --folder "${ODIR}" --database "${SMDB}" --drop_initial_directory --mismatch "{{retronas_path}}/romimport/${MSDB}_mismatch.txt"
 
 }
 
