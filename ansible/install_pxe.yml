@@ -1,0 +1,244 @@
+---
+# PXE boot server for RetroNAS (proxyDHCP, no DHCP/DNS conflicts)
+#
+# - dnsmasq runs in proxyDHCP mode ("dhcp-range=<network>,proxy" and "port=0"). Your router keeps
+#   handing out IP addresses and DNS, dnsmasq only adds the "boot from this server" information.
+# - tftpd-hpa (installed first, serves {{ retronas_path }}) delivers the files from {{ retronas_path }}/pxe
+# - PXELINUX (BIOS) and syslinux.efi (UEFI x64) show a menu. Drop floppy/disk images (.img, .ima) and
+#   CD images (.iso) into {{ retronas_path }}/pxe/images and run "Rebuild Boot Menu"
+#   (pxe-rebuild-menu.sh). Images boot through memdisk, which is BIOS only.
+#
+# Debian 12 (bookworm) and 13 (trixie) package files used here (checked against both releases):
+#   pxelinux        /usr/lib/PXELINUX/pxelinux.0
+#   syslinux-common /usr/lib/syslinux/memdisk  /usr/lib/syslinux/modules/{bios,efi64}/*.c32  ldlinux.e64
+#   syslinux-efi    /usr/lib/SYSLINUX.EFI/efi64/syslinux.efi
+
+# Dependencies
+- import_playbook: install_tftpd-hpa.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "pxe"
+    my_file: "install_pxe"
+    module_name: "pxe"
+    pxe_path: "{{ retronas_path }}/pxe"
+
+    packages:
+      - pxelinux
+      - syslinux-common
+      - syslinux-efi
+      - dnsmasq
+
+    my_services:
+      - dnsmasq
+      - tftpd-hpa
+
+    # Only used when the RetroNAS firewalld zones are installed. TFTP is open to the retro zone only
+    # (tftpd-hpa is writeable), add { zone: "modern", ... } lines if your PXE clients are on that network.
+    firewalld_ports:
+      - { zone: "retro", port: "67",   protocol: "udp" }
+      - { zone: "retro", port: "69",   protocol: "udp" }
+      - { zone: "retro", port: "4011", protocol: "udp" }
+
+    pxe_dirs:
+      - { path: "{{ pxe_path }}" }
+      - { path: "{{ pxe_path }}/pxelinux.cfg" }
+      - { path: "{{ pxe_path }}/images" }
+      - { path: "{{ pxe_path }}/efi64" }
+
+    # BIOS (PXELINUX) files, copied next to pxelinux.0 because PXELINUX loads them relative to itself
+    pxe_bios_files:
+      - { src: "/usr/lib/PXELINUX/pxelinux.0",                dest: "pxelinux.0" }
+      - { src: "/usr/lib/syslinux/memdisk",                   dest: "memdisk" }
+      - { src: "/usr/lib/syslinux/modules/bios/ldlinux.c32",  dest: "ldlinux.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/libcom32.c32", dest: "libcom32.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/libutil.c32",  dest: "libutil.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/menu.c32",     dest: "menu.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/vesamenu.c32", dest: "vesamenu.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/chain.c32",    dest: "chain.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/reboot.c32",   dest: "reboot.c32" }
+      - { src: "/usr/lib/syslinux/modules/bios/poweroff.c32", dest: "poweroff.c32" }
+
+    # UEFI x64 files, in their own folder (they must not mix with the BIOS modules)
+    pxe_efi64_files:
+      - { src: "/usr/lib/SYSLINUX.EFI/efi64/syslinux.efi",    dest: "syslinux.efi" }
+      - { src: "/usr/lib/syslinux/modules/efi64/ldlinux.e64", dest: "ldlinux.e64" }
+      - { src: "/usr/lib/syslinux/modules/efi64/libcom32.c32", dest: "libcom32.c32" }
+      - { src: "/usr/lib/syslinux/modules/efi64/libutil.c32",  dest: "libutil.c32" }
+      - { src: "/usr/lib/syslinux/modules/efi64/menu.c32",     dest: "menu.c32" }
+      - { src: "/usr/lib/syslinux/modules/efi64/vesamenu.c32", dest: "vesamenu.c32" }
+      - { src: "/usr/lib/syslinux/modules/efi64/reboot.c32",   dest: "reboot.c32" }
+
+    # The EFI loader looks for its menu next to itself, share the BIOS menu and images (relative links
+    # stay inside the TFTP root, absolute ones would not work in the tftpd-hpa chroot)
+    pxe_efi64_links:
+      - { src: "../pxelinux.cfg", dest: "pxelinux.cfg" }
+      - { src: "../images",       dest: "images" }
+
+    # edited by hand? These are never overwritten by a re-run
+    templates:
+      - { name: "default",             sub: "pxelinux.cfg", dest: "{{ pxe_path }}/pxelinux.cfg", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", force: no }
+      - { name: "pxe-rebuild-menu.sh",                              dest: "{{ retronas_root }}/scripts", mode: "0755" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Gather network facts"
+      ansible.builtin.setup:
+        gather_subset:
+          - default_ipv4
+
+    - name: "{{ my_name }} - Find the network to serve (override with retronas_pxe_network in retronas_vars.yml)"
+      ansible.builtin.set_fact:
+        pxe_network: "{{ retronas_pxe_network | default(ansible_default_ipv4.network | default('')) }}"
+
+    - name: "{{ my_name }} - Check there is a network"
+      ansible.builtin.assert:
+        that:
+          - pxe_network | length > 0
+        fail_msg: >-
+          No default IPv4 network found. Set retronas_pxe_network (for example "192.168.1.0")
+          in retronas_vars.yml and run the PXE installer again.
+
+    - name: "{{ my_name }} - Check for the retro DHCP server (dnsmasq-retro)"
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/dnsmasq-retro.service"
+      register: dnsmasq_retro
+
+    - name: "{{ my_name }} - proxyDHCP cannot share port 67 with dnsmasq-retro"
+      ansible.builtin.fail:
+        msg: >-
+          dnsmasq-retro (the RetroNAS retro network DHCP server) is installed and already owns UDP 67.
+          A second dnsmasq in proxyDHCP mode cannot run next to it. Add pxe-service lines to
+          /etc/dnsmasq.d/retro instead (see the PXE section of the README).
+      when: dnsmasq_retro.stat.exists
+
+    # Written BEFORE the package is installed, so the dnsmasq started by the package already runs in
+    # proxy mode with the DNS port disabled (no clash with systemd-resolved, bind or a router).
+    - name: "{{ my_name }} - dnsmasq config directory"
+      ansible.builtin.file:
+        path: "/etc/dnsmasq.d"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - dnsmasq proxyDHCP config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas-pxe.conf.j2"
+        dest: "/etc/dnsmasq.d/retronas-pxe.conf"
+        owner: root
+        group: root
+        mode: "0644"
+        force: no
+      notify: "{{ my_name }} - Restart dnsmasq"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - create PXE folders"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop: "{{ pxe_dirs }}"
+
+    - name: "{{ my_name }} - copy BIOS boot files"
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ pxe_path }}/{{ item.dest }}"
+        remote_src: true
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+      loop: "{{ pxe_bios_files }}"
+
+    - name: "{{ my_name }} - copy UEFI x64 boot files"
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ pxe_path }}/efi64/{{ item.dest }}"
+        remote_src: true
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+      loop: "{{ pxe_efi64_files }}"
+
+    - name: "{{ my_name }} - share the menu and images with the UEFI loader"
+      ansible.builtin.file:
+        src: "{{ item.src }}"
+        dest: "{{ pxe_path }}/efi64/{{ item.dest }}"
+        state: link
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+      loop: "{{ pxe_efi64_links }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - build the image menu"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/pxe-rebuild-menu.sh"
+      register: pxe_menu
+      changed_when: false
+
+    - name: "{{ my_name }} - menu result"
+      ansible.builtin.debug:
+        msg: "{{ pxe_menu.stdout_lines | default([]) }}"
+
+    - name: "{{ my_name }} - check for samba"
+      ansible.builtin.stat:
+        path: "/etc/samba/smb.conf"
+      register: pxe_smb
+
+    - block:
+        - name: "{{ my_name }} - samba share config"
+          ansible.builtin.template:
+            src: "templates/{{ my_file }}/retronas_pxe.conf.j2"
+            dest: "/etc/samba/retronas_pxe.conf"
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: "{{ my_name }} - samba share include"
+          ansible.builtin.ini_file:
+            path: /etc/samba/smb.conf
+            section: "pxe"
+            option: "include"
+            value: "/etc/samba/retronas_pxe.conf"
+
+        - name: "{{ my_name }} - reload samba"
+          ansible.builtin.service:
+            name: "smbd"
+            state: reloaded
+      when: pxe_smb.stat.exists
+
+    - name: "{{ my_name }} - samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed, install it to get the 'pxe' share. {{ pxe_path }}/images is also inside the main retronas share."
+      when: not pxe_smb.stat.exists
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - enable startup services"
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: "{{ my_services }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+
+    - name: "{{ my_name }} - Restart dnsmasq"
+      ansible.builtin.service:
+        name: "dnsmasq"
+        state: restarted
+        enabled: true

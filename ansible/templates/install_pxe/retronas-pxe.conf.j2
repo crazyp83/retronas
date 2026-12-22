@@ -1,0 +1,26 @@
+# RetroNAS PXE boot, dnsmasq in proxyDHCP mode
+#
+# Your router/DHCP server keeps handing out IP addresses, gateway and DNS. This dnsmasq only answers
+# PXE boot requests with "load the boot file from this server" (TFTP is served by tftpd-hpa).
+#
+#   port=0      turns the DNS part of dnsmasq off (no clash with systemd-resolved or your router)
+#   ,proxy      never hands out IP addresses
+#
+# Edit this file if your network changed, then: systemctl restart dnsmasq
+# The installer does not overwrite this file when you run it again.
+
+port=0
+{% if retronas_pxe_interface is defined %}
+interface={{ retronas_pxe_interface }}
+bind-interfaces
+{% endif %}
+dhcp-range={{ pxe_network }},proxy
+
+# The boot file names are relative to the TFTP root ({{ retronas_path }}) and end in .0/.efi,
+# so dnsmasq does not add its own suffix
+pxe-service=x86PC,"RetroNAS PXE (BIOS)",pxe/pxelinux.0
+pxe-service=x86-64_EFI,"RetroNAS PXE (UEFI x64)",pxe/efi64/syslinux.efi
+pxe-service=BC_EFI,"RetroNAS PXE (UEFI x64)",pxe/efi64/syslinux.efi
+
+# uncomment to see what the clients ask for
+#log-dhcp
