@@ -1,0 +1,143 @@
+{
+  "menu": {
+    "title": "NVMe-oF client",
+    "description": "Connect to an NVMe over TCP target such as TrueNAS SCALE (NVMe-oF).||Install first, then use Configure & Connect. Add the Host NQN to the subsystem on the target if it does not allow any host.||RetroNAS never formats the namespace, create the filesystem yourself once, then give its UUID to Configure & Connect to mount it on boot.",
+    "id": "nvmeof",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install NVMe-oF client (nvme-cli, nvme-tcp module, boot service)",
+        "id": "nvmeof",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "nvmeof",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Configure & Connect",
+        "description": "Set the target IP, port and subsystem, then connect",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "configure pause"
+      },
+      {
+        "index": "04",
+        "title": "Connect",
+        "description": "Connect to the saved target (and mount the filesystem, if set)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "connect pause"
+      },
+      {
+        "index": "05",
+        "title": "Disconnect",
+        "description": "Unmount and disconnect the saved target",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "disconnect pause"
+      },
+      {
+        "index": "06",
+        "title": "Host NQN",
+        "description": "Show this machine's host NQN (add it to the TrueNAS subsystem)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "hostnqn pause"
+      },
+      {
+        "index": "07",
+        "title": "Discover Targets",
+        "description": "Ask the target which subsystems it offers",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "discover pause"
+      },
+      {
+        "index": "08",
+        "title": "List Namespaces",
+        "description": "Show connected NVMe namespaces (nvme list)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "list pause"
+      },
+      {
+        "index": "09",
+        "title": "Show Settings",
+        "description": "Show the saved target settings and connection state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nvmeof-connect",
+        "args": "status pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the boot service (connect and mount now)",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-nvmeof",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the boot service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-nvmeof",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the boot service (unmount and disconnect)",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-nvmeof",
+        "args": ""
+      }
+    ]
+  }
+}

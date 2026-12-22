@@ -1,0 +1,23 @@
+[Unit]
+Description=RetroNAS NVMe-oF (NVMe over TCP) client
+Documentation=https://github.com/crazyp83/retronas
+# network-online.target can fire before the link or DHCP lease is really usable (ifupdown, slow switches),
+# nvmeof-connect.sh auto therefore also waits for the target to answer and retries the connect.
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/nvme/retronas-nvmeof.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ retronas_root }}/scripts/nvmeof-connect.sh --quiet auto
+# unmounts the configured filesystem and disconnects only the configured target (leading - = never block shutdown)
+ExecStop=-{{ retronas_root }}/scripts/nvmeof-connect.sh --quiet disconnect
+# the target may boot slower than this machine (for example a TrueNAS box after a power cut), try again later
+Restart=on-failure
+RestartSec=60
+TimeoutStartSec=600
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

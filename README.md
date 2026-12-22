@@ -79,6 +79,38 @@ Notes: `memdisk` loads the whole image into RAM and only works on BIOS (legacy) 
 memory of the client. UEFI clients get the menu too but cannot boot `memdisk` images. No boot images are
 included, copy your own FreeDOS, MS-DOS or Windows 98 boot disk images into `pxe/images`.
 
+## Optional: NVMe-oF (NVMe over TCP) client
+
+The *Install* menu entry *nvme-of* turns RetroNAS into an NVMe over TCP client, for example for an NVMe-oF
+subsystem on TrueNAS SCALE 25.10 or newer (a zvol shared as a namespace), or any other standard NVMe/TCP target.
+It installs `nvme-cli`, loads the `nvme-tcp` kernel module now and at every boot
+(`/etc/modules-load.d/retronas-nvme-tcp.conf`), creates `/etc/nvme/hostnqn` and `/etc/nvme/hostid` if they are missing and installs
+the helper `/opt/retronas/scripts/nvmeof-connect.sh` plus the boot service `retronas-nvmeof.service`.
+
+**Setting it up with TrueNAS SCALE**
+1. On TrueNAS create the subsystem (*Shares > NVMe-oF Subsystems > Add*), give it a zvol namespace and a TCP port
+   (default 4420). Either allow any host or add the RetroNAS host NQN under *Hosts*.
+2. On RetroNAS run *NVMe-oF client > Host NQN* to see the host NQN to paste into TrueNAS.
+3. Run *NVMe-oF client > Configure & Connect*: target IP, port, optional subsystem NQN (pick one from the discovery list,
+   empty = connect to every subsystem the target offers), optional filesystem UUID and mount point.
+4. *List Namespaces* shows `nvme list` and the filesystems on the NVMe devices (UUIDs for step 3).
+
+The settings are in `/etc/nvme/retronas-nvmeof.conf` (never overwritten by the installer, checked with
+`nvmeof-connect.sh check`). One target is supported.
+
+**Boot order.** `retronas-nvmeof.service` starts after `network-online.target` (with `Wants=`), but that target
+can be reached before the link or DHCP lease is really usable, so the helper also waits until the target answers on its
+TCP port, retries the connect (`NVMEOF_RETRIES` x `NVMEOF_RETRY_DELAY` seconds), runs `udevadm settle` and waits for the
+filesystem UUID to appear before mounting. If the target is still not there (for example TrueNAS boots slower after a power
+cut) the unit fails and systemd tries again every 60 seconds. Stopping the service unmounts the filesystem and disconnects
+only the configured target (never `nvme disconnect-all`).
+
+**Safe by design.** RetroNAS never formats anything: there is no `mkfs` anywhere in this module. Format the
+namespace yourself, once, on purpose (for example `mkfs.ext4 /dev/nvme0n1` after checking `nvme list`), then give the
+filesystem UUID to *Configure & Connect*. Connecting and mounting can be repeated safely. Needs a kernel with
+`nvme-tcp` (Debian 12 and 13 have it), it cannot be loaded inside a container. Tests (no root, mock `nvme`):
+`scripts/maint/tests/test-nvmeof.sh`.
+
 ## Optional: Samba + Netatalk interoperability
 
 By default Netatalk 3/4 stores Mac metadata with `ea = sys`. To share the RetroNAS
