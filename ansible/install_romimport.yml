@@ -40,8 +40,18 @@
       args:
         chdir: "{{ retronas_root}}/bin"
         creates: "{{ retronas_root}}/bin/Hardware-Target-Game-Database"
+      # The RetroNAS bin directory is root:root (retronas_dependencies.yml resets it on every run),
+      # so clone as root and hand the clone to the RetroNAS user afterwards.
       become: true
-      become_user: "{{ retronas_user }}"
+
+    - name: "{{ my_name }} - Set database ownership"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/bin/Hardware-Target-Game-Database"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        recurse: true
+      become: true
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config

@@ -16,6 +16,16 @@ pass() {
   echo "PASS: $*"
 }
 
+# Check the owner execute bit from the file mode. [ -x ] asks the kernel, which
+# says no on a noexec mount (for example /tmp inside the Docker container) even
+# when the file is mode 0755.
+has_exec_bit() {
+  if [ -L "$1" ] || [ ! -f "$1" ]; then
+    return 1
+  fi
+  find "$1" -maxdepth 0 -perm -u+x 2>/dev/null | grep -q .
+}
+
 need_file() {
   if [ -f "${ROOT}/$1" ]; then
     pass "found $1"
@@ -90,6 +100,24 @@ else
   fail "snapshot.sh and restore.sh should persist scripts, bin and config/installed.json (retronas-rendered.tgz)"
 fi
 
+# docker/restore.sh uses GNU tar --no-wildcards. It only ever runs inside the Debian
+# container, but this test also runs on hosts such as macOS where tar is bsdtar and
+# rejects that option. Use GNU tar when it is on PATH, otherwise gtar, otherwise skip
+# the restore.sh round-trip checks.
+GNU_TAR_OK=1
+GNU_TAR_DIR=""
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  :
+elif command -v gtar >/dev/null 2>&1 && gtar --version 2>/dev/null | grep -q 'GNU tar'; then
+  GNU_TAR_DIR="$(mktemp -d)"
+  ln -s "$(command -v gtar)" "${GNU_TAR_DIR}/tar"
+  PATH="${GNU_TAR_DIR}:${PATH}"
+  export PATH
+  echo "INFO: using gtar for the restore.sh round-trip checks"
+else
+  GNU_TAR_OK=0
+fi
+
 # functional round trip with a throw-away git repo that plays the image, no root or docker needed
 R_TMP="$(mktemp -d)"
 RN="${R_TMP}/rn"
@@ -136,53 +164,58 @@ if [ -n "${snap_r}" ] && [ -n "${rest_r}" ]; then
     fail "rendered snapshot was not written"
   fi
 
-  # recreate: new image has the tracked files (one upgraded), none of the rendered ones
-  clear_rendered
-  echo "static v2" > "${RN}/scripts/static/check.sh"
-  git -C "${RN}" add -A && git -C "${RN}" -c user.name=t -c user.email=t@localhost commit -q -m upgrade
-  if run_rest \
-    && [ "$(cat "${RN}/scripts/romimport.sh" 2>/dev/null)" = "romimport v1" ] \
-    && [ "$(cat "${RN}/scripts/romimport-dat.sh" 2>/dev/null)" = "dat v1" ] \
-    && [ -L "${RN}/scripts/romimport-link" ] \
-    && [ -x "${RN}/bin/igir-release/igir" ] && [ -L "${RN}/bin/igir" ] \
-    && [ "$(cat "${RN}/bin/Hardware-Target-Game-Database/db.txt" 2>/dev/null)" = "smdb" ] \
-    && [ -f "${RN}/bin/Hardware-Target-Game-Database/.git/config" ] \
-    && grep -q romimport "${RN}/config/installed.json"; then
-    pass "rendered scripts, bin and installed.json round trip (snapshot, recreate, restore)"
-  else
-    fail "rendered scripts, bin and installed.json round trip"
-  fi
-  if [ "$(cat "${RN}/scripts/static/check.sh")" = "static v2" ]; then
-    pass "restore keeps the upgraded image scripts/static"
-  else
-    fail "restore must not clobber git-tracked scripts"
-  fi
+  if [ "${GNU_TAR_OK}" -eq 1 ]; then
+    # recreate: new image has the tracked files (one upgraded), none of the rendered ones
+    clear_rendered
+    echo "static v2" > "${RN}/scripts/static/check.sh"
+    git -C "${RN}" add -A && git -C "${RN}" -c user.name=t -c user.email=t@localhost commit -q -m upgrade
+    if run_rest \
+      && [ "$(cat "${RN}/scripts/romimport.sh" 2>/dev/null)" = "romimport v1" ] \
+      && [ "$(cat "${RN}/scripts/romimport-dat.sh" 2>/dev/null)" = "dat v1" ] \
+      && [ -L "${RN}/scripts/romimport-link" ] \
+      && has_exec_bit "${RN}/bin/igir-release/igir" && [ -L "${RN}/bin/igir" ] \
+      && [ "$(cat "${RN}/bin/Hardware-Target-Game-Database/db.txt" 2>/dev/null)" = "smdb" ] \
+      && [ -f "${RN}/bin/Hardware-Target-Game-Database/.git/config" ] \
+      && grep -q romimport "${RN}/config/installed.json"; then
+      pass "rendered scripts, bin and installed.json round trip (snapshot, recreate, restore)"
+    else
+      fail "rendered scripts, bin and installed.json round trip"
+    fi
+    if [ "$(cat "${RN}/scripts/static/check.sh")" = "static v2" ]; then
+      pass "restore keeps the upgraded image scripts/static"
+    else
+      fail "restore must not clobber git-tracked scripts"
+    fi
 
-  # a file that was rendered at snapshot time but is tracked by the newer image is not overwritten
-  echo "installer copy" > "${RN}/scripts/newtool.sh"
-  run_snap
-  echo "image copy" > "${RN}/scripts/newtool.sh"
-  git -C "${RN}" add -f scripts/newtool.sh && git -C "${RN}" -c user.name=t -c user.email=t@localhost commit -q -m newtool
-  run_rest
-  if [ "$(cat "${RN}/scripts/newtool.sh")" = "image copy" ]; then
-    pass "restore never overwrites a file the image tracks in git"
-  else
-    fail "restore overwrote a git-tracked script"
-  fi
-  git -C "${RN}" rm -q -f scripts/newtool.sh
+    # a file that was rendered at snapshot time but is tracked by the newer image is not overwritten
+    echo "installer copy" > "${RN}/scripts/newtool.sh"
+    run_snap
+    echo "image copy" > "${RN}/scripts/newtool.sh"
+    git -C "${RN}" add -f scripts/newtool.sh && git -C "${RN}" -c user.name=t -c user.email=t@localhost commit -q -m newtool
+    run_rest
+    if [ "$(cat "${RN}/scripts/newtool.sh")" = "image copy" ]; then
+      pass "restore never overwrites a file the image tracks in git"
+    else
+      fail "restore overwrote a git-tracked script"
+    fi
+    git -C "${RN}" rm -q -f scripts/newtool.sh
 
-  # uninstalling everything must drop the stale snapshot
-  clear_rendered
-  run_snap
-  if [ ! -e "${ST}/retronas-rendered.tgz" ]; then
-    pass "stale rendered snapshot is removed"
+    # uninstalling everything must drop the stale snapshot
+    clear_rendered
+    run_snap
+    if [ ! -e "${ST}/retronas-rendered.tgz" ]; then
+      pass "stale rendered snapshot is removed"
+    else
+      fail "stale rendered snapshot was kept"
+    fi
   else
-    fail "stale rendered snapshot was kept"
+    echo "[SKIP] restore.sh round-trip checks: restore.sh needs GNU tar (--no-wildcards), and neither GNU tar nor gtar was found"
   fi
 else
   fail "could not extract rendered files persistence snippets"
 fi
 rm -rf "${R_TMP}"
+[ -n "${GNU_TAR_DIR}" ] && rm -rf "${GNU_TAR_DIR}"
 
 if grep -q 'FROM debian:trixie' "${ROOT}/Dockerfile"; then
   pass "Dockerfile uses Debian 13 (trixie)"
