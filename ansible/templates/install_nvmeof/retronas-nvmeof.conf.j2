@@ -1,0 +1,27 @@
+# RetroNAS NVMe-oF (NVMe over TCP) client settings.
+# This file is only created once, your changes are never overwritten by the installer.
+# Easiest way to fill it in: RetroNAS menu > Install > nvme-of > Configure & Connect
+# Check it by hand with: {{ retronas_root }}/scripts/nvmeof-connect.sh check
+
+# IP address and port of the NVMe/TCP target (TrueNAS: the IP of the NVMe-oF port, default 4420)
+NVMEOF_ADDRESS=""
+NVMEOF_PORT="4420"
+
+# Subsystem NQN to connect to. Leave empty to connect to every subsystem the target offers (connect-all).
+NVMEOF_SUBSYSTEM_NQN=""
+
+# Optional: mount an EXISTING filesystem from the namespace. Both must be set, or both empty.
+# RetroNAS never formats anything. Find the UUID with: lsblk -f  (or blkid)
+NVMEOF_FS_UUID=""
+NVMEOF_MOUNTPOINT=""
+NVMEOF_MOUNT_OPTIONS="defaults,nofail,_netdev"
+
+# Boot behaviour: how often (and how many seconds apart) to retry while the network or the target is not ready
+NVMEOF_RETRIES="12"
+NVMEOF_RETRY_DELAY="5"
+# Seconds to wait for the filesystem to show up after connecting
+NVMEOF_DEVICE_TIMEOUT="30"
+
+# Optional kernel reconnect tuning, empty = nvme-cli defaults (ctrl_loss_tmo 600, reconnect_delay 10)
+NVMEOF_CTRL_LOSS_TMO=""
+NVMEOF_RECONNECT_DELAY=""

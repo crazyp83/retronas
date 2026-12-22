@@ -1,0 +1,88 @@
+---
+# NVMe-oF (NVMe over TCP) storage client for RetroNAS
+#
+# Connects this machine to an NVMe/TCP target, for example a TrueNAS SCALE (25.10+) NVMe-oF subsystem
+# backed by a zvol, and optionally mounts an existing filesystem from it.
+#
+# - installs nvme-cli, loads the nvme-tcp kernel module now and at every boot (modules-load.d)
+# - makes sure /etc/nvme/hostnqn and /etc/nvme/hostid exist and shows the host NQN (paste it into the
+#   TrueNAS subsystem's allowed hosts)
+# - installs {{ retronas_root }}/scripts/nvmeof-connect.sh (connect / disconnect / discover / configure)
+# - installs retronas-nvmeof.service (After=network-online.target, retries until the target answers,
+#   udevadm settle before mounting)
+#
+# It NEVER formats a disk or namespace. Nothing is connected until you configure a target.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "nvmeof"
+    my_file: "install_nvmeof"
+    module_name: "nvmeof"
+
+    packages:
+      - nvme-cli
+
+    my_services:
+      - retronas-nvmeof
+
+    # edited by hand? The config file is never overwritten by a re-run
+    templates:
+      - { name: "nvmeof-connect.sh",       dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-nvmeof.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-nvme-tcp.conf",  dest: "/etc/modules-load.d" }
+      - { name: "retronas-nvmeof.conf",    dest: "/etc/nvme", force: no }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    # a container or a kernel without nvme-tcp cannot load it, that is not an installer failure
+    - name: "{{ my_name }} - load the nvme-tcp kernel module"
+      ansible.builtin.command: modprobe nvme-tcp
+      register: nvmeof_modprobe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - nvme-tcp module warning"
+      ansible.builtin.debug:
+        msg: >-
+          Could not load the nvme-tcp kernel module now ({{ nvmeof_modprobe.stderr | default('') | trim }}).
+          The installer carries on, but this kernel (or container) needs NVMe/TCP support before a target can connect.
+      when: nvmeof_modprobe.rc | default(0) != 0
+
+    - name: "{{ my_name }} - create the host NQN and host id if they are missing"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/nvmeof-connect.sh hostnqn"
+      register: nvmeof_hostnqn
+      changed_when: "'created' in nvmeof_hostnqn.stdout"
+
+    - name: "{{ my_name }} - host NQN (paste into the TrueNAS subsystem hosts list)"
+      ansible.builtin.debug:
+        msg: "{{ nvmeof_hostnqn.stdout_lines | default([]) }}"
+
+    - name: "{{ my_name }} - enable startup services"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop: "{{ my_services }}"
+
+    - name: "{{ my_name }} - next steps"
+      ansible.builtin.debug:
+        msg:
+          - "Installed. Nothing is connected yet."
+          - "Next: RetroNAS menu > Install > nvme-of > Configure & Connect (target IP, port 4420, subsystem)."
+          - "On boot retronas-nvmeof.service connects (and mounts, if you gave it a filesystem UUID)."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
