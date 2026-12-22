@@ -1,0 +1,200 @@
+#!/bin/bash
+#
+# pxe-fetch-extras
+#
+# Optional extras for the RetroNAS PXE boot server. Nothing here is needed for the base PXE install.
+#
+#   pxe-fetch-extras.sh freedos [-f]       download the official FreeDOS 1.4 boot floppy into {{ pxe_path }}/images
+#   pxe-fetch-extras.sh netbootxyz         download / update netboot.xyz (BIOS + UEFI x64) into {{ pxe_path }}/netboot.xyz
+#   pxe-fetch-extras.sh remove-netbootxyz  remove netboot.xyz again
+#   pxe-fetch-extras.sh status             show what is installed
+#
+# Every command ends with pxe-rebuild-menu.sh, so the boot menu is up to date afterwards.
+#
+# FreeDOS: FD14-FloppyEdition.zip from the official FreeDOS download site (ibiblio.org, linked from
+#   freedos.org). The zip is checked against the SHA-256 FreeDOS publishes (verify.txt next to it), the
+#   1.44 MB boot floppy 144m/x86BOOT.img is installed as images/freedos-1.4-boot.img, with an .opts file
+#   containing "floppy" for memdisk. An image that is already there is NEVER replaced (you may have your
+#   own), -f refreshes it. An existing .opts file is never replaced.
+#
+# netboot.xyz: netboot.xyz.kpxe (BIOS) and netboot.xyz.efi (UEFI x64) from https://boot.netboot.xyz/ipxe/,
+#   checked against netboot.xyz-sha256-checksums.txt from the same place. Running it again updates both.
+#   Both files are downloaded and checked before either one is replaced.
+#
+# Needs: curl, unzip, sha256sum. Settings for testing or mirrors (environment): PXE_DIR, FREEDOS_URL,
+# FREEDOS_ZIP_SHA256, NBX_BASE_URL, PXE_REBUILD.
+
+set -u
+
+PXE_DIR="${PXE_DIR:-{{ pxe_path }}}"
+RN_OWNER="${RN_OWNER:-{{ retronas_user }}}"
+RN_GROUP="${RN_GROUP:-{{ retronas_group }}}"
+
+# FreeDOS 1.4, official download site. Size 23624258 bytes, sha256 from
+# https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/verify.txt
+FREEDOS_URL="${FREEDOS_URL:-https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/FD14-FloppyEdition.zip}"
+FREEDOS_ZIP_SHA256="${FREEDOS_ZIP_SHA256:-45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a}"
+FREEDOS_MEMBER="${FREEDOS_MEMBER:-144m/x86BOOT.img}"
+FREEDOS_IMG_SIZE=1474560
+FREEDOS_NAME="freedos-1.4-boot.img"
+
+NBX_BASE_URL="${NBX_BASE_URL:-https://boot.netboot.xyz/ipxe}"
+NBX_SUMS="netboot.xyz-sha256-checksums.txt"
+NBX_FILES=(netboot.xyz.kpxe netboot.xyz.efi)
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REBUILD="${PXE_REBUILD:-${HERE}/pxe-rebuild-menu.sh}"
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") <command> [-f]
+  freedos [-f]         install the FreeDOS 1.4 boot floppy (-f: replace the image if it is already there)
+  netbootxyz           install or update netboot.xyz (BIOS + UEFI x64)
+  remove-netbootxyz    remove netboot.xyz
+  status               show what is installed
+PXE folder: ${PXE_DIR}
+EOF
+}
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+TMPD=""
+cleanup() { [ -n "${TMPD}" ] && rm -rf "${TMPD}"; }
+trap cleanup EXIT
+
+need() {
+  local C
+  for C in "$@"
+  do
+    command -v "${C}" >/dev/null 2>&1 || die "${C} is not installed (apt install ${C}, or run the PXE installer again)"
+  done
+}
+
+check_pxe() {
+  [ -d "${PXE_DIR}/images" ] || die "${PXE_DIR}/images does not exist, install PXE boot first"
+}
+
+fetch() { # url dest
+  curl -fsSL --retry 3 --connect-timeout 20 --max-time 900 -o "$2" "$1" || die "download failed: $1"
+}
+
+sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+give() { # hand files to the RetroNAS user (only possible as root)
+  if [ "$(id -u)" -eq 0 ]
+  then
+    chown "${RN_OWNER}:${RN_GROUP}" "$@" 2>/dev/null || true
+  fi
+}
+
+rebuild() {
+  if [ -x "${REBUILD}" ]
+  then
+    PXE_DIR="${PXE_DIR}" "${REBUILD}" -d "${PXE_DIR}"
+  else
+    echo "NOTE: ${REBUILD} not found, run Rebuild Boot Menu from the PXE menu"
+  fi
+}
+
+do_freedos() {
+  local FORCE=0 IMG OPTS
+  [ "${1:-}" = "-f" ] && FORCE=1
+  need curl unzip sha256sum
+  check_pxe
+  IMG="${PXE_DIR}/images/${FREEDOS_NAME}"
+  OPTS="${IMG}.opts"
+
+  if [ -e "${IMG}" ] && [ "${FORCE}" -eq 0 ]
+  then
+    echo "FreeDOS: ${IMG} is already there, left as it is (use \"freedos -f\" to replace it)"
+    rebuild
+    return 0
+  fi
+
+  TMPD="$(mktemp -d)"
+  echo "FreeDOS: downloading ${FREEDOS_URL}"
+  fetch "${FREEDOS_URL}" "${TMPD}/fd.zip"
+  [ "$(sha_of "${TMPD}/fd.zip")" = "${FREEDOS_ZIP_SHA256}" ] || die "FreeDOS download does not match its SHA-256, nothing installed"
+  echo "FreeDOS: SHA-256 ok"
+
+  unzip -p "${TMPD}/fd.zip" "${FREEDOS_MEMBER}" > "${TMPD}/boot.img" 2>/dev/null || die "${FREEDOS_MEMBER} not found in the FreeDOS download"
+  [ "$(stat -c %s "${TMPD}/boot.img")" -eq "${FREEDOS_IMG_SIZE}" ] || die "boot floppy has the wrong size, nothing installed"
+  [ "$(dd if="${TMPD}/boot.img" bs=1 skip=510 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "55aa" ] || die "boot floppy has no boot sector signature, nothing installed"
+
+  install -m 0644 "${TMPD}/boot.img" "${IMG}.new" && mv -f "${IMG}.new" "${IMG}" || die "cannot write ${IMG}"
+  give "${IMG}"
+  if [ ! -e "${OPTS}" ]
+  then
+    echo "floppy" > "${OPTS}" && chmod 0644 "${OPTS}" && give "${OPTS}"
+  fi
+  echo "FreeDOS: installed ${IMG}"
+  rebuild
+}
+
+do_netbootxyz() {
+  local F EXP NBX_DIR="${PXE_DIR}/netboot.xyz"
+  need curl sha256sum
+  check_pxe
+
+  TMPD="$(mktemp -d)"
+  echo "netboot.xyz: downloading from ${NBX_BASE_URL}"
+  fetch "${NBX_BASE_URL}/${NBX_SUMS}" "${TMPD}/${NBX_SUMS}"
+  for F in "${NBX_FILES[@]}"
+  do
+    fetch "${NBX_BASE_URL}/${F}" "${TMPD}/${F}"
+    EXP="$(grep -E "^[0-9a-f]{64} [* ]${F//./\\.}\$" "${TMPD}/${NBX_SUMS}" | head -n 1 | cut -d' ' -f1)"
+    [ -n "${EXP}" ] || die "no checksum for ${F} in ${NBX_SUMS}, nothing installed"
+    [ "$(sha_of "${TMPD}/${F}")" = "${EXP}" ] || die "${F} does not match its SHA-256, nothing installed"
+    [ -s "${TMPD}/${F}" ] || die "${F} is empty, nothing installed"
+  done
+  # sanity: the UEFI file is a PE/COFF program ("MZ")
+  [ "$(head -c 2 "${TMPD}/netboot.xyz.efi")" = "MZ" ] || die "netboot.xyz.efi is not an EFI program, nothing installed"
+  echo "netboot.xyz: SHA-256 ok"
+
+  mkdir -p "${NBX_DIR}" || die "cannot create ${NBX_DIR}"
+  chmod 2775 "${NBX_DIR}" 2>/dev/null || true
+  give "${NBX_DIR}"
+  for F in "${NBX_FILES[@]}"
+  do
+    install -m 0644 "${TMPD}/${F}" "${NBX_DIR}/${F}.new" && mv -f "${NBX_DIR}/${F}.new" "${NBX_DIR}/${F}" || die "cannot write ${NBX_DIR}/${F}"
+    give "${NBX_DIR}/${F}"
+  done
+  echo "netboot.xyz: installed in ${NBX_DIR}"
+  rebuild
+}
+
+do_remove_netbootxyz() {
+  local F NBX_DIR="${PXE_DIR}/netboot.xyz"
+  check_pxe
+  for F in "${NBX_FILES[@]}"
+  do
+    rm -f "${NBX_DIR}/${F}"
+  done
+  rmdir "${NBX_DIR}" 2>/dev/null || true
+  echo "netboot.xyz: removed"
+  rebuild
+}
+
+do_status() {
+  local F
+  for F in "images/${FREEDOS_NAME}" netboot.xyz/netboot.xyz.kpxe netboot.xyz/netboot.xyz.efi
+  do
+    if [ -s "${PXE_DIR}/${F}" ]
+    then
+      echo "installed: ${F}"
+    else
+      echo "missing:   ${F}"
+    fi
+  done
+}
+
+CMD="${1:-}"
+[ $# -gt 0 ] && shift
+case "${CMD}" in
+  freedos)           do_freedos "${1:-}" ;;
+  netbootxyz)        do_netbootxyz ;;
+  remove-netbootxyz) do_remove_netbootxyz ;;
+  status)            do_status ;;
+  -h|--help|help)    usage ;;
+  *)                 usage >&2; exit 2 ;;
+esac
