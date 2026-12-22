@@ -18,8 +18,6 @@ config_opts:
   - { section: "global",    option: "lanman auth",                value: "yes"}
   - { section: "global",    option: "client lanman auth",         value: "yes"}
   - { section: "global",    option: "ntlm auth",                  value: "yes"}
-  - { section: "global",    option: "client ntlm auth",           value: "yes"}
-  - { section: "global",    option: "ntlmv2 auth",                value: "yes"}
   - { section: "global",    option: "client ntlmv2 auth",         value: "yes"}
   - { section: "global",    option: "unix extensions",            value: "no"}
   - { section: "global",    option: "allow insecure wide links",  value: "yes"}
@@ -29,6 +27,12 @@ config_opts:
   - { section: "global",    option: "sync always",                value: "no"}
   - { section: "global",    option: "deadtime",                   value: "1560"}
   - { section: "retronas",  option: "include",                    value: "/etc/samba/retronas.conf"}
+
+# Not real Samba parameters (testparm: "Unknown parameter encountered"). Earlier installs wrote them
+# to smb.conf, so they are removed again on every run. NTLMv2 is covered by "ntlm auth".
+obsolete_config_opts:
+  - { section: "global",    option: "client ntlm auth" }
+  - { section: "global",    option: "ntlmv2 auth" }
 
 templates:
   - { name: "retronas.conf", dest: "/etc/samba" }

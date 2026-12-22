@@ -80,6 +80,25 @@ if [ -f "${STATE_DIR}/retronas-doc.tgz" ] && [ ! -e "${RNDIR}/doc" ]; then
   tar -C "${RNDIR}" -xzf "${STATE_DIR}/retronas-doc.tgz" || log "could not restore ${RNDIR}/doc"
 fi
 
+# --- installer-rendered files begin
+# Put back scripts, binaries and config/installed.json that module installers rendered (see snapshot.sh).
+# Files that the image tracks in git (scripts/static, scripts/patch, ...) are never overwritten, so an
+# image upgrade keeps its own versions.
+if [ -f "${STATE_DIR}/retronas-rendered.tgz" ]; then
+  RENDERED_ALL="$(mktemp)"
+  RENDERED_TRACKED="$(mktemp)"
+  RENDERED_SKIP="$(mktemp)"
+  tar -tzf "${STATE_DIR}/retronas-rendered.tgz" 2>/dev/null | LC_ALL=C sort -u > "${RENDERED_ALL}" || true
+  git -C "${RNDIR}" -c core.quotepath=off ls-files -- bin scripts config/installed.json 2>/dev/null \
+    | LC_ALL=C sort -u > "${RENDERED_TRACKED}" || true
+  LC_ALL=C comm -12 "${RENDERED_ALL}" "${RENDERED_TRACKED}" > "${RENDERED_SKIP}"
+  log "restoring installer-rendered scripts and binaries"
+  tar -C "${RNDIR}" -xzf "${STATE_DIR}/retronas-rendered.tgz" --no-wildcards -X "${RENDERED_SKIP}" \
+    || log "could not restore installer-rendered files"
+  rm -f "${RENDERED_ALL}" "${RENDERED_TRACKED}" "${RENDERED_SKIP}"
+fi
+# --- installer-rendered files end
+
 if [ -f "${STATE_DIR}/var-lib-samba.tgz" ]; then
   tar -C / -xzf "${STATE_DIR}/var-lib-samba.tgz" || true
 fi

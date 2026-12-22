@@ -107,6 +107,8 @@ On shutdown the container snapshots installed packages and service config. After
 
 If you run *Install Documentation* inside the container, the wiki copy in `/opt/retronas/doc` is saved with the snapshot (`retronas-doc.tgz`) and put back on recreate. Nothing is cloned at image build time, only what you installed is kept. Removing `/opt/retronas/doc` drops the saved copy at the next snapshot.
 
+Scripts that module installers render into `/opt/retronas/scripts` (for example `romimport.sh`), and everything in `/opt/retronas/bin` (such as `igir` and the SMDB clone), plus `/opt/retronas/config/installed.json`, are saved the same way (`retronas-rendered.tgz`). They are not in the image, so without this they would vanish on recreate. Files the image tracks in git (`scripts/static`, `scripts/patch`, ...) are never saved or overwritten, so a rebuilt image keeps its own versions. Uninstalling a module drops its files from the saved copy at the next snapshot.
+
 ## Environment variables
 
 Copy `docker/compose.env.example` to `.env` to customise Compose.
