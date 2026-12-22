@@ -26,6 +26,18 @@ retronas_net_wifi_ntp: "10.99.2.1"
 retronas_net_wifi_dns: "10.99.1.1"
 retronas_net_3dsqr_interface: "eth0"
 
+# Multi-NIC / VLAN firewalld zones (optional, leave empty for the classic two NIC layout above).
+# Lists of interfaces (physical NICs or VLANs, for example ["ens18", "eth0.20"]) for each zone.
+# An empty retro/modern list uses retronas_net_retro_interface / retronas_net_modern_interface.
+# A non-empty mgmt list enables the retronas-mgmt zone (ssh + cockpit).
+# retronas_net_mgmt_exclusive: true closes ssh + cockpit in retro/modern so they are ONLY
+# reachable on the mgmt interfaces (make sure you can reach the management NIC first!).
+# Easiest way to set these: Network > config > firewalld-zones in the menu (firewalld-zones-config.sh)
+retronas_net_retro_interfaces: []
+retronas_net_modern_interfaces: []
+retronas_net_mgmt_interfaces: []
+retronas_net_mgmt_exclusive: false
+
 # Samba + Netatalk 3/4 interoperability (opt-in, default false)
 #
 # false: Netatalk keeps its default "ea = sys" extended attribute format and
@@ -43,3 +55,14 @@ retronas_net_3dsqr_interface: "eth0"
 # that is required for safe sharing but is slower. Do not share Time Machine
 # volumes over both protocols.
 retronas_netatalk_samba_interop: false
+
+# MARS_NWE (NetWare file server), all optional, see the MARS_NWE section of README.md.
+# The installer writes nwserv.conf once, delete {{ retronas_root }}/bin/mars_nwe/etc/mars_nwe/nwserv.conf and run it again after changing these.
+#retronas_net_mars_nwe_interface: "eth0"      # default: the interface of the default route
+#retronas_mars_nwe_server_name: "RETRONAS"
+#retronas_mars_nwe_user: "GUEST"              # NetWare login, mapped to retronas_user
+#retronas_mars_nwe_password: ""               # empty = no password
+#retronas_mars_nwe_supervisor_password: ""    # empty = SUPERVISOR login disabled
+#retronas_mars_nwe_frames:
+#  - { frame: "802.2", net: "0x00008022" }
+#  - { frame: "802.3", net: "0x00008023" }

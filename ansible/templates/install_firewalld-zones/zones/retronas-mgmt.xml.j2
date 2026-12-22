@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone target="%%REJECT%%">
+  <short>Management</short>
+  <description>Management network (NIC or VLAN), only ssh and cockpit</description>
+  <service name="ssh"/>
+  <service name="cockpit"/>
+{% for nic in zl_mgmt_interfaces | default([]) %}
+  <interface name="{{ nic }}"/>
+{% endfor %}
+</zone>

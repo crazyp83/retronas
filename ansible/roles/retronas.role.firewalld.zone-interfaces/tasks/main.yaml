@@ -30,7 +30,7 @@
       - item.interface is defined
       - item.interface | length > 0
       - (firewalld_zone_interfaces | map(attribute='interface') | list | unique | length) == (firewalld_zone_interfaces | length)
-    fail_msg: "Each firewalld zone needs its own non-empty interface (check retronas_net_modern_interface and retronas_net_retro_interface)"
+    fail_msg: "Each interface needs a name and can only be in one firewalld zone (check retronas_net_modern_interface(s), retronas_net_retro_interface(s) and retronas_net_mgmt_interfaces)"
     quiet: true
   loop: "{{ firewalld_zone_interfaces }}"
 
@@ -67,6 +67,9 @@
       failed_when: zi_ssh.rc != 0 and not ansible_check_mode
       check_mode: false
       loop: "{{ firewalld_zone_interfaces }}"
+      # when ssh is kept exclusive to the management zone (retronas_net_mgmt_exclusive)
+      # only that zone has to allow ssh, otherwise every zone has to (unchanged behaviour)
+      when: not (zl_mgmt_exclusive | default(false)) or item.zone == 'retronas-mgmt'
 
     - name: "{{ my_name }} - bind interface to zone (permanent)"
       ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --zone={{ item.item.zone }} --change-interface={{ item.item.interface }}"
@@ -84,6 +87,61 @@
       when:
         - item.0.stdout | trim != item.0.item.zone
         - item.1.stat.exists
+      changed_when: true
+
+# Multi-NIC / VLAN: when the interface lists change, interfaces that were bound to a
+# retronas zone before but are no longer configured would stay there. Move them out
+# (firewalld puts them back in the default zone). Only runs when zi_prune is true,
+# which the zone playbook turns on for multi-NIC layouts, or when forced with
+# -e zi_prune=true (firewalld-zones-config.sh does that).
+- name: "{{ my_name }} - remove interfaces that are no longer configured"
+  when:
+    - zi_firewall_cmd.stat.exists
+    - zi_prune | default(false) | bool
+  block:
+
+    - name: "{{ my_name }} - get permanent interfaces of the retronas zones"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --zone={{ item }} --list-interfaces"
+      register: zi_prune_perm
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ zi_retronas_zones }}"
+
+    - name: "{{ my_name }} - get runtime interfaces of the retronas zones"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --zone={{ item }} --list-interfaces"
+      register: zi_prune_run
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ zi_retronas_zones }}"
+
+    - name: "{{ my_name }} - work out the stale interfaces"
+      ansible.builtin.set_fact:
+        zi_stale_perm: "{{ zi_stale_perm | default([]) + ([item.item] | product(item.stdout.split() | difference(firewalld_zone_interfaces | selectattr('zone', 'equalto', item.item) | map(attribute='interface') | list)) | list) }}"
+      loop: "{{ zi_prune_perm.results | selectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "{{ my_name }} - work out the stale interfaces (runtime)"
+      ansible.builtin.set_fact:
+        zi_stale_run: "{{ zi_stale_run | default([]) + ([item.item] | product(item.stdout.split() | difference(firewalld_zone_interfaces | selectattr('zone', 'equalto', item.item) | map(attribute='interface') | list)) | list) }}"
+      loop: "{{ zi_prune_run.results | selectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "{{ my_name }} - remove stale interfaces (permanent)"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --permanent --zone={{ item.0 }} --remove-interface={{ item.1 }}"
+      loop: "{{ zi_stale_perm | default([]) }}"
+      loop_control:
+        label: "{{ item.1 }} <- {{ item.0 }}"
+      changed_when: true
+
+    - name: "{{ my_name }} - remove stale interfaces (runtime)"
+      ansible.builtin.command: "{{ zi_firewall_cmd_bin }} --zone={{ item.0 }} --remove-interface={{ item.1 }}"
+      loop: "{{ zi_stale_run | default([]) }}"
+      loop_control:
+        label: "{{ item.1 }} <- {{ item.0 }}"
       changed_when: true
 
 - name: "{{ my_name }} - set NetworkManager connection zones"

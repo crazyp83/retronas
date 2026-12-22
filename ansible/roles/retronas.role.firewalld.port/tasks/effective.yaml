@@ -1,0 +1,40 @@
+---
+#
+# Works out the firewalld service rules to apply (firewalld_rules_effective) from the
+# rules of the installer (firewalld_rules), see retronas.role.firewalld.zone-layout.
+#
+# Without a management zone (retronas_net_mgmt_interfaces is empty) the rules are
+# passed through unchanged. With a management zone:
+#   - every ssh / cockpit rule is also applied to the retronas-mgmt zone
+#   - with retronas_net_mgmt_exclusive: true, ssh / cockpit are CLOSED in the retro
+#     and modern zones so they are only reachable from the management NIC/VLAN
+#
+- name: "{{ my_name }} - firewall rules, management zone settings"
+  ansible.builtin.set_fact:
+    # any letter or digit left after removing the list punctuation means "something is configured"
+    fwp_mgmt_enabled: "{{ (retronas_net_mgmt_interfaces | default('', true) | string | regex_replace('[^A-Za-z0-9]', '') | length) > 0 }}"
+    fwp_mgmt_services: ['ssh', 'cockpit']
+    firewalld_rules_effective: []
+
+- name: "{{ my_name }} - firewall rules, management exclusive"
+  ansible.builtin.set_fact:
+    fwp_mgmt_exclusive: "{{ fwp_mgmt_enabled | bool and (retronas_net_mgmt_exclusive | default(false, true) | bool) }}"
+
+- name: "{{ my_name }} - firewall rules, pass through (closing ssh/cockpit outside the management zone when exclusive)"
+  ansible.builtin.set_fact:
+    firewalld_rules_effective: >-
+      {{ firewalld_rules_effective +
+         [ (item | combine({'state': 'disabled'}))
+           if (fwp_mgmt_exclusive | bool
+               and (item.service | default('ssh')) in fwp_mgmt_services
+               and (item.zone | default('retro')) in ['retro', 'modern'])
+           else item ] }}
+  loop: "{{ firewalld_rules | default([]) }}"
+  loop_control:
+    label: "{{ item.zone | default('retro') }}: {{ item.service | default('ssh') }}"
+
+- name: "{{ my_name }} - firewall rules, add ssh/cockpit to the management zone"
+  ansible.builtin.set_fact:
+    firewalld_rules_effective: "{{ firewalld_rules_effective + [{'zone': 'mgmt', 'service': item}] }}"
+  loop: "{{ firewalld_rules | default([]) | map(attribute='service', default='ssh') | select('in', fwp_mgmt_services) | unique | list }}"
+  when: fwp_mgmt_enabled | bool
