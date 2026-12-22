@@ -17,6 +17,7 @@ set -u
 umask 0002
 
 IGIR="${IGIR_BIN:-{{ retronas_root }}/bin/igir}"
+HASHEOUS_HELPER_DEFAULT="{{ retronas_root }}/scripts/romimport-dat-hasheous.py"
 ROMS_DIR="{{ retronas_path }}/roms"
 DAT_HOME="{{ retronas_path }}/romimport-dat"
 DAT_URL="${DAT_BASE_URL:-{{ romimport_dat_url }}}"
@@ -53,9 +54,10 @@ LANGUAGES="EN"
 ALL_SOURCES=0
 ZIP=0
 VERIFY=0
-ACTION="import"      # import | test | report | list | update
+ACTION="import"      # import | test | report | list | update | hasheous
 UPDATE=0
 OFFLINE=0
+HASHEOUS_ALL=0
 TARGET=""
 
 _usage() {
@@ -85,6 +87,12 @@ Source files are never deleted or changed. Default mode copies.
   -u            refresh DATs from libretro-database first (needs internet)
   -U            only refresh DATs, then exit
   -O            offline: never touch the network, use cached DATs only
+  -H            Hasheous lookup (opt-in, online): identify the files in the input
+                directory that no local DAT matches through the free Hasheous hash
+                database (hasheous.org, no API key). Good for homebrew, hacks,
+                translations and niche systems. Sends file hashes only (never names
+                or files), changes nothing, writes ${DAT_HOME}/reports/hasheous-lookup.csv
+  -A            with -H: look up every file, also those a local DAT already matches
   -l            list systems and their DATs
   -h            this help
 
@@ -96,6 +104,10 @@ Custom DATs (dats/custom):
                              console detection into roms/<system>
 
 Environment: IGIR_BIN (igir path), DAT_BASE_URL (alternate DAT mirror)
+             -H only: HASHEOUS_API_URL (default https://hasheous.org),
+             HASHEOUS_DELAY (seconds between requests, default 1),
+             HASHEOUS_TIMEOUT (seconds, default 20),
+             HASHEOUS_MAX_LOOKUPS (per run, default 500)
 EOF
   exit "${1:-0}"
 }
@@ -125,12 +137,14 @@ do
     --update)      _args+=("-u") ;;
     --update-only) _args+=("-U") ;;
     --offline)     _args+=("-O") ;;
+    --hasheous)    _args+=("-H") ;;
+    --hasheous-all) _args+=("-A") ;;
     *)             _args+=("${_a}") ;;
   esac
 done
 set -- "${_args[@]+"${_args[@]}"}"
 
-while getopts "hls:i:m:1R:L:azVtnuUO" ARG
+while getopts "hls:i:m:1R:L:azVtnuUOHA" ARG
 do
   case ${ARG} in
     h) _usage 0 ;;
@@ -149,6 +163,8 @@ do
     u) UPDATE=1 ;;
     U) UPDATE=1; ACTION="update" ;;
     O) OFFLINE=1 ;;
+    H) ACTION="hasheous" ;;
+    A) HASHEOUS_ALL=1 ;;
     *) _usage 1 ;;
   esac
 done
@@ -157,6 +173,18 @@ case "${MODE}" in
   copy|link|symlink) ;;
   *) _die "Unknown mode '${MODE}', expected copy, link or symlink" ;;
 esac
+if [ "${ACTION}" = "hasheous" ] && [ "${OFFLINE}" -eq 1 ]
+then
+  _die "-H (Hasheous lookup) needs the internet and cannot be combined with -O"
+fi
+if [ "${ACTION}" = "hasheous" ] && [ -n "${TARGET}" ]
+then
+  _die "-s does not apply to the Hasheous lookup (-H), it looks at everything in the input directory"
+fi
+if [ "${HASHEOUS_ALL}" -eq 1 ] && [ "${ACTION}" != "hasheous" ]
+then
+  _die "-A only works together with -H"
+fi
 if [ "${OFFLINE}" -eq 1 ] && [ "${UPDATE}" -eq 1 ]
 then
   _die "-O (offline) cannot be combined with -u/-U"
@@ -542,6 +570,18 @@ then
 fi
 
 [ "${ACTION}" = "update" ] && update_only
+
+# Hasheous lookup (opt-in, online): hashes the input files and asks hasheous.org, igir is not needed
+if [ "${ACTION}" = "hasheous" ]
+then
+  HELPER="${HASHEOUS_HELPER:-${HASHEOUS_HELPER_DEFAULT}}"
+  [ -r "${HELPER}" ] || _die "Hasheous helper ${HELPER} not found. Please re-run the ROM Import > DAT Mode (igir) > Install option."
+  command -v python3 >/dev/null 2>&1 || _die "python3 is needed for the Hasheous lookup"
+  [ -d "${INPUT_DIR}" ] || _die "Input directory ${INPUT_DIR} does not exist."
+  HARGS=(--input "${INPUT_DIR}" --dat-dir "${DAT_HOME}/dats" --roms-dir "${ROMS_DIR}" --report "${REPORT_DIR}/hasheous-lookup.csv")
+  [ "${HASHEOUS_ALL}" -eq 1 ] && HARGS+=(--all)
+  exec python3 "${HELPER}" "${HARGS[@]}"
+fi
 
 if [ ! -x "${IGIR}" ]
 then

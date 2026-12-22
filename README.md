@@ -76,7 +76,7 @@ installs `/opt/retronas/scripts/romimport-dat.sh`.
 | `romimport/input` | drop your ROMs here (archives, loose files, subfolders are fine) |
 | `romimport-dat/dats/libretro` | DATs downloaded from [libretro-database](https://github.com/libretro/libretro-database), cached so later runs work offline |
 | `romimport-dat/dats/custom` | your own DATs (see below) |
-| `romimport-dat/reports` | CSV reports from the dry run |
+| `romimport-dat/reports` | CSV reports from the dry run and the Hasheous lookup |
 | `roms/<system>` | output, one folder per RetroNAS system |
 
 The DAT cache is kept outside `romimport/` on purpose: the SMDB tool scans that folder recursively and
@@ -107,6 +107,32 @@ libretro-database DATs (every file name verified against the repository).
   `(20260101-000000)` is ignored), for example a fresh No-Intro "Nintendo - Game Boy (20260101-000000).dat".
 * any other DAT in `custom/` is sorted by igir's own console detection into the matching `roms/<system>`
   folder. If nothing is written, move it into `custom/<system id>/`.
+
+**Identify unknown files online (Hasheous, optional).** Homebrew, ROM hacks, translations and niche systems are
+often in no local DAT. `romimport-dat.sh -H` looks the files in `romimport/input` up in
+[Hasheous](https://hasheous.org), the free hash database RomM uses too (no account, no API key).
+
+* **Strictly opt-in and online only.** RetroNAS never calls Hasheous unless you run this. `-H` needs the internet
+  and cannot be combined with `-O`. The menu item (*DAT Mode (igir)* > *Identify Unmatched (Hasheous)*) explains
+  what is sent and asks before it starts.
+* **Only checksums leave your box.** MD5, SHA1 and CRC32 of each file are sent, never file names or the files themselves.
+  Single-file `.zip` and `.gz` archives are hashed on the inside. Multi-file zips, 7z/rar, empty files and
+  non-ROM files (`.cue`, `.txt`, `.dat`, images...) are skipped.
+* **Only unmatched files by default.** Files that a local DAT (cached libretro DATs and your `dats/custom`) already
+  matches are not looked up. `-A` looks up everything.
+* **Polite.** One request per second by default, a cap of 500 lookups per run, timeouts, retries, and it stops cleanly
+  when Hasheous is rate limiting or unreachable. Tune with `HASHEOUS_DELAY`, `HASHEOUS_TIMEOUT`, `HASHEOUS_MAX_LOOKUPS`;
+  `HASHEOUS_API_URL` points it at another Hasheous server (default `https://hasheous.org`).
+* **Read only.** Source files are never moved, changed or deleted and nothing is written to `roms/`. The result is
+  printed and written to `romimport-dat/reports/hasheous-lookup.csv` (file, hashes, game title, platform, DAT sources
+  such as No-Intro, Redump, TOSEC or RetroAchievements, and the suggested RetroNAS system folder when the platform maps).
+  To import what was identified, add its DAT to `dats/custom` and run the normal import.
+
+```
+romimport-dat.sh -H              # look up the files no local DAT matches (online, opt-in)
+romimport-dat.sh -H -A           # look up every file
+HASHEOUS_DELAY=2 romimport-dat.sh -H
+```
 
 Notes:
 

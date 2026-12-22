@@ -19,6 +19,7 @@
 
     packages:
       - curl
+      - python3
       - tar
       - gzip
       - util-linux
@@ -34,6 +35,7 @@
 
     templates:
       - { name: "romimport-dat.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "romimport-dat-hasheous.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
 
   tasks:
 

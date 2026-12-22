@@ -155,8 +155,164 @@ check "full run: mapped systems done" '[ -e "${T}/data/roms/nintendo/gameboy/Tet
 check "full run: unclaimed custom DAT placed by igir console name" '[ -e "${T}/data/roms/sega/saturn/Saturn Test (USA).bin" ]'
 check "full run: every source file still present and unchanged" '[ -z "$(comm -23 <(echo "${BEFORE}" | sort) <(sums "${IN}" | sort))" ]'
 
+echo "== Hasheous lookup (-H), opt-in and online, against a local mock of the Hasheous API"
+HPORT=$((PORT + 1))
+HLOG="${T}/hasheous-requests.log"
+: > "${HLOG}"
+# files that no local DAT matches
+python3 - "${T}" <<'PY'
+import sys, zlib, hashlib, zipfile, json, os
+t = sys.argv[1]
+inp = t + '/data/romimport/input/'
+def md5(d): return hashlib.md5(d).hexdigest()
+files = {
+  'homebrew.nes': b'homebrew-nes-rom' * 64,
+  'rare.bin': b'nobody-knows-this' * 32,
+  'ratelimited.bin': b'rate-limited-once' * 32,
+  'boom.bin': b'server-error' * 32,
+}
+for n, d in files.items(): open(inp + n, 'wb').write(d)
+hack = b'translation-hack' * 128
+with zipfile.ZipFile(inp + 'hack.zip', 'w') as z: z.writestr('hack.sfc', hack)
+with zipfile.ZipFile(inp + 'multi.zip', 'w') as z:
+    z.writestr('a.bin', b'aaa'); z.writestr('b.bin', b'bbb')
+open(inp + 'empty.bin', 'wb').close()
+open(inp + 'notes.txt', 'w').write('not a rom')
+open(inp + '.hidden.bin', 'wb').write(b'hidden')
+cfg = {
+  'found': {
+    md5(files['homebrew.nes']): {'title': 'Homebrew Quest', 'name': 'Homebrew Quest (World) (Homebrew).nes',
+        'sources': {'NoIntros': 'Nintendo - Nintendo Entertainment System', 'RetroAchievements': 'NES/Famicom'}},
+    md5(hack): {'title': 'Translated Hack', 'name': 'Translated Hack (T-En).sfc',
+        'sources': {'TOSEC': 'Nintendo Super Nintendo Entertainment System'}},
+    md5(files['ratelimited.bin']): {'title': '=Formula Title', 'name': 'x.bin', 'sources': {'Redump': 'Unmapped - Platform'}},
+  },
+  'error': [md5(files['boom.bin'])],
+  'ratelimit': [md5(files['ratelimited.bin'])],
+}
+json.dump(cfg, open(t + '/hasheous-mock.json', 'w'))
+open(t + '/hack.sha1', 'w').write(hashlib.sha1(hack).hexdigest())
+PY
+HACK_SHA1="$(cat "${T}/hack.sha1")"
+python3 "${REPO}/scripts/maint/tests/mock-hasheous.py" "${HPORT}" "${T}/hasheous-mock.json" "${HLOG}" &
+HSERVER_PID=$!
+trap 'kill ${SERVER_PID:-0} ${HSERVER_PID:-0} 2>/dev/null; rm -rf "${T}"' EXIT
+sleep 1
+BEFORE2="$(sums "${IN}")"
+uniq_md5() { python3 -c 'import json,sys; print(len({json.loads(l)["body"]["md5"] for l in open(sys.argv[1])}))' "$1"; }
+export HASHEOUS_API_URL="http://127.0.0.1:${HPORT}" HASHEOUS_DELAY=0 HASHEOUS_RETRY_WAIT=0
+export HASHEOUS_HELPER="${T}/romimport-dat-hasheous.py"
+"${ANSIBLE_BIN}" localhost -m ansible.builtin.template \
+  -a "src=${REPO}/ansible/templates/install_romimport_dat/romimport-dat-hasheous.py.j2 dest=${HASHEOUS_HELPER} mode=0755" \
+  -e retronas_path="${T}/data" -e retronas_root="${T}/opt" -e @"${REPO}/ansible/retronas_romimport_dat.yml" >/dev/null 2>&1
+check "helper template rendered"      '[ -s "${HASHEOUS_HELPER}" ]'
+check "helper compiles"               'python3 -m py_compile "${HASHEOUS_HELPER}"'
+check "helper has no unrendered Jinja" '! grep -q "{{\|{%" "${HASHEOUS_HELPER}"'
+check "-h documents -H"               '"${S}" -h | grep -q "Hasheous lookup"'
+
+# opt-in: nothing in the normal modes touches the Hasheous API
+"${S}" -s atari/2600 -t > "${T}/h0.log" 2>&1
+"${S}" -O -s atari/2600 -n > "${T}/h0b.log" 2>&1
+check "normal modes never call Hasheous" '[ ! -s "${HLOG}" ]'
+check "-H with -O rejected"           '! "${S}" -H -O >/dev/null 2>&1'
+check "-A without -H rejected"        '! "${S}" -A >/dev/null 2>&1'
+check "-H with -s rejected"           '! "${S}" -H -s atari/2600 >/dev/null 2>&1'
+
+"${S}" -H > "${T}/h1.log" 2>&1; RC=$?
+HCSV="${T}/data/romimport-dat/reports/hasheous-lookup.csv"
+check "-H exits 0"                    '[ ${RC} -eq 0 ]'
+check "CSV report written"            '[ -s "${HCSV}" ]'
+check "only the 6 unmatched files are looked up" '[ "$(uniq_md5 "${HLOG}")" -eq 6 ]'
+check "request goes to /api/v1/Lookup/ByHash" 'head -1 "${HLOG}" | grep -q "/api/v1/Lookup/ByHash"'
+check "request has md5, sha1, crc and nothing else" 'python3 - "${HLOG}" <<PY
+import json, sys
+for line in open(sys.argv[1]):
+    b = json.loads(line)["body"]
+    assert sorted(b) == ["crc", "md5", "sha1"], b
+    assert len(b["md5"]) == 32 and len(b["sha1"]) == 40 and len(b["crc"]) == 8, b
+PY'
+check "no file names are sent"        '! grep -q "homebrew\|hack\|rare.bin" "${HLOG}"'
+check "user agent identifies RetroNAS" 'grep -q "RetroNAS-romimport-dat" "${HLOG}"'
+check "files matched by a local DAT are marked local-dat" '[ "$(grep -c ",local-dat," "${HCSV}")" -ge 9 ]'
+check "single-file zip is hashed inside" 'grep -q "${HACK_SHA1}" "${HCSV}"'
+check "found: title, platform, source"  'python3 - "${HCSV}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+h = rows["homebrew.nes"]
+assert h["status"] == "found" and h["title"] == "Homebrew Quest", h
+assert h["platform"] == "Nintendo - Nintendo Entertainment System", h
+assert h["dat_sources"] == "No-Intro|RetroAchievements", h
+assert h["matched_rom_name"].endswith("(Homebrew).nes"), h
+assert h["hasheous_id"] == "4242" and h["link"].startswith("https://www.igdb.com/"), h
+PY'
+check "found: suggested RetroNAS folder" 'python3 - "${HCSV}" "${T}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+h = rows["homebrew.nes"]
+assert h["retronas_system"] == "nintendo/famicom", h
+assert h["target_folder"] == sys.argv[2] + "/data/roms/nintendo/famicom", h
+z = rows["hack.zip"]
+assert z["archive_member"] == "hack.sfc" and z["retronas_system"] == "nintendo/superfamicom" and z["dat_sources"] == "TOSEC", z
+PY'
+check "unknown files: not-found"      'python3 - "${HCSV}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+assert rows["rare.bin"]["status"] == "not-found" and rows["unknown-file.bin"]["status"] == "not-found"
+PY'
+check "429 is retried and answered, unmapped platform, formula text defused" 'python3 - "${HCSV}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+r = rows["ratelimited.bin"]
+assert r["status"] == "found" and r["retronas_system"] == "", r
+assert r["title"] == "'"'"'=Formula Title", r["title"]
+PY'
+check "HTTP 500 is an error row, not a crash" 'python3 - "${HCSV}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+assert rows["boom.bin"]["status"] == "error" and "500" in rows["boom.bin"]["note"]
+PY'
+check "multi-file zip and empty file skipped, text and hidden files ignored" 'python3 - "${HCSV}" <<PY
+import csv, sys
+rows = {r["file"]: r for r in csv.DictReader(open(sys.argv[1]))}
+assert rows["multi.zip"]["status"] == "skipped" and rows["empty.bin"]["status"] == "skipped"
+assert "notes.txt" not in rows and ".hidden.bin" not in rows
+PY'
+check "summary printed"               'grep -q "Hasheous summary" "${T}/h1.log" && grep -q "found " "${T}/h1.log"'
+check "source files untouched by -H"  '[ "$(sums "${IN}")" = "${BEFORE2}" ]'
+check "nothing written to roms/ by -H" '[ -z "$(find "${T}/data/roms/nintendo/famicom" "${T}/data/roms/nintendo/superfamicom" -type f 2>/dev/null)" ]'
+
+: > "${HLOG}"
+"${S}" -H -A > "${T}/h2.log" 2>&1
+check "-A also looks up locally matched files" '[ "$(uniq_md5 "${HLOG}")" -gt 12 ]'
+
+: > "${HLOG}"
+START=$(date +%s.%N)
+HASHEOUS_DELAY=0.4 "${S}" -H > "${T}/h3.log" 2>&1
+END=$(date +%s.%N)
+check "HASHEOUS_DELAY spaces the requests out" 'python3 -c "import sys; sys.exit(0 if ${END} - ${START} >= 0.4 * 5 else 1)"'
+: > "${HLOG}"
+HASHEOUS_MAX_LOOKUPS=2 "${S}" -H > "${T}/h4.log" 2>&1
+check "HASHEOUS_MAX_LOOKUPS caps the lookups" '[ "$(uniq_md5 "${HLOG}")" -eq 2 ] && grep -q "not-looked-up" "${HCSV}"'
+
+kill "${HSERVER_PID}" 2>/dev/null; sleep 1
+"${S}" -H > "${T}/h5.log" 2>&1; RC=$?
+check "Hasheous down: clean message, exit 1, no traceback" '[ ${RC} -eq 1 ] && grep -q "not answering" "${T}/h5.log" && ! grep -q Traceback "${T}/h5.log"'
+check "Hasheous down: report still written" 'grep -q ",error," "${HCSV}"'
+check "source files untouched after failures" '[ "$(sums "${IN}")" = "${BEFORE2}" ]'
+HASHEOUS_API_URL="ftp://nope" "${S}" -H > "${T}/h6.log" 2>&1
+check "bad HASHEOUS_API_URL rejected" 'grep -q "must start with http" "${T}/h6.log"'
+unset HASHEOUS_API_URL HASHEOUS_DELAY HASHEOUS_RETRY_WAIT HASHEOUS_HELPER
+
 echo "== menu helpers"
 check "menu JSON valid"               'python3 -m json.tool "${REPO}/config/menu/romimport-dat.json" >/dev/null && python3 -m json.tool "${REPO}/config/menu/romimport.json" >/dev/null'
+check "menu has the opt-in Hasheous item" 'python3 - "${REPO}/config/menu/romimport-dat.json" <<PY
+import json, sys
+items = json.load(open(sys.argv[1]))["menu"]["items"]
+h = [i for i in items if i["id"] == "romimport-dat-hasheous"]
+assert len(h) == 1 and h[0]["args"] == "hasheous" and h[0]["command"] == "romimport-dat-menu" and h[0]["title"].startswith("Identify Unmatched")
+assert len({i["index"] for i in items}) == len(items)
+PY'
+check "menu wrapper valid"            'bash -n "${REPO}/scripts/static/romimport-dat-menu.sh" && grep -q "hasheous)" "${REPO}/scripts/static/romimport-dat-menu.sh"'
 
 echo
 echo "passed: ${PASS}  failed: ${FAIL}"
