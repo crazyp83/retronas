@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "serial-mouse",
+        "description": "USB mouse to serial mouse emulator for DOS and vintage PCs",
+        "id": "serial_mouse",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "serial_mouse",
+        "args": ""
       }
     ]
   }

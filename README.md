@@ -500,3 +500,37 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Serial Mouse Emulator
+
+The *Install* menu entry *serial-mouse* lets a USB mouse on the RetroNAS machine act as a classic
+serial mouse for DOS and vintage PCs. The emulator reads the USB mouse and writes Microsoft,
+Logitech, Microsoft wheel or Mouse Systems packets to a serial port. Protocol behaviour follows
+[USB-Mouse-to-Serial](https://github.com/mborjesson/USB-Mouse-to-Serial) (GPL-2.0), pinned at
+`1eb1688e2a018eed1353d46bbb6ec56df06e1839`. That upstream program builds on Debian 13, but a missing
+serial port exits 1 (systemd would restart in a loop), a missing mouse waits forever, and PTY
+devices have no modem-control ioctls. RetroNAS therefore builds `retronas-serial-mouse`, which
+speaks the same protocols and exits 78 when hardware or config is missing.
+
+**Hardware you need**
+
+* A Raspberry Pi or other Linux RetroNAS host
+* A USB mouse plugged into that host
+* A serial port, or a USB-to-RS232 adapter (some cheap adapters mishandle 1200 baud 7N1)
+* A null-modem cable from that port to COM1/COM2 of the vintage PC
+* A DOS mouse driver (Microsoft Mouse, CuteMouse, or a Mouse Systems driver)
+
+On a Raspberry Pi the GPIO UART (`/dev/serial0`) is often the Linux serial console. Prefer a USB
+serial adapter, or disable the console before using the onboard UART. Do not share the port with
+tcpser, Munt serial MIDI, or printing capture.
+
+**Settings** are in `/etc/retronas/serial-mouse.conf` (written once, not overwritten). Default
+protocol is Microsoft 2-button at 1200 baud. Restart with *serial-mouse > Start* after a change.
+*serial-mouse > Devices* lists mice and serial ports.
+
+Without a mouse or serial port the installer still finishes and tells you what is missing.
+`retronas-serial-mouse.service` then exits 78 and does not restart in a loop. Plug the hardware in
+and choose *Start*.
+
+Tests: `scripts/maint/tests/test-serial-mouse.sh` (no physical mouse or serial adapter required).
+
+

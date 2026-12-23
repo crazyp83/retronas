@@ -75,3 +75,8 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# Serial mouse emulator (optional). Settings also live in /etc/retronas/serial-mouse.conf
+#retronas_serial_mouse_protocol: "microsoft"   # microsoft, logitech, wheel, mousesystems
+#retronas_serial_mouse_device: ""              # empty = first USB serial adapter
+

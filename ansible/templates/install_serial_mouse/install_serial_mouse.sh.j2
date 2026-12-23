@@ -1,0 +1,21 @@
+#!/bin/bash
+#
+# Build the RetroNAS serial mouse emulator. Prints BUILT when it compiles.
+#
+set -eu
+
+SRC="{{ serial_mouse_src }}"
+PREFIX="{{ serial_mouse_prefix }}"
+STAMP="${PREFIX}/.built"
+
+mkdir -p "${PREFIX}"
+
+if [ ! -x "${PREFIX}/retronas-serial-mouse" ] || [ "${SRC}" -nt "${PREFIX}/retronas-serial-mouse" ]
+then
+  [ -f "${SRC}" ] || { echo "Serial mouse source not found: ${SRC}"; exit 1; }
+  cc -O2 -Wall -Wextra -o "${PREFIX}/retronas-serial-mouse.new" "${SRC}"
+  mv -f "${PREFIX}/retronas-serial-mouse.new" "${PREFIX}/retronas-serial-mouse"
+  rm -f "${PREFIX}"/.built
+  touch "${STAMP}"
+  echo "BUILT retronas-serial-mouse"
+fi
