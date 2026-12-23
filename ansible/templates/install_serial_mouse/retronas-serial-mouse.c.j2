@@ -1,0 +1,847 @@
+{% raw %}/*
+ * retronas-serial-mouse: USB mouse to classic serial mouse for DOS and vintage PCs.
+ *
+ * Protocol compatible with Microsoft 2-button, Logitech 3-button, Microsoft wheel
+ * and Mouse Systems serial mice. Packet layout follows the public serial mouse
+ * protocols also used by mborjesson/USB-Mouse-to-Serial (GPL-2.0).
+ *
+ * Exit 78: missing mouse, serial port or a bad setting (systemd RestartPreventExitStatus).
+ */
+#define _DEFAULT_SOURCE
+#define _BSD_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <termios.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#define EXIT_CONFIG 78
+#define MAX_PATH 512
+#define MAX_LINE 512
+
+enum protocol {
+	PROTO_MICROSOFT = 0,
+	PROTO_LOGITECH,
+	PROTO_WHEEL,
+	PROTO_MOUSESYSTEMS
+};
+
+struct config {
+	char serial[MAX_PATH];
+	char mouse[MAX_PATH];
+	char protocol_name[32];
+	enum protocol protocol;
+	int baud;
+	int grab;
+	int swap;
+	double scale;
+	int require_modem; /* -1 auto, 0 never, 1 always */
+};
+
+static volatile sig_atomic_t running = 1;
+
+static void on_signal(int sig)
+{
+	(void)sig;
+	running = 0;
+}
+
+static void die_config(const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	fprintf(stderr, "ERROR: ");
+	vfprintf(stderr, fmt, ap);
+	fprintf(stderr, "\n");
+	va_end(ap);
+	exit(EXIT_CONFIG);
+}
+
+static int clamp_int(int v, int lo, int hi)
+{
+	if (v < lo)
+		return lo;
+	if (v > hi)
+		return hi;
+	return v;
+}
+
+static int parse_protocol(const char *name, enum protocol *out)
+{
+	if (!name || !name[0] || !strcasecmp(name, "microsoft") || !strcasecmp(name, "ms")) {
+		*out = PROTO_MICROSOFT;
+		return 0;
+	}
+	if (!strcasecmp(name, "logitech") || !strcasecmp(name, "logitech3")) {
+		*out = PROTO_LOGITECH;
+		return 0;
+	}
+	if (!strcasecmp(name, "wheel") || !strcasecmp(name, "microsoft-wheel") ||
+	    !strcasecmp(name, "intellimouse")) {
+		*out = PROTO_WHEEL;
+		return 0;
+	}
+	if (!strcasecmp(name, "mousesystems") || !strcasecmp(name, "mouse-systems") ||
+	    !strcasecmp(name, "mousystems") || !strcasecmp(name, "pc")) {
+		*out = PROTO_MOUSESYSTEMS;
+		return 0;
+	}
+	return -1;
+}
+
+static const char *protocol_id(enum protocol p)
+{
+	switch (p) {
+	case PROTO_LOGITECH:
+		return "logitech";
+	case PROTO_WHEEL:
+		return "wheel";
+	case PROTO_MOUSESYSTEMS:
+		return "mousesystems";
+	default:
+		return "microsoft";
+	}
+}
+
+static void config_defaults(struct config *cfg)
+{
+	memset(cfg, 0, sizeof(*cfg));
+	snprintf(cfg->protocol_name, sizeof(cfg->protocol_name), "microsoft");
+	cfg->protocol = PROTO_MICROSOFT;
+	cfg->baud = 1200;
+	cfg->grab = 1;
+	cfg->swap = 0;
+	cfg->scale = 1.0;
+	cfg->require_modem = -1;
+}
+
+static void trim(char *s)
+{
+	char *e;
+	while (*s && isspace((unsigned char)*s))
+		memmove(s, s + 1, strlen(s));
+	e = s + strlen(s);
+	while (e > s && isspace((unsigned char)e[-1]))
+		*--e = 0;
+}
+
+static void unquote(char *s)
+{
+	size_t n = strlen(s);
+	if (n >= 2 && ((s[0] == '"' && s[n - 1] == '"') || (s[0] == '\'' && s[n - 1] == '\''))) {
+		s[n - 1] = 0;
+		memmove(s, s + 1, n - 1);
+	}
+}
+
+static int truthy(const char *s)
+{
+	return !strcasecmp(s, "1") || !strcasecmp(s, "yes") || !strcasecmp(s, "true") ||
+	       !strcasecmp(s, "on");
+}
+
+static void apply_kv(struct config *cfg, const char *key, const char *val)
+{
+	if (!strcmp(key, "SERIAL_DEVICE"))
+		snprintf(cfg->serial, sizeof(cfg->serial), "%s", val);
+	else if (!strcmp(key, "MOUSE_DEVICE"))
+		snprintf(cfg->mouse, sizeof(cfg->mouse), "%s", val);
+	else if (!strcmp(key, "PROTOCOL"))
+		snprintf(cfg->protocol_name, sizeof(cfg->protocol_name), "%s", val);
+	else if (!strcmp(key, "BAUD"))
+		cfg->baud = atoi(val);
+	else if (!strcmp(key, "GRAB"))
+		cfg->grab = truthy(val);
+	else if (!strcmp(key, "SWAP_BUTTONS"))
+		cfg->swap = truthy(val);
+	else if (!strcmp(key, "SCALE"))
+		cfg->scale = atof(val);
+	else if (!strcmp(key, "REQUIRE_MODEM")) {
+		if (!strcasecmp(val, "auto") || !val[0])
+			cfg->require_modem = -1;
+		else
+			cfg->require_modem = truthy(val);
+	}
+}
+
+static void load_config(struct config *cfg, const char *path, int required)
+{
+	FILE *fp;
+	char line[MAX_LINE];
+
+	config_defaults(cfg);
+	fp = fopen(path, "r");
+	if (!fp) {
+		if (required)
+			die_config("Cannot read config %s: %s", path, strerror(errno));
+		return;
+	}
+	while (fgets(line, sizeof(line), fp)) {
+		char *eq, *key, *val;
+		trim(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		eq = strchr(line, '=');
+		if (!eq)
+			continue;
+		*eq = 0;
+		key = line;
+		val = eq + 1;
+		trim(key);
+		trim(val);
+		unquote(val);
+		apply_kv(cfg, key, val);
+	}
+	fclose(fp);
+	if (parse_protocol(cfg->protocol_name, &cfg->protocol) != 0)
+		die_config("PROTOCOL must be microsoft, logitech, wheel or mousesystems (got %s)",
+			   cfg->protocol_name);
+	if (cfg->baud != 1200 && cfg->baud != 2400 && cfg->baud != 4800 && cfg->baud != 9600)
+		die_config("BAUD must be 1200, 2400, 4800 or 9600 (classic mice use 1200)");
+	if (cfg->scale <= 0.0)
+		die_config("SCALE must be greater than 0");
+}
+
+static speed_t baud_flag(int baud)
+{
+	switch (baud) {
+	case 2400:
+		return B2400;
+	case 4800:
+		return B4800;
+	case 9600:
+		return B9600;
+	default:
+		return B1200;
+	}
+}
+
+static int set_serial(int fd, const struct config *cfg)
+{
+	struct termios tio;
+	if (tcgetattr(fd, &tio) != 0)
+		return -1;
+	cfmakeraw(&tio);
+	cfsetispeed(&tio, baud_flag(cfg->baud));
+	cfsetospeed(&tio, baud_flag(cfg->baud));
+	tio.c_cflag |= CLOCAL | CREAD;
+	tio.c_cflag &= ~(PARENB | CSTOPB | CRTSCTS | CSIZE);
+	if (cfg->protocol == PROTO_MOUSESYSTEMS)
+		tio.c_cflag |= CS8;
+	else
+		tio.c_cflag |= CS7;
+	tio.c_cc[VMIN] = 0;
+	tio.c_cc[VTIME] = 0;
+	return tcsetattr(fd, TCSANOW, &tio);
+}
+
+static int write_all(int fd, const unsigned char *buf, size_t n)
+{
+	size_t off = 0;
+	while (off < n) {
+		ssize_t w = write(fd, buf + off, n - off);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		off += (size_t)w;
+	}
+	return 0;
+}
+
+/* Microsoft / Logitech / wheel: 3 or 4 bytes, 7 data bits. */
+static int encode_microsoft(enum protocol proto, int x, int y, int left, int right, int middle,
+			    int wheel, int middle_changed, unsigned char *out)
+{
+	int n = 3;
+	x = clamp_int(x, -128, 127);
+	y = clamp_int(y, -128, 127);
+	wheel = clamp_int(wheel, -8, 7);
+	out[0] = (unsigned char)(0x40 | (((y >> 6) & 0x03) << 2) | ((x >> 6) & 0x03));
+	if (left)
+		out[0] |= 0x20;
+	if (right)
+		out[0] |= 0x10;
+	out[1] = (unsigned char)(x & 0x3f);
+	out[2] = (unsigned char)(y & 0x3f);
+	if (proto == PROTO_WHEEL) {
+		out[3] = (unsigned char)((-wheel) & 0x0f);
+		if (middle)
+			out[3] |= 0x10;
+		n = 4;
+	} else if (proto == PROTO_LOGITECH && (middle || middle_changed)) {
+		out[3] = middle ? 0x20 : 0x00;
+		n = 4;
+	}
+	return n;
+}
+
+/* Mouse Systems: 5 bytes, 8 data bits, Y positive is up, buttons inverted. */
+static int encode_mousesystems(int x, int y, int left, int right, int middle, unsigned char *out)
+{
+	int x2 = 0, y2 = 0;
+	if (x > 127) {
+		x2 = x - 127;
+		x = 127;
+	} else if (x < -128) {
+		x2 = x + 128;
+		x = -128;
+	}
+	if (y > 127) {
+		y2 = y - 127;
+		y = 127;
+	} else if (y < -128) {
+		y2 = y + 128;
+		y = -128;
+	}
+	out[0] = 0x80;
+	if (!right)
+		out[0] |= 0x01;
+	if (!middle)
+		out[0] |= 0x02;
+	if (!left)
+		out[0] |= 0x04;
+	out[1] = (unsigned char)(x & 0xff);
+	out[2] = (unsigned char)((-y) & 0xff);
+	out[3] = (unsigned char)(x2 & 0xff);
+	out[4] = (unsigned char)((-y2) & 0xff);
+	return 5;
+}
+
+static int encode_packet(const struct config *cfg, int x, int y, int left, int right, int middle,
+			 int wheel, int middle_changed, unsigned char *out)
+{
+	if (cfg->swap) {
+		int t = left;
+		left = right;
+		right = t;
+	}
+	if (cfg->scale != 1.0) {
+		x = (int)(x * cfg->scale);
+		y = (int)(y * cfg->scale);
+	}
+	if (cfg->protocol == PROTO_MOUSESYSTEMS)
+		return encode_mousesystems(x, y, left, right, middle, out);
+	return encode_microsoft(cfg->protocol, x, y, left, right, middle, wheel, middle_changed, out);
+}
+
+static int send_ident(int fd, enum protocol proto)
+{
+	unsigned char m = 'M', extra;
+	if (proto == PROTO_MOUSESYSTEMS)
+		return 0;
+	if (write_all(fd, &m, 1) != 0)
+		return -1;
+	if (proto == PROTO_LOGITECH) {
+		extra = '3';
+		return write_all(fd, &extra, 1);
+	}
+	if (proto == PROTO_WHEEL) {
+		extra = 'Z';
+		return write_all(fd, &extra, 1);
+	}
+	return 0;
+}
+
+static int modem_powered(int fd, int require_modem)
+{
+	int status = 0;
+	if (ioctl(fd, TIOCMGET, &status) != 0) {
+		/* PTYs and some USB adapters have no modem lines. */
+		return require_modem == 1 ? 0 : 1;
+	}
+	if (require_modem == 0)
+		return 1;
+	return (status & TIOCM_DSR) && (status & TIOCM_CTS);
+}
+
+static int bit_set(const unsigned long *bits, int bit)
+{
+	return (bits[bit / (8 * sizeof(unsigned long))] >> (bit % (8 * sizeof(unsigned long)))) & 1UL;
+}
+
+static int is_mouse_fd(int fd)
+{
+	unsigned long evbit[(EV_MAX / (8 * sizeof(unsigned long))) + 1];
+	unsigned long relbit[(REL_MAX / (8 * sizeof(unsigned long))) + 1];
+	unsigned long keybit[(KEY_MAX / (8 * sizeof(unsigned long))) + 1];
+
+	memset(evbit, 0, sizeof(evbit));
+	memset(relbit, 0, sizeof(relbit));
+	memset(keybit, 0, sizeof(keybit));
+	if (ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0)
+		return 0;
+	if (!bit_set(evbit, EV_REL) || !bit_set(evbit, EV_KEY))
+		return 0;
+	if (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relbit)), relbit) < 0)
+		return 0;
+	if (!bit_set(relbit, REL_X) || !bit_set(relbit, REL_Y))
+		return 0;
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0)
+		return 0;
+	return bit_set(keybit, BTN_LEFT);
+}
+
+static int open_mouse_path(const char *path)
+{
+	int fd = open(path, O_RDONLY | O_NONBLOCK);
+	if (fd < 0)
+		return -1;
+	if (!is_mouse_fd(fd)) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static int find_mouse(char *out, size_t outsz)
+{
+	DIR *dir;
+	struct dirent *dp;
+	char path[MAX_PATH];
+	int fd;
+
+	dir = opendir("/dev/input/by-id");
+	if (dir) {
+		while ((dp = readdir(dir)) != NULL) {
+			if (!strstr(dp->d_name, "event-mouse") && !strstr(dp->d_name, "mouse"))
+				continue;
+			snprintf(path, sizeof(path), "/dev/input/by-id/%s", dp->d_name);
+			fd = open_mouse_path(path);
+			if (fd >= 0) {
+				close(fd);
+				snprintf(out, outsz, "%s", path);
+				closedir(dir);
+				return 0;
+			}
+		}
+		closedir(dir);
+	}
+
+	dir = opendir("/dev/input");
+	if (!dir)
+		return -1;
+	while ((dp = readdir(dir)) != NULL) {
+		if (strncmp(dp->d_name, "event", 5) != 0)
+			continue;
+		snprintf(path, sizeof(path), "/dev/input/%s", dp->d_name);
+		fd = open_mouse_path(path);
+		if (fd >= 0) {
+			close(fd);
+			snprintf(out, outsz, "%s", path);
+			closedir(dir);
+			return 0;
+		}
+	}
+	closedir(dir);
+	return -1;
+}
+
+static int looks_like_serial(const char *name)
+{
+	return !strncmp(name, "ttyUSB", 6) || !strncmp(name, "ttyACM", 6) ||
+	       !strcmp(name, "ttyAMA0") || !strcmp(name, "serial0") || !strcmp(name, "ttyS0");
+}
+
+static int find_serial(char *out, size_t outsz)
+{
+	DIR *dir;
+	struct dirent *dp;
+	char path[MAX_PATH];
+	const char *prefer[] = { "/dev/ttyUSB0", "/dev/ttyACM0", "/dev/serial0", "/dev/ttyAMA0",
+				 "/dev/ttyS0", NULL };
+	int i;
+	struct stat st;
+
+	dir = opendir("/dev/serial/by-id");
+	if (dir) {
+		while ((dp = readdir(dir)) != NULL) {
+			if (dp->d_name[0] == '.')
+				continue;
+			snprintf(path, sizeof(path), "/dev/serial/by-id/%s", dp->d_name);
+			if (access(path, R_OK | W_OK) == 0) {
+				snprintf(out, outsz, "%s", path);
+				closedir(dir);
+				return 0;
+			}
+		}
+		closedir(dir);
+	}
+
+	for (i = 0; prefer[i]; i++) {
+		if (stat(prefer[i], &st) == 0 && S_ISCHR(st.st_mode)) {
+			snprintf(out, outsz, "%s", prefer[i]);
+			return 0;
+		}
+	}
+
+	dir = opendir("/dev");
+	if (!dir)
+		return -1;
+	while ((dp = readdir(dir)) != NULL) {
+		if (!looks_like_serial(dp->d_name))
+			continue;
+		snprintf(path, sizeof(path), "/dev/%s", dp->d_name);
+		if (stat(path, &st) == 0 && S_ISCHR(st.st_mode)) {
+			snprintf(out, outsz, "%s", path);
+			closedir(dir);
+			return 0;
+		}
+	}
+	closedir(dir);
+	return -1;
+}
+
+static void list_devices(void)
+{
+	DIR *dir;
+	struct dirent *dp;
+	char path[MAX_PATH];
+	char name[256];
+	int fd, found = 0;
+
+	printf("USB / evdev mice:\n");
+	dir = opendir("/dev/input");
+	if (dir) {
+		while ((dp = readdir(dir)) != NULL) {
+			if (strncmp(dp->d_name, "event", 5) != 0)
+				continue;
+			snprintf(path, sizeof(path), "/dev/input/%s", dp->d_name);
+			fd = open_mouse_path(path);
+			if (fd < 0)
+				continue;
+			name[0] = 0;
+			ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+			printf("  %s  %s\n", path, name[0] ? name : "(unnamed)");
+			close(fd);
+			found = 1;
+		}
+		closedir(dir);
+	}
+	if (!found)
+		printf("  (none found)\n");
+
+	printf("Serial ports:\n");
+	found = 0;
+	dir = opendir("/dev/serial/by-id");
+	if (dir) {
+		while ((dp = readdir(dir)) != NULL) {
+			if (dp->d_name[0] == '.')
+				continue;
+			printf("  /dev/serial/by-id/%s\n", dp->d_name);
+			found = 1;
+		}
+		closedir(dir);
+	}
+	dir = opendir("/dev");
+	if (dir) {
+		while ((dp = readdir(dir)) != NULL) {
+			if (!looks_like_serial(dp->d_name) && strncmp(dp->d_name, "pts/", 4) != 0)
+				continue;
+			if (!looks_like_serial(dp->d_name))
+				continue;
+			printf("  /dev/%s\n", dp->d_name);
+			found = 1;
+		}
+		closedir(dir);
+	}
+	if (!found)
+		printf("  (none found)\n");
+}
+
+static int resolve_devices(struct config *cfg, int need_mouse)
+{
+	char found[MAX_PATH];
+	if (!cfg->serial[0]) {
+		if (find_serial(found, sizeof(found)) != 0)
+			die_config("No serial port found. Plug in a USB-to-RS232 adapter or set SERIAL_DEVICE in the config.");
+		snprintf(cfg->serial, sizeof(cfg->serial), "%s", found);
+	}
+	if (access(cfg->serial, R_OK | W_OK) != 0)
+		die_config("Serial device %s is missing or not writable: %s", cfg->serial, strerror(errno));
+	if (!need_mouse)
+		return 0;
+	if (!cfg->mouse[0]) {
+		if (find_mouse(found, sizeof(found)) != 0)
+			die_config("No USB mouse found. Plug in a mouse or set MOUSE_DEVICE in the config.");
+		snprintf(cfg->mouse, sizeof(cfg->mouse), "%s", found);
+	}
+	{
+		int mfd = open_mouse_path(cfg->mouse);
+		if (mfd < 0)
+			die_config("Mouse device %s is missing or is not a mouse: %s", cfg->mouse, strerror(errno));
+		close(mfd);
+	}
+	return 0;
+}
+
+static int open_serial_path(const char *path, const struct config *cfg)
+{
+	int fd = open(path, O_RDWR | O_NOCTTY);
+	if (fd < 0)
+		die_config("Unable to open serial device %s: %s", path, strerror(errno));
+	if (set_serial(fd, cfg) != 0) {
+		/* PTYs sometimes reject CS7; keep going so tests and adapters still work. */
+		struct termios tio;
+		if (tcgetattr(fd, &tio) == 0) {
+			cfmakeraw(&tio);
+			cfsetispeed(&tio, baud_flag(cfg->baud));
+			cfsetospeed(&tio, baud_flag(cfg->baud));
+			tcsetattr(fd, TCSANOW, &tio);
+		}
+	}
+	return fd;
+}
+
+static int run_inject(struct config *cfg, const char *serial)
+{
+	int fd, left = 0, right = 0, middle = 0, prev_middle = 0;
+	char line[MAX_LINE];
+	unsigned char pkt[8];
+	int n;
+
+	snprintf(cfg->serial, sizeof(cfg->serial), "%s", serial);
+	if (access(serial, R_OK | W_OK) != 0)
+		die_config("Serial device %s is missing or not writable: %s", serial, strerror(errno));
+	fd = open_serial_path(serial, cfg);
+	send_ident(fd, cfg->protocol);
+
+	while (fgets(line, sizeof(line), stdin)) {
+		int dx = 0, dy = 0, wheel = 0, changed;
+		trim(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		if (!strcmp(line, "quit") || !strcmp(line, "exit"))
+			break;
+		if (!strcmp(line, "ident") || !strcmp(line, "handshake")) {
+			send_ident(fd, cfg->protocol);
+			continue;
+		}
+		if (sscanf(line, "move %d %d", &dx, &dy) == 2) {
+			/* keep button state */
+		} else if (sscanf(line, "left %d", &left) == 1) {
+			dx = dy = 0;
+		} else if (sscanf(line, "right %d", &right) == 1) {
+			dx = dy = 0;
+		} else if (sscanf(line, "middle %d", &middle) == 1) {
+			dx = dy = 0;
+		} else if (sscanf(line, "wheel %d", &wheel) == 1) {
+			dx = dy = 0;
+		} else if (sscanf(line, "packet %d %d %d %d %d %d", &dx, &dy, &left, &right, &middle,
+				  &wheel) == 6) {
+			/* full state */
+		} else {
+			fprintf(stderr, "Unknown inject command: %s\n", line);
+			continue;
+		}
+		changed = middle != prev_middle;
+		n = encode_packet(cfg, dx, dy, left, right, middle, wheel, changed, pkt);
+		if (write_all(fd, pkt, (size_t)n) != 0)
+			die_config("Write to %s failed: %s", serial, strerror(errno));
+		prev_middle = middle;
+		wheel = 0;
+	}
+	close(fd);
+	return 0;
+}
+
+static int run_encode(struct config *cfg)
+{
+	char line[MAX_LINE];
+	unsigned char pkt[8];
+	int n, i, left = 0, right = 0, middle = 0, prev_middle = 0;
+
+	while (fgets(line, sizeof(line), stdin)) {
+		int dx = 0, dy = 0, wheel = 0, changed;
+		trim(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		if (sscanf(line, "move %d %d", &dx, &dy) != 2 &&
+		    sscanf(line, "packet %d %d %d %d %d %d", &dx, &dy, &left, &right, &middle, &wheel) != 6 &&
+		    sscanf(line, "left %d", &left) != 1 && sscanf(line, "right %d", &right) != 1 &&
+		    sscanf(line, "middle %d", &middle) != 1 && sscanf(line, "wheel %d", &wheel) != 1)
+			continue;
+		changed = middle != prev_middle;
+		n = encode_packet(cfg, dx, dy, left, right, middle, wheel, changed, pkt);
+		for (i = 0; i < n; i++)
+			printf("%s%02x", i ? " " : "", pkt[i]);
+		printf("\n");
+		prev_middle = middle;
+	}
+	return 0;
+}
+
+static int run_daemon(struct config *cfg)
+{
+	int sfd, mfd, grab = 1;
+	int left = 0, right = 0, middle = 0, prev_middle = 0;
+	int dx = 0, dy = 0, wheel = 0;
+	int powered = 0, was_powered = 0;
+	unsigned char pkt[8];
+
+	resolve_devices(cfg, 1);
+	sfd = open_serial_path(cfg->serial, cfg);
+	mfd = open_mouse_path(cfg->mouse);
+	if (mfd < 0)
+		die_config("Cannot open mouse %s", cfg->mouse);
+	if (cfg->grab && ioctl(mfd, EVIOCGRAB, &grab) != 0)
+		fprintf(stderr, "WARNING: exclusive grab of %s failed: %s\n", cfg->mouse, strerror(errno));
+
+	printf("Serial mouse emulator: mouse %s -> %s protocol %s baud %d\n", cfg->mouse, cfg->serial,
+	       protocol_id(cfg->protocol), cfg->baud);
+	fflush(stdout);
+
+	signal(SIGINT, on_signal);
+	signal(SIGTERM, on_signal);
+
+	while (running) {
+		struct pollfd pfd;
+		struct input_event ev;
+		int n, changed, send = 0;
+
+		pfd.fd = mfd;
+		pfd.events = POLLIN;
+		n = poll(&pfd, 1, 20);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (n > 0 && (pfd.revents & POLLIN)) {
+			while (read(mfd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+				if (ev.type == EV_REL) {
+					if (ev.code == REL_X)
+						dx += ev.value;
+					else if (ev.code == REL_Y)
+						dy += ev.value;
+					else if (ev.code == REL_WHEEL)
+						wheel += ev.value;
+					send = 1;
+				} else if (ev.type == EV_KEY) {
+					if (ev.code == BTN_LEFT)
+						left = ev.value ? 1 : 0;
+					else if (ev.code == BTN_RIGHT)
+						right = ev.value ? 1 : 0;
+					else if (ev.code == BTN_MIDDLE)
+						middle = ev.value ? 1 : 0;
+					send = 1;
+				}
+			}
+		}
+
+		powered = modem_powered(sfd, cfg->require_modem);
+		if (powered && !was_powered) {
+			usleep(14000);
+			send_ident(sfd, cfg->protocol);
+			send = 1;
+		}
+		was_powered = powered;
+		if (!powered)
+			continue;
+
+		if (send || dx || dy || wheel || left || right || middle != prev_middle) {
+			changed = middle != prev_middle;
+			n = encode_packet(cfg, dx, dy, left, right, middle, wheel, changed, pkt);
+			if (write_all(sfd, pkt, (size_t)n) != 0) {
+				fprintf(stderr, "Serial write failed: %s\n", strerror(errno));
+				break;
+			}
+			dx = dy = wheel = 0;
+			prev_middle = middle;
+		}
+	}
+
+	if (cfg->grab) {
+		grab = 0;
+		ioctl(mfd, EVIOCGRAB, &grab);
+	}
+	close(mfd);
+	close(sfd);
+	return 0;
+}
+
+static void usage(void)
+{
+	fprintf(stderr,
+		"Usage: retronas-serial-mouse [--config FILE] [--list|--check|--inject DEVICE|--encode]\n"
+		"  --config FILE   settings (default /etc/retronas/serial-mouse.conf)\n"
+		"  --list          list mice and serial ports\n"
+		"  --check         verify config and hardware, exit 78 if missing\n"
+		"  --inject DEVICE read test commands from stdin and write packets to DEVICE\n"
+		"  --encode        read test commands from stdin and print packet bytes\n"
+		"  --protocol NAME override PROTOCOL for --inject / --encode\n");
+}
+
+int main(int argc, char **argv)
+{
+	struct config cfg;
+	const char *conf = getenv("SERIAL_MOUSE_CONF");
+	const char *mode = "run";
+	const char *inject_dev = NULL;
+	const char *proto_override = NULL;
+	int i, conf_required = 0;
+
+	if (!conf || !conf[0])
+		conf = "/etc/retronas/serial-mouse.conf";
+
+	for (i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--config") && i + 1 < argc) {
+			conf = argv[++i];
+			conf_required = 1;
+		} else if (!strcmp(argv[i], "--list")) {
+			mode = "list";
+		} else if (!strcmp(argv[i], "--check")) {
+			mode = "check";
+		} else if (!strcmp(argv[i], "--inject") && i + 1 < argc) {
+			mode = "inject";
+			inject_dev = argv[++i];
+		} else if (!strcmp(argv[i], "--encode")) {
+			mode = "encode";
+		} else if (!strcmp(argv[i], "--protocol") && i + 1 < argc) {
+			proto_override = argv[++i];
+		} else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
+			usage();
+			return 0;
+		} else {
+			usage();
+			return EXIT_CONFIG;
+		}
+	}
+
+	load_config(&cfg, conf, conf_required);
+	if (proto_override) {
+		if (parse_protocol(proto_override, &cfg.protocol) != 0)
+			die_config("Unknown protocol %s", proto_override);
+		snprintf(cfg.protocol_name, sizeof(cfg.protocol_name), "%s", proto_override);
+	}
+
+	if (!strcmp(mode, "list")) {
+		list_devices();
+		return 0;
+	}
+	if (!strcmp(mode, "check")) {
+		resolve_devices(&cfg, 1);
+		printf("OK mouse %s serial %s protocol %s\n", cfg.mouse, cfg.serial,
+		       protocol_id(cfg.protocol));
+		return 0;
+	}
+	if (!strcmp(mode, "inject"))
+		return run_inject(&cfg, inject_dev);
+	if (!strcmp(mode, "encode"))
+		return run_encode(&cfg);
+	return run_daemon(&cfg);
+}
+{% endraw %}

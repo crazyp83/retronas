@@ -1,0 +1,86 @@
+#!/bin/bash
+#
+# Status and device list for the RetroNAS serial mouse emulator.
+#
+#   serial-mouse-status.sh           service, config, mice, serial ports, log
+#   serial-mouse-status.sh list      mice and serial ports only
+#   serial-mouse-status.sh check     verify hardware, exit 78 if missing
+#
+# Add "pause" to wait for Enter (RetroNAS menu).
+#
+CONF="${SERIAL_MOUSE_CONF:-/etc/retronas/serial-mouse.conf}"
+BIN="${SERIAL_MOUSE_BIN:-{{ retronas_root }}/bin/serial-mouse/retronas-serial-mouse}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD="${1:-status}"
+if [ "${CMD}" = "pause" ]; then
+  CMD="status"
+  PAUSE=1
+elif [ "${2:-}" = "pause" ]; then
+  PAUSE=1
+fi
+
+pause_if_needed() {
+  if [ "${PAUSE}" = "1" ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+echo "=== serial mouse emulator ==="
+echo "Config: ${CONF}"
+if [ -r "${CONF}" ]; then
+  grep -E '^(SERIAL_DEVICE|MOUSE_DEVICE|PROTOCOL|BAUD|GRAB|SWAP_BUTTONS|SCALE|REQUIRE_MODEM)=' "${CONF}" || true
+else
+  echo "(config not installed yet)"
+fi
+
+echo
+echo "=== hardware requirements ==="
+echo "USB mouse on this machine, a serial port or USB-to-RS232 adapter,"
+echo "and a null-modem cable to the COM port of the DOS / vintage PC."
+echo "On DOS use a Microsoft, Logitech or Mouse Systems driver (CuteMouse works)."
+
+echo
+echo "=== devices ==="
+if [ -x "${BIN}" ]; then
+  "${BIN}" --config "${CONF}" --list || true
+else
+  echo "Daemon not built yet: ${BIN}"
+  echo "USB mice:"
+  ls -l /dev/input/by-id/*mouse* /dev/input/event* 2>/dev/null || echo "  (none found)"
+  echo "Serial ports:"
+  ls -l /dev/serial/by-id/* /dev/ttyUSB* /dev/ttyACM* /dev/ttyAMA0 /dev/serial0 /dev/ttyS0 2>/dev/null || echo "  (none found)"
+fi
+
+if [ "${CMD}" = "list" ]; then
+  pause_if_needed
+  exit 0
+fi
+
+if [ "${CMD}" = "check" ]; then
+  if [ -x "${BIN}" ]; then
+    "${BIN}" --config "${CONF}" --check
+    RC=$?
+    pause_if_needed
+    exit "${RC}"
+  fi
+  echo "ERROR: daemon not built"
+  pause_if_needed
+  exit 78
+fi
+
+echo
+echo "=== retronas-serial-mouse.service ==="
+systemctl status retronas-serial-mouse --no-pager 2>&1 | head -n 20 || true
+
+echo
+echo "=== last log lines ==="
+journalctl --no-pager -o cat -n 15 -u retronas-serial-mouse 2>/dev/null || true
+
+pause_if_needed
+{% endraw %}

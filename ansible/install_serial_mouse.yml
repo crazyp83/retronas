@@ -1,0 +1,136 @@
+---
+# Serial mouse emulator: a USB mouse on the RetroNAS host appears as a classic
+# Microsoft / Logitech / Mouse Systems serial mouse on a DOS or vintage PC.
+#
+# Protocol reference: mborjesson/USB-Mouse-to-Serial (GPL-2.0), pinned commit
+# 1eb1688e2a018eed1353d46bbb6ec56df06e1839. That program builds on Debian 13, but
+# a missing serial port exits 1 (systemd would restart forever), a missing mouse
+# waits forever, mouse discovery needs /dev/input/by-id plus a middle button, and
+# TIOCMGET fails on a PTY. RetroNAS builds retronas-serial-mouse instead: same
+# protocols, config file, device list, and exit 78 when hardware is missing.
+#
+# Hardware: USB mouse, serial port or USB-to-RS232 adapter, null-modem cable.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "serial_mouse"
+    my_file: "install_serial_mouse"
+    module_name: "serial_mouse"
+    service_name: "retronas-serial-mouse"
+
+    serial_mouse_upstream_repo: "https://github.com/mborjesson/USB-Mouse-to-Serial"
+    serial_mouse_upstream_commit: "1eb1688e2a018eed1353d46bbb6ec56df06e1839"
+
+    serial_mouse_src: "{{ retronas_root }}/src/retronas-serial-mouse.c"
+    serial_mouse_prefix: "{{ retronas_root }}/bin/serial-mouse"
+    serial_mouse_conf: "/etc/retronas/serial-mouse.conf"
+
+    packages:
+      - build-essential
+      - gcc
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "serial-mouse", dest: "{{ retronas_root }}/bin" }
+
+    templates:
+      - { name: "install_serial_mouse.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "serial-mouse-status.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-serial-mouse.c", dest: "{{ retronas_root }}/src" }
+      - { name: "retronas-serial-mouse.service", dest: "/etc/systemd/system" }
+      - { name: "serial-mouse.conf", dest: "/etc/retronas", force: "no" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Add the RetroNAS user to input and dialout"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - input
+          - dialout
+        append: true
+
+    - name: "{{ my_name }} - Build the emulator"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_serial_mouse.sh"
+      register: serial_mouse_build
+      changed_when: "'BUILT' in serial_mouse_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Enable the service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Check mouse and serial hardware"
+      ansible.builtin.command: "{{ serial_mouse_prefix }}/retronas-serial-mouse --config {{ serial_mouse_conf }} --check"
+      register: serial_mouse_hw
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Installed, but it cannot start without a mouse and a serial port"
+      ansible.builtin.debug:
+        msg: "{{ serial_mouse_hw.stderr_lines | default([]) + serial_mouse_hw.stdout_lines | default([]) }}"
+      when: serial_mouse_hw.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Start the emulator"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+      register: serial_mouse_start
+      failed_when: false
+      when: serial_mouse_hw.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that it runs"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: serial_mouse_active
+      changed_when: false
+      failed_when: false
+      when: serial_mouse_hw.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if it does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 15 -u {{ service_name }}.service"
+      register: serial_mouse_log
+      changed_when: false
+      when:
+        - serial_mouse_hw.rc | default(1) == 0
+        - serial_mouse_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['Serial mouse emulator is installed but retronas-serial-mouse.service does not run:'] + serial_mouse_log.stdout_lines | default([]) }}"
+      when:
+        - serial_mouse_hw.rc | default(1) == 0
+        - serial_mouse_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Serial mouse emulator is {{ 'running' if serial_mouse_hw.rc | default(1) == 0 else 'installed (plug in a USB mouse and a serial adapter, then Start)' }}."
+          - "Settings: {{ serial_mouse_conf }}"
+          - "Devices: {{ retronas_root }}/scripts/serial-mouse-status.sh list"
+          - "Pinned protocol reference: {{ serial_mouse_upstream_repo }} {{ serial_mouse_upstream_commit }}"
