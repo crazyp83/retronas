@@ -196,7 +196,15 @@
       when: not ipx_proc.stat.exists
 
     - name: "{{ my_name }} - Check if existing MARS_NWE source checkout is usable"
-      ansible.builtin.command: "git -C {{ mars_nwe_src }} rev-parse --is-inside-work-tree"
+      # An explicit --git-dir stops git from walking up to the RetroNAS checkout that contains this folder.
+      ansible.builtin.command:
+        argv:
+          - git
+          - "--git-dir={{ mars_nwe_src }}/.git"
+          - rev-parse
+          - --verify
+          - --quiet
+          - "HEAD^{commit}"
       register: mars_nwe_git_check
       changed_when: false
       failed_when: false
@@ -217,7 +225,7 @@
 
     - name: "{{ my_name }} - Check for a previous build of this version"
       ansible.builtin.stat:
-        path: "{{ mars_nwe_prefix }}/.built-{{ mars_nwe_commit }}-2"
+        path: "{{ mars_nwe_prefix }}/.built-{{ mars_nwe_commit }}-3"
       register: mars_nwe_built
 
     - name: "{{ my_name }} - Create MARS_NWE directories"

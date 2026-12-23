@@ -8,7 +8,7 @@ set -euo pipefail
 SRCDIR="{{ mars_nwe_src }}"
 PREFIX="{{ mars_nwe_prefix }}"
 SYSDIR="{{ mars_nwe_sys_path }}"
-STAMP="${PREFIX}/.built-{{ mars_nwe_commit }}-2"
+STAMP="${PREFIX}/.built-{{ mars_nwe_commit }}-3"
 
 [ -f "${SRCDIR}/CMakeLists.txt" ] || { echo "MARS_NWE source not found in ${SRCDIR}"; exit 1; }
 cd "${SRCDIR}"
@@ -22,6 +22,12 @@ sed -i 's/signal(SIGQUIT, *sig_quit);/{ struct sigaction sa = {0}; sa.sa_handler
 grep -q 'sigaction(SIGQUIT' src/ncpserv.c || { echo "Could not apply the ncpserv SIGQUIT fix, source changed?"; exit 1; }
 sed -i 's/signal(SIGQUIT, *sig_handler);/{ struct sigaction sa = {0}; sa.sa_handler = sig_handler; sigaction(SIGQUIT, \&sa, NULL); }/' src/nwbind.c
 grep -q 'sigaction(SIGQUIT' src/nwbind.c || { echo "Could not apply the nwbind SIGQUIT fix, source changed?"; exit 1; }
+
+# nwserv ignores SIGTERM until both helpers have been started (about 4 s), so an early stop was lost and ran into
+# TimeoutStopSec. sig_quit() only sets a flag, the main loop then does the normal shutdown.
+echo "Fix for a stop during startup: nwserv must remember SIGTERM, not ignore it..."
+sed -i 's/signal(SIGTERM, *SIG_IGN);/signal(SIGTERM,  sig_quit);/' src/nwserv.c
+[ "$(grep -c 'signal(SIGTERM,  sig_quit);' src/nwserv.c)" = "2" ] || { echo "Could not apply the nwserv SIGTERM fix, source changed?"; exit 1; }
 
 echo "The DOS utilities and mail tools are git submodules on a server we do not use, the file server does not need them..."
 sed -i -e '/^add_subdirectory(dosutils)/d' -e '/^add_subdirectory(mail)/d' CMakeLists.txt

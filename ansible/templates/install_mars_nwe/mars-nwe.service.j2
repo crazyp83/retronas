@@ -17,7 +17,8 @@ ExecStartPre=/sbin/modprobe ipx
 ExecStart={{ mars_nwe_prefix }}/sbin/nwserv
 ExecReload={{ mars_nwe_prefix }}/sbin/nwserv -h
 # SIGTERM goes to nwserv only: it announces the shutdown (section 210, 10 s), stops ncpserv/nwbind via SIGQUIT,
-# and tears down IPX routes (~15 s total). TimeoutStopSec is a safety net in case a helper hangs.
+# and tears down IPX routes (~15 s total,
+# a few seconds more when it is stopped while still starting). TimeoutStopSec is a safety net in case a helper hangs.
 KillMode=mixed
 TimeoutStopSec=40
 Restart=on-failure
