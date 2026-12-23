@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "iscsi-target",
+        "description": "Disk Image Manager and iSCSI Target Mode (LIO, TCP 3260)",
+        "id": "iscsi_target",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "iscsi_target",
+        "args": ""
       }
     ]
   }

@@ -75,3 +75,11 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# Disk Image Manager + iSCSI Target Mode (optional), see the README.
+# Images live in {{ retronas_path }}/images. Nothing is exported until you map an image.
+#retronas_iscsi_target_port: 3260
+#retronas_iscsi_target_iqn: ""              # empty = iqn.2026-12.local.retronas:<hostname>
+#retronas_iscsi_demo_mode: true             # true = any initiator on the LAN (private network only)
+#retronas_images_min_bytes: 512
+#retronas_images_reserve_bytes: 67108864    # keep 64 MiB free after create/grow
