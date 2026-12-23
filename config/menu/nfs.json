@@ -1,0 +1,44 @@
+{
+    "menu": {
+        "title": "NFS",
+        "description": "NFS file servers.||The normal (kernel) NFS server speaks NFS 3 and 4. NFSv2 is a separate, optional server for old Unix workstations. Both need port 2049, so only one of them can run at a time.",
+        "id": "nfs",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install the NFS server (NFS 3 and 4)",
+                "id": "nfs",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "nfs",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "NFSv2",
+                "description": "Legacy NFSv2 server for SunOS, NeXT, A/UX (insecure)",
+                "id": "nfsv2",
+                "prompt": "",
+                "type": "dialog",
+                "group": "",
+                "command": "nfsv2",
+                "args": ""
+            }
+        ]
+    }
+}

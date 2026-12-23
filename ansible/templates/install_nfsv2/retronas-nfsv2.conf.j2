@@ -1,0 +1,7 @@
+## Automatically created by RetroNAS (NFSv2 installer)
+## Changes will be lost
+#
+# The kernel NFS server and the NFSv2 userspace server both need port 2049. Conflicts= is on this side on purpose:
+# systemd starts the unit that has it when both are enabled at boot, so the normal NFS server always wins.
+[Unit]
+Conflicts=retronas-nfsv2.service

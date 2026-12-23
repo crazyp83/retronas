@@ -1,0 +1,42 @@
+## Automatically created by RetroNAS
+## Changes will be lost
+#
+# NFSv2 is legacy and insecure: no authentication, no encryption. Private retro network only.
+#
+# The kernel NFS server needs the same port. nfs-server.service.d/retronas-nfsv2.conf makes the two exclusive, the
+# After= lines let the kernel server (and its rpc.mountd registration) go away completely before this one starts.
+[Unit]
+Description=RetroNAS NFSv2 userspace server (legacy, insecure)
+Documentation=https://github.com/PlakarKorp/go-nfs
+Requires=rpcbind.socket
+After=network.target rpcbind.socket rpcbind.service nfs-server.service nfs-mountd.service
+RequiresMountsFor={{ nfsv2_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+UMask=0002
+# all clients are mapped to the RetroNAS user, NFSv2 and MOUNT share port 2049, rpcbind keeps port 111
+ExecStart={{ nfsv2_prefix }}/nfsserver -udp -listen 0.0.0.0:2049 -portmap "" {{ nfsv2_path }}={{ nfsv2_path }},squash=all,anon={{ nfsv2_uid }}:{{ nfsv2_gid }},clients={{ nfsv2_clients | join('+') }}{{ ',ro' if nfsv2_readonly | bool else '' }}
+ExecStartPost={{ nfsv2_prefix }}/nfsv2-rpcbind.py set
+ExecStopPost=-{{ nfsv2_prefix }}/nfsv2-rpcbind.py unset
+Restart=on-failure
+RestartSec=5
+
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={{ nfsv2_path }}
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

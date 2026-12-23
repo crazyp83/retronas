@@ -64,6 +64,11 @@
         rules:
           - { zone: "retro",  service: "nfs" }
           - { zone: "modern", service: "nfs" }
+      - name: "nfsv2"
+        path: "/opt/retronas/bin/nfsv2/nfsserver"
+        rules:
+          - { zone: "retro",  service: "nfs3" }
+          - { zone: "retro",  service: "rpc-bind" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

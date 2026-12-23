@@ -1,0 +1,180 @@
+---
+# NFSv2 userspace server for old Unix workstations (SunOS, NeXTSTEP, A/UX, early Linux and BSD)
+#
+# WARNING: NFSv2 is a legacy protocol without real authentication or encryption. Anyone who can reach the port
+#          can read, change and delete everything in the exported folder. Retro / private network only.
+#
+# Why userspace: Debian 12 and newer kernels are built without CONFIG_NFSD_V2, the kernel NFS server only speaks
+# NFS 3 and 4. This builds go-nfs (https://github.com/PlakarKorp/go-nfs, ISC licence), pinned to one commit, with
+# a pinned and checksum verified Go toolchain that is removed again after the build.
+#
+# Port 2049: old clients have the port hard coded and the kernel NFS server needs the same one, so only one of the
+# two can run. The kernel NFS server always wins:
+#   - it is never stopped by this installer. When it is enabled or running, NFSv2 is installed but left off
+#   - starting it stops NFSv2, and at boot it is the one that starts when both are enabled
+#   - scripts/nfsv2-switch.sh (in the NFSv2 menu) switches between the two
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "nfsv2"
+    my_file: "install_nfsv2"
+    module_name: "nfsv2"
+    service_name: "retronas-nfsv2"
+
+    # pinned sources (v1.0.0)
+    nfsv2_repo: "https://github.com/PlakarKorp/go-nfs"
+    nfsv2_commit: "877b9c5faeca1c904e3eb6b56c5bc820018a074b"
+    nfsv2_go_version: "1.26.12"
+    # Debian architecture: Go download name and its SHA-256 from https://go.dev/dl/
+    nfsv2_go_archives:
+      amd64: { arch: "amd64", sha256: "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f" }
+      arm64: { arch: "arm64", sha256: "f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428" }
+      armhf: { arch: "armv6l", sha256: "b74cda955e76d84e418ab126fb8f2c4deeecb182230e36e5e33851d316d9f5b7" }
+      i386: { arch: "386", sha256: "27c90290e0dd678741bf3d517e2b7b846b1e4e1239dd6e58ac26064f7e93239a" }
+
+    nfsv2_prefix: "{{ retronas_root }}/bin/nfsv2"
+
+    # settings, override in retronas_vars.yml (see the README)
+    nfsv2_path: "{{ retronas_nfsv2_path | default(retronas_path) }}"
+    nfsv2_readonly: "{{ retronas_nfsv2_readonly | default(false) | bool }}"
+    nfsv2_clients: "{{ retronas_nfsv2_clients | default(['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16']) }}"
+
+    nfsv2_kernel_in_use: "{{ nfsv2_kernel_enabled.stdout == 'enabled' or nfsv2_kernel_active.stdout in ['active', 'activating', 'reloading'] }}"
+
+    packages:
+      - ca-certificates
+      - curl
+      - git
+      - rpcbind
+
+    paths:
+      - { name: "nfsv2", dest: "{{ retronas_root }}/bin" }
+      - { name: "nfs-server.service.d", dest: "/etc/systemd/system" }
+
+    templates:
+      - { name: "{{ my_file }}.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "nfsv2-switch.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "nfsv2-rpcbind.py", dest: "{{ nfsv2_prefix }}", mode: "0755" }
+      - { name: "{{ service_name }}.service", dest: "/etc/systemd/system" }
+      - { name: "{{ service_name }}.conf", dest: "/etc/systemd/system/nfs-server.service.d" }
+
+    # firewalld "nfs3" is 2049 tcp + udp ("nfs" is tcp only), MOUNT is on the same port. Retro zone only.
+    firewalld_rules:
+      - { zone: retro, service: nfs3 }
+      - { zone: retro, service: rpc-bind }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - WARNING, legacy and insecure protocol"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: NFSv2 is a legacy protocol from the 1980s and it is NOT secure."
+          - "There is no password and no encryption. Every machine that can reach this server can {{ 'read' if nfsv2_readonly | bool else 'read, change and delete' }} everything in {{ nfsv2_path }}."
+          - "Only use it on a private retro network, never on the internet or a network you do not trust."
+
+    - name: "{{ my_name }} - Check the settings"
+      ansible.builtin.assert:
+        that:
+          - nfsv2_path is match('^/[A-Za-z0-9._/+-]+$')
+          - nfsv2_clients is not string
+          - nfsv2_clients | length > 0
+          - nfsv2_clients | reject('match', '^[0-9a-fA-F.:]+(/[0-9]+)?$') | list | length == 0
+        fail_msg: >-
+          retronas_nfsv2_path must be an absolute path using only letters, numbers and . _ - + /, and
+          retronas_nfsv2_clients must be a list of networks such as ["192.168.1.0/24"].
+
+    - name: "{{ my_name }} - Check the architecture"
+      ansible.builtin.command: dpkg --print-architecture
+      register: nfsv2_arch
+      changed_when: false
+      check_mode: false
+      failed_when: nfsv2_arch.stdout not in nfsv2_go_archives
+
+    - name: "{{ my_name }} - Check the exported folder"
+      ansible.builtin.stat:
+        path: "{{ nfsv2_path }}"
+      register: nfsv2_path_stat
+      failed_when: not (nfsv2_path_stat.stat.isdir | default(false))
+
+    - name: "{{ my_name }} - Check if the kernel NFS server is enabled"
+      ansible.builtin.command: systemctl is-enabled nfs-server.service
+      register: nfsv2_kernel_enabled
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Check if the kernel NFS server is running"
+      ansible.builtin.command: systemctl is-active nfs-server.service
+      register: nfsv2_kernel_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - Retrieve {{ retronas_user }} user info"
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ retronas_user }}"
+
+    - name: "{{ my_name }} - Retrieve {{ retronas_group }} group info"
+      ansible.builtin.getent:
+        database: group
+        key: "{{ retronas_group }}"
+
+    - name: "{{ my_name }} - User and group all clients are mapped to"
+      ansible.builtin.set_fact:
+        nfsv2_uid: "{{ getent_passwd[retronas_user][1] }}"
+        nfsv2_gid: "{{ getent_group[retronas_group][1] }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.paths
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Build and install from source (skipped when this version is already built)"
+      ansible.builtin.command:
+        cmd: "{{ retronas_root }}/scripts/{{ my_file }}.sh"
+        creates: "{{ nfsv2_prefix }}/.built-{{ nfsv2_commit }}-go{{ nfsv2_go_version }}"
+      notify: "{{ my_name }} - Restart service"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start the service (only when the kernel NFS server is not in use)"
+      ansible.builtin.service:
+        name: "{{ service_name }}"
+        state: started
+        enabled: true
+      when: not (nfsv2_kernel_in_use | bool)
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'The kernel NFS server is in use and both need port 2049, so NFSv2 is installed but NOT running. To use it run
+          NFSv2 > Switch to NFSv2 in the menu (or ' + retronas_root + '/scripts/nfsv2-switch.sh nfsv2), this turns NFS 3 and 4 off.'
+          if nfsv2_kernel_in_use | bool else
+          'NFSv2 is running. Clients mount <this server>:' + nfsv2_path }}
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+
+    - name: "{{ my_name }} - Restart service"
+      ansible.builtin.service:
+        name: "{{ service_name }}"
+        state: restarted
+      when: not (nfsv2_kernel_in_use | bool)

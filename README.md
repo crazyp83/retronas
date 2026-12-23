@@ -46,6 +46,54 @@ names come from the ReplayOS folder documentation. ReplayOS has no RetroNAS equi
 `native_games`, and its Naomi/Atomiswave (`arcade_dc`), NES/FDS, MSX/MSX2 and Neo Geo Pocket/Color systems
 share a folder. Not tested on ReplayOS hardware yet.
 
+## Optional: NFSv2 server for old Unix workstations
+
+SunOS 4, NeXTSTEP, A/UX and other Unix systems from before about 1995 only speak **NFS version 2**. Debian's kernels
+no longer have it on the server side (`CONFIG_NFSD_V2` is off, Debian 13 offers 3, 4, 4.1 and 4.2), so the normal NFS
+server cannot serve them. *Install > nfs > NFSv2* adds an optional userspace server that can.
+
+> **WARNING: NFSv2 is a legacy protocol and it is not secure.** There are no passwords and there is no encryption.
+> Every machine that can reach the server can read, change and delete everything in the exported folder. Use it on a
+> private retro network only, never on the internet or on a network you do not trust. Consider
+> `retronas_nfsv2_readonly: true` or exporting one sub folder.
+
+**Only one NFS server can run at a time.** Old clients have port 2049 hard coded and the kernel NFS server needs the
+same port (and the same MOUNT entry in `rpcbind`), so moving one of them does not work. The normal NFS server has priority:
+
+- The NFSv2 installer never stops it. When it is enabled or running, NFSv2 is installed but left off.
+- *NFSv2 > Switch to NFSv2* turns the normal server off and NFSv2 on, *Switch to NFS 3/4* does the reverse. The choice
+  survives a reboot. The same from a shell: `/opt/retronas/scripts/nfsv2-switch.sh nfsv2|kernel|status`.
+- Starting or installing the normal NFS server stops NFSv2, and if both are enabled the normal one starts at boot.
+
+The server is [go-nfs](https://github.com/PlakarKorp/go-nfs) v1.0.0 (ISC licence), pinned to a commit and built on your
+machine with a pinned, checksum verified Go toolchain that is deleted afterwards (about 700 MB of temporary disk space). It was chosen over
+[nfs-user-server](https://github.com/unread-attitude/nfs-user-server), the 1998 Linux user-space server, because it is
+actively developed, has a test suite, is written in a memory safe language and runs without root. The old server is
+designed to run as root and its build script fails on Debian 13. go-nfs is a young project though.
+
+| What | Where |
+| --- | --- |
+| Export | your RetroNAS path (`/data/retronas`), sub folders can be mounted too |
+| Access | private IPv4 networks only, all clients are mapped to the RetroNAS user |
+| Service | `retronas-nfsv2.service`, runs as the RetroNAS user, logs: `journalctl -u retronas-nfsv2` |
+| Ports | 2049 TCP and UDP (NFS and MOUNT), 111 TCP and UDP (`rpcbind`). With the firewalld zones they are opened in the retro zone only |
+| Settings | `retronas_nfsv2_path`, `retronas_nfsv2_readonly`, `retronas_nfsv2_clients` in `retronas_vars.yml`, then run the installer again |
+
+```
+mount server:/data/retronas /mnt                                  # SunOS, NeXTSTEP, A/UX (as root)
+mount_nfs -2 server:/data/retronas /mnt                           # BSD
+mount -i -t nfs -o vers=2,proto=tcp,mountproto=tcp,mountvers=1,port=2049,mountport=2049,nolock,addr=IP,mountaddr=IP IP:/data/retronas /mnt    # Debian 13, for testing
+```
+
+The last one needs `-i` because the `mount.nfs` helper of Debian 13 refuses version 2, the kernel client still has it.
+
+Good to know: NFSv2 cannot handle files of 4 GB and larger, many old clients stop at 2 GB. File locking over NFSv2 has
+not been tested. The same server also answers NFS 3 and 4 on port 2049, only version 2 is registered with `rpcbind`. After a
+restart the first access can be slow on a big collection, the server has to walk the folder to find the files old
+clients still have open.
+
+Tests: `scripts/maint/tests/test-nfsv2.sh`. As root on a scratch Debian machine `NFSV2_LIVE=1` also mounts the installed server.
+
 ## Optional: Multi-NIC / VLAN firewalld zones
 
 The zoned networking preset (*Network > manual > firewalld-zoning*) was written for a Raspberry Pi with two NICs:
