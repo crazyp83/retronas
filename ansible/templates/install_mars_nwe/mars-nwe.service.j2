@@ -16,8 +16,8 @@ PIDFile=/run/mars_nwe/nwserv.pid
 ExecStartPre=/sbin/modprobe ipx
 ExecStart={{ mars_nwe_prefix }}/sbin/nwserv
 ExecReload={{ mars_nwe_prefix }}/sbin/nwserv -h
-# SIGTERM goes to nwserv only: it announces the shutdown (section 210, 10 s) and stops its helpers.
-# The helpers can ignore the stop signal, so systemd ends what is left after the timeout.
+# SIGTERM goes to nwserv only: it announces the shutdown (section 210, 10 s), stops ncpserv/nwbind via SIGQUIT,
+# and tears down IPX routes (~15 s total). TimeoutStopSec is a safety net in case a helper hangs.
 KillMode=mixed
 TimeoutStopSec=40
 Restart=on-failure

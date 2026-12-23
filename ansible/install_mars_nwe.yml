@@ -195,16 +195,29 @@
           Boot must be turned off. MARS_NWE cannot run without it.
       when: not ipx_proc.stat.exists
 
+    - name: "{{ my_name }} - Check if existing MARS_NWE source checkout is usable"
+      ansible.builtin.command: "git -C {{ mars_nwe_src }} rev-parse --is-inside-work-tree"
+      register: mars_nwe_git_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Remove incomplete MARS_NWE source directory"
+      ansible.builtin.file:
+        path: "{{ mars_nwe_src }}"
+        state: absent
+      when: mars_nwe_git_check.rc != 0
+
     - name: "{{ my_name }} - Get the MARS_NWE source (pinned commit)"
       ansible.builtin.git:
         repo: "{{ mars_nwe_repo }}"
         dest: "{{ mars_nwe_src }}"
         version: "{{ mars_nwe_commit }}"
+        recursive: false
         force: true
 
     - name: "{{ my_name }} - Check for a previous build of this version"
       ansible.builtin.stat:
-        path: "{{ mars_nwe_prefix }}/.built-{{ mars_nwe_commit }}"
+        path: "{{ mars_nwe_prefix }}/.built-{{ mars_nwe_commit }}-2"
       register: mars_nwe_built
 
     - name: "{{ my_name }} - Create MARS_NWE directories"

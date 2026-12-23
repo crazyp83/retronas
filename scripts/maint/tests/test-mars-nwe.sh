@@ -125,6 +125,17 @@ sed -i "${SEDEXPR}" "${T}/emutli.h"
 check "uint32 fix makes it 4 bytes"  'grep -q "^typedef unsigned int uint32;$" "${T}/emutli.h" && ! grep -q "^typedef unsigned long" "${T}/emutli.h"'
 cp "${T}/emutli.h" "${T}/emutli.h.once"; sed -i "${SEDEXPR}" "${T}/emutli.h"
 check "uint32 fix is repeatable"     'cmp -s "${T}/emutli.h" "${T}/emutli.h.once"'
+# the SIGQUIT SA_RESTART fixes for graceful shutdown
+printf '  signal(SIGQUIT,  sig_quit);\n' > "${T}/ncpserv.c"
+printf '  signal(SIGQUIT,  sig_handler);\n' > "${T}/nwbind.c"
+NCPSED="$(grep -m1 "sed -i 's/signal(SIGQUIT, \*sig_quit);" "${S}" | sed -E "s/^sed -i '(.*)' src.*$/\1/")"
+NWBSED="$(grep -m1 "sed -i 's/signal(SIGQUIT, \*sig_handler);" "${S}" | sed -E "s/^sed -i '(.*)' src.*$/\1/")"
+check "SIGQUIT fixes found in script" '[ -n "${NCPSED}" ] && [ -n "${NWBSED}" ]'
+sed -i "${NCPSED}" "${T}/ncpserv.c" && sed -i "${NWBSED}" "${T}/nwbind.c"
+check "SIGQUIT fixes use sigaction"  'grep -q "sigaction(SIGQUIT" "${T}/ncpserv.c" && grep -q "sigaction(SIGQUIT" "${T}/nwbind.c" && ! grep -q "signal(SIGQUIT" "${T}/ncpserv.c" "${T}/nwbind.c"'
+cp "${T}/ncpserv.c" "${T}/ncpserv.c.once"; sed -i "${NCPSED}" "${T}/ncpserv.c"
+cp "${T}/nwbind.c" "${T}/nwbind.c.once"; sed -i "${NWBSED}" "${T}/nwbind.c"
+check "SIGQUIT fixes are repeatable" 'cmp -s "${T}/ncpserv.c" "${T}/ncpserv.c.once" && cmp -s "${T}/nwbind.c" "${T}/nwbind.c.once"'
 
 t_templates_exist() {
   "${PYTHON}" - "${REPO}" <<'PY3'
@@ -176,14 +187,36 @@ check "scripts the menu runs exist as templates" 'grep -q "mars-nwe-status.sh" "
 check "no secrets in the module files" '! grep -rIiE "password: *\"[^\"{ ]|BEGIN (RSA|OPENSSH)" "${REPO}/ansible/install_mars_nwe.yml" "${TPL}"'
 check "playbook refuses containers"  'grep -q "docker" "${REPO}/ansible/install_mars_nwe.yml"'
 check "pins both sources to a commit" 'grep -qE "mars_nwe_commit: \"[0-9a-f]{40}\"" "${REPO}/ansible/install_mars_nwe.yml" && grep -qE "ipx_commit: \"[0-9a-f]{40}\"" "${REPO}/ansible/install_mars_nwe.yml"'
+t_git_clone_task() {
+  "${PYTHON}" - "${REPO}/ansible/install_mars_nwe.yml" <<'PY5'
+import sys, yaml
+tasks = yaml.safe_load(open(sys.argv[1]))[0]["tasks"]
+git_idx = next(
+    i for i, t in enumerate(tasks)
+    if "ansible.builtin.git" in t and t["ansible.builtin.git"].get("repo") == "{{ mars_nwe_repo }}"
+)
+git_task = tasks[git_idx]["ansible.builtin.git"]
+assert git_task.get("recursive") is False, f"expected recursive: false, got {git_task}"
+cleanup = [
+    t for t in tasks[:git_idx]
+    if "ansible.builtin.file" in t
+    and t["ansible.builtin.file"].get("path") == "{{ mars_nwe_src }}"
+    and t["ansible.builtin.file"].get("state") == "absent"
+]
+assert cleanup, "missing cleanup task for incomplete mars_nwe_src before git clone"
+PY5
+}
+check "mars-nwe git clone disables submodules and recovers incomplete dir" t_git_clone_task
 
 echo "== MARS_NWE binary build (optional, MARS_NWE_SRC)"
 if [ -n "${MARS_NWE_SRC:-}" ] && [ -f "${MARS_NWE_SRC}/CMakeLists.txt" ] && command -v cmake >/dev/null 2>&1
 then
   B="${T}/build-src"
   cp -r "${MARS_NWE_SRC}" "${B}" && rm -rf "${B}/.git"
-  # the same two fixes as the build script
+  # the same fixes as the build script
   sed -i "${SEDEXPR}" "${B}/include/emutli.h"
+  sed -i "${NCPSED}" "${B}/src/ncpserv.c"
+  sed -i "${NWBSED}" "${B}/src/nwbind.c"
   sed -i -e '/^add_subdirectory(dosutils)/d' -e '/^add_subdirectory(mail)/d' "${B}/CMakeLists.txt"
   # shellcheck disable=SC2086
   check "cmake configure"  'cmake -S "${B}" -B "${B}/build" -DCMAKE_INSTALL_PREFIX="${T}/prefix" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ${CMAKE_EXTRA_ARGS:-} >"${T}/cmake.log" 2>&1 || { tail -20 "${T}/cmake.log"; false; }'
