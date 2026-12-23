@@ -46,6 +46,52 @@ names come from the ReplayOS folder documentation. ReplayOS has no RetroNAS equi
 `native_games`, and its Naomi/Atomiswave (`arcade_dc`), NES/FDS, MSX/MSX2 and Neo Geo Pocket/Color systems
 share a folder. Not tested on ReplayOS hardware yet.
 
+## Optional: Munt (Roland MT-32 / CM-32L MIDI synth)
+
+The *Install* menu entry *munt* (last in the list) turns the RetroNAS machine into an MT-32 / CM-32L sound module
+for retro computers. It builds the [Munt](https://github.com/munt/munt) daemon `mt32d` from a pinned source (2.8.4)
+and runs it as `munt.service`. A second service, `munt-midi.service`, brings the MIDI in. **The sound comes out of
+the sound card of the RetroNAS machine**, it is not sent back to the retro computer: connect speakers, a mixer or the
+line-in of the retro PC.
+
+**You need your own ROMs.** The Roland ROMs are copyrighted, RetroNAS does not include or download them. Copy dumps
+of your own unit into `<retronas_path>/bios/mt32` (for example `/data/retronas/bios/mt32`):
+
+| Synth | Control ROM | PCM ROM |
+| --- | --- | --- |
+| MT-32 | 64 KB (128 KB for v2.x) | 512 KB |
+| CM-32L / LAPC-I | 64 KB | 1 MB |
+
+File names do not matter, the files are recognised by checksum. Half dumps (as in MAME sets) must be merged first.
+Then choose *munt > Start*. Without ROMs the installer still finishes and tells you what is missing, and
+`munt.service` fails with the same message in *munt > Check* and `journalctl -u munt`. It does not restart in a loop.
+
+**MIDI inputs** (all can be used at the same time)
+
+| Input | Default | Use |
+| --- | --- | --- |
+| USB MIDI | on | Plug a USB MIDI interface into RetroNAS and connect MIDI OUT of the retro computer (PC with MPU-401 or a game port MIDI cable, Amiga, Atari ST) to its MIDI IN. Connected automatically, also when plugged in later. |
+| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. For [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) set `UDP_SERVER` to the RetroNAS address in `MidiLink.INI` and choose UDP. |
+| Serial | off | Null modem cable or USB serial adapter. For DOS games with [SoftMPU](https://github.com/bjt42/softmpu) in serial mode (`/OUTPUT:COM1`), set `SERIAL_DEVICE` and keep 38400 baud. 31250 also works if the adapter supports it. |
+
+RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
+zones the port is opened in the `retronas-retro` zone only. If you set up the zones after installing Munt, or change
+`UDP_PORT`, run the Munt installer again.
+
+**Settings** are in `/opt/retronas/etc/munt.conf` (written once, not overwritten): synth model, sound device, volume,
+and the inputs. Restart with *munt > Start* after a change. *munt > Test Sound* plays a chord, *munt > Check* shows
+the ROMs, sound devices, MIDI connections and log.
+
+- No sound: check `PCM_DEVICE` against the list in *Check*, and the volume with `alsamixer`. The installer unmutes a sound
+  card only if its volume was never saved. After replugging a USB sound card restart Munt.
+- Debian **cloud** kernels have no sound support, install `linux-image-amd64` or `linux-image-arm64`.
+- A VM needs a sound card or USB device passed through. Docker is not tested: it needs a Linux host with a sound card,
+  and the default bridge setup does not publish UDP port 1999 (host networking does not need that).
+- `SERIAL_DEVICE` must not be a port that is also used as a Linux console.
+
+Tested on Debian 13 in a VM with stand-in ROM files (install, start, reboot, sound, UDP, serial and a virtual MIDI
+port). Not tested yet with real Roland ROMs or real retro hardware. Test script: `scripts/maint/tests/test-munt.sh`.
+
 ## Optional: Multi-NIC / VLAN firewalld zones
 
 The zoned networking preset (*Network > manual > firewalld-zoning*) was written for a Raspberry Pi with two NICs:
