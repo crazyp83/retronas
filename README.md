@@ -500,3 +500,47 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Wii U GamePad pipe (Vanilla, ALPHA)
+
+The *Install* menu entry *vanilla-wiiu* turns a RetroNAS host into a headless **Vanilla pipe**: the Linux
+helper that talks to a Wii U over the GamePad's 5 GHz Wi-Fi link and relays the session to Vanilla clients
+(PC, Steam Deck, Android, and other Vanilla frontends). RetroNAS builds only `vanilla-pipe` from
+[vanilla-wiiu/vanilla](https://github.com/vanilla-wiiu/vanilla), pinned to commit
+`9f205694e2f940278ae335adb370c8b660aa7195` (the `continuous` tag of 2026-12-10). It does not install the
+Vanilla GUI.
+
+> **ALPHA:** Vanilla is a work-in-progress software clone of the Wii U GamePad. No warranty is provided
+> and everything should be considered alpha at best.
+
+**You need a compatible 5 GHz Wi-Fi adapter.** The Wii U GamePad uses 802.11n on 5 GHz with a small
+protocol tweak that only a SoftMAC driver can apply. The adapter must:
+
+* support **5 GHz 802.11n** (802.11ac/ax is fine if the radio can run at 5 GHz)
+* use a **SoftMAC** driver so Linux, not the firmware, owns the 802.11 state
+* be dedicated to the pipe if possible; do not take over the Wi-Fi that carries the RetroNAS LAN
+
+These do **not** work: 2.4 GHz-only adapters, most FullMAC chipsets, most Broadcom radios, and the
+Raspberry Pi onboard Wi-Fi (`CYW43455` / `brcmfmac`). On a Pi, plug in a compatible USB adapter.
+See the [Vanilla wireless compatibility list](https://github.com/vanilla-wiiu/vanilla/wiki/Wireless-Compatibility).
+
+Niche adapters (upstream [Discussion #151](https://github.com/vanilla-wiiu/vanilla/discussions/151)):
+Realtek **RTL8812BU** (TP-Link Archer T4U Plus / T3U Plus) fails with the out-of-tree `88x2bu` driver
+and works with **rtw88**. Other Realtek USB sticks in that discussion needed the same driver change.
+
+After install:
+
+1. List adapters with *vanilla-wiiu > List Wi-Fi* or `/opt/retronas/scripts/vanilla-pipe.sh list`.
+2. Set `WIRELESS_INTERFACE` in `/etc/retronas/vanilla-pipe.conf` (written once, not overwritten).
+3. Start with *vanilla-wiiu > Start*.
+4. On the Vanilla client: *Settings > Connection > Via Server*, then this host's IP.
+
+`retronas-vanilla-pipe.service` runs `vanilla-pipe -udp <interface>` as root. If no compatible interface
+is configured or present, the helper exits **78** and systemd does not restart it in a loop. With the
+RetroNAS firewalld zones, UDP 50110, 50120-50123 (GamePad streams) and 51000/51100 (Vanilla clients)
+are opened in the retro and modern zones.
+
+The pipe is not useful inside Docker unless a compatible USB Wi-Fi adapter is passed through to a
+privileged container with host networking. A VM needs the same adapter passed through.
+
+Tests: `scripts/maint/tests/test-vanilla-wiiu.sh`.
+
