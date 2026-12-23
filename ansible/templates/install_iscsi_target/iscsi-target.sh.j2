@@ -1,0 +1,442 @@
+#!/bin/bash
+# {{ ansible_managed | default("Managed by RetroNAS") }}
+{% raw %}
+#
+# iscsi-target
+#
+# Map RetroNAS raw disk images as iSCSI LUNs with Debian's Linux LIO stack (targetcli-fb / rtslib-fb).
+# Retro PCs, virtual machines and other initiators attach them on TCP 3260.
+#
+#   iscsi-target.sh [-n] <command> [options] [pause]
+#
+#   status                 show the target, portal, mapped LUNs and sessions
+#   list                   list mapped images
+#   map NAME [--ro]        export an existing image as a LUN (creates the target on first use)
+#   unmap NAME             stop exporting an image (the file is kept)
+#   apply                  recreate backstores and the target from the saved map (used at boot)
+#   save                   write the live LIO config (targetcli saveconfig)
+#   check                  read the config and map, change nothing
+#   gadget [NAME]          USB gadget notes (does not load g_mass_storage)
+#   help
+#
+#   -n           dry run: print targetcli commands, change nothing
+#   --ro         export the LUN read-only
+#   pause        wait for Enter (RetroNAS menu)
+#   --quiet      less output (systemd)
+#
+# SAFETY: never formats an image, never deletes an image file, never loads g_mass_storage.
+# Demo mode (default) lets any initiator on the LAN log in. Use it on a private retro network only.
+#
+# Environment overrides (tests): ISCSI_CONF ISCSI_MAP_FILE IMAGE_DIR TARGETCLI_BIN TARGETCLI_SAVE
+# ISCSI_NO_ROOT_CHECK ISCSI_HOSTNAME
+
+set -u
+
+ISCSI_CONF="${ISCSI_CONF:-/etc/retronas/retronas-iscsi-target.conf}"
+ISCSI_MAP_FILE="${ISCSI_MAP_FILE:-/etc/retronas/iscsi-target.maps}"
+IMAGE_DIR="${IMAGE_DIR:-}"
+TARGETCLI_BIN="${TARGETCLI_BIN:-targetcli}"
+TARGETCLI_SAVE="${TARGETCLI_SAVE:-/etc/rtslib-fb-target/saveconfig.json}"
+ISCSI_PORT="${ISCSI_PORT:-}"
+ISCSI_IQN="${ISCSI_IQN:-}"
+ISCSI_DEMO_MODE="${ISCSI_DEMO_MODE:-}"
+ISCSI_ACLS="${ISCSI_ACLS:-}"
+ISCSI_CHAP_USER="${ISCSI_CHAP_USER:-}"
+ISCSI_CHAP_PASSWORD="${ISCSI_CHAP_PASSWORD:-}"
+
+DRYRUN=0
+QUIET=0
+PAUSE_AT_END=0
+OPT_RO=0
+CMD=""
+ARGS=()
+ORIG_ARGS=("$@")
+
+say()  { [ "${QUIET}" -eq 1 ] || echo "iscsi-target: $*"; }
+info() { echo "iscsi-target: $*"; }
+warn() { echo "iscsi-target: WARNING: $*" >&2; }
+err()  { echo "iscsi-target: ERROR: $*" >&2; }
+
+load_conf() {
+  local key val
+  [ -f "${ISCSI_CONF}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    val="${val%\"}"
+    val="${val#\"}"
+    case "${key}" in
+      IMAGE_DIR|ISCSI_PORT|ISCSI_IQN|ISCSI_DEMO_MODE|ISCSI_ACLS|ISCSI_CHAP_USER|ISCSI_CHAP_PASSWORD|ISCSI_MAP_FILE)
+        printf -v "${key}" '%s' "${val}"
+        ;;
+    esac
+  done < "${ISCSI_CONF}"
+}
+
+apply_env_overrides() {
+  # caller environment wins over the config file
+  [ -n "${IMAGE_DIR_ENV:-}" ] && IMAGE_DIR="${IMAGE_DIR_ENV}"
+  [ -n "${ISCSI_PORT_ENV:-}" ] && ISCSI_PORT="${ISCSI_PORT_ENV}"
+  [ -n "${ISCSI_IQN_ENV:-}" ] && ISCSI_IQN="${ISCSI_IQN_ENV}"
+  [ -n "${ISCSI_MAP_FILE_ENV:-}" ] && ISCSI_MAP_FILE="${ISCSI_MAP_FILE_ENV}"
+}
+
+capture_env() {
+  IMAGE_DIR_ENV="${IMAGE_DIR}"
+  ISCSI_PORT_ENV="${ISCSI_PORT}"
+  ISCSI_IQN_ENV="${ISCSI_IQN}"
+  if [ "${ISCSI_MAP_FILE}" != "/etc/retronas/iscsi-target.maps" ]; then
+    ISCSI_MAP_FILE_ENV="${ISCSI_MAP_FILE}"
+  else
+    ISCSI_MAP_FILE_ENV=""
+  fi
+}
+
+hostname_safe() {
+  local h="${ISCSI_HOSTNAME:-}"
+  if [ -z "${h}" ]; then
+    h="$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo retronas)"
+  fi
+  h="$(printf '%s' "${h}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g')"
+  [ -n "${h}" ] || h="retronas"
+  printf '%s\n' "${h}"
+}
+
+default_iqn() {
+  printf 'iqn.2026-12.local.retronas:%s\n' "$(hostname_safe)"
+}
+
+safe_name() {
+  local raw="$1" base
+  case "${raw}" in
+    */*|*..*) err "image names cannot contain a path (${raw})"; return 1 ;;
+  esac
+  base="$(basename -- "${raw}")"
+  case "${base}" in
+    *.img|*.ima|*.iso) ;;
+    *) base="${base}.img" ;;
+  esac
+  if ! printf '%s' "${base}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*\.(img|ima|iso)$'; then
+    err "image names may only use letters, numbers, '.', '_' and '-' (${base})"
+    return 1
+  fi
+  printf '%s\n' "${base}"
+}
+
+backstore_name() {
+  # LIO names: letters, digits, underscore. Keep it short and unique.
+  local base="$1"
+  printf '%s\n' "${base}" | sed 's/[^A-Za-z0-9]/_/g'
+}
+
+run_targetcli() {
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] ${TARGETCLI_BIN} $*"
+    return 0
+  fi
+  if ! command -v "${TARGETCLI_BIN}" >/dev/null 2>&1 && [ ! -x "${TARGETCLI_BIN}" ]; then
+    err "targetcli is not installed (package targetcli-fb)"
+    return 1
+  fi
+  "${TARGETCLI_BIN}" "$@"
+}
+
+ensure_map_file() {
+  local dir
+  dir="$(dirname -- "${ISCSI_MAP_FILE}")"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    return 0
+  fi
+  mkdir -p "${dir}" 2>/dev/null || true
+  [ -f "${ISCSI_MAP_FILE}" ] || : > "${ISCSI_MAP_FILE}"
+}
+
+map_has() {
+  local base="$1"
+  [ -f "${ISCSI_MAP_FILE}" ] || return 1
+  awk -v n="${base}" '$1 == n { found=1 } END { exit found ? 0 : 1 }' "${ISCSI_MAP_FILE}"
+}
+
+map_add() {
+  local base="$1" ro="$2"
+  ensure_map_file
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] would record ${base} ro=${ro} in ${ISCSI_MAP_FILE}"
+    return 0
+  fi
+  if map_has "${base}"; then
+    return 0
+  fi
+  printf '%s %s\n' "${base}" "${ro}" >> "${ISCSI_MAP_FILE}"
+}
+
+map_del() {
+  local base="$1" tmp
+  [ -f "${ISCSI_MAP_FILE}" ] || return 0
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] would drop ${base} from ${ISCSI_MAP_FILE}"
+    return 0
+  fi
+  tmp="$(mktemp)"
+  awk -v n="${base}" '$1 != n { print }' "${ISCSI_MAP_FILE}" > "${tmp}"
+  mv "${tmp}" "${ISCSI_MAP_FILE}"
+}
+
+ensure_target() {
+  local iqn="$1"
+  run_targetcli /iscsi create "${iqn}" || true
+  run_targetcli "/iscsi/${iqn}/tpg1" set attribute "generate_node_acls=$([ "${ISCSI_DEMO_MODE}" = "1" ] && echo 1 || echo 0)" || true
+  run_targetcli "/iscsi/${iqn}/tpg1" set attribute demo_mode_write_protect=0 || true
+  if [ -n "${ISCSI_CHAP_USER}" ] && [ -n "${ISCSI_CHAP_PASSWORD}" ]; then
+    run_targetcli "/iscsi/${iqn}/tpg1" set attribute authentication=1 || true
+  else
+    run_targetcli "/iscsi/${iqn}/tpg1" set attribute authentication=0 || true
+  fi
+  if [ "${ISCSI_DEMO_MODE}" != "1" ] && [ -n "${ISCSI_ACLS}" ]; then
+    local acl
+    for acl in ${ISCSI_ACLS}; do
+      run_targetcli "/iscsi/${iqn}/tpg1/acls" create "${acl}" || true
+      if [ -n "${ISCSI_CHAP_USER}" ] && [ -n "${ISCSI_CHAP_PASSWORD}" ]; then
+        run_targetcli "/iscsi/${iqn}/tpg1/acls/${acl}" set auth "userid=${ISCSI_CHAP_USER}" || true
+        run_targetcli "/iscsi/${iqn}/tpg1/acls/${acl}" set auth "password=${ISCSI_CHAP_PASSWORD}" || true
+      fi
+    done
+  fi
+}
+
+map_one() {
+  local base="$1" ro="$2" path store iqn
+  path="${IMAGE_DIR}/${base}"
+  store="$(backstore_name "${base}")"
+  iqn="${ISCSI_IQN}"
+  if [ ! -f "${path}" ]; then
+    err "image ${path} does not exist, create it with disk-image-manager.sh first"
+    return 1
+  fi
+  case "${base}" in
+    dummy.img)
+      warn "dummy.img is an empty placeholder, mapping it is almost never useful"
+      ;;
+  esac
+  if [ "${base##*.}" = "iso" ] || [ "${base##*.}" = "ima" ]; then
+    ro=1
+    say "${base} is exported read-only"
+  fi
+  run_targetcli /backstores/fileio create "${store}" "${path}" || return 1
+  if [ "${ro}" = "1" ]; then
+    run_targetcli "/backstores/fileio/${store}" set attribute readonly=1 || true
+  fi
+  ensure_target "${iqn}"
+  run_targetcli "/iscsi/${iqn}/tpg1/luns" create "/backstores/fileio/${store}" || return 1
+}
+
+cmd_map() {
+  local name="${1:-}" base ro=0
+  if [ -z "${name}" ] && [ -t 0 ]; then
+    printf 'Image name: '
+    read -r name || true
+  fi
+  [ -n "${name}" ] || { err "usage: map NAME [--ro]"; return 2; }
+  base="$(safe_name "${name}")" || return 1
+  [ "${OPT_RO}" -eq 1 ] && ro=1
+  case "${base}" in
+    *.iso|*.ima) ro=1 ;;
+  esac
+  if map_has "${base}"; then
+    say "${base} is already mapped"
+    return 0
+  fi
+  map_one "${base}" "${ro}" || return 1
+  map_add "${base}" "${ro}"
+  run_targetcli saveconfig || true
+  say "mapped ${base} on ${ISCSI_IQN} port ${ISCSI_PORT}"
+  say "On the client, discover ${ISCSI_IQN} at this machine's IP, port ${ISCSI_PORT}."
+}
+
+cmd_unmap() {
+  local name="${1:-}" base store iqn
+  if [ -z "${name}" ] && [ -t 0 ]; then
+    printf 'Image name: '
+    read -r name || true
+  fi
+  [ -n "${name}" ] || { err "usage: unmap NAME"; return 2; }
+  base="$(safe_name "${name}")" || return 1
+  store="$(backstore_name "${base}")"
+  iqn="${ISCSI_IQN}"
+  if ! map_has "${base}" && [ "${DRYRUN}" -eq 0 ]; then
+    say "${base} is not mapped"
+    return 0
+  fi
+  run_targetcli "/iscsi/${iqn}/tpg1/luns" delete "${store}" || true
+  # LIO LUN delete wants the LUN number on some versions; also try the backstore path
+  run_targetcli "/backstores/fileio" delete "${store}" || true
+  map_del "${base}"
+  run_targetcli saveconfig || true
+  say "unmapped ${base} (the image file is unchanged)"
+}
+
+cmd_list() {
+  if [ ! -s "${ISCSI_MAP_FILE}" ]; then
+    say "no images are mapped"
+    return 0
+  fi
+  printf '%-28s %s\n' "IMAGE" "MODE"
+  awk '{ printf "%-28s %s\n", $1, ($2 == 1 ? "read-only" : "read-write") }' "${ISCSI_MAP_FILE}"
+}
+
+cmd_status() {
+  echo "iqn:       ${ISCSI_IQN}"
+  echo "port:      ${ISCSI_PORT}/tcp"
+  echo "images:    ${IMAGE_DIR}"
+  echo "demo mode: ${ISCSI_DEMO_MODE} (1 = any initiator on the LAN)"
+  echo "map file:  ${ISCSI_MAP_FILE}"
+  echo "save file: ${TARGETCLI_SAVE}"
+  echo
+  cmd_list
+  echo
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "[dry-run] would query targetcli ls and ss port ${ISCSI_PORT}"
+    return 0
+  fi
+  if command -v "${TARGETCLI_BIN}" >/dev/null 2>&1 || [ -x "${TARGETCLI_BIN}" ]; then
+    "${TARGETCLI_BIN}" ls || true
+  else
+    warn "targetcli is not installed"
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    ss -lnt | awk -v p=":${ISCSI_PORT}" 'NR==1 || index($4, p)'
+  fi
+}
+
+cmd_apply() {
+  local base ro
+  ensure_target "${ISCSI_IQN}"
+  if [ -f "${ISCSI_MAP_FILE}" ]; then
+    while read -r base ro; do
+      [ -n "${base}" ] || continue
+      case "${base}" in
+        \#*) continue ;;
+      esac
+      map_one "${base}" "${ro:-0}" || warn "could not remap ${base}"
+    done < "${ISCSI_MAP_FILE}"
+  fi
+  run_targetcli saveconfig || true
+  say "applied iSCSI target ${ISCSI_IQN}"
+}
+
+cmd_save() {
+  run_targetcli saveconfig
+}
+
+cmd_check() {
+  local rc=0
+  [ -d "${IMAGE_DIR}" ] || { err "images folder ${IMAGE_DIR} is missing"; rc=1; }
+  [ -n "${ISCSI_IQN}" ] || { err "IQN is empty"; rc=1; }
+  case "${ISCSI_PORT}" in
+    ''|*[!0-9]*) err "port ${ISCSI_PORT} is not a number"; rc=1 ;;
+  esac
+  if [ "${ISCSI_DEMO_MODE}" != "1" ] && [ -z "${ISCSI_ACLS}" ]; then
+    warn "demo mode is off and ISCSI_ACLS is empty, nobody can log in"
+  fi
+  if [ "${ISCSI_DEMO_MODE}" = "1" ]; then
+    warn "demo mode is on: any initiator that can reach port ${ISCSI_PORT} can attach mapped images"
+  fi
+  [ "${rc}" -eq 0 ] && say "config looks usable"
+  return "${rc}"
+}
+
+cmd_gadget() {
+  local name="${1:-}"
+  if [ -n "${name}" ]; then
+    if [ -x "$(dirname "$0")/disk-image-manager.sh" ]; then
+      IMAGE_DIR="${IMAGE_DIR}" DISK_IMAGE_CONF="${ISCSI_CONF}" \
+        bash "$(dirname "$0")/disk-image-manager.sh" gadget "${name}"
+      return $?
+    fi
+  fi
+  cat <<'EOF'
+USB gadget (optional, Pi Zero-class hardware only)
+
+Managed images in the images folder can also be offered as a USB disk with Linux
+g_mass_storage. That path is handled by the existing linux-gadgets menu. This
+iSCSI module never loads g_mass_storage, so x86_64 machines and virtual machines
+are left alone.
+
+See: disk-image-manager.sh gadget NAME
+EOF
+}
+
+usage() {
+  sed -n '/^# iscsi-target$/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+need_root() {
+  case "${CMD}" in
+    help|check|list|status|gadget|"") return 0 ;;
+  esac
+  [ "${DRYRUN}" -eq 1 ] && return 0
+  [ "${ISCSI_NO_ROOT_CHECK:-0}" = "1" ] && return 0
+  if [ "$(id -u)" -ne 0 ]; then
+    exec sudo -E "$0" "${ORIG_ARGS[@]}"
+  fi
+}
+
+# ---- parse ------------------------------------------------------------------------------------------
+capture_env
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) DRYRUN=1 ;;
+    --ro) OPT_RO=1 ;;
+    --quiet) QUIET=1 ;;
+    pause) PAUSE_AT_END=1 ;;
+    -h|--help|help) CMD="${CMD:-help}" ;;
+    -*) err "unknown option $1"; exit 2 ;;
+    *)
+      if [ -z "${CMD}" ]; then
+        CMD="$1"
+      elif [ "$1" != "${CMD}" ]; then
+        ARGS+=("$1")
+      fi
+      ;;
+  esac
+  shift
+done
+
+load_conf
+apply_env_overrides
+IMAGE_DIR="${IMAGE_DIR:-/data/retronas/images}"
+ISCSI_PORT="${ISCSI_PORT:-3260}"
+ISCSI_DEMO_MODE="${ISCSI_DEMO_MODE:-1}"
+[ -n "${ISCSI_IQN}" ] || ISCSI_IQN="$(default_iqn)"
+
+need_root
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  list)   cmd_list ;;
+  map)    cmd_map "${ARGS[0]:-}" ;;
+  unmap)  cmd_unmap "${ARGS[0]:-}" ;;
+  apply)  cmd_apply ;;
+  save)   cmd_save ;;
+  check)  cmd_check ;;
+  gadget) cmd_gadget "${ARGS[0]:-}" ;;
+  help|"") usage ;;
+  *)      err "unknown command ${CMD}"; usage; RC=2 ;;
+esac
+CMD_RC=$?
+if [ "${RC}" -eq 0 ]; then
+  RC="${CMD_RC}"
+fi
+
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  echo
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo
+fi
+exit "${RC}"
+{% endraw %}

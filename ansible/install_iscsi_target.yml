@@ -1,0 +1,111 @@
+---
+# Disk Image Manager + iSCSI Target Mode
+#
+# Creates, resizes, lists, inspects and removes raw disk images in {{ retronas_path }}/images,
+# then exports those images as iSCSI LUNs with Debian's Linux LIO stack (targetcli-fb / rtslib-fb).
+# Retro PCs, virtual machines and other iSCSI initiators attach the images over TCP 3260.
+#
+# USB gadget mode (g_mass_storage on Pi Zero-class boards) is documented and left to the existing
+# linux-gadgets module. This installer never loads g_mass_storage, so x86_64 / VM hosts stay safe.
+#
+# Nothing is exported until you map an image. RetroNAS never formats an image.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "iscsi_target"
+    my_file: "install_iscsi_target"
+    module_name: "iscsi_target"
+
+    retronas_images_path: "{{ retronas_path }}/images"
+    retronas_iscsi_target_port: "{{ retronas_iscsi_target_port | default(3260) }}"
+    retronas_iscsi_target_iqn: "{{ retronas_iscsi_target_iqn | default('') }}"
+    retronas_iscsi_demo_mode: "{{ retronas_iscsi_demo_mode | default(true) }}"
+    retronas_images_min_bytes: "{{ retronas_images_min_bytes | default(512) }}"
+    retronas_images_reserve_bytes: "{{ retronas_images_reserve_bytes | default(67108864) }}"
+
+    packages:
+      - targetcli-fb
+      - python3-rtslib-fb
+      - open-iscsi
+      - util-linux
+      - fdisk
+
+    my_services:
+      - retronas-iscsi-target
+      - rtslib-fb-targetctl
+
+    paths:
+      - { name: "images", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755" }
+
+    templates:
+      - { name: "disk-image-manager.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "iscsi-target.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-iscsi-target.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-iscsi-target.conf", dest: "/etc/retronas", force: no }
+      - { name: "retronas-iscsi-modules.conf", dest: "/etc/modules-load.d" }
+
+    firewalld_ports:
+      - { port: "{{ retronas_iscsi_target_port }}", protocol: "tcp", zone: "retro" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+        - retronas.role.firewalld.port
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - keep a placeholder image for the gadget and UDPBD pickers"
+      ansible.builtin.file:
+        path: "{{ retronas_images_path }}/dummy.img"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0664"
+        state: touch
+
+    - name: "{{ my_name }} - load LIO kernel modules now"
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop:
+        - target_core_mod
+        - iscsi_target_mod
+      register: iscsi_modprobe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - warn when this kernel cannot run LIO"
+      ansible.builtin.debug:
+        msg: >-
+          Could not load {{ item.item }} ({{ item.stderr | default('') | trim }}).
+          The installer carries on. A container or a kernel without LIO cannot serve iSCSI until the modules are available.
+      loop: "{{ iscsi_modprobe.results }}"
+      when: item.rc | default(0) != 0
+
+    - name: "{{ my_name }} - enable the restore services"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop: "{{ my_services }}"
+      failed_when: false
+
+    - name: "{{ my_name }} - next steps"
+      ansible.builtin.debug:
+        msg:
+          - "Installed. No image is exported yet."
+          - "Images live in {{ retronas_images_path }} (create them from the menu or with disk-image-manager.sh)."
+          - "Map an image: RetroNAS menu > Install > iscsi-target > Map Image."
+          - "TCP {{ retronas_iscsi_target_port }} is opened in the retronas-retro zone when firewalld zones are in use."
+          - "USB gadget (Pi Zero): see the README. This installer does not load g_mass_storage."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

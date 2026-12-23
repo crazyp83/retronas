@@ -1,0 +1,35 @@
+# RetroNAS Disk Image Manager + iSCSI Target Mode
+# This file is only created once. Later installer runs never overwrite it.
+# After a change: {{ retronas_root }}/scripts/iscsi-target.sh apply
+# Check without changing anything: {{ retronas_root }}/scripts/iscsi-target.sh check
+
+# Folder that holds the raw disk images (.img). Shared with linux-gadgets and PS2 UDPBD.
+IMAGE_DIR="{{ retronas_images_path }}"
+
+# Owner of newly created images (the RetroNAS user, so Samba/SFTP copies stay writable)
+IMAGE_OWNER="{{ retronas_user }}"
+IMAGE_GROUP="{{ retronas_group }}"
+
+# Smallest image the manager will create (bytes). 512 is one disk sector.
+IMAGE_MIN_BYTES="{{ retronas_images_min_bytes }}"
+
+# Keep this much free space on the filesystem after create/grow (bytes). Default 64 MiB.
+IMAGE_RESERVE_BYTES="{{ retronas_images_reserve_bytes }}"
+
+# iSCSI listen port. Clients expect 3260.
+ISCSI_PORT="{{ retronas_iscsi_target_port }}"
+
+# Target IQN. Empty = iqn.2026-12.local.retronas:<hostname>
+ISCSI_IQN="{{ retronas_iscsi_target_iqn }}"
+
+# 1 = any initiator on the LAN may log in (no ACL). Private retro network only.
+# 0 = only initiator IQNs listed in ISCSI_ACLS may log in.
+ISCSI_DEMO_MODE="{% if retronas_iscsi_demo_mode %}1{% else %}0{% endif %}"
+
+# Space-separated initiator IQNs used when ISCSI_DEMO_MODE=0
+ISCSI_ACLS=""
+
+# Optional CHAP (both empty = no CHAP). Windows iSCSI initiators often want this.
+# Do not put a real password in git.
+ISCSI_CHAP_USER=""
+ISCSI_CHAP_PASSWORD=""

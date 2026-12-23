@@ -1,0 +1,527 @@
+#!/bin/bash
+# {{ ansible_managed | default("Managed by RetroNAS") }}
+{% raw %}
+#
+# disk-image-manager
+#
+# Create, list, inspect, grow and safely remove raw disk images (.img) in the RetroNAS images folder.
+# The same files are used by iSCSI Target Mode, linux-gadgets (g_mass_storage) and PS2 UDPBD.
+#
+#   disk-image-manager.sh <command> [options] [pause]
+#
+#   list                         list images (size, allocated space, mapped or not)
+#   create NAME SIZE [--full]    create a sparse raw image (SIZE: 1474560, 1.44M, 2G, or a preset name)
+#   resize NAME SIZE             grow an image (shrinking needs --shrink and --yes)
+#   inspect NAME                 size, type, partition table and filesystem hints
+#   remove NAME                  delete an image (asks you to type DELETE unless --yes)
+#   presets                      show size presets for floppies, consoles and retro PCs
+#   gadget NAME                  print USB gadget notes for this image (does not load g_mass_storage)
+#   help
+#
+#   --full       allocate every byte now (slower, uses the full size on disk)
+#   --yes        skip the DELETE prompt (still refuses mapped / mounted images)
+#   --shrink     allow resize to a smaller size (destroys data past the new end)
+#   pause        wait for Enter (RetroNAS menu)
+#
+# SAFETY: this script never formats, partitions or mounts an image. It never follows a name outside
+# IMAGE_DIR. Mapped iSCSI images and loop-mounted images cannot be resized or removed.
+#
+# Environment overrides (tests): IMAGE_DIR IMAGE_OWNER IMAGE_GROUP IMAGE_MIN_BYTES IMAGE_RESERVE_BYTES
+# ISCSI_MAP_FILE DISK_IMAGE_CONF DISK_IMAGE_NO_CHOWN
+
+set -u
+
+DISK_IMAGE_CONF="${DISK_IMAGE_CONF:-/etc/retronas/retronas-iscsi-target.conf}"
+IMAGE_DIR_ENV="${IMAGE_DIR:-}"
+IMAGE_OWNER_ENV="${IMAGE_OWNER:-}"
+IMAGE_GROUP_ENV="${IMAGE_GROUP:-}"
+IMAGE_MIN_BYTES_ENV="${IMAGE_MIN_BYTES:-}"
+IMAGE_RESERVE_BYTES_ENV="${IMAGE_RESERVE_BYTES:-}"
+ISCSI_MAP_FILE_ENV="${ISCSI_MAP_FILE:-}"
+IMAGE_DIR=""
+IMAGE_OWNER=""
+IMAGE_GROUP=""
+IMAGE_MIN_BYTES=""
+IMAGE_RESERVE_BYTES=""
+ISCSI_MAP_FILE=""
+
+PAUSE_AT_END=0
+OPT_FULL=0
+OPT_YES=0
+OPT_SHRINK=0
+CMD=""
+ARGS=()
+
+say()  { echo "images: $*"; }
+warn() { echo "images: WARNING: $*" >&2; }
+err()  { echo "images: ERROR: $*" >&2; }
+
+load_conf() {
+  local key val
+  [ -f "${DISK_IMAGE_CONF}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    val="${val%\"}"
+    val="${val#\"}"
+    case "${key}" in
+      IMAGE_DIR|IMAGE_OWNER|IMAGE_GROUP|IMAGE_MIN_BYTES|IMAGE_RESERVE_BYTES|ISCSI_MAP_FILE)
+        printf -v "${key}" '%s' "${val}"
+        ;;
+    esac
+  done < "${DISK_IMAGE_CONF}"
+}
+
+# Config file first, then explicit environment overrides (used by the tests).
+load_conf_with_env() {
+  load_conf
+  [ -n "${IMAGE_DIR_ENV}" ] && IMAGE_DIR="${IMAGE_DIR_ENV}"
+  [ -n "${IMAGE_OWNER_ENV}" ] && IMAGE_OWNER="${IMAGE_OWNER_ENV}"
+  [ -n "${IMAGE_GROUP_ENV}" ] && IMAGE_GROUP="${IMAGE_GROUP_ENV}"
+  [ -n "${IMAGE_MIN_BYTES_ENV}" ] && IMAGE_MIN_BYTES="${IMAGE_MIN_BYTES_ENV}"
+  [ -n "${IMAGE_RESERVE_BYTES_ENV}" ] && IMAGE_RESERVE_BYTES="${IMAGE_RESERVE_BYTES_ENV}"
+  [ -n "${ISCSI_MAP_FILE_ENV}" ] && ISCSI_MAP_FILE="${ISCSI_MAP_FILE_ENV}"
+  IMAGE_DIR="${IMAGE_DIR:-/data/retronas/images}"
+  IMAGE_MIN_BYTES="${IMAGE_MIN_BYTES:-512}"
+  IMAGE_RESERVE_BYTES="${IMAGE_RESERVE_BYTES:-67108864}"
+  ISCSI_MAP_FILE="${ISCSI_MAP_FILE:-/etc/retronas/iscsi-target.maps}"
+}
+
+need_dir() {
+  if [ ! -d "${IMAGE_DIR}" ]; then
+    mkdir -p "${IMAGE_DIR}" 2>/dev/null || { err "images folder ${IMAGE_DIR} is missing and cannot be created"; return 1; }
+  fi
+  return 0
+}
+
+# Only a basename with letters, digits, dot, underscore, dash. Adds .img when missing.
+safe_name() {
+  local raw="$1" base
+  case "${raw}" in
+    */*|*..*) err "image names cannot contain a path (${raw})"; return 1 ;;
+  esac
+  base="$(basename -- "${raw}")"
+  case "${base}" in
+    ''|'.'|'..') err "invalid image name"; return 1 ;;
+  esac
+  case "${base}" in
+    *.img|*.ima|*.iso) ;;
+    *) base="${base}.img" ;;
+  esac
+  if ! printf '%s' "${base}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*\.(img|ima|iso)$'; then
+    err "image names may only use letters, numbers, '.', '_' and '-' (${base})"
+    return 1
+  fi
+  printf '%s\n' "${base}"
+}
+
+image_path() {
+  local base
+  base="$(safe_name "$1")" || return 1
+  printf '%s/%s\n' "${IMAGE_DIR}" "${base}"
+}
+
+# Parse 512, 1.44M, 2G, 40GiB, or a preset name. Prints bytes.
+parse_size() {
+  local raw="$1" num unit mul
+  raw="$(printf '%s' "${raw}" | tr '[:upper:]' '[:lower:]')"
+  case "${raw}" in
+    floppy360)  echo 368640; return 0 ;;
+    floppy720)  echo 737280; return 0 ;;
+    floppy1200) echo 1228800; return 0 ;;
+    floppy1440|floppy|1.44m) echo 1474560; return 0 ;;
+    floppy2880) echo 2949120; return 0 ;;
+    zip100)     echo 100431872; return 0 ;;
+    zip250)     echo 250640384; return 0 ;;
+    fat16|dos-2g) echo 2147483648; return 0 ;;
+    fat32|console-32g) echo 34359738368; return 0 ;;
+    xbox8)      echo 8589934592; return 0 ;;
+    xbox10)     echo 10737418240; return 0 ;;
+    ps2-40|ps2hdd) echo 42949672960; return 0 ;;
+    ps2-80)     echo 85899345920; return 0 ;;
+    win98-2g)   echo 2147483648; return 0 ;;
+    winxp-8g)   echo 8589934592; return 0 ;;
+  esac
+  if printf '%s' "${raw}" | grep -Eq '^[0-9]+$'; then
+    echo "${raw}"
+    return 0
+  fi
+  if printf '%s' "${raw}" | grep -Eq '^[0-9]+(\.[0-9]+)?[kmgt]i?b?$'; then
+    num="$(printf '%s' "${raw}" | sed -E 's/^([0-9]+(\.[0-9]+)?).*/\1/')"
+    unit="$(printf '%s' "${raw}" | sed -E 's/^[0-9]+(\.[0-9]+)?//')"
+    case "${unit}" in
+      k|kb) mul=1000 ;;
+      ki|kib) mul=1024 ;;
+      m|mb) mul=1000000 ;;
+      mi|mib) mul=1048576 ;;
+      g|gb) mul=1000000000 ;;
+      gi|gib) mul=1073741824 ;;
+      t|tb) mul=1000000000000 ;;
+      ti|tib) mul=1099511627776 ;;
+      *) err "unknown size unit ${unit}"; return 1 ;;
+    esac
+    awk -v n="${num}" -v m="${mul}" 'BEGIN { printf "%.0f\n", n * m }'
+    return 0
+  fi
+  err "cannot parse size '${1}' (use bytes, 1.44M, 2G, or a preset from: disk-image-manager.sh presets)"
+  return 1
+}
+
+human() {
+  local b="$1"
+  awk -v b="${b}" 'BEGIN {
+    if (b >= 1099511627776) printf "%.2f TiB", b/1099511627776
+    else if (b >= 1073741824) printf "%.2f GiB", b/1073741824
+    else if (b >= 1048576) printf "%.2f MiB", b/1048576
+    else if (b >= 1024) printf "%.2f KiB", b/1024
+    else printf "%d B", b
+  }'
+}
+
+file_bytes() {
+  stat -c '%s' "$1" 2>/dev/null || stat -f '%z' "$1"
+}
+
+file_alloc() {
+  # allocated bytes (sparse files report less than the logical size)
+  du -B1 "$1" 2>/dev/null | awk '{print $1}'
+}
+
+free_bytes() {
+  df -PB1 "${IMAGE_DIR}" | awk 'NR==2 {print $4}'
+}
+
+is_mapped() {
+  local base="$1"
+  [ -f "${ISCSI_MAP_FILE}" ] || return 1
+  grep -Eq "(^|[[:space:]])${base}([[:space:]]|$)" "${ISCSI_MAP_FILE}"
+}
+
+is_looped() {
+  local path="$1"
+  if command -v losetup >/dev/null 2>&1; then
+    losetup -j "${path}" 2>/dev/null | grep -q .
+    return $?
+  fi
+  return 1
+}
+
+in_use() {
+  local path="$1" base
+  base="$(basename -- "${path}")"
+  if is_mapped "${base}"; then
+    err "${base} is mapped as an iSCSI LUN, unmap it first"
+    return 0
+  fi
+  if is_looped "${path}"; then
+    err "${base} is attached to a loop device, detach it first"
+    return 0
+  fi
+  return 1
+}
+
+chown_image() {
+  local path="$1"
+  [ "${DISK_IMAGE_NO_CHOWN:-0}" = "1" ] && return 0
+  [ -n "${IMAGE_OWNER}" ] || return 0
+  chown "${IMAGE_OWNER}:${IMAGE_GROUP:-${IMAGE_OWNER}}" "${path}" 2>/dev/null || true
+  chmod 0664 "${path}" 2>/dev/null || true
+}
+
+check_space() {
+  local need="$1" free
+  free="$(free_bytes)"
+  if [ -z "${free}" ]; then
+    warn "could not read free space on ${IMAGE_DIR}"
+    return 0
+  fi
+  if [ $((free - need)) -lt "${IMAGE_RESERVE_BYTES}" ]; then
+    err "not enough free space: need $(human "${need}") plus $(human "${IMAGE_RESERVE_BYTES}") reserved, $(human "${free}") free"
+    return 1
+  fi
+  return 0
+}
+
+cmd_presets() {
+  cat <<'EOF'
+Size presets (pass the name as SIZE):
+
+  floppy360     360 KiB     5.25" DD floppy
+  floppy720     720 KiB     3.5" DD floppy
+  floppy1200    1.2 MB      5.25" HD floppy
+  floppy1440    1.44 MB     3.5" HD floppy (also: floppy)
+  floppy2880    2.88 MB     3.5" ED floppy
+  zip100        ~96 MiB     Iomega Zip 100
+  zip250        ~239 MiB    Iomega Zip 250
+  fat16         2 GiB       DOS / Windows 9x FAT16 limit
+  win98-2g      2 GiB       typical Windows 98 disk
+  xbox8         8 GiB       original Xbox stock HDD
+  xbox10        10 GiB      later original Xbox HDD
+  winxp-8g      8 GiB       small Windows XP disk
+  fat32         32 GiB      FAT32 size many consoles and cameras expect
+  console-32g   32 GiB      same as fat32 (Wii / PS3 USB via a Pi Zero gadget)
+  ps2-40        40 GiB      common PlayStation 2 HDD image
+  ps2-80        80 GiB      larger PlayStation 2 HDD image
+
+Custom sizes: 1474560  512K  1.44M  2G  40GiB
+EOF
+}
+
+cmd_list() {
+  local f base bytes alloc mapped
+  need_dir || return 1
+  printf '%-28s %12s %12s %s\n' "NAME" "SIZE" "ON DISK" "STATE"
+  shopt -s nullglob
+  for f in "${IMAGE_DIR}"/*.img "${IMAGE_DIR}"/*.ima "${IMAGE_DIR}"/*.iso; do
+    [ -f "${f}" ] || continue
+    base="$(basename -- "${f}")"
+    bytes="$(file_bytes "${f}")"
+    alloc="$(file_alloc "${f}")"
+    mapped="free"
+    is_mapped "${base}" && mapped="iscsi"
+    is_looped "${f}" && mapped="${mapped}+loop"
+    printf '%-28s %12s %12s %s\n' "${base}" "$(human "${bytes}")" "$(human "${alloc}")" "${mapped}"
+  done
+  shopt -u nullglob
+}
+
+prompt_missing() {
+  local label="$1" var="$2" def="${3:-}"
+  local val=""
+  if [ -n "${!var}" ]; then
+    return 0
+  fi
+  if [ -t 0 ]; then
+    if [ -n "${def}" ]; then
+      printf '%s [%s]: ' "${label}" "${def}"
+    else
+      printf '%s: ' "${label}"
+    fi
+    read -r val || true
+    [ -z "${val}" ] && val="${def}"
+    printf -v "${var}" '%s' "${val}"
+  fi
+}
+
+cmd_create() {
+  local name="${1:-}" size_raw="${2:-}" path bytes
+  prompt_missing "Image name" name
+  prompt_missing "Size (bytes, 2G, or a preset)" size_raw "2G"
+  [ -n "${name}" ] && [ -n "${size_raw}" ] || { err "usage: create NAME SIZE [--full]"; return 2; }
+  need_dir || return 1
+  path="$(image_path "${name}")" || return 1
+  bytes="$(parse_size "${size_raw}")" || return 1
+  if [ "${bytes}" -lt "${IMAGE_MIN_BYTES}" ]; then
+    err "size $(human "${bytes}") is smaller than the minimum $(human "${IMAGE_MIN_BYTES}")"
+    return 1
+  fi
+  if [ -e "${path}" ]; then
+    err "$(basename -- "${path}") already exists"
+    return 1
+  fi
+  if [ "${OPT_FULL}" -eq 1 ]; then
+    check_space "${bytes}" || return 1
+  else
+    check_space 0 || return 1
+  fi
+  if [ "${OPT_FULL}" -eq 1 ]; then
+    if command -v fallocate >/dev/null 2>&1 && fallocate -l "${bytes}" "${path}" 2>/dev/null; then
+      :
+    else
+      dd if=/dev/zero of="${path}" bs=1048576 count=$(( (bytes + 1048575) / 1048576 )) status=none || {
+        rm -f "${path}"
+        err "could not allocate ${path}"
+        return 1
+      }
+      truncate -s "${bytes}" "${path}"
+    fi
+  else
+    truncate -s "${bytes}" "${path}" || { err "could not create ${path}"; return 1; }
+  fi
+  chown_image "${path}"
+  say "created $(basename -- "${path}") ($(human "${bytes}")$([ "${OPT_FULL}" -eq 1 ] && echo ', fully allocated' || echo ', sparse'))"
+  say "RetroNAS did not format it. Partition and format it on the client, or with your own tools."
+}
+
+cmd_resize() {
+  local name="${1:-}" size_raw="${2:-}" path bytes current
+  prompt_missing "Image name" name
+  prompt_missing "New size" size_raw
+  [ -n "${name}" ] && [ -n "${size_raw}" ] || { err "usage: resize NAME SIZE [--shrink --yes]"; return 2; }
+  path="$(image_path "${name}")" || return 1
+  [ -f "${path}" ] || { err "$(basename -- "${path}") does not exist"; return 1; }
+  in_use "${path}" && return 1
+  bytes="$(parse_size "${size_raw}")" || return 1
+  current="$(file_bytes "${path}")"
+  if [ "${bytes}" -eq "${current}" ]; then
+    say "$(basename -- "${path}") is already $(human "${current}")"
+    return 0
+  fi
+  if [ "${bytes}" -lt "${IMAGE_MIN_BYTES}" ]; then
+    err "size $(human "${bytes}") is smaller than the minimum $(human "${IMAGE_MIN_BYTES}")"
+    return 1
+  fi
+  if [ "${bytes}" -lt "${current}" ]; then
+    if [ "${OPT_SHRINK}" -ne 1 ]; then
+      err "refusing to shrink $(basename -- "${path}") from $(human "${current}") to $(human "${bytes}") (pass --shrink --yes)"
+      return 1
+    fi
+    if [ "${OPT_YES}" -ne 1 ]; then
+      err "shrinking needs --yes as well, data past the new end is lost"
+      return 1
+    fi
+    warn "shrinking $(basename -- "${path}"), data past $(human "${bytes}") will be lost"
+  else
+    check_space $((OPT_FULL ? bytes - current : 0)) || return 1
+  fi
+  truncate -s "${bytes}" "${path}" || { err "resize failed"; return 1; }
+  chown_image "${path}"
+  say "resized $(basename -- "${path}") from $(human "${current}") to $(human "${bytes}")"
+}
+
+guess_layout() {
+  local path="$1" magic
+  magic="$(dd if="${path}" bs=512 count=1 status=none 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  if printf '%s' "${magic}" | grep -q '55aa$'; then
+    echo "MBR signature present (ends with 55 aa)"
+  fi
+  if dd if="${path}" bs=512 skip=1 count=1 status=none 2>/dev/null | grep -q 'EFI PART'; then
+    echo "GPT header present"
+  fi
+  if dd if="${path}" bs=2048 skip=16 count=1 status=none 2>/dev/null | grep -q 'CD001'; then
+    echo "ISO 9660 volume descriptor present (CD/DVD image)"
+  fi
+  if command -v file >/dev/null 2>&1; then
+    echo "file: $(file -b "${path}")"
+  fi
+  if command -v sfdisk >/dev/null 2>&1; then
+    sfdisk -d "${path}" 2>/dev/null | sed 's/^/  /' || true
+  fi
+}
+
+cmd_inspect() {
+  local name="${1:-}" path bytes alloc
+  prompt_missing "Image name" name
+  [ -n "${name}" ] || { err "usage: inspect NAME"; return 2; }
+  path="$(image_path "${name}")" || return 1
+  [ -f "${path}" ] || { err "$(basename -- "${path}") does not exist"; return 1; }
+  bytes="$(file_bytes "${path}")"
+  alloc="$(file_alloc "${path}")"
+  echo "path:      ${path}"
+  echo "size:      ${bytes} bytes ($(human "${bytes}"))"
+  echo "on disk:   ${alloc} bytes ($(human "${alloc}"))$([ "${alloc}" -lt "${bytes}" ] && echo ' (sparse)')"
+  echo "owner:     $(stat -c '%U:%G %a' "${path}" 2>/dev/null || stat -f '%Su:%Sg %OLp' "${path}")"
+  is_mapped "$(basename -- "${path}")" && echo "iscsi:     mapped" || echo "iscsi:     not mapped"
+  is_looped "${path}" && echo "loop:      attached" || echo "loop:      not attached"
+  echo "layout:"
+  guess_layout "${path}"
+}
+
+cmd_remove() {
+  local name="${1:-}" path confirm=""
+  prompt_missing "Image name" name
+  [ -n "${name}" ] || { err "usage: remove NAME [--yes]"; return 2; }
+  path="$(image_path "${name}")" || return 1
+  [ -f "${path}" ] || { err "$(basename -- "${path}") does not exist"; return 1; }
+  in_use "${path}" && return 1
+  if [ "${OPT_YES}" -ne 1 ]; then
+    if [ ! -t 0 ]; then
+      err "refusing to delete without --yes when not running on a terminal"
+      return 1
+    fi
+    echo "This deletes ${path} ($(human "$(file_bytes "${path}")"))."
+    printf 'Type DELETE to confirm: '
+    read -r confirm || true
+    if [ "${confirm}" != "DELETE" ]; then
+      say "kept $(basename -- "${path}")"
+      return 1
+    fi
+  fi
+  rm -f -- "${path}" || { err "could not delete ${path}"; return 1; }
+  say "removed $(basename -- "${path}")"
+}
+
+cmd_gadget() {
+  local name="${1:-}" path
+  prompt_missing "Image name" name
+  [ -n "${name}" ] || { err "usage: gadget NAME"; return 2; }
+  path="$(image_path "${name}")" || return 1
+  [ -f "${path}" ] || { err "$(basename -- "${path}") does not exist"; return 1; }
+  cat <<EOF
+USB gadget notes for $(basename -- "${path}")
+
+This command does not load any kernel module. g_mass_storage only works on boards
+with USB OTG (Raspberry Pi Zero / Zero W / Zero 2 W, some Pi 4 ports, Rock Pi 4).
+On x86_64 PCs and virtual machines the module is missing or unused, leave it alone.
+
+1. Install linux-gadgets from the RetroNAS menu if you have not already.
+2. On a Pi, enable the dwc2 overlay in config.txt (RetroNAS does not edit that file).
+3. Point the gadget at this image, for example:
+
+     sudo modprobe g_mass_storage file=${path} stall=0 ro=0 removable=1
+
+   Or pick the same file in linux-gadgets > Mass Storage.
+
+Do not map the same image over iSCSI and export it as a USB gadget at the same time.
+EOF
+  if [ -d /sys/module/g_mass_storage ] || modinfo g_mass_storage >/dev/null 2>&1; then
+    say "g_mass_storage is available on this kernel"
+  else
+    say "g_mass_storage is not available here (normal on x86_64 and most VMs)"
+  fi
+}
+
+usage() {
+  sed -n '/^# disk-image-manager$/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# ---- parse ------------------------------------------------------------------------------------------
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --full) OPT_FULL=1 ;;
+    --yes) OPT_YES=1 ;;
+    --shrink) OPT_SHRINK=1 ;;
+    pause) PAUSE_AT_END=1 ;;
+    -h|--help|help) CMD="${CMD:-help}" ;;
+    -*) err "unknown option $1"; exit 2 ;;
+    *)
+      if [ -z "${CMD}" ]; then
+        CMD="$1"
+      elif [ "$1" != "${CMD}" ]; then
+        ARGS+=("$1")
+      fi
+      ;;
+  esac
+  shift
+done
+
+load_conf_with_env
+
+RC=0
+case "${CMD}" in
+  list)    cmd_list ;;
+  create)  cmd_create "${ARGS[0]:-}" "${ARGS[1]:-}" ;;
+  resize)  cmd_resize "${ARGS[0]:-}" "${ARGS[1]:-}" ;;
+  inspect) cmd_inspect "${ARGS[0]:-}" ;;
+  remove)  cmd_remove "${ARGS[0]:-}" ;;
+  presets) cmd_presets ;;
+  gadget)  cmd_gadget "${ARGS[0]:-}" ;;
+  help|"") usage ;;
+  *)       err "unknown command ${CMD}"; usage; RC=2 ;;
+esac
+CMD_RC=$?
+if [ "${RC}" -eq 0 ]; then
+  RC="${CMD_RC}"
+fi
+
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  echo
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo
+fi
+exit "${RC}"
+{% endraw %}

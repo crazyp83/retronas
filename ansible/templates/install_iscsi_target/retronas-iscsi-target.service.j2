@@ -1,0 +1,22 @@
+## Automatically created by RetroNAS
+## Changes will be lost
+#
+# Restores LIO fileio backstores and the RetroNAS iSCSI target after a reboot.
+# Does nothing until at least one image has been mapped.
+[Unit]
+Description=RetroNAS iSCSI Target (LIO / targetcli)
+Documentation=https://github.com/crazyp83/retronas
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_images_path }}
+ConditionPathExists={{ retronas_root }}/scripts/iscsi-target.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ retronas_root }}/scripts/iscsi-target.sh --quiet apply
+ExecReload={{ retronas_root }}/scripts/iscsi-target.sh --quiet apply
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

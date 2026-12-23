@@ -500,3 +500,59 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Disk Image Manager + iSCSI Target Mode
+
+The *Install* menu entry *iscsi-target* (index `104` on this branch) adds two tools that share one folder,
+`<retronas_path>/images` (for example `/data/retronas/images`):
+
+1. **Disk Image Manager** (`disk-image-manager.sh`) creates, lists, inspects, grows and safely removes raw
+   disk images (`.img`, and it will also list `.ima` / `.iso` files you copy in). Images are sparse by
+   default so a 40 GiB file does not use 40 GiB until the client writes to it. `--full` allocates every
+   byte. Names may only use letters, numbers, `.`, `_` and `-`. Create and grow refuse to fill the disk
+   (64 MiB is kept free by default). Shrink needs `--shrink --yes`. Remove asks you to type `DELETE`.
+   RetroNAS never formats, partitions or mounts an image.
+2. **iSCSI Target Mode** (`iscsi-target.sh`) exports those images as LUNs with Debian's Linux LIO stack
+   (`targetcli-fb` / `rtslib-fb`) on **TCP 3260**. Retro PCs (Windows iSCSI initiator), virtual machines
+   and Linux `open-iscsi` clients attach an image as a local disk. The existing *open-iscsi* menu is the
+   initiator side (RetroNAS connecting *to* a NAS). This module is the target side (clients connecting
+   *to* RetroNAS).
+
+Nothing is exported until you map an image. `retronas-iscsi-target.service` restores the saved map at boot.
+With the RetroNAS firewalld zones, TCP 3260 is opened in the `retronas-retro` zone only.
+
+Default IQN: `iqn.2026-12.local.retronas:<hostname>`. Demo mode is on by default: any initiator that can
+reach the port can attach a mapped image. Use it on a private retro network only. To require an initiator
+IQN list or CHAP, edit `/etc/retronas/retronas-iscsi-target.conf` (written once, never overwritten) and
+run `iscsi-target.sh apply`.
+
+Size presets cover niche media as well as PC disks: 360K/720K/1.2M/1.44M/2.88M floppies, Zip 100/250,
+FAT16 2 GiB, original Xbox 8/10 GiB, Windows 98/XP disks, 32 GiB FAT32 (Wii / PS3 USB), and 40/80 GiB
+PlayStation 2 HDD images (`ps2-40`, `ps2-80`). `.iso` and `.ima` files are exported read-only.
+
+The image manager can run as the RetroNAS user when that user can write the images folder. Mapping a LUN
+needs root (`targetcli`).
+
+### USB gadget (optional, Pi Zero-class only)
+
+The same raw images can be offered as a USB disk with Linux `g_mass_storage` on boards that have USB OTG
+(Raspberry Pi Zero / Zero W / Zero 2 W, some Pi 4 ports, Rock Pi 4). That path stays in the existing
+*linux-gadgets* module. This installer never loads `g_mass_storage`, so x86_64 PCs and virtual machines
+are left alone.
+
+On a Pi, enable the `dwc2` overlay yourself (RetroNAS does not edit `config.txt`), then either pick the
+image in *linux-gadgets > Mass Storage* or run:
+
+```
+sudo modprobe g_mass_storage file=/data/retronas/images/NAME.img stall=0 ro=0 removable=1
+```
+
+`disk-image-manager.sh gadget NAME` prints the same notes and reports whether the module exists on this
+kernel. Do not map an image over iSCSI and export it as a USB gadget at the same time.
+
+Clients: point an iSCSI initiator at `<retronas-ip>:3260` and log in to the IQN from *Target Status*.
+On Linux, *open-iscsi > Targets* can discover and log in. Windows 7 and later include an initiator;
+Windows 2000/XP/Vista need Microsoft's iSCSI initiator package.
+
+Tests: `scripts/maint/tests/test-iscsi-target.sh` (no root, no LIO kernel modules, mock `targetcli`).
+
+
