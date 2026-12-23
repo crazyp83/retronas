@@ -1,0 +1,30 @@
+# RetroNAS Print Capture Daemon configuration
+# This file is not overwritten when you re-run the printing installer.
+
+# Address and TCP ports for retro network printing (set port to 0 to disable)
+BIND_ADDRESS=0.0.0.0
+RAW_PORT=9100
+LPD_PORT=515
+
+# Output folders (under your RetroNAS path)
+RAW_DIR={{ retronas_path }}/print/raw
+PDF_DIR={{ retronas_path }}/print/pdf
+
+# Forward captured jobs to CUPS (1 = yes, 0 = raw .prn capture only)
+FORWARD_TO_CUPS=1
+CUPS_PRINTER=RetroNAS-PDF
+
+# Optional serial (COM) or parallel (LPT) devices to capture, space-separated.
+# Examples:
+#   CAPTURE_DEVICES="/dev/ttyUSB0:9600"
+#   CAPTURE_DEVICES="/dev/lp0 /dev/ttyUSB0:9600"
+CAPTURE_DEVICES=""
+
+# Seconds of silence before a serial/parallel capture is saved as a finished job
+CAPTURE_IDLE_SECONDS=5
+
+# Seconds of silence after raw TCP data before a job that never closed is saved
+RAW_IDLE_SECONDS=120
+
+# Maximum accepted job size in bytes. Larger jobs are rejected, not truncated.
+MAX_JOB_BYTES=67108864

@@ -1,0 +1,179 @@
+---
+# RetroNAS Printing (CUPS + LPD + Raw 9100 + optional Serial/Parallel capture)
+#
+# Installs a general-purpose printing stack for retro and modern clients:
+# - CUPS (IPP on TCP 631) with a virtual PDF printer (RetroNAS-PDF) via printer-driver-cups-pdf
+#   writing PDFs into {{ retronas_path }}/print/pdf
+# - retronas-print.service: lightweight capture daemon accepting:
+#     * Raw TCP / JetDirect / AppSocket (TCP 9100)
+#     * LPD / LPR (RFC 1179, TCP 515)
+#     * Optional local serial (COM) and parallel (LPT) devices configured in
+#       /etc/retronas/retronas-print.conf
+#   Raw jobs are saved to {{ retronas_path }}/print/raw and forwarded to RetroNAS-PDF.
+# - On Debian 13, cups-pdf is confined by AppArmor (/etc/apparmor.d/usr.sbin.cupsd).
+#   The installer writes a local override so PDFs can be created in
+#   {{ retronas_path }}/print/pdf. Systems without AppArmor are left unchanged.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "printing"
+    my_file: "install_printing"
+    module_name: "printing"
+
+    packages:
+      - cups
+      - cups-bsd
+      - cups-client
+      - printer-driver-cups-pdf
+      - python3
+
+    my_services:
+      - cups
+      - retronas-print
+
+    templates:
+      - { name: "retronas-print-capture.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-print-status.sh",  dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-print-apparmor.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-print.service",    dest: "/etc/systemd/system" }
+      - { name: "retronas-print.conf",       dest: "/etc/retronas", force: no }
+      - { name: "cups-pdf.conf",             dest: "/etc/cups" }
+
+    firewalld_ports:
+      - { port: 515,  protocol: tcp, zone: retro }
+      - { port: 515,  protocol: tcp, zone: modern }
+      - { port: 631,  protocol: tcp, zone: retro }
+      - { port: 631,  protocol: tcp, zone: modern }
+      - { port: 9100, protocol: tcp, zone: retro }
+      - { port: 9100, protocol: tcp, zone: modern }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Create print output directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0775"
+      loop:
+        - "{{ retronas_path }}/print"
+        - "{{ retronas_path }}/print/raw"
+        - "{{ retronas_path }}/print/pdf"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.templates
+        - retronas.role.firewalld.port
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Create RetroNAS print share directory"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/share/retronas-print"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Render cups-pdf AppArmor local override"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/usr.lib.cups.backend.cups-pdf.j2"
+        dest: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Install cups-pdf AppArmor override when the profile is present"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/retronas-print-apparmor.sh"
+      environment:
+        RETRONAS_APPARMOR_OVERRIDE: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+      register: printing_apparmor
+      changed_when: "'updated ' in printing_apparmor.stdout or 'added cups-pdf AppArmor local include' in printing_apparmor.stdout"
+
+    - name: "{{ my_name }} - AppArmor override result"
+      ansible.builtin.debug:
+        msg: "{{ printing_apparmor.stdout_lines | default([]) }}"
+
+    - name: "{{ my_name }} - Add RetroNAS user to printer and serial groups"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - lp
+          - lpadmin
+          - dialout
+        append: true
+
+    - name: "{{ my_name }} - Enable and start CUPS"
+      ansible.builtin.systemd:
+        name: cups
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable CUPS remote access and printer sharing"
+      ansible.builtin.command: cupsctl --remote-any --share-printers
+      changed_when: false
+
+    - name: "{{ my_name }} - Detect CUPS-PDF PPD model"
+      ansible.builtin.shell: "lpinfo -m | grep -i 'cups-pdf' | head -n 1 | awk '{print $1}'"
+      register: cups_pdf_ppd
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Create RetroNAS-PDF virtual printer"
+      ansible.builtin.command: >-
+        lpadmin -p RetroNAS-PDF -E
+        -v cups-pdf:/
+        -m {{ cups_pdf_ppd.stdout | trim if (cups_pdf_ppd.stdout | default('') | trim) != '' else 'lsb/usr/cups-pdf/CUPS-PDF_opt.ppd' }}
+        -D "RetroNAS Virtual PDF Printer"
+        -L "RetroNAS"
+        -o printer-is-shared=true
+      changed_when: false
+
+    - name: "{{ my_name }} - Check the current CUPS default printer"
+      ansible.builtin.command: lpstat -d
+      register: cups_default
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Set RetroNAS-PDF as default only when CUPS has no default"
+      ansible.builtin.command: lpadmin -d RetroNAS-PDF
+      when: >-
+        cups_default.stdout is not defined
+        or cups_default.stdout | trim == ''
+        or 'no system default' in (cups_default.stdout | lower)
+      changed_when: true
+
+    - name: "{{ my_name }} - Enable and restart retronas-print service"
+      ansible.builtin.systemd:
+        name: retronas-print
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - next steps"
+      ansible.builtin.debug:
+        msg:
+          - "Printing installed (CUPS on TCP 631, LPD on TCP 515, Raw/JetDirect on TCP 9100)."
+          - "Raw captures: {{ retronas_path }}/print/raw"
+          - "PDF output:   {{ retronas_path }}/print/pdf"
+          - "For serial (COM) or parallel (LPT) capture, set CAPTURE_DEVICES in /etc/retronas/retronas-print.conf and restart retronas-print."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
