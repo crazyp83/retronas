@@ -7,6 +7,10 @@
 #   pxe-fetch-extras.sh freedos [-f]       download the official FreeDOS 1.4 boot floppy into {{ pxe_path }}/images
 #   pxe-fetch-extras.sh netbootxyz         download / update netboot.xyz (BIOS + UEFI x64) into {{ pxe_path }}/netboot.xyz
 #   pxe-fetch-extras.sh remove-netbootxyz  remove netboot.xyz again
+#   pxe-fetch-extras.sh plop               download PLOP Boot Manager 5.0.15 into {{ pxe_path }}/plop
+#   pxe-fetch-extras.sh remove-plop        remove PLOP Boot Manager again
+#   pxe-fetch-extras.sh ipxe               install iPXE from the Debian ipxe package into {{ pxe_path }}/ipxe
+#   pxe-fetch-extras.sh remove-ipxe        remove iPXE again
 #   pxe-fetch-extras.sh status             show what is installed
 #
 # Every command ends with pxe-rebuild-menu.sh, so the boot menu is up to date afterwards.
@@ -21,8 +25,18 @@
 #   checked against netboot.xyz-sha256-checksums.txt from the same place. Running it again updates both.
 #   Both files are downloaded and checked before either one is replaced.
 #
+# PLOP Boot Manager: plpbt-5.0.15.zip from the official site (download.plop.at). The zip is checked
+#   against a pinned SHA-256. Installed files: plop/plpbt.bin (PXE/syslinux), plop/plpbt-pcmcia.bin
+#   (PCMCIA / older laptops), plop/plpbt-usb4k.bin (experimental USB 4K-sector), and the 1.44 MB
+#   floppy images floppies/plop-5.0.15.img and floppies/plop-5.0.15-pcmcia.img for memdisk.
+#   An existing file is never replaced unless -f is given.
+#
+# iPXE: copies undionly.kpxe, undionly.kkpxe, ipxe.pxe, ipxe.lkrn, ipxe.efi and snponly.efi from the
+#   Debian ipxe package (/usr/lib/ipxe). If the package is missing and this script runs as root,
+#   apt-get install ipxe is tried. Starts retronas-pxe-http so the iPXE menu can use HTTP as well as TFTP.
+#
 # Needs: curl, unzip, sha256sum. Settings for testing or mirrors (environment): PXE_DIR, FREEDOS_URL,
-# FREEDOS_ZIP_SHA256, NBX_BASE_URL, PXE_REBUILD.
+# FREEDOS_ZIP_SHA256, NBX_BASE_URL, PLOP_URL, PLOP_ZIP_SHA256, IPXE_LIB, PXE_HTTP_PORT, PXE_REBUILD.
 
 set -u
 
@@ -42,6 +56,23 @@ NBX_BASE_URL="${NBX_BASE_URL:-https://boot.netboot.xyz/ipxe}"
 NBX_SUMS="netboot.xyz-sha256-checksums.txt"
 NBX_FILES=(netboot.xyz.kpxe netboot.xyz.efi)
 
+# PLOP Boot Manager 5.0.15, official download. SHA-256 of the zip as published on download.plop.at
+# (pinned after fetching the official archive).
+PLOP_URL="${PLOP_URL:-https://download.plop.at/files/bootmngr/plpbt-5.0.15.zip}"
+PLOP_ZIP_SHA256="${PLOP_ZIP_SHA256:-641a8ccf13b1efb5e9021bd5b801938e6f071ed3f59c41e238e96630803fbb08}"
+PLOP_BIN_SHA256="${PLOP_BIN_SHA256:-4160be8383184037d269cc13cb6e59c7beb531107a059d51444b6520dcc1b229}"
+PLOP_IMG_SHA256="${PLOP_IMG_SHA256:-f170759966ec4efe60c8531158344a234d7543c8de81e54c8c1bb9d2d69eaf27}"
+PLOP_PCMCIA_BIN_SHA256="${PLOP_PCMCIA_BIN_SHA256:-53a70ca38511140ac25447bd7cdbe3ca86cf03797a8ed2a75e0f4f690c49852c}"
+PLOP_PCMCIA_IMG_SHA256="${PLOP_PCMCIA_IMG_SHA256:-d0facfe686c725a0e5c97b4834f4c28230fb7f0398cf9860e7a176fe47d4833f}"
+PLOP_USB4K_SHA256="${PLOP_USB4K_SHA256:-71ea71769254234e1754d85e76adb592d06dcb67748a885710db6937aeab7763}"
+PLOP_IMG_SIZE=1474560
+
+IPXE_LIB="${IPXE_LIB:-/usr/lib/ipxe}"
+IPXE_BIOS_FILES=(undionly.kpxe undionly.kkpxe ipxe.pxe ipxe.lkrn)
+IPXE_EFI_FILES=(ipxe.efi snponly.efi)
+PXE_HTTP_PORT="${PXE_HTTP_PORT:-{{ pxe_http_port | default(8099) }}}"
+PXE_HTTP_SERVICE="${PXE_HTTP_SERVICE:-retronas-pxe-http}"
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REBUILD="${PXE_REBUILD:-${HERE}/pxe-rebuild-menu.sh}"
 
@@ -51,6 +82,10 @@ Usage: $(basename "$0") <command> [-f]
   freedos [-f]         install the FreeDOS 1.4 boot floppy (-f: replace the image if it is already there)
   netbootxyz           install or update netboot.xyz (BIOS + UEFI x64)
   remove-netbootxyz    remove netboot.xyz
+  plop [-f]            install PLOP Boot Manager 5.0.15 (-f: replace files that are already there)
+  remove-plop          remove PLOP Boot Manager
+  ipxe                 install or update iPXE from the Debian ipxe package
+  remove-ipxe          remove iPXE
   status               show what is installed
 PXE folder: ${PXE_DIR}
 EOF
@@ -175,6 +210,134 @@ do_remove_netbootxyz() {
   rebuild
 }
 
+http_ctl() { # start|stop
+  [ -n "${RN_PXE_NO_RESTART:-}" ] && return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+  if [ "$1" = "start" ]
+  then
+    systemctl enable --now "${PXE_HTTP_SERVICE}.service" 2>/dev/null || true
+    if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1
+    then
+      firewall-cmd --permanent --zone=retronas-retro --add-port="${PXE_HTTP_PORT}/tcp" >/dev/null 2>&1 || true
+      firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+  else
+    systemctl disable --now "${PXE_HTTP_SERVICE}.service" 2>/dev/null || true
+  fi
+}
+
+install_member() { # zip member dest sha256 [size]
+  local MEMBER="$1" DEST="$2" SHA="$3" SIZE="${4:-}" FORCE="${5:-0}"
+  if [ -e "${DEST}" ] && [ "${FORCE}" -eq 0 ]
+  then
+    echo "PLOP: ${DEST} is already there, left as it is"
+    return 0
+  fi
+  unzip -p "${TMPD}/plop.zip" "${MEMBER}" > "${TMPD}/member" 2>/dev/null || die "${MEMBER} not found in the PLOP download"
+  [ -s "${TMPD}/member" ] || die "${MEMBER} is empty, nothing installed"
+  [ "$(sha_of "${TMPD}/member")" = "${SHA}" ] || die "${MEMBER} does not match its SHA-256, nothing installed"
+  if [ -n "${SIZE}" ]
+  then
+    [ "$(stat -c %s "${TMPD}/member")" -eq "${SIZE}" ] || die "${MEMBER} has the wrong size, nothing installed"
+    [ "$(dd if="${TMPD}/member" bs=1 skip=510 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "55aa" ] || die "${MEMBER} has no boot sector signature, nothing installed"
+  fi
+  mkdir -p "$(dirname "${DEST}")" || die "cannot create $(dirname "${DEST}")"
+  install -m 0644 "${TMPD}/member" "${DEST}.new" && mv -f "${DEST}.new" "${DEST}" || die "cannot write ${DEST}"
+  give "${DEST}"
+}
+
+do_plop() {
+  local FORCE=0
+  [ "${1:-}" = "-f" ] && FORCE=1
+  need curl unzip sha256sum
+  check_pxe
+  mkdir -p "${PXE_DIR}/plop" "${PXE_DIR}/floppies" || die "cannot create PLOP folders"
+  chmod 2775 "${PXE_DIR}/plop" "${PXE_DIR}/floppies" 2>/dev/null || true
+  give "${PXE_DIR}/plop" "${PXE_DIR}/floppies"
+
+  TMPD="$(mktemp -d)"
+  echo "PLOP: downloading ${PLOP_URL}"
+  fetch "${PLOP_URL}" "${TMPD}/plop.zip"
+  [ "$(sha_of "${TMPD}/plop.zip")" = "${PLOP_ZIP_SHA256}" ] || die "PLOP download does not match its SHA-256, nothing installed"
+  echo "PLOP: SHA-256 ok"
+
+  install_member "plpbt-5.0.15/plpbt.bin" "${PXE_DIR}/plop/plpbt.bin" "${PLOP_BIN_SHA256}" "" "${FORCE}"
+  install_member "plpbt-5.0.15/pcmcia/plpbt.bin" "${PXE_DIR}/plop/plpbt-pcmcia.bin" "${PLOP_PCMCIA_BIN_SHA256}" "" "${FORCE}"
+  install_member "plpbt-5.0.15/experimental/usb4ksector/plpbt.bin" "${PXE_DIR}/plop/plpbt-usb4k.bin" "${PLOP_USB4K_SHA256}" "" "${FORCE}"
+  install_member "plpbt-5.0.15/plpbt.img" "${PXE_DIR}/floppies/plop-5.0.15.img" "${PLOP_IMG_SHA256}" "${PLOP_IMG_SIZE}" "${FORCE}"
+  install_member "plpbt-5.0.15/pcmcia/plpbt.img" "${PXE_DIR}/floppies/plop-5.0.15-pcmcia.img" "${PLOP_PCMCIA_IMG_SHA256}" "${PLOP_IMG_SIZE}" "${FORCE}"
+  echo "PLOP: installed in ${PXE_DIR}/plop (BIOS PXE entry) and ${PXE_DIR}/floppies (memdisk floppy images)"
+  rebuild
+}
+
+do_remove_plop() {
+  check_pxe
+  rm -f "${PXE_DIR}/plop/plpbt.bin" "${PXE_DIR}/plop/plpbt-pcmcia.bin" "${PXE_DIR}/plop/plpbt-usb4k.bin"
+  rm -f "${PXE_DIR}/floppies/plop-5.0.15.img" "${PXE_DIR}/floppies/plop-5.0.15-pcmcia.img"
+  rmdir "${PXE_DIR}/plop" 2>/dev/null || true
+  echo "PLOP: removed"
+  rebuild
+}
+
+ensure_ipxe_pkg() {
+  local F
+  for F in "${IPXE_BIOS_FILES[@]}" "${IPXE_EFI_FILES[@]}"
+  do
+    [ -s "${IPXE_LIB}/${F}" ] || {
+      if [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null 2>&1
+      then
+        echo "iPXE: installing the Debian ipxe package"
+        apt-get install -y ipxe || die "cannot install the Debian ipxe package"
+      fi
+      break
+    }
+  done
+  for F in undionly.kpxe ipxe.lkrn ipxe.efi
+  do
+    [ -s "${IPXE_LIB}/${F}" ] || die "${IPXE_LIB}/${F} is missing, install the Debian ipxe package"
+  done
+}
+
+do_ipxe() {
+  local F
+  check_pxe
+  ensure_ipxe_pkg
+  mkdir -p "${PXE_DIR}/ipxe" || die "cannot create ${PXE_DIR}/ipxe"
+  chmod 2775 "${PXE_DIR}/ipxe" 2>/dev/null || true
+  give "${PXE_DIR}/ipxe"
+
+  for F in "${IPXE_BIOS_FILES[@]}"
+  do
+    [ -s "${IPXE_LIB}/${F}" ] || die "${IPXE_LIB}/${F} is missing"
+    install -m 0644 "${IPXE_LIB}/${F}" "${PXE_DIR}/ipxe/${F}.new" && mv -f "${PXE_DIR}/ipxe/${F}.new" "${PXE_DIR}/ipxe/${F}" || die "cannot write ${PXE_DIR}/ipxe/${F}"
+    give "${PXE_DIR}/ipxe/${F}"
+  done
+  for F in "${IPXE_EFI_FILES[@]}"
+  do
+    [ -s "${IPXE_LIB}/${F}" ] || continue
+    [ "$(head -c 2 "${IPXE_LIB}/${F}")" = "MZ" ] || die "${F} is not an EFI program, nothing installed"
+    install -m 0644 "${IPXE_LIB}/${F}" "${PXE_DIR}/ipxe/${F}.new" && mv -f "${PXE_DIR}/ipxe/${F}.new" "${PXE_DIR}/ipxe/${F}" || die "cannot write ${PXE_DIR}/ipxe/${F}"
+    give "${PXE_DIR}/ipxe/${F}"
+  done
+  echo "iPXE: installed in ${PXE_DIR}/ipxe"
+  echo "iPXE: HTTP boot uses port ${PXE_HTTP_PORT} (retronas-pxe-http), TFTP stays on tftpd-hpa"
+  http_ctl start
+  rebuild
+}
+
+do_remove_ipxe() {
+  local F
+  check_pxe
+  for F in "${IPXE_BIOS_FILES[@]}" "${IPXE_EFI_FILES[@]}" autoexec.ipxe menu.ipxe
+  do
+    rm -f "${PXE_DIR}/ipxe/${F}"
+  done
+  rmdir "${PXE_DIR}/ipxe" 2>/dev/null || true
+  http_ctl stop
+  echo "iPXE: removed"
+  rebuild
+}
+
 do_status() {
   local F
   for F in "images/${FREEDOS_NAME}" netboot.xyz/netboot.xyz.kpxe netboot.xyz/netboot.xyz.efi
@@ -186,6 +349,18 @@ do_status() {
       echo "missing:   ${F}"
     fi
   done
+  for F in plop/plpbt.bin plop/plpbt-pcmcia.bin plop/plpbt-usb4k.bin \
+           floppies/plop-5.0.15.img floppies/plop-5.0.15-pcmcia.img \
+           ipxe/undionly.kpxe ipxe/undionly.kkpxe ipxe/ipxe.pxe ipxe/ipxe.lkrn \
+           ipxe/ipxe.efi ipxe/snponly.efi
+  do
+    if [ -s "${PXE_DIR}/${F}" ]
+    then
+      echo "extra installed: ${F}"
+    else
+      echo "extra missing:   ${F}"
+    fi
+  done
 }
 
 CMD="${1:-}"
@@ -194,6 +369,10 @@ case "${CMD}" in
   freedos)           do_freedos "${1:-}" ;;
   netbootxyz)        do_netbootxyz ;;
   remove-netbootxyz) do_remove_netbootxyz ;;
+  plop)              do_plop "${1:-}" ;;
+  remove-plop)       do_remove_plop ;;
+  ipxe)              do_ipxe ;;
+  remove-ipxe)       do_remove_ipxe ;;
   status)            do_status ;;
   -h|--help|help)    usage ;;
   *)                 usage >&2; exit 2 ;;

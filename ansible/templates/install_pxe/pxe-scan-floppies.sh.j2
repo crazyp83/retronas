@@ -1,0 +1,106 @@
+#!/bin/bash
+#
+# pxe-scan-floppies
+#
+# Scans {{ pxe_path }}/floppies for user-provided floppy images (.img, .ima) and
+# refreshes the PXE boot menu so each image is offered through syslinux memdisk.
+#
+#   pxe-scan-floppies.sh           list the images and rebuild the menu
+#   pxe-scan-floppies.sh -n        list the images, do not write the menu
+#   pxe-scan-floppies.sh -d DIR    use DIR as the PXE folder
+#
+# Known floppy sizes get the memdisk "floppy" option automatically (160K, 180K,
+# 320K, 360K, 720K, 1.2M, 1.44M, 1.68M DMF, 1.72M DMF, 2.88M). A <image>.opts
+# file next to an image overrides that. Rebuild Boot Menu also picks this folder up.
+
+set -u
+
+PXE_DIR="${PXE_DIR:-{{ pxe_path }}}"
+DRYRUN=0
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") [-d pxe_dir] [-n]
+  -d DIR   PXE folder (default: ${PXE_DIR})
+  -n       list floppy images, do not rebuild the menu
+EOF
+}
+
+while getopts "d:nh" opt
+do
+  case "${opt}" in
+    d) PXE_DIR="${OPTARG}" ;;
+    n) DRYRUN=1 ;;
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+IMG_DIR="${PXE_DIR}/images"
+FLP_DIR="${PXE_DIR}/floppies"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REBUILD="${PXE_REBUILD:-${HERE}/pxe-rebuild-menu.sh}"
+
+if [ ! -d "${IMG_DIR}" ]
+then
+  echo "ERROR: ${IMG_DIR} does not exist, install PXE boot first" >&2
+  exit 1
+fi
+
+mkdir -p "${FLP_DIR}" || {
+  echo "ERROR: cannot create ${FLP_DIR}" >&2
+  exit 1
+}
+
+floppy_kind() {
+  case "$1" in
+    163840)  echo "160K" ;;
+    184320)  echo "180K" ;;
+    327680)  echo "320K" ;;
+    368640)  echo "360K" ;;
+    737280)  echo "720K" ;;
+    1228800) echo "1.2M" ;;
+    1474560) echo "1.44M" ;;
+    1720320) echo "1.68M DMF" ;;
+    1763328) echo "1.72M DMF" ;;
+    2949120) echo "2.88M" ;;
+    *)       echo "floppy" ;;
+  esac
+}
+
+COUNT=0
+SKIPPED=0
+echo "PXE floppies: scanning ${FLP_DIR}"
+while IFS= read -r -d '' FILE
+do
+  REL="${FILE#"${FLP_DIR}"/}"
+  if [[ ! "${REL}" =~ ^[A-Za-z0-9._/+-]+$ ]]
+  then
+    echo "SKIPPED (rename it, only letters, numbers and . _ - + are allowed): ${REL}" >&2
+    SKIPPED=$((SKIPPED + 1))
+    continue
+  fi
+  SIZE="$(stat -c %s "${FILE}")"
+  KIND="$(floppy_kind "${SIZE}")"
+  OPTS="floppy"
+  if [ -f "${FILE}.opts" ]
+  then
+    OPTS="$(head -n 1 "${FILE}.opts" | tr -cd 'A-Za-z0-9=,._ -')"
+  fi
+  echo "  ${REL}  ${SIZE} bytes  ${KIND}  memdisk ${OPTS}"
+  COUNT=$((COUNT + 1))
+done < <(find "${FLP_DIR}" -type f \( -iname '*.img' -o -iname '*.ima' \) -print0 | LC_ALL=C sort -z)
+
+echo "PXE floppies: ${COUNT} image(s) listed, ${SKIPPED} skipped"
+
+if [ "${DRYRUN}" -eq 1 ]
+then
+  exit 0
+fi
+
+if [ -x "${REBUILD}" ]
+then
+  PXE_DIR="${PXE_DIR}" "${REBUILD}" -d "${PXE_DIR}"
+else
+  echo "NOTE: ${REBUILD} not found, run Rebuild Boot Menu from the PXE menu"
+fi

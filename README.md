@@ -500,3 +500,42 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: PXE extras (PLOP, iPXE, floppy images)
+
+These extras sit on top of the existing *PXE boot* module. They do not change the FreeDOS or netboot.xyz
+installers, and they stay inside the *PXE boot* submenu. Nothing here is needed for the base PXE install.
+Run them from *PXE boot* or call `/opt/retronas/scripts/pxe-fetch-extras.sh <command>` /
+`/opt/retronas/scripts/pxe-scan-floppies.sh`.
+
+| PXE menu entry | Command | What it does |
+| --- | --- | --- |
+| Install PLOP Boot Manager | `plop` | downloads `plpbt-5.0.15.zip` from the official PLOP site ([download.plop.at](https://download.plop.at/files/bootmngr/plpbt-5.0.15.zip)), checks a pinned SHA-256, and installs `plop/plpbt.bin` plus the niche PCMCIA and USB 4K-sector builds. Also copies the 1.44 MB PLOP floppy images into `pxe/floppies` so they can boot through memdisk. A file that is already there is never replaced. |
+| Refresh PLOP Boot Manager | `plop -f` | the same, but replaces the installed PLOP files |
+| Remove PLOP Boot Manager | `remove-plop` | deletes the PLOP boot files and floppy images, then rebuilds the menu |
+| Install / Update iPXE | `ipxe` | copies iPXE from the Debian `ipxe` package (`/usr/lib/ipxe`: `undionly.kpxe`, `undionly.kkpxe`, `ipxe.pxe`, `ipxe.lkrn`, `ipxe.efi`, `snponly.efi`) into `pxe/ipxe`, writes the HTTP/TFTP boot menu, and starts `retronas-pxe-http` |
+| Remove iPXE | `remove-ipxe` | deletes the iPXE files and menu entries and stops the HTTP server |
+| Refresh Floppy Images | `pxe-scan-floppies.sh` | scans `pxe/floppies` for `.img` / `.ima` files and rebuilds the PXE menu |
+
+**PLOP Boot Manager** is for older PCs whose BIOS can PXE boot but cannot boot from USB or CD. After PXE
+starts PLOP (`LINUX plop/plpbt.bin`), pick USB or CD in the PLOP menu. The PCMCIA build is for older
+laptops, the experimental USB 4K-sector build is for later USB sticks. PLOP is BIOS only.
+
+**iPXE** chainloads from the PXELINUX menu. The main BIOS entry uses `ipxe.lkrn` with `autoexec.ipxe`,
+which loads `pxe/ipxe/menu.ipxe`. Extra BIOS entries chainload `undionly.kpxe` (NIC PXE stack),
+`undionly.kkpxe` (keep PXE) and `ipxe.pxe` (iPXE native drivers). Clients that already run iPXE are
+tagged by dnsmasq (`/etc/dnsmasq.d/retronas-pxe.ipxe.conf`) and offered the iPXE menu. UEFI x64 clients
+get extra boot choices for `ipxe.efi` and `snponly.efi`, because `syslinux.efi` cannot start other EFI
+programs. The iPXE menu tries HTTP first (`retronas-pxe-http`, TCP port 8099 by default, override with
+`retronas_pxe_http_port`) and falls back to TFTP. The HTTP server only serves the `pxe` folder, with
+Range requests for large images. With the RetroNAS firewalld zones, installing iPXE opens that TCP port
+in the retro zone.
+
+**Floppy images:** drop user-provided `.img` or `.ima` files into `<retronas_path>/pxe/floppies` (also
+inside the Samba share `pxe`) and run *Refresh Floppy Images* or *Rebuild Boot Menu*. Each image becomes
+a memdisk entry. Known floppy sizes (160K, 180K, 320K, 360K, 720K, 1.2M, 1.44M, 1.68M DMF, 1.72M DMF,
+2.88M) get the memdisk `floppy` option. A `<image>.opts` file next to an image overrides that. File names
+follow the same rules as `pxe/images` (letters, numbers and `. _ - +` only). Like every memdisk image,
+floppy boot is BIOS only. Images in `pxe/images` keep working as before.
+
+Tests: `scripts/maint/tests/test-pxe-extras.sh` (also runs `test-pxe-menu.sh`). No root required.
+

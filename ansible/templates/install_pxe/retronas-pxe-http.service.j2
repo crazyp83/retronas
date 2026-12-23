@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroNAS PXE HTTP server (iPXE HTTP boot)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ pxe_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/scripts/pxe-http-server.py --host 0.0.0.0 --port {{ pxe_http_port | default(8099) }} --root {{ pxe_path }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
