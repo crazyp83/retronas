@@ -6,6 +6,7 @@ install_dnsmasq-retro,'fatal.*"Destination /etc/openntpd/ntpd.conf does not exis
 install_ethflopd,'fatal.*"Could not find the requested service ethflopd.service: host"'
 install_gogrepo,'fatal.*"Unable to change directory before execution."'
 install_macproxy_classic,'fatal.*"Could not find the requested service macproxy.service: host"'
+install_munt,'failed.*"Could not find the requested service munt.service: host"'
 install_netatalk2x,'fatal.*"No package matching 'libdb++-dev' is available"'
 install_netatalk4,'fatal.*"Destination /opt/retronas/bin/netatalk4/etc/atalkd.conf does not exist !"'
 install_network-presets-standalone,'fatal.*"Destination /etc/openntpd/ntpd.conf does not exist !"'
