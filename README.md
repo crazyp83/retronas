@@ -500,3 +500,34 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Floppy Disk Manager
+
+The *Install* menu entry *floppy manager* (index `104` on this branch) installs `mtools` and `dosfstools` and the
+helper `floppy-manager.sh`. It builds standard **1.44 MB FAT12** floppy images (`512 x 18 x 80 x 2`, 1 474 560 bytes)
+and works on the image files directly, so creating, listing and filling a disk does **not** need a loop mount or root.
+
+Folders under `<retronas_path>/floppy` (Samba share: `floppy`). FlashFloppy export goes to `floppy/flashfloppy`:
+
+| Folder | Use |
+| --- | --- |
+| `images` | 1.44 MB `.img` files |
+| `files` | files to copy onto an image or a USB floppy |
+| `floppy/flashfloppy` | FlashFloppy / Gotek export. Copy this folder to a **FAT32** USB stick |
+
+*Create Image* writes a blank FAT12 volume with `mkfs.fat`. *Inspect Image* uses `mdir`. *Add Files* / *Extract Files* /
+*Populate From Folder* use `mcopy`. Override the folder, FAT label and FlashFloppy host in `retronas_vars.yml`
+(`retronas_floppy_path`, `retronas_floppy_label`, `retronas_floppy_flashfloppy_host`).
+
+**FlashFloppy / Gotek.** *FlashFloppy Export* copies images under their own names (native navigation).
+*FlashFloppy Indexed Export* writes `DSKA0000.IMG`, `DSKA0001.IMG`, ... and a `SLOTS.TXT` map. Both write `FF.CFG`
+(`interface` / `host`, default `ibmpc`), `IMG.CFG` (1.44 MB geometry) and `IMAGE_A.CFG`. If the stick already has an
+`FF/` folder, put the CFG files there.
+
+**USB floppy drives.** *List USB Floppy Drives* accepts classic `/dev/fdN` devices and USB `sdX` drives that are
+removable, floppy-sized (at most 2.88 MB) and not a system disk. *Read USB Floppy* dumps the disk to an image.
+*Write USB Floppy*, *Copy Files To USB Floppy* and *Mount USB Floppy* run the same checks again immediately before
+writing, refuse a mounted disk, and ask you to type the device name. A large USB stick, the root disk, NVMe, loop
+and similar devices are rejected even if `--yes` is passed.
+
+Tests: `scripts/maint/tests/test-floppy-manager.sh` (no root or physical floppy drive required).
+

@@ -1,0 +1,82 @@
+---
+# Floppy Disk Manager for RetroNAS
+#
+# Builds, inspects and fills standard 1.44 MB FAT12 floppy images (.img) with Debian
+# mtools and dosfstools. No loop mount and no root are needed for image work
+# (mkfs.fat / mcopy / mdir).
+#
+# Also:
+#   - exports images for FlashFloppy / Gotek USB sticks into floppy/flashfloppy
+#     (native names, or indexed DSKAxxxx.IMG slots) and writes FF.CFG / IMG.CFG
+#   - reads and writes a real USB floppy drive, with guards so a system disk is
+#     never selected
+#
+# Folders (under retronas_path, override with retronas_floppy_* in retronas_vars.yml):
+#   floppy/images        1.44 MB .img files
+#   floppy/files         files to copy onto images or a USB floppy
+#   floppy/flashfloppy   FlashFloppy / Gotek export (copy this folder to a FAT32 stick)
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "floppy_manager"
+    my_file: "install_floppy_manager"
+    module_name: "floppy_manager"
+
+    floppy_path: "{{ retronas_floppy_path | default(retronas_path + '/floppy') }}"
+    floppy_label: "{{ retronas_floppy_label | default('RETRONAS') }}"
+    floppy_flashfloppy_host: "{{ retronas_floppy_flashfloppy_host | default('ibmpc') }}"
+    floppy_flashfloppy_interface: "{{ retronas_floppy_flashfloppy_interface | default('ibmpc') }}"
+
+    packages:
+      - mtools
+      - dosfstools
+      - util-linux
+      - coreutils
+      - mount
+
+    paths:
+      - { name: "floppy", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "images", dest: "{{ floppy_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "files", dest: "{{ floppy_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "flashfloppy", dest: "{{ floppy_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "floppy-manager.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "floppy-manager.conf", dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "floppy-FF.CFG", dest: "{{ retronas_root }}/etc" }
+      - { name: "floppy-IMG.CFG", dest: "{{ retronas_root }}/etc" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Check mtools and dosfstools"
+      ansible.builtin.command: "command -v {{ item }}"
+      args:
+        executable: /bin/bash
+      loop:
+        - mcopy
+        - mdir
+        - mkfs.fat
+      changed_when: false
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Floppy Disk Manager is installed."
+          - "Images: {{ floppy_path }}/images"
+          - "FlashFloppy export: {{ floppy_path }}/flashfloppy"
+          - "Helper: {{ retronas_root }}/scripts/floppy-manager.sh"
+          - "USB floppy writes always ask for confirmation and refuse system disks."
