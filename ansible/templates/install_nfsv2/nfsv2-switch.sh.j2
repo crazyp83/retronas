@@ -1,0 +1,75 @@
+#!/bin/bash
+## Automatically created by RetroNAS
+## Changes will be lost
+#
+# The kernel NFS server (NFS 3 and 4) and the NFSv2 userspace server both need port 2049, only one can run.
+#   nfsv2-switch.sh nfsv2    kernel NFS server off, NFSv2 on (also after a reboot)
+#   nfsv2-switch.sh kernel   NFSv2 off, kernel NFS server on again if it is installed
+#   nfsv2-switch.sh status   show which one is running
+
+set -u
+
+NFSV2="retronas-nfsv2.service"
+KERNEL="nfs-server.service"
+
+usage() { echo "usage: $(basename "$0") nfsv2|kernel|status"; exit 1; }
+
+have_kernel() { systemctl cat "${KERNEL}" >/dev/null 2>&1; }
+
+state() { echo "$(systemctl is-active "$1" 2>/dev/null) / $(systemctl is-enabled "$1" 2>/dev/null)"; }
+
+status() {
+  echo "NFSv2 userspace server (legacy, insecure): $(state "${NFSV2}")"
+  if have_kernel; then
+    echo "Kernel NFS server (NFS 3 and 4):           $(state "${KERNEL}")"
+  else
+    echo "Kernel NFS server (NFS 3 and 4):           not installed"
+  fi
+  echo
+  echo "Registered with rpcbind:"
+  rpcinfo -p 2>/dev/null | awk 'NR == 1 || $1 == 100003 || $1 == 100005'
+}
+
+to_nfsv2() {
+  local WAS_ENABLED="" WAS_ACTIVE=""
+  echo "WARNING: NFSv2 is a legacy protocol without passwords or encryption, private retro network only."
+  if have_kernel; then
+    systemctl is-enabled --quiet "${KERNEL}" 2>/dev/null && WAS_ENABLED=1
+    systemctl is-active --quiet "${KERNEL}" && WAS_ACTIVE=1
+    echo "Turning the kernel NFS server (NFS 3 and 4) off, modern clients that use it lose their connection."
+    systemctl disable --now "${KERNEL}" || return 1
+  fi
+  if systemctl enable "${NFSV2}" && systemctl restart "${NFSV2}"; then
+    return 0
+  fi
+  echo "NFSv2 did not start, see: journalctl -u ${NFSV2}"
+  systemctl disable --now "${NFSV2}"
+  if [ -n "${WAS_ENABLED}${WAS_ACTIVE}" ]; then echo "Putting the kernel NFS server back."; fi
+  if [ -n "${WAS_ENABLED}" ]; then systemctl enable "${KERNEL}"; fi
+  if [ -n "${WAS_ACTIVE}" ]; then systemctl start "${KERNEL}"; fi
+  return 1
+}
+
+to_kernel() {
+  systemctl disable --now "${NFSV2}" || return 1
+  if have_kernel; then
+    systemctl enable --now "${KERNEL}"
+  else
+    echo "The kernel NFS server is not installed, install it from the NFS menu."
+  fi
+}
+
+# script_runner.sh passes the argument twice, only the first one counts
+[ $# -ge 1 ] || usage
+RC=0
+case "$1" in
+  nfsv2)  to_nfsv2 || RC=1 ;;
+  kernel) to_kernel || RC=1 ;;
+  status) ;;
+  *)      usage ;;
+esac
+echo
+status
+echo
+if [ -t 0 ]; then read -r -p "Press enter to continue" _; fi
+exit "${RC}"

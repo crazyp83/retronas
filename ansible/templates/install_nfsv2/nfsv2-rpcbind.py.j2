@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+## Automatically created by RetroNAS
+## Changes will be lost
+"""Registers the NFSv2 server with the system rpcbind (port mapper), where old clients look for it.
+
+go-nfs only has its own port mapper, that would need port 111 which rpcbind already uses. Runs as the service user
+over the local rpcbind socket: rpcbind then only lets it remove its own entries, never those of the kernel server.
+"""
+import socket
+import struct
+import sys
+import time
+
+RPCBIND = "/run/rpcbind.sock"
+PORT = 2049
+PMAP_SET, PMAP_UNSET = 1, 2
+PROGRAMS = ((100003, 2, "NFS"), (100005, 1, "MOUNT"))
+PROTOCOLS = ((socket.IPPROTO_TCP, "tcp"), (socket.IPPROTO_UDP, "udp"))
+
+
+def read(sock, size):
+    data = b""
+    while len(data) < size:
+        part = sock.recv(size - len(data))
+        if not part:
+            raise OSError("connection closed")
+        data += part
+    return data
+
+
+def call(sock, prog, vers, proc, args=b""):
+    """One RPC call over a stream socket (RFC 5531), returns the result."""
+    msg = struct.pack(">10I", 1, 0, 2, prog, vers, proc, 0, 0, 0, 0) + args
+    sock.sendall(struct.pack(">I", 0x80000000 | len(msg)) + msg)
+    reply = read(sock, struct.unpack(">I", read(sock, 4))[0] & 0x7FFFFFFF)
+    if len(reply) < 24 or struct.unpack(">6I", reply[:24]) != (1, 1, 0, 0, 0, 0):
+        raise OSError("RPC call to program %d version %d was refused" % (prog, vers))
+    return reply[24:]
+
+
+def pmap(proc, prog, vers, prot=0, port=0):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(RPCBIND)
+        return call(sock, 100000, 2, proc, struct.pack(">4I", prog, vers, prot, port)) == b"\0\0\0\1"
+
+
+def wait_for_server():
+    for attempt in range(60):
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), 2) as sock:
+                for prog, vers, _ in PROGRAMS:
+                    call(sock, prog, vers, 0)
+                return
+        except OSError as err:
+            error = err
+            time.sleep(0.5)
+    sys.exit("The NFSv2 server does not answer on port %d: %s" % (PORT, error))
+
+
+def main():
+    if sys.argv[1:] not in (["set"], ["unset"]):
+        sys.exit("usage: nfsv2-rpcbind.py set|unset")
+    if sys.argv[1] == "set":
+        wait_for_server()
+    for prog, vers, _ in PROGRAMS:
+        pmap(PMAP_UNSET, prog, vers)
+    if sys.argv[1] == "unset":
+        return
+    for prog, vers, name in PROGRAMS:
+        for prot, proto in PROTOCOLS:
+            if not pmap(PMAP_SET, prog, vers, prot, PORT):
+                sys.exit("rpcbind refused %s version %d/%s, is another NFS server registered? See: rpcinfo -p" % (name, vers, proto))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except OSError as err:
+        sys.exit("rpcbind: %s" % err)

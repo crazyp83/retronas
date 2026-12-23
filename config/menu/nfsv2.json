@@ -1,0 +1,88 @@
+{
+    "menu": {
+        "title": "NFSv2 (legacy)",
+        "description": "NFSv2 userspace server for old Unix workstations such as SunOS, NeXTSTEP and A/UX.||WARNING: NFSv2 is a legacy protocol and NOT secure. It has no passwords and no encryption, every machine that can reach it can read, change and delete your files. Private retro network only.||It needs port 2049, the same as the normal NFS server, so only one of them can run. The normal NFS server is only turned off when you pick Switch to NFSv2.",
+        "id": "nfsv2",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install the NFSv2 server (legacy, insecure)",
+                "id": "nfsv2",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "nfsv2",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Switch to NFSv2",
+                "description": "Turn NFS 3 and 4 off and NFSv2 on",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "nfsv2-switch",
+                "args": "nfsv2"
+            },
+            {
+                "index": "04",
+                "title": "Switch to NFS 3/4",
+                "description": "Turn NFSv2 off and the normal NFS server on",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "nfsv2-switch",
+                "args": "kernel"
+            },
+            {
+                "index": "05",
+                "title": "Overview",
+                "description": "Show which NFS server is running",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "nfsv2-switch",
+                "args": "status"
+            },
+            {
+                "index": "21",
+                "title": "Status",
+                "description": "Query the NFSv2 service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-nfsv2",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop NFSv2 until the next reboot",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-nfsv2",
+                "args": ""
+            }
+        ]
+    }
+}

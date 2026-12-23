@@ -131,7 +131,7 @@ Do not commit a real `RETRONAS_PASSWORD`. Set it only in the local environment o
 
 **Bridge (default)** maps selected TCP/UDP ports to the host. This is the mode that works on Docker Desktop for Mac and Windows.
 
-Published defaults: 21, 69/udp, 80, 111, 137/udp, 138/udp, 139, 443, 445, 548, 873, 2049, 9090.
+Published defaults: 21, 69/udp, 80, 111, 137/udp, 138/udp, 139, 443, 445, 548, 873, 2049, 2049/udp, 9090.
 
 **Host networking** (`docker-compose.host.yml`) attaches the container to the host network stack. Use it on Linux and NAS systems when retro clients need broadcasts, extra ports, or protocols that do not survive NAT.
 
@@ -164,7 +164,7 @@ Docker is a practical way to run RetroNAS without dedicating a PC or VM, and som
 - Bridge mode (the default) only publishes fixed ports, so these do not work through the published ports. Use host networking or macvlan for them:
   - **TFTP**: the data reply comes from a random UDP port, which does not survive NAT.
   - **Passive FTP**: ProFTPD picks a random data port that is not published. Active FTP clients are not affected on a LAN, but passive clients (most modern ones) can log in and then fail to list or transfer.
-  - **NFSv3**: `rpc.mountd` and `rpc.statd` use random ports. NFSv4 only needs 2049.
+  - **NFSv3**: `rpc.mountd` and `rpc.statd` use random ports. NFSv4 only needs 2049. The optional NFSv2 server serves MOUNT on 2049 as well, so it does not have this problem.
   - **Broadcast discovery** (NetBIOS name browsing, mDNS/Bonjour) only reaches the container's private bridge network.
 
 Use a VM or bare metal when you need the full RetroNAS network-preset feature set.

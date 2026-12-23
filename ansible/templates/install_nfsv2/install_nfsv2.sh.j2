@@ -1,0 +1,51 @@
+#!/bin/bash
+## Automatically created by RetroNAS
+## Changes will be lost
+#
+# Builds the NFSv2 userspace server (go-nfs) from a pinned commit. Debian's Go is too old for it, so a pinned Go
+# toolchain is downloaded, checked against its SHA-256 and removed again with the rest of the build folder.
+# The Go modules are checked against the go.sum of the pinned commit.
+
+set -euo pipefail
+umask 0022
+
+REPO="{{ nfsv2_repo }}"
+COMMIT="{{ nfsv2_commit }}"
+GO_VERSION="{{ nfsv2_go_version }}"
+GO_ARCH="{{ nfsv2_go_archives[nfsv2_arch.stdout].arch }}"
+GO_SHA256="{{ nfsv2_go_archives[nfsv2_arch.stdout].sha256 }}"
+PREFIX="{{ nfsv2_prefix }}"
+BUILD="{{ retronas_root }}/src/nfsv2-build"
+
+cleanup() {
+  # Go makes its module cache read only
+  if [ -d "${BUILD}" ]; then chmod -R u+w "${BUILD}"; rm -rf "${BUILD}"; fi
+}
+trap cleanup EXIT
+cleanup
+mkdir -p "${BUILD}/tmp" "${PREFIX}"
+cd "${BUILD}"
+
+echo "Downloading Go ${GO_VERSION} (${GO_ARCH})"
+curl -fsSL --retry 3 -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-${GO_ARCH}.tar.gz"
+echo "${GO_SHA256}  go.tar.gz" | sha256sum -c -
+tar -xzf go.tar.gz
+
+echo "Downloading ${REPO} at ${COMMIT}"
+git init -q source
+git -C source fetch -q --depth 1 "${REPO}" "${COMMIT}"
+git -C source checkout -q --detach FETCH_HEAD
+[ "$(git -C source rev-parse HEAD)" = "${COMMIT}" ] || { echo "Got the wrong commit"; exit 1; }
+
+export GOROOT="${BUILD}/go" GOPATH="${BUILD}/gopath" GOCACHE="${BUILD}/gocache" GOTMPDIR="${BUILD}/tmp"
+export GOTOOLCHAIN=local GOENV=off GOFLAGS="-mod=readonly" CGO_ENABLED=0 GOARM=6
+cd source
+"${GOROOT}/bin/go" build -trimpath -ldflags "-s -w" -o "${BUILD}/nfsserver" ./cmd/nfsserver
+
+install -m 0644 LICENSE "${PREFIX}/LICENSE"
+# replaced with a rename, the old binary can be running
+install -m 0755 "${BUILD}/nfsserver" "${PREFIX}/nfsserver.new"
+mv -f "${PREFIX}/nfsserver.new" "${PREFIX}/nfsserver"
+rm -f "${PREFIX}"/.built-*
+touch "${PREFIX}/.built-${COMMIT}-go${GO_VERSION}"
+echo "Installed ${PREFIX}/nfsserver"

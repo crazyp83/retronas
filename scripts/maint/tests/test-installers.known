@@ -14,6 +14,7 @@ install_network-presets-zoned,'fatal.*"Destination /etc/openntpd/ntpd.conf does 
 install_ntp,'fatal.*"Destination /etc/openntpd/ntpd.conf does not exist !"'
 install_open-iscsi,'fatal.*"Could not find the requested service open-iscsi: host"'
 install_nvmeof,'fatal.*"Could not find the requested service retronas-nvmeof: host"'
+install_nfsv2,'fatal.*"Could not find the requested service retronas-nfsv2: host"'
 install_telnet,'fatal.*"Could not find the requested service xinetd: host"'
 install_tftpd-hpa,'fatal.*"Could not find the requested service tftpd-hpa: host"'
 install_tnfs,'fatal.*"Could not find the requested service tnfsd: host"'

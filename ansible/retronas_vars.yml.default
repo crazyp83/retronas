@@ -56,6 +56,11 @@ retronas_net_mgmt_exclusive: false
 # volumes over both protocols.
 retronas_netatalk_samba_interop: false
 
+# NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
+#retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
+#retronas_nfsv2_readonly: false               # true: clients can only read
+#retronas_nfsv2_clients: ["192.168.1.0/24"]   # allowed networks, default: all private IPv4 networks
+
 # MARS_NWE (NetWare file server), all optional, see the MARS_NWE section of README.md.
 # The installer writes nwserv.conf once, delete {{ retronas_root }}/bin/mars_nwe/etc/mars_nwe/nwserv.conf and run it again after changing these.
 #retronas_net_mars_nwe_interface: "eth0"      # default: the interface of the default route

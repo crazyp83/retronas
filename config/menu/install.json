@@ -587,10 +587,10 @@
       {
         "index": "054",
         "title": "nfs",
-        "description": "NFS versions 2, 3 and 4",
+        "description": "NFS 3 and 4, optional NFSv2 for old Unix",
         "id": "nfs",
         "prompt": "",
-        "type": "install",
+        "type": "dialog",
         "group": "",
         "command": "nfs",
         "args": ""
