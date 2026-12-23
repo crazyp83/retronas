@@ -1,0 +1,506 @@
+#!/usr/bin/env python3
+"""RetroNAS Print Capture Daemon.
+
+Accepts print jobs from retro and modern clients over:
+  - Raw TCP / JetDirect / AppSocket (default TCP 9100)
+  - LPD / LPR (RFC 1179, default TCP 515)
+  - Optional local Serial (COM) or Parallel (LPT) devices
+
+Every job is saved to RAW_DIR as a timestamped .prn file and, when
+FORWARD_TO_CUPS=1, submitted to CUPS (default queue: RetroNAS-PDF) so it
+is also rendered to PDF in PDF_DIR or printed on a physical printer.
+"""
+
+import argparse
+import datetime
+import errno
+import fcntl
+import logging
+import os
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import termios
+import threading
+import time
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [retronas-print] %(levelname)s %(message)s",
+)
+log = logging.getLogger("retronas-print")
+
+BAUD_MAP = {
+    300: termios.B300,
+    1200: termios.B1200,
+    2400: termios.B2400,
+    4800: termios.B4800,
+    9600: termios.B9600,
+    19200: termios.B19200,
+    38400: termios.B38400,
+    57600: termios.B57600,
+    115200: termios.B115200,
+}
+
+
+def load_config(path):
+    cfg = {
+        "BIND_ADDRESS": "0.0.0.0",
+        "RAW_PORT": "9100",
+        "LPD_PORT": "515",
+        "RAW_DIR": "{{ retronas_path }}/print/raw",
+        "PDF_DIR": "{{ retronas_path }}/print/pdf",
+        "FORWARD_TO_CUPS": "1",
+        "CUPS_PRINTER": "RetroNAS-PDF",
+        "LP_BIN": "lp",
+        "CAPTURE_DEVICES": "",
+        "CAPTURE_IDLE_SECONDS": "5",
+        "RAW_IDLE_SECONDS": "120",
+        "LPD_TIMEOUT": "30",
+        "MAX_JOB_BYTES": str(64 * 1024 * 1024),
+    }
+    if path and os.path.isfile(path):
+        with open(path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k:
+                    cfg[k] = v
+    return cfg
+
+
+def sanitize(name, fallback="job"):
+    cleaned = "".join(c if (c.isalnum() or c in "._-") else "_" for c in (name or ""))
+    return cleaned[:48] or fallback
+
+
+class JobStore:
+    def __init__(self, cfg):
+        self.raw_dir = cfg["RAW_DIR"]
+        self.pdf_dir = cfg["PDF_DIR"]
+        self.forward = cfg.get("FORWARD_TO_CUPS", "1") in ("1", "true", "yes", "on")
+        self.printer = cfg.get("CUPS_PRINTER", "RetroNAS-PDF")
+        self.lp_bin = cfg.get("LP_BIN", "lp")
+        self.max_bytes = int(cfg.get("MAX_JOB_BYTES", str(64 * 1024 * 1024)))
+        self.raw_idle = float(cfg.get("RAW_IDLE_SECONDS", "120"))
+        self.lpd_timeout = float(cfg.get("LPD_TIMEOUT", "30"))
+        self._lock = threading.Lock()
+        self._seq = 0
+        os.makedirs(self.raw_dir, exist_ok=True)
+        os.makedirs(self.pdf_dir, exist_ok=True)
+
+    def save_job(self, data, proto, queue="raw", title="retro-job"):
+        if not data:
+            return None
+        with self._lock:
+            self._seq += 1
+            seq = self._seq
+        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        fname = f"{ts}-{sanitize(proto)}-{sanitize(queue)}-{seq:04d}.prn"
+        fpath = os.path.join(self.raw_dir, fname)
+        with open(fpath, "wb") as f:
+            f.write(data)
+        log.info("Captured %d bytes via %s (queue=%s) -> %s", len(data), proto, queue, fpath)
+
+        if self.forward and self.printer:
+            lp_path = shutil.which(self.lp_bin) if os.path.sep not in self.lp_bin else self.lp_bin
+            if lp_path and os.path.isfile(lp_path):
+                try:
+                    cmd = [lp_path, "-d", self.printer, "-t", sanitize(title, fname), fpath]
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                    if res.returncode == 0:
+                        log.info("Forwarded %s to CUPS queue %s", fname, self.printer)
+                    else:
+                        log.warning("CUPS lp returned %d: %s", res.returncode, res.stderr.strip())
+                except Exception as exc:
+                    log.warning("Failed to forward %s to CUPS: %s", fname, exc)
+            else:
+                log.debug("lp binary '%s' not found; skipping CUPS forward", self.lp_bin)
+        return fpath
+
+
+def handle_raw_client(conn, addr, store):
+    buf = bytearray()
+    overflow = False
+    idle = store.raw_idle
+    last_rx = time.monotonic()
+    try:
+        conn.settimeout(1.0)
+        while True:
+            try:
+                chunk = conn.recv(8192)
+            except socket.timeout:
+                if buf and (time.monotonic() - last_rx) >= idle:
+                    break
+                if not buf and (time.monotonic() - last_rx) >= idle:
+                    break
+                continue
+            if not chunk:
+                break
+            if len(buf) + len(chunk) > store.max_bytes:
+                overflow = True
+                log.warning("Raw job from %s exceeded %d bytes; rejecting", addr, store.max_bytes)
+                break
+            buf.extend(chunk)
+            last_rx = time.monotonic()
+    except OSError as exc:
+        log.warning("Raw client %s error: %s", addr, exc)
+        buf.clear()
+    finally:
+        conn.close()
+    if overflow:
+        return
+    if buf:
+        store.save_job(bytes(buf), proto="raw", queue="jetdirect", title=f"raw-{addr[0]}")
+
+
+def _recv_line(conn, limit=1024):
+    buf = bytearray()
+    while len(buf) < limit:
+        b = conn.recv(1)
+        if not b:
+            break
+        if b == b"\n":
+            break
+        buf.extend(b)
+    return bytes(buf)
+
+
+def _recv_exact(conn, count, max_bytes):
+    """Read one LPD file.
+
+    A count of 0 means the sender will close after the file (RFC 1179).
+    A count above max_bytes is treated as an untrusted length, as some
+    Windows LPR clients send when byte counting is disabled, and is read
+    until the trailing NUL or end of connection.
+    """
+    buf = bytearray()
+    if count <= 0:
+        while len(buf) <= max_bytes:
+            chunk = conn.recv(8192)
+            if not chunk:
+                if buf.endswith(b"\x00"):
+                    buf = buf[:-1]
+                if len(buf) > max_bytes:
+                    return bytes(buf[:max_bytes]), False
+                return bytes(buf), True
+            buf.extend(chunk)
+        return bytes(buf[:max_bytes]), False
+    if count > max_bytes:
+        while len(buf) <= max_bytes:
+            chunk = conn.recv(8192)
+            if not chunk:
+                if buf.endswith(b"\x00"):
+                    buf = buf[:-1]
+                return bytes(buf), len(buf) <= max_bytes
+            nul = chunk.find(b"\x00")
+            if nul >= 0:
+                buf.extend(chunk[:nul])
+                return bytes(buf), len(buf) <= max_bytes
+            buf.extend(chunk)
+        return bytes(buf[:max_bytes]), False
+
+    remaining = count
+    while remaining > 0:
+        chunk = conn.recv(min(8192, remaining))
+        if not chunk:
+            return bytes(buf), False
+        buf.extend(chunk)
+        remaining -= len(chunk)
+    if len(buf) > max_bytes:
+        return bytes(buf[:max_bytes]), False
+    return bytes(buf), True
+
+
+def handle_lpd_client(conn, addr, store):
+    """Minimal RFC 1179 LPD server supporting receive-job and queue-status."""
+    queue = "raw"
+    job_title = f"lpd-{addr[0]}"
+    data_files = []
+    try:
+        conn.settimeout(store.lpd_timeout)
+        first = conn.recv(1)
+        if not first:
+            return
+        cmd = first[0]
+        rest = _recv_line(conn).decode("latin-1", errors="replace").strip()
+        queue = rest.split()[0] if rest else "raw"
+
+        if cmd in (3, 4):
+            msg = f"RetroNAS LPD queue '{queue}': ready (raw_dir={store.raw_dir})\n"
+            conn.sendall(msg.encode("utf-8"))
+            return
+
+        if cmd == 1:
+            conn.sendall(b"\x00")
+            return
+
+        if cmd != 2:
+            conn.sendall(b"\x01")
+            return
+
+        # Command 0x02: Receive a printer job
+        conn.sendall(b"\x00")
+
+        while True:
+            sub = conn.recv(1)
+            if not sub:
+                break
+            scmd = sub[0]
+            sline = _recv_line(conn).decode("latin-1", errors="replace").strip()
+            if scmd == 1:
+                # Abort job
+                data_files.clear()
+                conn.sendall(b"\x00")
+                continue
+            if scmd not in (2, 3):
+                conn.sendall(b"\x01")
+                break
+            parts = sline.split(None, 1)
+            try:
+                size = int(parts[0])
+            except (ValueError, IndexError):
+                conn.sendall(b"\x01")
+                break
+            name = parts[1] if len(parts) > 1 else "lpd-job"
+            conn.sendall(b"\x00")
+
+            unknown = size <= 0 or size > store.max_bytes
+            payload, complete = _recv_exact(conn, size, store.max_bytes)
+            if not complete:
+                log.warning("LPD file %s from %s was incomplete or too large; rejecting job", name, addr)
+                data_files.clear()
+                conn.sendall(b"\x01")
+                break
+            if not unknown:
+                term = conn.recv(1)
+                if term != b"\x00":
+                    conn.sendall(b"\x01")
+                    data_files.clear()
+                    break
+            conn.sendall(b"\x00")
+
+            if scmd == 2:
+                # Control file: extract job name (J) if present
+                for cline in payload.decode("latin-1", errors="replace").splitlines():
+                    if cline.startswith("J") and len(cline) > 1:
+                        job_title = cline[1:].strip()
+            elif scmd == 3:
+                data_files.append((name, payload))
+    except (socket.timeout, OSError) as exc:
+        log.warning("LPD client %s error: %s", addr, exc)
+    finally:
+        # Keep files that were already acknowledged, even if the client stays connected.
+        for name, payload in data_files:
+            store.save_job(payload, proto="lpd", queue=queue, title=job_title or name)
+        conn.close()
+
+
+def bind_listener(bind_addr, port, label):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((bind_addr, port))
+    sock.listen(16)
+    sock.settimeout(1.0)
+    log.info("%s listening on %s:%d", label, bind_addr, port)
+    return sock
+
+
+def tcp_listener(sock, handler, store, stop_event):
+    try:
+        while not stop_event.is_set():
+            try:
+                conn, addr = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            t = threading.Thread(target=handler, args=(conn, addr, store), daemon=True)
+            t.start()
+    finally:
+        sock.close()
+
+
+def _configure_serial(fd, baud):
+    if not os.isatty(fd):
+        return
+    speed = BAUD_MAP.get(baud, termios.B9600)
+    attrs = termios.tcgetattr(fd)
+    # Keep software and hardware flow control so a retro sender can pause us.
+    flow_in = attrs[0] & (termios.IXON | termios.IXOFF | getattr(termios, "IXANY", 0))
+    rtscts = attrs[2] & getattr(termios, "CRTSCTS", 0)
+    attrs[0] = flow_in
+    attrs[1] = 0  # oflag: raw
+    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL | rtscts
+    attrs[3] = 0  # lflag: raw
+    attrs[4] = speed
+    attrs[5] = speed
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+
+
+def device_capture_loop(spec, idle_seconds, store, stop_event):
+    if ":" in spec:
+        dev_path, baud_str = spec.rsplit(":", 1)
+        try:
+            baud = int(baud_str)
+        except ValueError:
+            baud = 9600
+    else:
+        dev_path, baud = spec, 9600
+
+    dev_name = os.path.basename(dev_path) or "device"
+    log.info("Watching capture device %s (baud=%d, idle=%.1fs)", dev_path, baud, idle_seconds)
+
+    while not stop_event.is_set():
+        if not os.path.exists(dev_path):
+            stop_event.wait(2.0)
+            continue
+        fd = None
+        try:
+            fd = os.open(dev_path, os.O_RDONLY | os.O_NONBLOCK)
+            flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+            fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            try:
+                _configure_serial(fd, baud)
+            except termios.error:
+                pass
+
+            buf = bytearray()
+            last_rx = None
+            while not stop_event.is_set():
+                rlist, _, _ = select.select([fd], [], [], 0.5)
+                if rlist:
+                    try:
+                        chunk = os.read(fd, 4096)
+                    except OSError as exc:
+                        if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                            continue
+                        raise
+                    if chunk:
+                        if len(buf) + len(chunk) > store.max_bytes:
+                            log.warning("Capture from %s exceeded %d bytes; discarding job", dev_path, store.max_bytes)
+                            buf.clear()
+                            last_rx = None
+                            # Drain until idle so the truncated tail is not saved as a new job.
+                            drain_until = time.monotonic() + idle_seconds
+                            while time.monotonic() < drain_until and not stop_event.is_set():
+                                r2, _, _ = select.select([fd], [], [], 0.5)
+                                if r2:
+                                    try:
+                                        more = os.read(fd, 4096)
+                                    except OSError as exc:
+                                        if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                                            continue
+                                        raise
+                                    if not more:
+                                        break
+                                    drain_until = time.monotonic() + idle_seconds
+                            continue
+                        buf.extend(chunk)
+                        last_rx = time.monotonic()
+                    else:
+                        # EOF (e.g. FIFO writer closed): flush immediately and reopen
+                        if buf:
+                            store.save_job(bytes(buf), proto="dev", queue=dev_name, title=dev_name)
+                            buf.clear()
+                            last_rx = None
+                        break
+                elif buf and last_rx is not None and (time.monotonic() - last_rx) >= idle_seconds:
+                    store.save_job(bytes(buf), proto="dev", queue=dev_name, title=dev_name)
+                    buf.clear()
+                    last_rx = None
+            if buf:
+                store.save_job(bytes(buf), proto="dev", queue=dev_name, title=dev_name)
+        except OSError as exc:
+            log.warning("Capture device %s error: %s", dev_path, exc)
+            stop_event.wait(2.0)
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS Print Capture Daemon")
+    parser.add_argument(
+        "--config",
+        default="/etc/retronas/retronas-print.conf",
+        help="Path to retronas-print.conf",
+    )
+    args = parser.parse_args()
+
+    cfg = load_config(args.config)
+    store = JobStore(cfg)
+    stop_event = threading.Event()
+
+    def _handle_signal(signum, _frame):
+        log.info("Received signal %d, shutting down", signum)
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    threads = []
+    bind_addr = cfg.get("BIND_ADDRESS", "0.0.0.0")
+    raw_port = int(cfg.get("RAW_PORT", "9100"))
+    lpd_port = int(cfg.get("LPD_PORT", "515"))
+
+    try:
+        if raw_port > 0:
+            raw_sock = bind_listener(bind_addr, raw_port, "Raw/JetDirect")
+            t = threading.Thread(
+                target=tcp_listener,
+                args=(raw_sock, handle_raw_client, store, stop_event),
+                daemon=True,
+            )
+            t.start()
+            threads.append(t)
+
+        if lpd_port > 0:
+            lpd_sock = bind_listener(bind_addr, lpd_port, "LPD/RFC1179")
+            t = threading.Thread(
+                target=tcp_listener,
+                args=(lpd_sock, handle_lpd_client, store, stop_event),
+                daemon=True,
+            )
+            t.start()
+            threads.append(t)
+    except OSError as exc:
+        log.error("Failed to bind print listener: %s", exc)
+        stop_event.set()
+        return 1
+
+    idle_secs = float(cfg.get("CAPTURE_IDLE_SECONDS", "5"))
+    devices = [d.strip() for d in cfg.get("CAPTURE_DEVICES", "").split() if d.strip()]
+    for spec in devices:
+        t = threading.Thread(
+            target=device_capture_loop,
+            args=(spec, idle_secs, store, stop_event),
+            daemon=True,
+        )
+        t.start()
+        threads.append(t)
+
+    if not threads:
+        log.error("No listeners or capture devices configured; exiting")
+        return 1
+
+    while not stop_event.is_set():
+        stop_event.wait(1.0)
+
+    for t in threads:
+        t.join(timeout=3.0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

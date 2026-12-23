@@ -382,3 +382,73 @@ Notes:
 * RomM verifies and fetches metadata on its own. Keep Hasheous, IGDB, SteamGridDB and RetroAchievements enabled
   in RomM, the *RomM* Install menu entry exposes `roms/` to it. Importing with DATs first just means the files
   RomM scans already carry their verified No-Intro/Redump names.
+
+## PS4 FPKGi
+
+RetroNAS can host your own PlayStation 4 / PlayStation 5 `.pkg` files for [FPKGi](https://github.com/ItsJokerZz/FPKGi)
+over HTTP. RetroNAS does not include, download, or generate any game content; it only serves `.pkg` files you place in
+your RetroNAS share.
+
+Install it from *Install* > *fpkgi* > *Install* (or run `ansible-playbook ansible/install_fpkgi.yml`). This installs a
+lightweight Python 3 standard-library HTTP server (`/opt/retronas/bin/fpkgi/fpkgi-server.py`), enables `fpkgi.service`,
+and opens TCP port `8098` in `firewalld` (configurable via `retronas_fpkgi_port` and `retronas_fpkgi_host` in
+`ansible/retronas_vars.yml`).
+
+### Folder Layout
+
+Place your `.pkg` files in `roms/sony/playstation4/pkg` (also symlinked at `ps4/fpkgi`):
+
+* `.pkg` files placed directly in `roms/sony/playstation4/pkg/` are served under `GAMES.json`.
+* `.pkg` files placed in category subfolders (`games/`, `updates/`, `dlc/`, `apps/`, `demos/`, `homebrew/`,
+  `emulators/`, `themes/`, `ps1/`, `ps2/`, `psp/`, `ps5/`) are served under the matching `<CATEGORY>.json` endpoint.
+* Optional cover images (`.png`, `.jpg`, `.jpeg`) with the same base filename as a `.pkg` are automatically linked via
+  `cover_url`.
+
+### Configuring FPKGi on Your Console
+
+1. Fetch `http://<retronas-ip>:8098/config.json` for a ready-to-use `content_urls` snippet, or edit
+   `/user/data/FPKGi/config.json` on your console.
+2. Enable `populateViaWeb` (`true`) and point the category URLs you use to your RetroNAS host, for example:
+
+```json
+"content_urls": {
+  "games": "http://<retronas-ip>:8098/GAMES.json",
+  "updates": "http://<retronas-ip>:8098/UPDATES.json",
+  "dlc": "http://<retronas-ip>:8098/DLC.json",
+  "homebrew": "http://<retronas-ip>:8098/HOMEBREW.json"
+}
+```
+
+Package downloads support HTTP `HEAD` and `Range` (`206 Partial Content`) requests for resuming and background
+downloads.
+
+## Optional: Printing (CUPS, LPD, Raw 9100, Serial/Parallel)
+
+The *Install* menu entry *printing* sets up a general-purpose print server for retro and modern clients
+without requiring any physical printer or proprietary hardware:
+
+* **CUPS + Virtual PDF printer (`RetroNAS-PDF`, TCP 631):** installs `cups`, `cups-bsd`, `cups-client` and
+  `printer-driver-cups-pdf`, enables remote access and printer sharing, and configures `RetroNAS-PDF` as the
+  default printer. PDFs are written to `<retronas_path>/print/pdf`. You can also add physical USB or network
+  printers through the CUPS web UI at `http://<retronas-ip>:631`.
+* **RetroNAS Print Capture Daemon (`retronas-print.service`):** accepts raw print jobs over:
+  * **LPD / LPR (RFC 1179, TCP 515)** — for DOS `LPR`, Windows 95/98/NT TCP/IP Printing, Classic Mac OS,
+    Amiga, Atari, and Unix/BSD clients.
+  * **Raw TCP / JetDirect / AppSocket (TCP 9100)** — for retro TCP/IP stacks and emulators (DOSBox, 86Box, etc.).
+  * **Serial (COM) and Parallel (LPT) capture (optional)** — set `CAPTURE_DEVICES` in
+    `/etc/retronas/retronas-print.conf` (for example `CAPTURE_DEVICES="/dev/ttyUSB0:9600 /dev/lp0"`) and
+    restart `retronas-print`. Incoming bytes are split into jobs after `CAPTURE_IDLE_SECONDS` of silence.
+
+Every captured job is saved as a timestamped `.prn` file in `<retronas_path>/print/raw` and, when
+`FORWARD_TO_CUPS=1` (the default), forwarded to `RetroNAS-PDF` so a PDF copy is also created in
+`<retronas_path>/print/pdf`. With the RetroNAS firewalld zones, TCP 515, 631 and 9100 are opened in both
+the `retro` and `modern` zones.
+
+On Debian 13, `cups-pdf` runs under the AppArmor profile in `/etc/apparmor.d/usr.sbin.cupsd`, which only
+allows PDF writes under `/var/spool/cups-pdf` and home directories. The printing installer writes
+`/etc/apparmor.d/local/usr.lib.cups.backend.cups-pdf` so `cups-pdf` can create files in
+`<retronas_path>/print/pdf`, and reloads the profile when AppArmor is active. Containers and chroots
+without AppArmor skip the reload.
+
+Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
+

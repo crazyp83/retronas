@@ -12,3 +12,6 @@ cache/*
 
 .fuse*
 .env
+
+__pycache__/
+*.pyc

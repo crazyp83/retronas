@@ -1,0 +1,78 @@
+{
+    "menu":
+    {
+        "title": "Printing",
+        "description": "General printing server for retro and modern clients (CUPS/IPP 631, LPD 515, Raw JetDirect 9100, and optional COM/LPT capture).||Jobs are captured to <retronas_path>/print/raw and converted to PDF in <retronas_path>/print/pdf via the RetroNAS-PDF virtual printer. No physical printer is required.",
+        "id": "printing",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install CUPS, RetroNAS-PDF virtual printer, and retronas-print capture daemon",
+                "id": "printing",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "printing",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Print Status",
+                "description": "Show services, listening ports, CUPS printers, and recent captured jobs",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-print-status",
+                "args": "pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start the retronas-print capture daemon",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-print",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Status",
+                "description": "Query the retronas-print service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-print",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop the retronas-print capture daemon",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-print",
+                "args": ""
+            }
+        ]
+    }
+}
