@@ -1,0 +1,12 @@
+# RetroNAS Vanilla Wii U GamePad pipe settings.
+# Written once by install_vanilla_wiiu.yml and NOT overwritten when you run the installer again.
+# Edit this file, then: systemctl restart retronas-vanilla-pipe
+#
+# ALPHA: Vanilla is a work-in-progress GamePad clone. See the RetroNAS README.
+#
+# WIRELESS_INTERFACE must be a SoftMAC adapter that supports 5 GHz 802.11n (or newer).
+# Leave it empty until you have picked one. Do not use the adapter that carries the RetroNAS LAN.
+# List adapters with: {{ retronas_root }}/scripts/vanilla-pipe.sh list
+#
+# Examples: wlan0, wlan1, wlx00e04c000001
+WIRELESS_INTERFACE="{{ vanilla_interface }}"

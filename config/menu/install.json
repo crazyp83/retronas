@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "vanilla-wiiu",
+        "description": "Wii U GamePad pipe (Vanilla, ALPHA, needs 5 GHz Wi-Fi)",
+        "id": "vanilla_wiiu",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vanilla_wiiu",
+        "args": ""
       }
     ]
   }

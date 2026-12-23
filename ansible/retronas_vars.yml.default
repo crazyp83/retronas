@@ -75,3 +75,8 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# Vanilla Wii U GamePad pipe (ALPHA, optional). SoftMAC 5 GHz 802.11n adapter required.
+# Leave empty until you pick a dedicated adapter; then set WIRELESS_INTERFACE in
+# /etc/retronas/vanilla-pipe.conf (the installer writes that file once).
+#retronas_vanilla_wiiu_interface: ""

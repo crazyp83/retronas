@@ -1,0 +1,88 @@
+{
+  "menu": {
+    "title": "Wii U GamePad Pipe (Vanilla)",
+    "description": "ALPHA: headless Vanilla vanilla-pipe so this RetroNAS host can bridge a Wii U GamePad session to Vanilla clients.||Needs a SoftMAC 5 GHz 802.11n (or newer) Wi-Fi adapter. 2.4 GHz-only, FullMAC, most Broadcom radios and the Raspberry Pi onboard Wi-Fi do not work.||Set WIRELESS_INTERFACE in /etc/retronas/vanilla-pipe.conf. RTL8812BU adapters need the rtw88 driver, not 88x2bu (Vanilla Discussion #151).",
+    "id": "vanilla_wiiu",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Build vanilla-pipe (ALPHA) and install retronas-vanilla-pipe.service",
+        "id": "vanilla_wiiu",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "vanilla_wiiu",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Check",
+        "description": "Show ALPHA status, 5 GHz adapter requirements, config, service and log",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vanilla-pipe",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Wi-Fi",
+        "description": "List wireless interfaces, drivers and 5 GHz capability",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vanilla-pipe",
+        "args": "list pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the pipe after setting WIRELESS_INTERFACE",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-vanilla-pipe",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the retronas-vanilla-pipe service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-vanilla-pipe",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the Vanilla pipe",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-vanilla-pipe",
+        "args": ""
+      }
+    ]
+  }
+}
