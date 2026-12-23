@@ -107,8 +107,15 @@ Debian cloud kernels have no sound support, use linux-image-amd64 / linux-image-
   if ! out="$(aplay -q -D "${PCM_DEVICE}" -t raw -f S16_LE -c 2 -r 48000 -s 480 /dev/zero 2>&1)"
   then
     echo "${out}" >&2
-    die "Cannot play sound on ALSA device \"${PCM_DEVICE}\" (no sound card, or another program uses it). \
+    # No sound card at all is a permanent problem (exit 78, no restart loop). A card that is there
+    # but busy or not ready yet is temporary, so exit 1 and let systemd (Restart=on-failure) retry.
+    if ! aplay -l 2>/dev/null | grep -q '^card '
+    then
+      die "Cannot play sound on ALSA device \"${PCM_DEVICE}\" (no sound card found). \
 Pick another PCM_DEVICE in ${MUNT_CONF}, list them with: $0 status"
+    fi
+    echo "ERROR: Cannot play sound on ALSA device \"${PCM_DEVICE}\" right now, it may be busy or not ready yet. Retrying." >&2
+    exit 1
   fi
 }
 
@@ -120,7 +127,7 @@ cmd_start() {
 
   # mt32d only knows fixed file names
   mkdir -p "${ROM_LINKS}" || exit 1
-  rm -f "${ROM_LINKS}"/*
+  rm -f "${ROM_LINKS:?}"/*
   ln -s "$(realpath "${ROM[${USE}_control]}")" "${ROM_LINKS}/${USE^^}_CONTROL.ROM"
   ln -s "$(realpath "${ROM[${USE}_pcm]}")" "${ROM_LINKS}/${USE^^}_PCM.ROM"
 

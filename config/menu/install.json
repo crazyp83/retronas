@@ -1098,7 +1098,7 @@
         "args": ""
       },
       {
-        "index": "101",
+        "index": "103",
         "title": "munt",
         "description": "Roland MT-32 / CM-32L MIDI synth emulator (Munt)",
         "id": "munt",

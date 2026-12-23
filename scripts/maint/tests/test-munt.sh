@@ -91,7 +91,19 @@ sed -i \
   -e "s/a439fbb390da38cada95a7cbb1d6ca199cd66ef8/$(stand_in 'cm32l control' 65536 c)/" \
   -e "s/289cc298ad532b702461bfc738009d9ebe8025ea/$(stand_in 'cm32l pcm' 1048576 d)/" "${S}"
 
-printf '#!/bin/bash\n[ ! -e "%s/no-sound" ]\n' "${T}" > "${T}/bin/aplay"
+cat > "${T}/bin/aplay" <<EOF
+#!/bin/bash
+# stand-in aplay: "aplay -l" lists a card unless ${T}/no-sound exists; playback fails if ${T}/no-sound or ${T}/busy-sound exists
+if [ "\${1:-}" = "-l" ]
+then
+  [ -e "${T}/no-sound" ] && { echo "aplay: device_list:274: no soundcards found..." >&2; exit 1; }
+  echo "**** List of PLAYBACK Hardware Devices ****"
+  echo "card 0: Dummy [Dummy], device 0: Dummy [Dummy]"
+  exit 0
+fi
+[ -e "${T}/busy-sound" ] && { echo "aplay: main:850: audio open error: Device or resource busy" >&2; exit 1; }
+[ ! -e "${T}/no-sound" ]
+EOF
 printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/mt32d.args"\n' "${T}" > "${T}/bin/mt32d"
 chmod +x "${T}/bin/aplay" "${T}/bin/mt32d"
 touch "${T}/seq"
@@ -133,6 +145,8 @@ munt nonsense start
 check "wrong MODEL is explained"                  'not_started && said "must be auto, mt32 or cm32l"'
 touch "${T}/no-sound"; munt auto start; rm -f "${T}/no-sound"
 check "no sound card: exit 78 and a clear message" 'not_started && said "Cannot play sound"'
+touch "${T}/busy-sound"; munt auto start; rm -f "${T}/busy-sound"
+check "busy sound card: exit 1 so systemd retries, mt32d not started" '[ "${RC}" = "1" ] && [ ! -e "${T}/mt32d.args" ] && said "Retrying"'
 SEQ="${T}/none" munt auto start
 check "no ALSA sequencer: exit 78 and a clear message" 'not_started && said "cloud kernels"'
 sleep 30 & SLEEPER=$!

@@ -17,7 +17,8 @@ ExecStart={{ retronas_root }}/scripts/munt.sh start
 ExecStartPost={{ retronas_root }}/scripts/munt.sh wait $MAINPID
 Restart=on-failure
 RestartSec=5
-# 78: missing ROMs, no sound card or a bad setting. Trying again does not help, the reason is in the journal.
+# 78: missing ROMs, no sound card at all or a bad setting. Trying again does not help, the reason is in the journal.
+# A sound card that is busy or not ready yet exits with 1, so systemd keeps retrying.
 RestartPreventExitStatus=78
 Nice=-11
 NoNewPrivileges=yes

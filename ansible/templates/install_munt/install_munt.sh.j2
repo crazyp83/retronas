@@ -24,7 +24,7 @@ then
   cmake --build "${WORK}/lib" -j"$(nproc)"
   cmake --install "${WORK}/lib"
 
-  cp -r "${SRCDIR}/mt32emu_alsadrv" "${WORK}/alsadrv"
+  cp -R "${SRCDIR}/mt32emu_alsadrv" "${WORK}/alsadrv"
   # only mt32d, xmt32 needs X11
   make -C "${WORK}/alsadrv" mt32d INCLUDES="-I${WORK}/stage/include" \
     LIBS="-L${WORK}/stage/lib -lmt32emu -lm -lasound -lpthread"
