@@ -136,6 +136,21 @@ check "SIGQUIT fixes use sigaction"  'grep -q "sigaction(SIGQUIT" "${T}/ncpserv.
 cp "${T}/ncpserv.c" "${T}/ncpserv.c.once"; sed -i "${NCPSED}" "${T}/ncpserv.c"
 cp "${T}/nwbind.c" "${T}/nwbind.c.once"; sed -i "${NWBSED}" "${T}/nwbind.c"
 check "SIGQUIT fixes are repeatable" 'cmp -s "${T}/ncpserv.c" "${T}/ncpserv.c.once" && cmp -s "${T}/nwbind.c" "${T}/nwbind.c.once"'
+# the SIGTERM fix for a stop while nwserv is still starting
+printf '  if (!mode) {\n    signal(SIGTERM,  SIG_IGN);\n    signal(SIGQUIT,  SIG_IGN);\n  } else {\n    signal(SIGTERM,  sig_quit);\n  }\n' > "${T}/nwserv.c"
+NWSSED="$(grep -m1 "sed -i 's/signal(SIGTERM, \*SIG_IGN);" "${S}" | sed -E "s/^sed -i '(.*)' src.*$/\1/")"
+check "SIGTERM fix found in script"  '[ -n "${NWSSED}" ]'
+sed -i "${NWSSED}" "${T}/nwserv.c"
+check "SIGTERM is not ignored during startup" '[ "$(grep -c "signal(SIGTERM,  sig_quit);" "${T}/nwserv.c")" = "2" ] && grep -q "signal(SIGQUIT,  SIG_IGN);" "${T}/nwserv.c"'
+cp "${T}/nwserv.c" "${T}/nwserv.c.once"; sed -i "${NWSSED}" "${T}/nwserv.c"
+check "SIGTERM fix is repeatable"    'cmp -s "${T}/nwserv.c" "${T}/nwserv.c.once"'
+t_stamp() {
+  local a b
+  a="$(grep -oE '[.]built-[{][{] mars_nwe_commit [}][}]-[0-9]+' "${REPO}/ansible/install_mars_nwe.yml")"
+  b="$(grep -oE '[.]built-[{][{] mars_nwe_commit [}][}]-[0-9]+' "${TPL}/install_mars_nwe.sh.j2")"
+  [ -n "${a}" ] && [ "${a}" = "${b}" ] && [ "${a##*-}" -ge 3 ]
+}
+check "playbook and build script use the same build stamp" t_stamp
 
 t_templates_exist() {
   "${PYTHON}" - "${REPO}" <<'PY3'
@@ -208,6 +223,49 @@ PY5
 }
 check "mars-nwe git clone disables submodules and recovers incomplete dir" t_git_clone_task
 
+# Runs the playbook's own check, cleanup and clone tasks on a source folder inside another git checkout, the way
+# /opt/retronas/src/mars-nwe is inside /opt/retronas. A local repository stands in for the mars-nwe one.
+t_src_run() {
+  "${ANSIBLE_PLAYBOOK}" -i localhost, -c local "${T}/src-tasks.yml" -e "mars_nwe_src=$1" >"${T}/src.log" 2>&1 || { tail -20 "${T}/src.log"; return 1; }
+  [ "$(git -C "$1" rev-parse --show-toplevel)" = "$(cd "$1" && pwd -P)" ] &&
+    [ "$(git -C "$1" rev-parse HEAD)" = "${SRC_COMMIT}" ] && [ -f "$1/CMakeLists.txt" ]
+}
+t_src_setup() {
+  local g="git -c user.name=test -c user.email=test@example.invalid -c init.defaultBranch=main"
+  $g init -q "${T}/upstream" && touch "${T}/upstream/CMakeLists.txt" && git -C "${T}/upstream" add . &&
+    $g -C "${T}/upstream" commit -q -m one || return 1
+  SRC_COMMIT="$(git -C "${T}/upstream" rev-parse HEAD)"
+  $g init -q "${T}/root" && $g -C "${T}/root" commit -q --allow-empty -m parent && mkdir "${T}/root/src" || return 1
+  "${PYTHON}" - "${REPO}/ansible/install_mars_nwe.yml" "${T}/src-tasks.yml" "${T}/upstream" "${SRC_COMMIT}" <<'PY6'
+import sys, yaml
+src, dest, repo, commit = sys.argv[1:5]
+tasks = yaml.safe_load(open(src))[0]["tasks"]
+clone = next(i for i, t in enumerate(tasks) if t.get("ansible.builtin.git", {}).get("repo") == "{{ mars_nwe_repo }}")
+first = next(i for i, t in enumerate(tasks) if t.get("register") == "mars_nwe_git_check")
+play = dict(hosts="localhost", gather_facts=False, tasks=tasks[first:clone + 1],
+            vars=dict(my_name="mars-nwe", mars_nwe_repo=repo, mars_nwe_commit=commit))
+yaml.safe_dump([play], open(dest, "w"), sort_keys=False)
+PY6
+}
+t_src_missing()  { t_src_run "${T}/root/src/missing"; }
+t_src_leftover() { local d="${T}/root/src/leftover"; mkdir -p "${d}/dosutils" && touch "${d}/junk" && t_src_run "${d}" && [ ! -e "${d}/junk" ]; }
+t_src_broken()   { local d="${T}/root/src/broken"; mkdir -p "${d}/.git/objects" && touch "${d}/junk" && t_src_run "${d}" && [ ! -e "${d}/junk" ]; }
+t_src_nocommit() { local d="${T}/root/src/nocommit"; git init -q "${d}" && touch "${d}/junk" && t_src_run "${d}" && [ ! -e "${d}/junk" ]; }
+t_src_valid()    { local d="${T}/root/src/valid"; git clone -q "${T}/upstream" "${d}" && touch "${d}/keep" "${d}/.git/keep" && t_src_run "${d}" && [ -e "${d}/keep" ] && [ -e "${d}/.git/keep" ]; }
+t_src_symlink()  { ln -s "${T}/root" "${T}/link" && t_src_run "${T}/link/src/valid" && [ -e "${T}/root/src/valid/.git/keep" ]; }
+if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1 && command -v git >/dev/null 2>&1
+then
+  check "source folder tests set up"                         t_src_setup
+  check "source: missing folder is cloned"                   t_src_missing
+  check "source: leftover folder without .git is replaced"   t_src_leftover
+  check "source: leftover folder with a broken .git is replaced" t_src_broken
+  check "source: leftover repository without a commit is replaced" t_src_nocommit
+  check "source: valid checkout is preserved"                t_src_valid
+  check "source: valid checkout behind a symlink is preserved" t_src_symlink
+else
+  skip "ansible-playbook or git not found (source folder tests)"
+fi
+
 echo "== MARS_NWE binary build (optional, MARS_NWE_SRC)"
 if [ -n "${MARS_NWE_SRC:-}" ] && [ -f "${MARS_NWE_SRC}/CMakeLists.txt" ] && command -v cmake >/dev/null 2>&1
 then
@@ -217,6 +275,14 @@ then
   sed -i "${SEDEXPR}" "${B}/include/emutli.h"
   sed -i "${NCPSED}" "${B}/src/ncpserv.c"
   sed -i "${NWBSED}" "${B}/src/nwbind.c"
+  sed -i "${NWSSED}" "${B}/src/nwserv.c"
+  # nwserv's own signal code: a SIGTERM in startup mode must still be pending when the main loop starts
+  {
+    printf '#include <signal.h>\n#include <unistd.h>\n#define XDPRINTF(x)\n'
+    sed -n '/^static int  fl_get_int=0;/,/^}/p; /^static void sig_hup(/,/^}/p; /^static void sig_usr[12](/,/^}/p; /^static void set_sigs(/,/^}/p' "${B}/src/nwserv.c"
+    printf 'int main(void){ set_sigs(0); raise(SIGTERM); set_sigs(1); return (fl_get_int & 2) ? 0 : 1; }\n'
+  } > "${T}/sigs.c"
+  check "nwserv remembers a SIGTERM sent during startup" 'gcc -w "${T}/sigs.c" -o "${T}/sigs" && "${T}/sigs"'
   sed -i -e '/^add_subdirectory(dosutils)/d' -e '/^add_subdirectory(mail)/d' "${B}/CMakeLists.txt"
   # shellcheck disable=SC2086
   check "cmake configure"  'cmake -S "${B}" -B "${B}/build" -DCMAKE_INSTALL_PREFIX="${T}/prefix" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ${CMAKE_EXTRA_ARGS:-} >"${T}/cmake.log" 2>&1 || { tail -20 "${T}/cmake.log"; false; }'
