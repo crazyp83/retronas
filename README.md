@@ -336,3 +336,42 @@ Notes:
 * RomM verifies and fetches metadata on its own. Keep Hasheous, IGDB, SteamGridDB and RetroAchievements enabled
   in RomM, the *RomM* Install menu entry exposes `roms/` to it. Importing with DATs first just means the files
   RomM scans already carry their verified No-Intro/Redump names.
+
+## PS4 FPKGi
+
+RetroNAS can host your own PlayStation 4 / PlayStation 5 `.pkg` files for [FPKGi](https://github.com/ItsJokerZz/FPKGi)
+over HTTP. RetroNAS does not include, download, or generate any game content; it only serves `.pkg` files you place in
+your RetroNAS share.
+
+Install it from *Install* > *fpkgi* > *Install* (or run `ansible-playbook ansible/install_fpkgi.yml`). This installs a
+lightweight Python 3 standard-library HTTP server (`/opt/retronas/bin/fpkgi/fpkgi-server.py`), enables `fpkgi.service`,
+and opens TCP port `8098` in `firewalld` (configurable via `retronas_fpkgi_port` and `retronas_fpkgi_host` in
+`ansible/retronas_vars.yml`).
+
+### Folder Layout
+
+Place your `.pkg` files in `roms/sony/playstation4/pkg` (also symlinked at `ps4/fpkgi`):
+
+* `.pkg` files placed directly in `roms/sony/playstation4/pkg/` are served under `GAMES.json`.
+* `.pkg` files placed in category subfolders (`games/`, `updates/`, `dlc/`, `apps/`, `demos/`, `homebrew/`,
+  `emulators/`, `themes/`, `ps1/`, `ps2/`, `psp/`, `ps5/`) are served under the matching `<CATEGORY>.json` endpoint.
+* Optional cover images (`.png`, `.jpg`, `.jpeg`) with the same base filename as a `.pkg` are automatically linked via
+  `cover_url`.
+
+### Configuring FPKGi on Your Console
+
+1. Fetch `http://<retronas-ip>:8098/config.json` for a ready-to-use `content_urls` snippet, or edit
+   `/user/data/FPKGi/config.json` on your console.
+2. Enable `populateViaWeb` (`true`) and point the category URLs you use to your RetroNAS host, for example:
+
+```json
+"content_urls": {
+  "games": "http://<retronas-ip>:8098/GAMES.json",
+  "updates": "http://<retronas-ip>:8098/UPDATES.json",
+  "dlc": "http://<retronas-ip>:8098/DLC.json",
+  "homebrew": "http://<retronas-ip>:8098/HOMEBREW.json"
+}
+```
+
+Package downloads support HTTP `HEAD` and `Range` (`206 Partial Content`) requests for resuming and background
+downloads.

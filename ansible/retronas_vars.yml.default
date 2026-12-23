@@ -66,3 +66,7 @@ retronas_netatalk_samba_interop: false
 #retronas_mars_nwe_frames:
 #  - { frame: "802.2", net: "0x00008022" }
 #  - { frame: "802.3", net: "0x00008023" }
+
+# PS4 FPKGi HTTP package server (optional)
+#retronas_fpkgi_host: "0.0.0.0"
+#retronas_fpkgi_port: 8098

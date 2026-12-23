@@ -1,0 +1,86 @@
+---
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: fpkgi
+    my_file: "install_{{ my_name }}"
+    module_name: "fpkgi"
+
+    fpkgi_host: "{{ retronas_fpkgi_host | default('0.0.0.0') }}"
+    fpkgi_port: "{{ retronas_fpkgi_port | default(8098) }}"
+
+    systemd_units:
+      - { name: "{{ my_name }}", type: "service", state: "started", enabled: "yes", restart: "yes", instance: "no" }
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "{{ my_name }}", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "ps4", dest: "{{ retronas_path }}", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "fpkgi-server.py", dest: "{{ retronas_root }}/bin/{{ my_name }}", mode: "0755" }
+      - { name: "fpkgi-status.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "{{ my_name }}.service", dest: "/usr/lib/systemd/system" }
+
+    firewalld_ports:
+      - { port: "{{ fpkgi_port }}", protocol: "tcp" }
+
+  tasks:
+    - name: "{{ my_name }} - Include systems map"
+      ansible.builtin.include_vars: "retronas_systems.yml"
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+        - retronas.role.firewalld.port
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure PS4 pkg directory exists"
+      ansible.builtin.file:
+        path: "{{ retronas_path }}/roms/sony/playstation4/pkg"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0775"
+
+    - name: "{{ my_name }} - Build layout symlink"
+      ansible.builtin.file:
+        src: "{{ retronas_path }}/roms/sony/playstation4/pkg"
+        dest: "{{ retronas_path }}/ps4/{{ my_name }}"
+        state: link
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Enable and (re)start service"
+      ansible.builtin.service:
+        name: "{{ item.name }}.{{ item.type }}"
+        state: restarted
+        enabled: "{{ item.enabled }}"
+        daemon_reload: true
+      with_items: "{{ systemd_units }}"
+      when:
+        - item.instance == 'no'
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+    - name: "{{ my_name }} - Restart service"
+      ansible.builtin.service:
+        name: "{{ item.name }}.{{ item.type }}"
+        state: restarted
+        daemon_reload: true
+      with_items: "{{ systemd_units }}"
+      when:
+        - item.restart == 'yes'
+        - item.instance == 'no'
