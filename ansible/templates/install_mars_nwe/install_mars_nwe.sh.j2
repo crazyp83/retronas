@@ -8,7 +8,7 @@ set -euo pipefail
 SRCDIR="{{ mars_nwe_src }}"
 PREFIX="{{ mars_nwe_prefix }}"
 SYSDIR="{{ mars_nwe_sys_path }}"
-STAMP="${PREFIX}/.built-{{ mars_nwe_commit }}"
+STAMP="${PREFIX}/.built-{{ mars_nwe_commit }}-2"
 
 [ -f "${SRCDIR}/CMakeLists.txt" ] || { echo "MARS_NWE source not found in ${SRCDIR}"; exit 1; }
 cd "${SRCDIR}"
@@ -16,6 +16,12 @@ cd "${SRCDIR}"
 echo "Fix for 64-bit systems: uint32 must be a 4 byte type (it is 'unsigned long', 8 bytes, in the source)..."
 sed -i 's/^typedef unsigned long  *int uint32;$/typedef unsigned int uint32;/' include/emutli.h
 grep -q '^typedef unsigned int uint32;$' include/emutli.h || { echo "Could not apply the uint32 fix, source changed?"; exit 1; }
+
+echo "Fix for graceful shutdown on modern glibc: SIGQUIT must interrupt recvfrom() (no SA_RESTART)..."
+sed -i 's/signal(SIGQUIT, *sig_quit);/{ struct sigaction sa = {0}; sa.sa_handler = sig_quit; sigaction(SIGQUIT, \&sa, NULL); }/' src/ncpserv.c
+grep -q 'sigaction(SIGQUIT' src/ncpserv.c || { echo "Could not apply the ncpserv SIGQUIT fix, source changed?"; exit 1; }
+sed -i 's/signal(SIGQUIT, *sig_handler);/{ struct sigaction sa = {0}; sa.sa_handler = sig_handler; sigaction(SIGQUIT, \&sa, NULL); }/' src/nwbind.c
+grep -q 'sigaction(SIGQUIT' src/nwbind.c || { echo "Could not apply the nwbind SIGQUIT fix, source changed?"; exit 1; }
 
 echo "The DOS utilities and mail tools are git submodules on a server we do not use, the file server does not need them..."
 sed -i -e '/^add_subdirectory(dosutils)/d' -e '/^add_subdirectory(mail)/d' CMakeLists.txt
