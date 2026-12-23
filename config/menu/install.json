@@ -1096,6 +1096,17 @@
         "group": "",
         "command": "zterm",
         "args": ""
+      },
+      {
+        "index": "101",
+        "title": "printing",
+        "description": "Retro printing server (CUPS/PDF, LPD, Raw 9100, COM/LPT capture)",
+        "id": "printing",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "printing",
+        "args": ""
       }
     ]
   }

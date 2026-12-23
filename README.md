@@ -336,3 +336,28 @@ Notes:
 * RomM verifies and fetches metadata on its own. Keep Hasheous, IGDB, SteamGridDB and RetroAchievements enabled
   in RomM, the *RomM* Install menu entry exposes `roms/` to it. Importing with DATs first just means the files
   RomM scans already carry their verified No-Intro/Redump names.
+
+## Optional: Printing (CUPS, LPD, Raw 9100, Serial/Parallel)
+
+The *Install* menu entry *printing* sets up a general-purpose print server for retro and modern clients
+without requiring any physical printer or proprietary hardware:
+
+* **CUPS + Virtual PDF printer (`RetroNAS-PDF`, TCP 631):** installs `cups`, `cups-bsd`, `cups-client` and
+  `printer-driver-cups-pdf`, enables remote access and printer sharing, and configures `RetroNAS-PDF` as the
+  default printer. PDFs are written to `<retronas_path>/print/pdf`. You can also add physical USB or network
+  printers through the CUPS web UI at `http://<retronas-ip>:631`.
+* **RetroNAS Print Capture Daemon (`retronas-print.service`):** accepts raw print jobs over:
+  * **LPD / LPR (RFC 1179, TCP 515)** — for DOS `LPR`, Windows 95/98/NT TCP/IP Printing, Classic Mac OS,
+    Amiga, Atari, and Unix/BSD clients.
+  * **Raw TCP / JetDirect / AppSocket (TCP 9100)** — for retro TCP/IP stacks and emulators (DOSBox, 86Box, etc.).
+  * **Serial (COM) and Parallel (LPT) capture (optional)** — set `CAPTURE_DEVICES` in
+    `/etc/retronas/retronas-print.conf` (for example `CAPTURE_DEVICES="/dev/ttyUSB0:9600 /dev/lp0"`) and
+    restart `retronas-print`. Incoming bytes are split into jobs after `CAPTURE_IDLE_SECONDS` of silence.
+
+Every captured job is saved as a timestamped `.prn` file in `<retronas_path>/print/raw` and, when
+`FORWARD_TO_CUPS=1` (the default), forwarded to `RetroNAS-PDF` so a PDF copy is also created in
+`<retronas_path>/print/pdf`. With the RetroNAS firewalld zones, TCP 515, 631 and 9100 are opened in both
+the `retro` and `modern` zones.
+
+Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
+
