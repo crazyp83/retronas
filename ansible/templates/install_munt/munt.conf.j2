@@ -1,0 +1,38 @@
+# RetroNAS Munt (Roland MT-32 / CM-32L emulator) settings.
+# Written once by install_munt.yml and NOT overwritten when you run the installer again. Delete it and run the
+# installer again to get a fresh one. Plain KEY="value" lines, no spaces around the = sign.
+#
+# Restart after a change:  systemctl restart munt
+# After changing UDP_PORT also run the installer again, it opens the port in the RetroNAS firewalld retro zone.
+
+# Folder with YOUR OWN ROM dumps (not included, see the README). Any file name works, ROMs are found by checksum.
+ROM_DIR="{{ munt_rom_dir }}"
+
+# auto  = CM-32L when its ROMs are there, else MT-32
+# mt32  = MT-32 only (some early games need the original MT-32)
+# cm32l = CM-32L only (MT-32 plus 33 sound effects many later games use)
+MODEL="auto"
+
+# ALSA playback device the sound comes out of. List them with: munt.sh status
+# Examples: "default", "plughw:CARD=Headphones" (Raspberry Pi jack), "plughw:CARD=Device" (USB sound card)
+PCM_DEVICE="default"
+
+# Volume multiplier (1.0 = as the original)
+GAIN="1.0"
+
+# Extra mt32d options, for example "-i 100" for a bigger buffer (milliseconds) when the sound crackles,
+# "-n" for no reverb. See /opt/retronas/bin/munt/mt32d -h
+MT32D_OPTIONS=""
+
+# Connect every MIDI input of the machine (USB MIDI cables and interfaces) to the synth, also when plugged in later.
+USB_MIDI="yes"
+
+# Raw MIDI over UDP, the same as mt32-pi (MiSTer MidiLink "UDP" mode and other mt32-pi clients).
+# 0 turns it off. There is no password in this protocol, use it on your own network only.
+UDP_PORT="1999"
+UDP_BIND="0.0.0.0"
+
+# MIDI over a serial (RS-232 / USB serial) port, empty = off. Use the /dev/serial/by-id/... name for USB adapters.
+# 38400 is the PC rate (SoftMPU serial mode, Roland Serial MIDI driver), 31250 is the real MIDI rate.
+SERIAL_DEVICE=""
+SERIAL_BAUD="38400"

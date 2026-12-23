@@ -1,0 +1,207 @@
+#!/bin/bash
+#
+# RetroNAS helper for the Munt MT-32 / CM-32L emulator.
+#
+#   munt.sh roms     check the ROM folder, exit 0 when the ROMs for the chosen model are there
+#   munt.sh status   ROMs, sound cards, MIDI connections, services and the last log lines
+#   munt.sh test     play a few notes through the UDP MIDI input
+#   munt.sh start    (munt.service) check everything, then run mt32d
+#   munt.sh wait PID (munt.service) wait until mt32d is up
+#
+# Add "pause" to wait for Enter at the end (used by the RetroNAS menu).
+#
+MUNT_CONF="${MUNT_CONF:-{{ retronas_root }}/etc/munt.conf}"
+MUNT_BIN="${MUNT_BIN:-{{ munt_prefix }}/mt32d}"
+ROM_DIR="{{ munt_rom_dir }}"
+{% raw %}
+set -u
+
+SEQ_DEV="${SEQ_DEV:-/dev/snd/seq}"
+SEQ_CLIENTS="${SEQ_CLIENTS:-/proc/asound/seq/clients}"
+ROM_LINKS="${RUNTIME_DIRECTORY:-/run/munt}/roms"
+EXIT_CONFIG=78   # RestartPreventExitStatus in munt.service
+
+MODEL="auto"
+PCM_DEVICE="default"
+GAIN="1.0"
+MT32D_OPTIONS=""
+UDP_PORT="1999"
+UDP_BIND="0.0.0.0"
+# shellcheck disable=SC1090
+[ -r "${MUNT_CONF}" ] && . "${MUNT_CONF}"
+
+die() { echo "ERROR: $1" >&2; exit "${EXIT_CONFIG}"; }
+
+# The full ROM dumps Munt accepts (SHA-1 from mt32emu/src/ROMInfo.cpp). Prints "<kind> <name>".
+rom_name() {
+  case "$1" in
+    5a5cb5a77d7d55ee69657c2f870416daed52dea7) echo "mt32_control MT-32 control v1.04" ;;
+    e17a3a6d265bf1fa150312061134293d2b58288c) echo "mt32_control MT-32 control v1.05" ;;
+    a553481f4e2794c10cfe597fef154eef0d8257de) echo "mt32_control MT-32 control v1.06" ;;
+    b083518fffb7f66b03c23b7eb4f868e62dc5a987) echo "mt32_control MT-32 control v1.07" ;;
+    7b8c2a5ddb42fd0732e2f22b3340dcf5360edf92) echo "mt32_control MT-32 control BlueRidge" ;;
+    5837064c9df4741a55f7c4d8787ac158dff2d3ce) echo "mt32_control MT-32 control v2.03" ;;
+    2c16432b6c73dd2a3947cba950a0f4c19d6180eb) echo "mt32_control MT-32 control v2.04" ;;
+    2869cf4c235d671668cfcb62415e2ce8323ad4ed) echo "mt32_control MT-32 control v2.06" ;;
+    47b52adefedaec475c925e54340e37673c11707c) echo "mt32_control MT-32 control v2.07" ;;
+    73683d585cd6948cc19547942ca0e14a0319456d) echo "cm32l_control CM-32L control v1.00" ;;
+    a439fbb390da38cada95a7cbb1d6ca199cd66ef8) echo "cm32l_control CM-32L control v1.02" ;;
+    dc1c5b1b90a4646d00f7daf3679733c7badc7077) echo "cm32l_control CM-32LN control v1.00" ;;
+    f6b1eebc4b2d200ec6d3d21d51325d5b48c60252) echo "mt32_pcm MT-32 PCM" ;;
+    289cc298ad532b702461bfc738009d9ebe8025ea) echo "cm32l_pcm CM-32L PCM" ;;
+  esac
+}
+
+# Fills ROM[kind]=file. With more than one control ROM version the last one by file name is used.
+declare -A ROM
+find_roms() {
+  local file sum kind name found
+  ROM=()
+  while IFS= read -r file
+  do
+    sum="$(sha1sum < "${file}" 2>/dev/null | cut -d' ' -f1)"
+    found="$(rom_name "${sum}")"
+    [ -n "${found}" ] || continue
+    kind="${found%% *}"
+    name="${found#* }"
+    ROM[${kind}]="${file}"
+    echo "Found ${name}: ${file}"
+  done < <(find -L "${ROM_DIR}" -maxdepth 2 -type f \
+    \( -size 65536c -o -size 131072c -o -size 524288c -o -size 1048576c \) 2>/dev/null | LC_ALL=C sort)
+}
+
+have() { [ -n "${ROM[$1_control]:-}" ] && [ -n "${ROM[$1_pcm]:-}" ]; }
+
+# Sets USE to mt32 or cm32l, or explains what is missing and returns 1.
+USE=""
+choose_model() {
+  find_roms
+  case "${MODEL}" in
+    auto)  if have cm32l; then USE="cm32l"; elif have mt32; then USE="mt32"; fi ;;
+    mt32)  if have mt32; then USE="mt32"; fi ;;
+    cm32l) if have cm32l; then USE="cm32l"; fi ;;
+    *)     die "MODEL=\"${MODEL}\" must be auto, mt32 or cm32l. Fix it in ${MUNT_CONF}" ;;
+  esac
+  if [ -n "${USE}" ]
+  then
+    echo "Using the ${USE} ROMs."
+    return 0
+  fi
+  cat >&2 <<MSG
+ERROR: No usable Roland ROMs for MODEL="${MODEL}" in ${ROM_DIR}
+
+Munt needs a control ROM and a PCM ROM dumped from a real MT-32 or CM-32L. They are copyrighted by Roland, so
+RetroNAS does not include or download them. Copy your own dumps (any file name) into that folder:
+  MT-32:   control ROM (64 KB, or 128 KB for v2.x) + PCM ROM (512 KB)
+  CM-32L:  control ROM (64 KB)                     + PCM ROM (1 MB)
+Files are recognised by checksum. Half dumps (for example from MAME sets) must be merged first.
+Then start it:  systemctl restart munt
+MSG
+  return 1
+}
+
+check_audio() {
+  local out
+  [ -e "${SEQ_DEV}" ] || die "${SEQ_DEV} is missing, this kernel or container has no ALSA MIDI sequencer (snd-seq). \
+Debian cloud kernels have no sound support, use linux-image-amd64 / linux-image-arm64. A container needs /dev/snd."
+  if ! out="$(aplay -q -D "${PCM_DEVICE}" -t raw -f S16_LE -c 2 -r 48000 -s 480 /dev/zero 2>&1)"
+  then
+    echo "${out}" >&2
+    die "Cannot play sound on ALSA device \"${PCM_DEVICE}\" (no sound card, or another program uses it). \
+Pick another PCM_DEVICE in ${MUNT_CONF}, list them with: $0 status"
+  fi
+}
+
+cmd_start() {
+  local options=()
+  choose_model || exit "${EXIT_CONFIG}"
+  check_audio
+  [ -x "${MUNT_BIN}" ] || die "${MUNT_BIN} is missing, run the Munt installer again."
+
+  # mt32d only knows fixed file names
+  mkdir -p "${ROM_LINKS}" || exit 1
+  rm -f "${ROM_LINKS}"/*
+  ln -s "$(realpath "${ROM[${USE}_control]}")" "${ROM_LINKS}/${USE^^}_CONTROL.ROM"
+  ln -s "$(realpath "${ROM[${USE}_pcm]}")" "${ROM_LINKS}/${USE^^}_PCM.ROM"
+
+  [ -n "${MT32D_OPTIONS}" ] && read -r -a options <<< "${MT32D_OPTIONS}"
+  # stdbuf: without it the messages of mt32d stay in its buffer and never reach the journal
+  exec stdbuf -oL "${MUNT_BIN}" -f "${ROM_LINKS}" -d "${PCM_DEVICE}" -g "${GAIN}" "${options[@]}"
+}
+
+cmd_wait() {
+  local pid="${1:-}" i
+  [ -n "${pid}" ] || exit 1
+  for ((i = 0; i < 60; i++))
+  do
+    kill -0 "${pid}" 2>/dev/null || exit 1
+    if grep -q '"MT-32"' "${SEQ_CLIENTS}" 2>/dev/null
+    then
+      # the MIDI port exists before the ROMs are loaded, make sure it survives that
+      sleep 1
+      kill -0 "${pid}" 2>/dev/null
+      exit
+    fi
+    sleep 0.5
+  done
+  echo "mt32d did not create its MIDI port in time" >&2
+  exit 1
+}
+
+cmd_status() {
+  echo "== Services"
+  systemctl --no-pager --lines=0 status munt.service munt-midi.service 2>&1 | grep -E '●|○|×|Active:'
+  echo
+  echo "== ROMs (${ROM_DIR})"
+  choose_model 2>&1
+  echo
+  echo "== Sound devices (PCM_DEVICE=\"${PCM_DEVICE}\" in ${MUNT_CONF})"
+  aplay -L 2>/dev/null | grep -E '^(default|sysdefault|plughw)' || echo "no sound card found"
+  echo "Volume: run alsamixer (M switches mute)"
+  echo
+  echo "== MIDI connections"
+  aconnect -l 2>&1
+  echo
+  echo "== Last log lines"
+  journalctl --no-pager -n 15 -u munt.service -u munt-midi.service 2>/dev/null
+}
+
+cmd_test() {
+  local host="${UDP_BIND}" note
+  [ "${UDP_PORT}" != "0" ] || die "The test uses the UDP input, UDP_PORT is 0 in ${MUNT_CONF}"
+  systemctl is-active --quiet munt.service munt-midi.service || die "The munt service is not running, see: $0 status"
+  [ "${host}" = "0.0.0.0" ] && host="127.0.0.1"
+  echo "Playing a chord on MIDI channel 2 (part 1 of the MT-32)..."
+  for note in 3c 40 43 48
+  do
+    # shellcheck disable=SC2059
+    printf "\\x91\\x${note}\\x64" > "/dev/udp/${host}/${UDP_PORT}"
+    sleep 0.4
+  done
+  sleep 1
+  for note in 3c 40 43 48
+  do
+    # shellcheck disable=SC2059
+    printf "\\x81\\x${note}\\x40" > "/dev/udp/${host}/${UDP_PORT}"
+  done
+  echo "Nothing heard? Check the sound device and the volume with: $0 status"
+}
+
+usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+COMMAND="${1:-}"
+[ $# -gt 0 ] && shift
+if [ "${!#}" = "pause" ]
+then
+  trap 'echo; read -r -p "Press [Enter] to continue..."' EXIT
+fi
+
+case "${COMMAND}" in
+  roms)   choose_model ;;
+  status) cmd_status ;;
+  test)   cmd_test ;;
+  start)  cmd_start ;;
+  wait)   cmd_wait "${1:-}" ;;
+  *)      usage ;;
+esac
+{% endraw %}

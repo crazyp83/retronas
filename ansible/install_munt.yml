@@ -1,0 +1,198 @@
+---
+# Munt: Roland MT-32 / CM-32L / LAPC-I synth emulator as a MIDI sound module for retro computers.
+#
+# Munt (https://github.com/munt/munt, also https://sourceforge.net/projects/munt/) has three front ends for Linux.
+# mt32emu-qt needs a desktop and mt32emu-smf2wav only converts files, so this uses mt32d, the ALSA sequencer daemon.
+# mt32d has one MIDI input, an ALSA sequencer port. The RetroNAS helper munt-midi (munt-midi.c.j2) feeds it from
+# USB MIDI interfaces, UDP (compatible with mt32-pi, used by MiSTer) and a serial port (SoftMPU).
+#
+# The sound comes out of the sound card of the RetroNAS machine.
+# The Roland ROMs are copyrighted. They are NOT included or downloaded, the user copies them to bios/mt32.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "munt"
+    my_file: "install_munt"
+    module_name: "munt"
+
+    # pinned source, tag munt_2_8_4 (libmt32emu 2.8.x)
+    munt_repo: "https://github.com/munt/munt"
+    munt_version: "2.8.4"
+    munt_commit: "f5b968c4faf180c7e687346a4e0ad426eee5f2af"
+
+    munt_src: "{{ retronas_root }}/src/munt"
+    munt_midi_src: "{{ retronas_root }}/src/munt-midi.c"
+    munt_prefix: "{{ retronas_root }}/bin/munt"
+    munt_conf: "{{ retronas_root }}/etc/munt.conf"
+    munt_rom_dir: "{{ retronas_path }}/bios/mt32"
+
+    packages:
+      - build-essential
+      - cmake
+      - git
+      - kmod
+      - alsa-utils
+      - libasound2-dev
+
+    paths:
+      - { name: "src",  dest: "{{ retronas_root }}" }
+      - { name: "bios", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mt32", dest: "{{ retronas_path }}/bios", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "install_munt.sh",   dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "munt.sh",           dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "munt-midi.c",       dest: "{{ retronas_root }}/src" }
+      - { name: "munt.conf",         dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "munt.service",      dest: "/etc/systemd/system" }
+      - { name: "munt-midi.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-munt }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-munt, state: "{{ 'enabled' if munt_udp_port | int > 0 else 'disabled' }}" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Read the UDP port from munt.conf"
+      ansible.builtin.command: "sed -nE 's/^UDP_PORT=\"?([0-9]+)\"?.*/\\1/p' {{ munt_conf }}"
+      register: munt_conf_port
+      changed_when: false
+
+    - name: "{{ my_name }} - UDP port for the firewall"
+      ansible.builtin.set_fact:
+        munt_udp_port: "{{ munt_conf_port.stdout_lines | default([]) | last | default('1999') }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Check for a previous build of this version"
+      ansible.builtin.stat:
+        path: "{{ munt_prefix }}/.built-{{ munt_commit }}"
+      register: munt_built
+
+    - name: "{{ my_name }} - Check if an existing source checkout is usable"
+      # An explicit --git-dir stops git from walking up to the RetroNAS checkout that contains this folder.
+      ansible.builtin.command: "git --git-dir={{ munt_src }}/.git rev-parse --verify --quiet HEAD^{commit}"
+      register: munt_git_check
+      changed_when: false
+      failed_when: false
+      when: not munt_built.stat.exists
+
+    - name: "{{ my_name }} - Remove an incomplete source folder"
+      ansible.builtin.file:
+        path: "{{ munt_src }}"
+        state: absent
+      when:
+        - not munt_built.stat.exists
+        - munt_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the Munt source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ munt_repo }}"
+        dest: "{{ munt_src }}"
+        version: "{{ munt_commit }}"
+        force: true
+      when: not munt_built.stat.exists
+
+    - name: "{{ my_name }} - Build mt32d and munt-midi"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_munt.sh"
+      register: munt_build
+      changed_when: "'BUILT' in munt_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Load the ALSA MIDI sequencer at boot"
+      ansible.builtin.copy:
+        content: |
+          # RetroNAS Munt, ALSA MIDI sequencer
+          snd-seq
+        dest: "/etc/modules-load.d/retronas-munt.conf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Load the ALSA MIDI sequencer now (munt.service explains it if this is not possible)"
+      ansible.builtin.command: "modprobe snd-seq"
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Unmute sound cards that were never set up (they start muted on a server install)"
+      ansible.builtin.shell: "alsactl init; alsactl store"
+      args:
+        creates: /var/lib/alsa/asound.state
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable the services"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop:
+        - munt.service
+        - munt-midi.service
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Look for the Roland ROMs"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/munt.sh roms"
+      register: munt_roms
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Installed, but it cannot start without your ROMs"
+      ansible.builtin.debug:
+        msg: "{{ munt_roms.stderr_lines | default([]) }}"
+      when: munt_roms.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Start Munt"
+      ansible.builtin.systemd:
+        name: munt.service
+        state: restarted
+      register: munt_start
+      failed_when: false
+      when: munt_roms.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that it runs"
+      ansible.builtin.command: "systemctl is-active munt.service munt-midi.service"
+      register: munt_active
+      changed_when: false
+      failed_when: false
+      when: munt_roms.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if it does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 15 -u munt.service -u munt-midi.service"
+      register: munt_log
+      changed_when: false
+      when:
+        - munt_roms.rc | default(1) == 0
+        - munt_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Munt is installed but does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['Munt is installed but munt.service does not run:'] + munt_log.stdout_lines | default([]) }}"
+      when:
+        - munt_roms.rc | default(1) == 0
+        - munt_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Munt {{ munt_version }} is running."
+          - "MIDI inputs: USB MIDI, UDP port {{ munt_udp_port }} (0 = off), serial if set in {{ munt_conf }}."
+          - "Play a test chord with: {{ retronas_root }}/scripts/munt.sh test"
+      when: munt_roms.rc | default(1) == 0
