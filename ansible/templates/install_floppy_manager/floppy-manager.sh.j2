@@ -1,0 +1,708 @@
+#!/bin/bash
+#
+# RetroNAS Floppy Disk Manager
+#
+#   floppy-manager.sh status
+#   floppy-manager.sh create [name] [label]
+#   floppy-manager.sh list
+#   floppy-manager.sh inspect [image]
+#   floppy-manager.sh add [image] [file ...]
+#   floppy-manager.sh extract [image] [dest]
+#   floppy-manager.sh populate [image] [folder]
+#   floppy-manager.sh flashfloppy-export [native|indexed]
+#   floppy-manager.sh flashfloppy-config
+#   floppy-manager.sh usb-list
+#   floppy-manager.sh usb-read [device] [image]
+#   floppy-manager.sh usb-write [device] [image] [--yes]
+#   floppy-manager.sh usb-put [device] [file ...]
+#   floppy-manager.sh usb-get [device] [dest]
+#   floppy-manager.sh usb-mount [device]
+#   floppy-manager.sh usb-umount
+#
+# Image work uses mkfs.fat, mcopy and mdir. No loop mount is required.
+# USB writes refuse system disks, large USB sticks and anything that is not a
+# floppy-sized removable drive. Add "pause" as the last argument to wait for Enter
+# (used by the RetroNAS menu). script_runner.sh passes the first argument twice.
+#
+FLOPPY_CONF="${FLOPPY_CONF:-{{ retronas_root }}/etc/floppy-manager.conf}"
+FLOPPY_ROOT="${FLOPPY_ROOT:-{{ floppy_path }}}"
+FLOPPY_LABEL="${FLOPPY_LABEL:-{{ floppy_label }}}"
+FLOPPY_HOST="${FLOPPY_HOST:-{{ floppy_flashfloppy_host }}}"
+FLOPPY_INTERFACE="${FLOPPY_INTERFACE:-{{ floppy_flashfloppy_interface }}}"
+FLOPPY_ETC="${FLOPPY_ETC:-{{ retronas_root }}/etc}"
+RN_USER="${RN_USER:-{{ retronas_user }}}"
+RN_GROUP="${RN_GROUP:-{{ retronas_group }}}"
+RN_PATH="${RN_PATH:-{{ retronas_path }}}"
+{% raw %}
+set -u
+
+# shellcheck disable=SC1090
+[ -r "${FLOPPY_CONF}" ] && . "${FLOPPY_CONF}"
+
+FLOPPY_IMAGES="${FLOPPY_IMAGES:-${FLOPPY_ROOT}/images}"
+FLOPPY_FILES="${FLOPPY_FILES:-${FLOPPY_ROOT}/files}"
+FLOPPY_FF="${FLOPPY_FF:-${FLOPPY_ROOT}/flashfloppy}"
+FLOPPY_MNT="${FLOPPY_MNT:-/mnt/retronas-floppy}"
+SYS_BLOCK="${FLOPPY_SYS_BLOCK:-/sys/block}"
+DEV_DIR="${FLOPPY_DEV_DIR:-/dev}"
+PROC_MOUNTS="${FLOPPY_PROC_MOUNTS:-/proc/mounts}"
+IMG_BYTES=1474560
+IMG_SECTORS=2880
+MAX_FLOPPY_BYTES=2949120
+YES=0
+DEVICE_OPT=""
+
+export MTOOLS_SKIP_CHECK=1
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 is not installed (install the Floppy Disk Manager first)"
+}
+
+ensure_dirs() {
+  mkdir -p "${FLOPPY_IMAGES}" "${FLOPPY_FILES}" "${FLOPPY_FF}"
+}
+
+prompt() {
+  local msg="$1" def="${2:-}" ans=""
+  if [ -n "${def}" ]
+  then
+    read -r -p "${msg} [${def}]: " ans || true
+    echo "${ans:-$def}"
+  else
+    read -r -p "${msg}: " ans || true
+    echo "${ans}"
+  fi
+}
+
+need_arg() {
+  local value="${1:-}" msg="$2" def="${3:-}"
+  if [ -n "${value}" ]
+  then
+    echo "${value}"
+    return
+  fi
+  if [ -t 0 ]
+  then
+    prompt "${msg}" "${def}"
+  else
+    die "${msg} is required"
+  fi
+}
+
+sanitize_label() {
+  local label
+  label="$(echo "$1" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9_-')"
+  label="${label:0:11}"
+  [ -n "${label}" ] || label="RETRONAS"
+  echo "${label}"
+}
+
+image_path() {
+  local name="$1"
+  case "${name}" in
+    /*) echo "${name}" ;;
+    *.img|*.ima) echo "${FLOPPY_IMAGES}/${name}" ;;
+    *) echo "${FLOPPY_IMAGES}/${name}.img" ;;
+  esac
+}
+
+assert_image() {
+  local img="$1" size
+  [ -f "${img}" ] || die "image not found: ${img}"
+  size="$(stat -c %s "${img}")"
+  [ "${size}" -eq "${IMG_BYTES}" ] || die "${img} is ${size} bytes, expected ${IMG_BYTES} (1.44 MB)"
+}
+
+fat_label() {
+  local img="$1"
+  mlabel -i "${img}" -s :: 2>/dev/null | sed -n 's/.*Volume label is //p' | head -n1
+}
+
+cmd_create() {
+  local name label img
+  need_cmd mkfs.fat
+  ensure_dirs
+  name="$(need_arg "${1:-}" "Image name" "floppy")"
+  label="$(sanitize_label "${2:-${FLOPPY_LABEL}}")"
+  img="$(image_path "${name}")"
+  [ ! -e "${img}" ] || die "${img} already exists"
+  dd if=/dev/zero of="${img}" bs=512 count="${IMG_SECTORS}" status=none
+  mkfs.fat -F 12 -I -n "${label}" "${img}" >/dev/null
+  echo "Created ${img} (1.44 MB FAT12, label ${label})"
+}
+
+cmd_list() {
+  local img count=0
+  ensure_dirs
+  echo "Floppy images in ${FLOPPY_IMAGES}:"
+  shopt -s nullglob
+  for img in "${FLOPPY_IMAGES}"/*.img "${FLOPPY_IMAGES}"/*.ima
+  do
+    count=$((count + 1))
+    printf '  %s  %s bytes\n' "$(basename "${img}")" "$(stat -c %s "${img}")"
+  done
+  shopt -u nullglob
+  [ "${count}" -gt 0 ] || echo "  (none)"
+}
+
+cmd_inspect() {
+  local img
+  need_cmd mdir
+  img="$(image_path "$(need_arg "${1:-}" "Image name")")"
+  assert_image "${img}"
+  echo "Image: ${img}"
+  echo "Size:  $(stat -c %s "${img}") bytes"
+  echo "Label: $(fat_label "${img}")"
+  echo
+  mdir -i "${img}" -/
+}
+
+cmd_add() {
+  local img src
+  need_cmd mcopy
+  img="$(image_path "$(need_arg "${1:-}" "Image name")")"
+  assert_image "${img}"
+  shift || true
+  if [ $# -eq 0 ]
+  then
+    src="$(need_arg "" "File or folder to add" "${FLOPPY_FILES}")"
+    set -- "${src}"
+  fi
+  for src in "$@"
+  do
+    [ -e "${src}" ] || die "not found: ${src}"
+    if [ -d "${src}" ]
+    then
+      mcopy -i "${img}" -s -o "${src}"/* ::/ || die "mcopy failed for ${src}"
+    else
+      mcopy -i "${img}" -o "${src}" ::/ || die "mcopy failed for ${src}"
+    fi
+    echo "Added ${src} to ${img}"
+  done
+}
+
+cmd_extract() {
+  local img dest
+  need_cmd mcopy
+  img="$(image_path "$(need_arg "${1:-}" "Image name")")"
+  dest="$(need_arg "${2:-}" "Extract folder" "${FLOPPY_FILES}/$(basename "${img}" .img)")"
+  assert_image "${img}"
+  mkdir -p "${dest}"
+  mcopy -i "${img}" -s -o ::/ "${dest}/" || die "mcopy extract failed"
+  echo "Extracted ${img} to ${dest}"
+}
+
+cmd_populate() {
+  local img folder
+  img="$(image_path "$(need_arg "${1:-}" "Image name")")"
+  folder="$(need_arg "${2:-}" "Source folder" "${FLOPPY_FILES}")"
+  [ -d "${folder}" ] || die "folder not found: ${folder}"
+  if [ ! -f "${img}" ]
+  then
+    cmd_create "$(basename "${img}" .img)"
+  fi
+  cmd_add "${img}" "${folder}"
+}
+
+write_ff_cfg() {
+  local dest="$1"
+  if [ -f "${FLOPPY_ETC}/floppy-FF.CFG" ]
+  then
+    cp "${FLOPPY_ETC}/floppy-FF.CFG" "${dest}"
+  else
+    cat > "${dest}" <<EOF
+# RetroNAS FlashFloppy helper (FF.CFG)
+interface = ${FLOPPY_INTERFACE}
+host = ${FLOPPY_HOST}
+EOF
+  fi
+}
+
+write_img_cfg() {
+  local dest="$1"
+  if [ -f "${FLOPPY_ETC}/floppy-IMG.CFG" ]
+  then
+    cp "${FLOPPY_ETC}/floppy-IMG.CFG" "${dest}"
+  else
+    cat > "${dest}" <<EOF
+# RetroNAS FlashFloppy helper (IMG.CFG)
+[::1474560]
+cyls = 80
+heads = 2
+secs = 18
+bps = 512
+rate = 500
+rpm = 300
+EOF
+  fi
+}
+
+cmd_flashfloppy_config() {
+  ensure_dirs
+  write_ff_cfg "${FLOPPY_FF}/FF.CFG"
+  write_img_cfg "${FLOPPY_FF}/IMG.CFG"
+  echo "Wrote ${FLOPPY_FF}/FF.CFG and ${FLOPPY_FF}/IMG.CFG"
+  echo "Copy the flashfloppy folder to a FAT32 USB stick. If the stick has an FF/ folder, put the CFG files there."
+}
+
+cmd_flashfloppy_export() {
+  local mode="${1:-native}" img base slot=0 first=""
+  ensure_dirs
+  case "${mode}" in
+    native|indexed) ;;
+    *) die "export mode must be native or indexed" ;;
+  esac
+  cmd_flashfloppy_config >/dev/null
+  rm -f "${FLOPPY_FF}"/*.img "${FLOPPY_FF}"/*.ima "${FLOPPY_FF}"/*.IMG "${FLOPPY_FF}"/DSKA*.IMG
+  : > "${FLOPPY_FF}/SLOTS.TXT"
+  shopt -s nullglob
+  for img in "${FLOPPY_IMAGES}"/*.img "${FLOPPY_IMAGES}"/*.ima
+  do
+    assert_image "${img}"
+    base="$(basename "${img}")"
+    if [ "${mode}" = "indexed" ]
+    then
+      printf -v slotname 'DSKA%04d.IMG' "${slot}"
+      cp "${img}" "${FLOPPY_FF}/${slotname}"
+      printf '%s %s\n' "${slotname}" "${base}" >> "${FLOPPY_FF}/SLOTS.TXT"
+      [ -n "${first}" ] || first="${slotname}"
+    else
+      cp "${img}" "${FLOPPY_FF}/${base}"
+      printf '%s %s\n' "${base}" "${base}" >> "${FLOPPY_FF}/SLOTS.TXT"
+      [ -n "${first}" ] || first="${base}"
+    fi
+    slot=$((slot + 1))
+  done
+  shopt -u nullglob
+  if [ -n "${first}" ]
+  then
+    printf '%s\n' "${first}" > "${FLOPPY_FF}/IMAGE_A.CFG"
+  fi
+  echo "Exported ${slot} image(s) to ${FLOPPY_FF} (${mode})"
+  echo "Format the Gotek USB stick as FAT32 and copy the contents of that folder to the stick."
+}
+
+dev_name() {
+  local raw="$1" name
+  name="${raw##*/}"
+  [[ "${name}" =~ ^(fd[0-9]+|sd[a-z]+)$ ]] || die "refusing device '${raw}': only fdN and sdX floppy drives are allowed"
+  echo "${name}"
+}
+
+sys_attr() {
+  local path="$1"
+  [ -r "${path}" ] && tr -d ' \n' < "${path}"
+}
+
+device_bytes() {
+  local name="$1" sectors node
+  node="${DEV_DIR}/${name}"
+  if [ -r "${SYS_BLOCK}/${name}/size" ]
+  then
+    sectors="$(sys_attr "${SYS_BLOCK}/${name}/size")"
+    echo $((sectors * 512))
+    return
+  fi
+  if [ -b "${node}" ]
+  then
+    blockdev --getsize64 "${node}"
+    return
+  fi
+  if [ -e "${node}" ]
+  then
+    stat -c %s "${node}"
+    return
+  fi
+  echo 0
+}
+
+is_usb_device() {
+  local name="$1" target
+  [ -e "${SYS_BLOCK}/${name}/device" ] || return 1
+  target="$(readlink -f "${SYS_BLOCK}/${name}/device" 2>/dev/null || true)"
+  [[ "${target}" == *"/usb"* ]]
+}
+
+mounted_sources() {
+  awk '{ print $1 }' "${PROC_MOUNTS}" 2>/dev/null
+}
+
+disk_of_source() {
+  local src="$1" base
+  base="${src##*/}"
+  case "${base}" in
+    sd[a-z]*[0-9]) echo "${base%%[0-9]*}" ;;
+    nvme*p[0-9]*) echo "${base%%p[0-9]*}" ;;
+    mmcblk*p[0-9]*) echo "${base%%p[0-9]*}" ;;
+    vd[a-z]*[0-9]) echo "${base%%[0-9]*}" ;;
+    *) echo "${base}" ;;
+  esac
+}
+
+is_system_disk() {
+  local name="$1" src disk mp
+  while read -r src mp
+  do
+    disk="$(disk_of_source "${src}")"
+    case "${mp}" in
+      /|/boot|/boot/*|/usr|/usr/*|/var|/var/*|/home|/home/*|/opt|/opt/*)
+        [ "${disk}" = "${name}" ] && return 0
+        ;;
+    esac
+    if [ -n "${RN_PATH}" ] && [[ "${mp}" == "${RN_PATH}" || "${RN_PATH}" == "${mp}"/* || "${mp}" == "${RN_PATH}"/* ]]
+    then
+      [ "${disk}" = "${name}" ] && return 0
+    fi
+  done < <(awk '{ print $1, $2 }' "${PROC_MOUNTS}" 2>/dev/null)
+  return 1
+}
+
+device_is_mounted() {
+  local name="$1" src
+  while read -r src
+  do
+    [ "$(disk_of_source "${src}")" = "${name}" ] && return 0
+  done < <(mounted_sources)
+  return 1
+}
+
+floppy_reason() {
+  # prints nothing and returns 0 when the device is a safe floppy target
+  local name="$1" bytes removable
+  [ -e "${DEV_DIR}/${name}" ] || { echo "device node missing"; return 1; }
+  bytes="$(device_bytes "${name}")"
+  if [ "${bytes}" -le 0 ]
+  then
+    echo "cannot read size"
+    return 1
+  fi
+  if [ "${bytes}" -gt "${MAX_FLOPPY_BYTES}" ]
+  then
+    echo "size ${bytes} is larger than a floppy"
+    return 1
+  fi
+  if is_system_disk "${name}"
+  then
+    echo "system disk"
+    return 1
+  fi
+  case "${name}" in
+    fd[0-9]*)
+      return 0
+      ;;
+  esac
+  removable="$(sys_attr "${SYS_BLOCK}/${name}/removable")"
+  [ "${removable}" = "1" ] || { echo "not removable"; return 1; }
+  is_usb_device "${name}" || { echo "not a USB device"; return 1; }
+  return 0
+}
+
+assert_safe_floppy() {
+  local name="$1" reason
+  if ! reason="$(floppy_reason "${name}")"
+  then
+    die "refusing ${DEV_DIR}/${name}: ${reason}"
+  fi
+}
+
+list_safe_floppies() {
+  local path name
+  shopt -s nullglob
+  for path in "${SYS_BLOCK}"/fd[0-9]* "${SYS_BLOCK}"/sd[a-z]*
+  do
+    name="$(basename "${path}")"
+    [[ "${name}" =~ ^(fd[0-9]+|sd[a-z]+)$ ]] || continue
+    floppy_reason "${name}" >/dev/null 2>&1 && echo "${name}"
+  done
+  # classic /dev/fd0 may exist without a sysfs listing in some tests
+  if [ -e "${DEV_DIR}/fd0" ] && [ ! -e "${SYS_BLOCK}/fd0" ]
+  then
+    floppy_reason fd0 >/dev/null 2>&1 && echo fd0
+  fi
+  shopt -u nullglob
+}
+
+pick_device() {
+  local given="${1:-}" name count first=""
+  if [ -n "${DEVICE_OPT}" ]
+  then
+    given="${DEVICE_OPT}"
+  fi
+  if [ -n "${given}" ]
+  then
+    name="$(dev_name "${given}")"
+    assert_safe_floppy "${name}"
+    echo "${name}"
+    return
+  fi
+  count=0
+  while read -r name
+  do
+    [ -n "${name}" ] || continue
+    count=$((count + 1))
+    first="${name}"
+  done < <(list_safe_floppies)
+  if [ "${count}" -eq 1 ]
+  then
+    echo "${first}"
+    return
+  fi
+  if [ "${count}" -eq 0 ]
+  then
+    die "no USB floppy drive found"
+  fi
+  if [ -t 0 ]
+  then
+    echo "USB floppy drives:" >&2
+    list_safe_floppies | sed 's/^/  /' >&2
+    name="$(prompt "Device name")"
+    name="$(dev_name "${name}")"
+    assert_safe_floppy "${name}"
+    echo "${name}"
+    return
+  fi
+  die "more than one USB floppy drive found, pass the device name"
+}
+
+confirm_write() {
+  local name="$1" what="$2" ans=""
+  echo "About to WRITE ${what} to ${DEV_DIR}/${name} ($(device_bytes "${name}") bytes)."
+  echo "This replaces the contents of that floppy."
+  if [ "${YES}" -eq 1 ]
+  then
+    echo "Confirmation skipped with --yes after the safety checks passed."
+    return
+  fi
+  if [ ! -t 0 ]
+  then
+    die "refusing to write without confirmation (pass --yes only after checking the device)"
+  fi
+  read -r -p "Type the device name ${name} to confirm: " ans || true
+  [ "${ans}" = "${name}" ] || die "write cancelled"
+}
+
+cmd_usb_list() {
+  local name reason bytes
+  echo "Safe floppy drives:"
+  if ! list_safe_floppies | grep -q .
+  then
+    echo "  (none)"
+  else
+    while read -r name
+    do
+      printf '  %s  %s bytes\n' "${DEV_DIR}/${name}" "$(device_bytes "${name}")"
+    done < <(list_safe_floppies)
+  fi
+  echo
+  echo "Rejected block devices:"
+  shopt -s nullglob
+  for path in "${SYS_BLOCK}"/sd[a-z]* "${SYS_BLOCK}"/nvme* "${SYS_BLOCK}"/mmcblk* "${SYS_BLOCK}"/vd[a-z]* "${SYS_BLOCK}"/loop*
+  do
+    name="$(basename "${path}")"
+    if [[ "${name}" =~ ^(sd[a-z]+)$ ]] && floppy_reason "${name}" >/dev/null 2>&1
+    then
+      continue
+    fi
+    bytes="$(device_bytes "${name}")"
+    if [[ "${name}" =~ ^(sd[a-z]+)$ ]]
+    then
+      reason="$(floppy_reason "${name}" || true)"
+    else
+      reason="not a floppy device name"
+    fi
+    printf '  %s  %s bytes  (%s)\n' "${name}" "${bytes}" "${reason}"
+  done
+  shopt -u nullglob
+}
+
+cmd_usb_read() {
+  local name img
+  if looks_like_device "${1:-}"
+  then
+    name="$(pick_device "${1}")"
+    img="$(image_path "$(need_arg "${2:-}" "Image name" "usb-floppy")")"
+  else
+    name="$(pick_device "")"
+    img="$(image_path "$(need_arg "${1:-}" "Image name" "usb-floppy")")"
+  fi
+  ensure_dirs
+  dd if="${DEV_DIR}/${name}" of="${img}" bs=512 count="${IMG_SECTORS}" status=none
+  echo "Read ${DEV_DIR}/${name} to ${img}"
+}
+
+looks_like_device() {
+  [[ "${1:-}" =~ ^(fd[0-9]+|sd[a-z]+|/dev/fd[0-9]+|/dev/sd[a-z]+)$ ]]
+}
+
+cmd_usb_write() {
+  local name img
+  if looks_like_device "${1:-}"
+  then
+    name="$(pick_device "${1}")"
+    img="$(image_path "$(need_arg "${2:-}" "Image name")")"
+  else
+    name="$(pick_device "")"
+    img="$(image_path "$(need_arg "${1:-}" "Image name")")"
+  fi
+  assert_image "${img}"
+  assert_safe_floppy "${name}"
+  if device_is_mounted "${name}"
+  then
+    die "refusing ${DEV_DIR}/${name}: it is mounted, unmount it first"
+  fi
+  confirm_write "${name}" "${img}"
+  assert_safe_floppy "${name}"
+  dd if="${img}" of="${DEV_DIR}/${name}" bs=512 count="${IMG_SECTORS}" conv=fsync status=none
+  echo "Wrote ${img} to ${DEV_DIR}/${name}"
+}
+
+cmd_usb_put() {
+  local name src
+  need_cmd mcopy
+  if looks_like_device "${1:-}"
+  then
+    name="$(pick_device "${1}")"
+    shift
+  else
+    name="$(pick_device "")"
+  fi
+  assert_safe_floppy "${name}"
+  confirm_write "${name}" "files"
+  if [ $# -eq 0 ]
+  then
+    set -- "${FLOPPY_FILES}"
+  fi
+  for src in "$@"
+  do
+    [ -e "${src}" ] || die "not found: ${src}"
+    if [ -d "${src}" ]
+    then
+      mcopy -i "${DEV_DIR}/${name}" -s -o "${src}"/* ::/ || die "mcopy to floppy failed"
+    else
+      mcopy -i "${DEV_DIR}/${name}" -o "${src}" ::/ || die "mcopy to floppy failed"
+    fi
+  done
+  echo "Copied files to ${DEV_DIR}/${name}"
+}
+
+cmd_usb_get() {
+  local name dest
+  need_cmd mcopy
+  if looks_like_device "${1:-}"
+  then
+    name="$(pick_device "${1}")"
+    dest="$(need_arg "${2:-}" "Destination folder" "${FLOPPY_FILES}/usb")"
+  else
+    name="$(pick_device "")"
+    dest="$(need_arg "${1:-}" "Destination folder" "${FLOPPY_FILES}/usb")"
+  fi
+  mkdir -p "${dest}"
+  mcopy -i "${DEV_DIR}/${name}" -s -o ::/ "${dest}/" || die "mcopy from floppy failed"
+  echo "Copied files from ${DEV_DIR}/${name} to ${dest}"
+}
+
+cmd_usb_inspect() {
+  local name
+  need_cmd mdir
+  name="$(pick_device "${1:-}")"
+  mdir -i "${DEV_DIR}/${name}" -/
+}
+
+cmd_usb_mount() {
+  local name
+  name="$(pick_device "${1:-}")"
+  assert_safe_floppy "${name}"
+  mkdir -p "${FLOPPY_MNT}"
+  mount -t vfat "${DEV_DIR}/${name}" "${FLOPPY_MNT}" || die "mount failed (need root and a FAT floppy)"
+  echo "Mounted ${DEV_DIR}/${name} on ${FLOPPY_MNT}"
+}
+
+cmd_usb_umount() {
+  if ! grep -q " ${FLOPPY_MNT} " "${PROC_MOUNTS}" 2>/dev/null
+  then
+    echo "${FLOPPY_MNT} is not mounted"
+    return 0
+  fi
+  umount "${FLOPPY_MNT}" || die "umount failed"
+  echo "Unmounted ${FLOPPY_MNT}"
+}
+
+cmd_status() {
+  echo "Floppy Disk Manager"
+  echo "  images:      ${FLOPPY_IMAGES}"
+  echo "  files:       ${FLOPPY_FILES}"
+  echo "  flashfloppy: ${FLOPPY_FF}"
+  echo "  label:       ${FLOPPY_LABEL}"
+  echo "  host:        ${FLOPPY_HOST}"
+  echo
+  command -v mkfs.fat >/dev/null && echo "  mkfs.fat:    yes" || echo "  mkfs.fat:    missing"
+  command -v mcopy >/dev/null && echo "  mtools:      yes" || echo "  mtools:      missing"
+  echo
+  cmd_list
+  echo
+  cmd_usb_list
+}
+
+usage() {
+  sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+  exit 1
+}
+
+# parse global flags from the remaining arguments
+ARGS=()
+for arg in "$@"
+do
+  case "${arg}" in
+    --yes) YES=1 ;;
+    --device=*) DEVICE_OPT="${arg#--device=}" ;;
+    --device) DIE_DEVICE=1 ;;
+    pause) ;;
+    *)
+      if [ "${DIE_DEVICE:-0}" = "1" ]
+      then
+        DEVICE_OPT="${arg}"
+        DIE_DEVICE=0
+      else
+        ARGS+=("${arg}")
+      fi
+      ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]
+then
+  shift
+fi
+
+if [ $# -gt 0 ] && [ "${!#}" = "pause" ]
+then
+  trap 'echo; read -r -p "Press [Enter] to continue..."' EXIT
+fi
+
+case "${COMMAND}" in
+  status)             cmd_status ;;
+  create)             cmd_create "$@" ;;
+  list)               cmd_list ;;
+  inspect)            cmd_inspect "$@" ;;
+  add)                cmd_add "$@" ;;
+  extract)            cmd_extract "$@" ;;
+  populate)           cmd_populate "$@" ;;
+  flashfloppy-export) cmd_flashfloppy_export "$@" ;;
+  flashfloppy-config) cmd_flashfloppy_config ;;
+  usb-list)           cmd_usb_list ;;
+  usb-read)           cmd_usb_read "$@" ;;
+  usb-write)          cmd_usb_write "$@" ;;
+  usb-put)            cmd_usb_put "$@" ;;
+  usb-get)            cmd_usb_get "$@" ;;
+  usb-inspect)        cmd_usb_inspect "$@" ;;
+  usb-mount)          cmd_usb_mount "$@" ;;
+  usb-umount)         cmd_usb_umount ;;
+  menu)               cmd_status ;;
+  *)                  usage ;;
+esac
+{% endraw %}
