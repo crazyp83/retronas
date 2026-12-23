@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""RetroNAS HTTP server for PS4/PS5 FPKGi content hosting.
+
+Serves FPKGi-compatible JSON catalogs and user-provided .pkg files from the
+RetroNAS PlayStation 4 package directory using only the Python 3 standard library.
+"""
+
+import argparse
+import http.server
+import json
+import mimetypes
+import os
+import re
+import socketserver
+import sys
+import urllib.parse
+
+CATEGORIES = (
+    "ps1",
+    "ps2",
+    "psp",
+    "ps5",
+    "games",
+    "apps",
+    "updates",
+    "dlc",
+    "demos",
+    "homebrew",
+    "emulators",
+    "themes",
+)
+
+REGION_PREFIX_MAP = {
+    "UP": "USA",
+    "EP": "EUR",
+    "JP": "JAP",
+    "HP": "ASIA",
+    "KP": "ASIA",
+}
+
+REGION_TAG_RE = re.compile(r"[\[(](USA|EUR|JAP|JPN|ASIA)[\])]", re.IGNORECASE)
+TITLE_ID_RE = re.compile(
+    r"(?:^|[^A-Za-z0-9])((?:CUSA|PPSA|NPUB|NPEB|NPJB|BLUS|BLES)\d{5})(?:[^A-Za-z0-9]|$)",
+    re.IGNORECASE,
+)
+VERSION_RE = re.compile(r"\b[vV](\d+\.\d+(?:\.\d+)?)\b")
+COVER_EXTS = (".png", ".jpg", ".jpeg")
+
+
+def parse_pkg_header(filepath):
+    """Extract title_id and region from a PS4 PKG header if present."""
+    title_id = None
+    region = None
+    try:
+        with open(filepath, "rb") as f:
+            header = f.read(0x80)
+        if len(header) >= 0x64 and header[0:4] == b"\x7fCNT":
+            raw_cid = header[0x40:0x64].split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
+            if len(raw_cid) >= 2:
+                region = REGION_PREFIX_MAP.get(raw_cid[:2].upper())
+            match = TITLE_ID_RE.search(raw_cid)
+            if match:
+                title_id = match.group(1).upper()
+    except OSError:
+        pass
+    return title_id, region
+
+
+def infer_metadata(filepath, relpath, base_url):
+    """Build an FPKGi GameContent entry for a single .pkg file."""
+    filename = os.path.basename(filepath)
+    stem = os.path.splitext(filename)[0]
+    size = os.stat(filepath).st_size
+
+    title_id, region = parse_pkg_header(filepath)
+    if not title_id:
+        m = TITLE_ID_RE.search(stem)
+        if m:
+            title_id = m.group(1).upper()
+
+    if not region:
+        m = REGION_TAG_RE.search(stem)
+        if m:
+            tag = m.group(1).upper()
+            region = "JAP" if tag == "JPN" else tag
+
+    version = None
+    m = VERSION_RE.search(stem)
+    if m:
+        version = m.group(1)
+
+    cover_url = None
+    base_no_ext = os.path.splitext(filepath)[0]
+    rel_no_ext = os.path.splitext(relpath)[0]
+    for ext in COVER_EXTS:
+        if os.path.isfile(base_no_ext + ext):
+            encoded_cover = urllib.parse.quote(rel_no_ext + ext, safe="/")
+            cover_url = f"{base_url}/cover/{encoded_cover}"
+            break
+
+    return {
+        "title_id": title_id,
+        "region": region,
+        "name": stem,
+        "version": version,
+        "release": None,
+        "size": size,
+        "min_fw": None,
+        "cover_url": cover_url,
+    }
+
+
+def classify_category(relpath):
+    """Map a relative path to an FPKGi category (defaults to 'games')."""
+    parts = relpath.split("/")
+    if len(parts) > 1:
+        top = parts[0].lower()
+        if top in CATEGORIES:
+            return top
+    return "games"
+
+
+def scan_packages(pkg_dir, base_url):
+    """Scan pkg_dir for .pkg files and group them by FPKGi category."""
+    catalogs = {cat: {} for cat in CATEGORIES}
+    root_real = os.path.realpath(pkg_dir)
+    if not os.path.isdir(root_real):
+        return catalogs
+
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames.sort()
+        for fname in sorted(filenames):
+            if not fname.lower().endswith(".pkg"):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            category = classify_category(relpath)
+            encoded_rel = urllib.parse.quote(relpath, safe="/")
+            pkg_url = f"{base_url}/pkg/{encoded_rel}"
+            catalogs[category][pkg_url] = infer_metadata(fullpath, relpath, base_url)
+
+    return catalogs
+
+
+def safe_resolve(root_dir, url_subpath):
+    """Resolve a URL subpath under root_dir, returning None on traversal."""
+    decoded = urllib.parse.unquote(url_subpath).lstrip("/")
+    if not decoded or "\x00" in decoded:
+        return None
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, decoded))
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    if candidate == root_real or not os.path.isfile(candidate):
+        return None
+    return candidate
+
+
+def parse_range_header(range_header, file_size):
+    """Parse a single HTTP byte range header. Returns (start, end) or None."""
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+class FPKGiRequestHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "RetroNAS-FPKGi/1.0"
+
+    def _base_url(self):
+        host = self.headers.get("Host")
+        if not host:
+            addr, port = self.server.server_address[:2]
+            host = f"{addr}:{port}"
+        return f"http://{host}"
+
+    def _send_json(self, payload, status=200, head_only=False):
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_file(self, filepath, content_type, head_only=False):
+        file_size = os.path.getsize(filepath)
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_range_header(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if not head_only:
+                self._stream_file(filepath, start, length)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if not head_only:
+            self._stream_file(filepath, 0, file_size)
+
+    def _stream_file(self, filepath, offset, length):
+        remaining = length
+        chunk_size = 64 * 1024
+        with open(filepath, "rb") as f:
+            f.seek(offset)
+            while remaining > 0:
+                chunk = f.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        base_url = self._base_url()
+        pkg_dir = self.server.pkg_dir
+
+        if path in ("/", "/health"):
+            catalogs = scan_packages(pkg_dir, base_url)
+            counts = {cat: len(entries) for cat, entries in catalogs.items() if entries}
+            self._send_json(
+                {
+                    "status": "ok",
+                    "pkg_dir": pkg_dir,
+                    "total_packages": sum(counts.values()),
+                    "counts": counts,
+                    "config_url": f"{base_url}/config.json",
+                },
+                head_only=head_only,
+            )
+            return
+
+        if path == "/config.json":
+            content_urls = {cat: f"{base_url}/{cat.upper()}.json" for cat in CATEGORIES}
+            self._send_json(
+                {
+                    "preferences": {
+                        "application": {"populateViaWeb": True},
+                        "content_urls": content_urls,
+                    }
+                },
+                head_only=head_only,
+            )
+            return
+
+        if path.startswith("/pkg/"):
+            filepath = safe_resolve(pkg_dir, path[len("/pkg/"):])
+            if not filepath or not filepath.lower().endswith(".pkg"):
+                self.send_error(404, "Package not found")
+                return
+            self._send_file(filepath, "application/octet-stream", head_only=head_only)
+            return
+
+        if path.startswith("/cover/"):
+            filepath = safe_resolve(pkg_dir, path[len("/cover/"):])
+            if not filepath or os.path.splitext(filepath)[1].lower() not in COVER_EXTS:
+                self.send_error(404, "Cover not found")
+                return
+            ctype, _ = mimetypes.guess_type(filepath)
+            self._send_file(filepath, ctype or "application/octet-stream", head_only=head_only)
+            return
+
+        if path.startswith("/") and path.lower().endswith(".json") and "/" not in path[1:]:
+            cat = path[1:-5].lower()
+            if cat == "all":
+                catalogs = scan_packages(pkg_dir, base_url)
+                merged = {}
+                for entries in catalogs.values():
+                    merged.update(entries)
+                self._send_json({"DATA": merged}, head_only=head_only)
+                return
+            if cat in CATEGORIES:
+                catalogs = scan_packages(pkg_dir, base_url)
+                self._send_json({"DATA": catalogs[cat]}, head_only=head_only)
+                return
+
+        self.send_error(404, "Not found")
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS PS4 FPKGi HTTP server")
+    parser.add_argument("--host", default=os.environ.get("FPKGI_HOST", "{{ fpkgi_host }}"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("FPKGI_PORT", "{{ fpkgi_port }}")))
+    parser.add_argument(
+        "--pkg-dir",
+        default=os.environ.get("FPKGI_PKG_DIR", "{{ retronas_path }}/roms/sony/playstation4/pkg"),
+    )
+    args = parser.parse_args()
+
+    httpd = ThreadingHTTPServer((args.host, args.port), FPKGiRequestHandler)
+    httpd.pkg_dir = args.pkg_dir
+    print(f"RetroNAS FPKGi server listening on http://{args.host}:{args.port} serving {args.pkg_dir}", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

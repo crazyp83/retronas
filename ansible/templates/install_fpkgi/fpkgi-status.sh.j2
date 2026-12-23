@@ -1,0 +1,17 @@
+#!/bin/bash
+set -u
+
+PORT="{{ fpkgi_port }}"
+PKG_DIR="{{ retronas_path }}/roms/sony/playstation4/pkg"
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+IP="${IP:-<retronas-ip>}"
+
+echo "=== RetroNAS PS4 FPKGi ==="
+echo "PKG directory: ${PKG_DIR}"
+echo "Symlink:       {{ retronas_path }}/ps4/fpkgi"
+echo "Catalog URLs:  http://${IP}:${PORT}/GAMES.json (UPDATES.json, DLC.json, HOMEBREW.json, ...)"
+echo "Config helper: http://${IP}:${PORT}/config.json"
+echo
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl status fpkgi.service --no-pager || true
+fi
