@@ -1,0 +1,10 @@
+# RetroNAS USB CD-ROM gadget
+# This file is written once. Edit it and run: retronas-usb-cdrom.sh start
+# ISO images are read from ISO_DIR (created by the installer).
+
+ISO_DIR="{{ usb_cdrom_path }}"
+# Leave UDC empty to use the first controller in /sys/class/udc
+UDC=""
+MANUFACTURER="RetroNAS"
+PRODUCT="USB CD-ROM"
+SERIAL="retronas-usb-cdrom"

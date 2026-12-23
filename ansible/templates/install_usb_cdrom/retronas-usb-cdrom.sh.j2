@@ -1,0 +1,605 @@
+#!/bin/bash
+#
+# RetroNAS USB CD-ROM gadget helper.
+# Presents an ISO image as a read-only USB CD-ROM using the Linux kernel
+# configfs mass_storage function, or g_mass_storage cdrom=1 ro=1 as a fallback.
+#
+#   retronas-usb-cdrom.sh start          bind the gadget (used by systemd)
+#   retronas-usb-cdrom.sh stop           unbind and tear the gadget down
+#   retronas-usb-cdrom.sh status         ISO, UDC, backend and service overview
+#   retronas-usb-cdrom.sh udc            USB Device Controller hardware status
+#   retronas-usb-cdrom.sh list           list ISO images
+#   retronas-usb-cdrom.sh select [iso]   validate and present an ISO
+#   retronas-usb-cdrom.sh mount [iso]    same as select
+#   retronas-usb-cdrom.sh eject          unload the current ISO
+#   retronas-usb-cdrom.sh swap [iso]     eject, then select another ISO
+#
+# Add "pause" to wait for Enter at the end (used by the RetroNAS menu).
+#
+USB_CDROM_CONF="${USB_CDROM_CONF:-{{ retronas_root }}/etc/retronas-usb-cdrom.conf}"
+USB_CDROM_DEFAULT_ISO_DIR="{{ usb_cdrom_path }}"
+{% raw %}
+set -u
+
+ISO_DIR="${USB_CDROM_ISO_DIR:-${USB_CDROM_DEFAULT_ISO_DIR}}"
+UDC=""
+MANUFACTURER="RetroNAS"
+PRODUCT="USB CD-ROM"
+SERIAL="retronas-usb-cdrom"
+# shellcheck disable=SC1090
+[ -r "${USB_CDROM_CONF}" ] && . "${USB_CDROM_CONF}"
+ISO_DIR="${USB_CDROM_ISO_DIR:-${ISO_DIR}}"
+UDC_NAME="${USB_CDROM_UDC:-${UDC:-}}"
+
+UDC_CLASS="${USB_CDROM_UDC_CLASS:-/sys/class/udc}"
+CONFIGFS_ROOT="${USB_CDROM_CONFIGFS_ROOT:-/sys/kernel/config}"
+GADGET_ROOT="${USB_CDROM_GADGET_ROOT:-${CONFIGFS_ROOT}/usb_gadget}"
+STATE_DIR="${USB_CDROM_STATE_DIR:-/var/lib/retronas/usb-cdrom}"
+STATE_FILE="${STATE_DIR}/current.iso"
+BACKEND_FILE="${STATE_DIR}/backend"
+MODPROBE_BIN="${USB_CDROM_MODPROBE:-modprobe}"
+RMMOD_BIN="${USB_CDROM_RMMOD:-rmmod}"
+MOUNT_BIN="${USB_CDROM_MOUNT:-mount}"
+GADGET_NAME="retronas_cdrom"
+LEGACY_MODULE="g_mass_storage"
+EXIT_CONFIG=78
+
+NO_UDC_MSG="No USB Device Controller found. This host cannot act as a USB gadget.
+Raspberry Pi Zero boards need the OTG data port and the dwc2 overlay.
+Raspberry Pi 4 boards need the USB-C port in device mode.
+Standard USB-A ports, most PCs and x86_64 virtual machines have no UDC.
+/sys/class/udc is empty or missing, so the CD-ROM gadget was not started."
+
+say() { printf '%s\n' "$*"; }
+err() { printf '%s\n' "$*" >&2; }
+
+ensure_state_dir() {
+  mkdir -p "${STATE_DIR}" 2>/dev/null || true
+}
+
+current_iso() {
+  if [ -f "${STATE_FILE}" ]; then
+    tr -d '\n' < "${STATE_FILE}"
+  fi
+}
+
+save_iso() {
+  ensure_state_dir
+  printf '%s\n' "$1" > "${STATE_FILE}"
+}
+
+clear_iso() {
+  rm -f "${STATE_FILE}"
+}
+
+save_backend() {
+  ensure_state_dir
+  printf '%s\n' "$1" > "${BACKEND_FILE}"
+}
+
+current_backend() {
+  if [ -f "${BACKEND_FILE}" ]; then
+    tr -d '\n' < "${BACKEND_FILE}"
+  fi
+}
+
+list_udcs() {
+  if [ ! -d "${UDC_CLASS}" ]; then
+    return 0
+  fi
+  find "${UDC_CLASS}" -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | LC_ALL=C sort
+}
+
+have_udc() {
+  local found
+  found="$(list_udcs)"
+  [ -n "${found}" ]
+}
+
+pick_udc() {
+  local found name
+  found="$(list_udcs)"
+  if [ -z "${found}" ]; then
+    return 1
+  fi
+  if [ -n "${UDC_NAME}" ]; then
+    while IFS= read -r name; do
+      if [ "${name}" = "${UDC_NAME}" ]; then
+        printf '%s\n' "${name}"
+        return 0
+      fi
+    done <<< "${found}"
+    err "Configured UDC '${UDC_NAME}' is not present. Available: $(echo "${found}" | tr '\n' ' ')"
+    return 1
+  fi
+  printf '%s\n' "${found}" | head -n 1
+}
+
+report_no_udc() {
+  say "${NO_UDC_MSG}"
+  if [ ! -d "${UDC_CLASS}" ]; then
+    say "UDC class path is missing: ${UDC_CLASS}"
+  else
+    say "UDC class path is empty: ${UDC_CLASS}"
+  fi
+}
+
+iso_magic_ok() {
+  local file="$1" magic
+  magic="$(dd if="${file}" bs=1 skip=32769 count=5 2>/dev/null || true)"
+  case "${magic}" in
+    CD001|BEA01|NSR02|NSR03) return 0 ;;
+  esac
+  return 1
+}
+
+validate_iso() {
+  local input="$1" candidate real_dir real_file base ext
+  if [ -z "${input}" ]; then
+    err "No ISO image given."
+    return 1
+  fi
+  if [ ! -d "${ISO_DIR}" ]; then
+    err "ISO folder does not exist: ${ISO_DIR}"
+    return 1
+  fi
+  real_dir="$(realpath -e "${ISO_DIR}" 2>/dev/null || true)"
+  if [ -z "${real_dir}" ]; then
+    err "Cannot resolve ISO folder: ${ISO_DIR}"
+    return 1
+  fi
+  case "${input}" in
+    /*) candidate="${input}" ;;
+    *)  candidate="${ISO_DIR}/${input}" ;;
+  esac
+  if [ ! -e "${candidate}" ]; then
+    err "ISO not found: ${input}"
+    return 1
+  fi
+  if [ ! -f "${candidate}" ]; then
+    err "Not a regular file: ${input}"
+    return 1
+  fi
+  real_file="$(realpath -e "${candidate}" 2>/dev/null || true)"
+  if [ -z "${real_file}" ]; then
+    err "Cannot resolve ISO path: ${input}"
+    return 1
+  fi
+  case "${real_file}" in
+    "${real_dir}"/*) ;;
+    *)
+      err "ISO must be inside ${ISO_DIR}"
+      return 1
+      ;;
+  esac
+  base="$(basename "${real_file}")"
+  ext="${base##*.}"
+  case "${ext}" in
+    iso|ISO|Iso) ;;
+    *)
+      err "Only .iso images can be presented as a USB CD-ROM: ${base}"
+      return 1
+      ;;
+  esac
+  if [ ! -s "${real_file}" ]; then
+    err "ISO image is empty: ${real_file}"
+    return 1
+  fi
+  if ! iso_magic_ok "${real_file}"; then
+    err "File is not an ISO9660/UDF image: ${real_file}"
+    return 1
+  fi
+  printf '%s\n' "${real_file}"
+}
+
+list_isos() {
+  if [ ! -d "${ISO_DIR}" ]; then
+    return 0
+  fi
+  find -L "${ISO_DIR}" -maxdepth 3 -type f \( -iname '*.iso' \) 2>/dev/null | LC_ALL=C sort
+}
+
+print_iso_list() {
+  local iso n=0
+  say "ISO folder: ${ISO_DIR}"
+  while IFS= read -r iso; do
+    [ -n "${iso}" ] || continue
+    n=$((n + 1))
+    printf '  %2d  %s\n' "${n}" "${iso#"${ISO_DIR}"/}"
+  done < <(list_isos)
+  if [ "${n}" -eq 0 ]; then
+    say "No .iso images found. Copy disc images into ${ISO_DIR}."
+    return 1
+  fi
+  return 0
+}
+
+choose_iso_interactive() {
+  local iso choice n=0
+  local -a isos=()
+  while IFS= read -r iso; do
+    [ -n "${iso}" ] || continue
+    isos+=("${iso}")
+  done < <(list_isos)
+  if [ "${#isos[@]}" -eq 0 ]; then
+    err "No .iso images found in ${ISO_DIR}."
+    return 1
+  fi
+  say "ISO images in ${ISO_DIR}:"
+  for iso in "${isos[@]}"; do
+    n=$((n + 1))
+    printf '  %2d  %s\n' "${n}" "${iso#"${ISO_DIR}"/}"
+  done
+  printf 'Select ISO number (or q to cancel): '
+  read -r choice || true
+  case "${choice}" in
+    q|Q|"") err "Cancelled."; return 1 ;;
+  esac
+  if ! [[ "${choice}" =~ ^[0-9]+$ ]] || [ "${choice}" -lt 1 ] || [ "${choice}" -gt "${#isos[@]}" ]; then
+    err "Invalid selection: ${choice}"
+    return 1
+  fi
+  printf '%s\n' "${isos[$((choice - 1))]}"
+}
+
+configfs_available() {
+  if [ "${USB_CDROM_USE_CONFIGFS:-1}" = "0" ]; then
+    return 1
+  fi
+  [ -d "${GADGET_ROOT}" ] && return 0
+  [ -d "${CONFIGFS_ROOT}" ] && return 0
+  return 1
+}
+
+ensure_configfs() {
+  if [ -d "${GADGET_ROOT}" ]; then
+    return 0
+  fi
+  if [ ! -d "${CONFIGFS_ROOT}" ]; then
+    mkdir -p "${CONFIGFS_ROOT}" 2>/dev/null || true
+  fi
+  if [ ! -d "${GADGET_ROOT}" ] && [ "${CONFIGFS_ROOT}" = "/sys/kernel/config" ]; then
+    "${MOUNT_BIN}" -t configfs none "${CONFIGFS_ROOT}" 2>/dev/null || true
+  fi
+  mkdir -p "${GADGET_ROOT}" 2>/dev/null || true
+  [ -d "${GADGET_ROOT}" ]
+}
+
+gadget_dir() {
+  printf '%s\n' "${GADGET_ROOT}/${GADGET_NAME}"
+}
+
+write_attr() {
+  local path="$1" value="$2"
+  printf '%s' "${value}" > "${path}"
+}
+
+write_attr_optional() {
+  local path="$1" value="$2"
+  if [ -e "${path}" ] || [ "${GADGET_ROOT}" != "/sys/kernel/config/usb_gadget" ]; then
+    printf '%s' "${value}" > "${path}" 2>/dev/null || true
+  fi
+}
+
+load_modules() {
+  "${MODPROBE_BIN}" libcomposite >/dev/null 2>&1 || true
+  "${MODPROBE_BIN}" usb_f_mass_storage >/dev/null 2>&1 || true
+  "${MODPROBE_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+}
+
+configfs_lun() {
+  printf '%s\n' "$(gadget_dir)/functions/mass_storage.0/lun.0"
+}
+
+configfs_bound() {
+  local udc_file
+  udc_file="$(gadget_dir)/UDC"
+  [ -f "${udc_file}" ] && [ -n "$(tr -d '\n' < "${udc_file}" 2>/dev/null || true)" ]
+}
+
+legacy_loaded() {
+  if [ -n "${USB_CDROM_MODULE_DIR:-}" ]; then
+    [ -d "${USB_CDROM_MODULE_DIR}/${LEGACY_MODULE}" ]
+    return
+  fi
+  [ -d "/sys/module/${LEGACY_MODULE}" ]
+}
+
+configfs_set_iso() {
+  local iso="${1:-}" lun
+  lun="$(configfs_lun)"
+  [ -d "${lun}" ] || return 1
+  write_attr "${lun}/ro" "1"
+  write_attr "${lun}/cdrom" "1"
+  write_attr "${lun}/removable" "1"
+  if [ -n "${iso}" ]; then
+    write_attr "${lun}/file" "${iso}"
+  else
+    write_attr "${lun}/file" ""
+  fi
+}
+
+configfs_setup() {
+  local iso="${1:-}" udc g
+  g="$(gadget_dir)"
+  load_modules
+  ensure_configfs || return 1
+  if [ -d "${g}" ]; then
+    configfs_teardown
+  fi
+  mkdir -p "${g}/strings/0x409" \
+    "${g}/configs/c.1/strings/0x409" \
+    "${g}/functions/mass_storage.0/lun.0"
+  write_attr "${g}/idVendor" "0x0525"
+  write_attr "${g}/idProduct" "0xa4a5"
+  write_attr_optional "${g}/bcdDevice" "0x0100"
+  write_attr_optional "${g}/bcdUSB" "0x0200"
+  write_attr "${g}/strings/0x409/manufacturer" "${MANUFACTURER}"
+  write_attr "${g}/strings/0x409/product" "${PRODUCT}"
+  write_attr "${g}/strings/0x409/serialnumber" "${SERIAL}"
+  write_attr "${g}/configs/c.1/strings/0x409/configuration" "CD-ROM"
+  write_attr_optional "${g}/configs/c.1/MaxPower" "250"
+  write_attr_optional "${g}/functions/mass_storage.0/stall" "0"
+  write_attr "${g}/functions/mass_storage.0/lun.0/removable" "1"
+  write_attr "${g}/functions/mass_storage.0/lun.0/cdrom" "1"
+  write_attr "${g}/functions/mass_storage.0/lun.0/ro" "1"
+  write_attr_optional "${g}/functions/mass_storage.0/lun.0/nofua" "0"
+  if [ ! -e "${g}/configs/c.1/mass_storage.0" ]; then
+    ln -s "${g}/functions/mass_storage.0" "${g}/configs/c.1/mass_storage.0"
+  fi
+  configfs_set_iso "${iso}" || return 1
+  udc="$(pick_udc)" || return 1
+  write_attr "${g}/UDC" "${udc}"
+  save_backend "configfs"
+  say "USB CD-ROM gadget bound to ${udc} (configfs, cdrom=1, ro=1)."
+}
+
+configfs_teardown() {
+  local g lun
+  g="$(gadget_dir)"
+  [ -d "${g}" ] || return 0
+  if [ -f "${g}/UDC" ]; then
+    write_attr "${g}/UDC" "" || true
+  fi
+  lun="$(configfs_lun)"
+  if [ -f "${lun}/file" ]; then
+    write_attr "${lun}/file" "" || true
+  fi
+  rm -f "${g}/configs/c.1/mass_storage.0"
+  rmdir "${g}/configs/c.1/strings/0x409" 2>/dev/null || true
+  rmdir "${g}/configs/c.1" 2>/dev/null || true
+  rmdir "${g}/functions/mass_storage.0/lun.0" 2>/dev/null || true
+  rmdir "${g}/functions/mass_storage.0" 2>/dev/null || true
+  rmdir "${g}/strings/0x409" 2>/dev/null || true
+  rmdir "${g}" 2>/dev/null || true
+  # Mock trees used by the maintainer tests are regular directories, not configfs.
+  if [ -d "${g}" ] && [ "${GADGET_ROOT}" != "/sys/kernel/config/usb_gadget" ]; then
+    rm -rf "${g}"
+  fi
+}
+
+legacy_start() {
+  local iso="${1:-}"
+  local -a args=(cdrom=1 ro=1 removable=1 stall=0)
+  load_modules
+  if legacy_loaded; then
+    "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+  fi
+  if [ -n "${iso}" ]; then
+    args=("file=${iso}" "${args[@]}")
+  fi
+  # g_mass_storage is the legacy kernel gadget module; parameters match the CD-ROM use case.
+  if ! "${MODPROBE_BIN}" "${LEGACY_MODULE}" "${args[@]}"; then
+    err "Failed to load ${LEGACY_MODULE} ${args[*]}"
+    return 1
+  fi
+  save_backend "g_mass_storage"
+  say "USB CD-ROM gadget started with ${LEGACY_MODULE} ${args[*]}."
+}
+
+legacy_stop() {
+  if legacy_loaded || [ -n "${USB_CDROM_FORCE_RMMOD:-}" ]; then
+    "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+  fi
+}
+
+gadget_active() {
+  if [ -d "$(gadget_dir)" ] && configfs_bound; then
+    return 0
+  fi
+  legacy_loaded
+}
+
+present_iso() {
+  local iso="${1:-}"
+  if ! have_udc; then
+    report_no_udc
+    return 0
+  fi
+  if configfs_available && ensure_configfs; then
+    if [ -d "$(gadget_dir)" ] && configfs_bound; then
+      configfs_set_iso "${iso}"
+      if [ -n "${iso}" ]; then
+        say "Now presenting ${iso} as a read-only USB CD-ROM."
+      else
+        say "USB CD-ROM is connected with no disc loaded."
+      fi
+      return 0
+    fi
+    if configfs_setup "${iso}"; then
+      return 0
+    fi
+    say "configfs gadget setup failed, falling back to ${LEGACY_MODULE}."
+    configfs_teardown
+  fi
+  legacy_start "${iso}"
+}
+
+cmd_start() {
+  local iso=""
+  iso="$(current_iso)"
+  if [ -n "${iso}" ]; then
+    if ! iso="$(validate_iso "${iso}")"; then
+      err "Saved ISO is no longer valid. Eject or select another image."
+      return "${EXIT_CONFIG}"
+    fi
+  fi
+  if ! have_udc; then
+    report_no_udc
+    return 0
+  fi
+  present_iso "${iso}"
+}
+
+cmd_stop() {
+  if [ -d "$(gadget_dir)" ]; then
+    configfs_teardown
+  fi
+  legacy_stop
+  rm -f "${BACKEND_FILE}"
+  say "USB CD-ROM gadget stopped."
+}
+
+cmd_udc() {
+  local name state
+  say "USB Device Controller status"
+  say "UDC class: ${UDC_CLASS}"
+  if [ ! -d "${UDC_CLASS}" ]; then
+    report_no_udc
+    return 1
+  fi
+  if ! have_udc; then
+    report_no_udc
+    return 1
+  fi
+  say "Available controllers:"
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    state="unknown"
+    if [ -f "${UDC_CLASS}/${name}/state" ]; then
+      state="$(tr -d '\n' < "${UDC_CLASS}/${name}/state")"
+    fi
+    say "  ${name}  state=${state}"
+  done < <(list_udcs)
+  if [ -n "${UDC_NAME}" ]; then
+    say "Configured UDC: ${UDC_NAME}"
+  else
+    say "Configured UDC: (first available)"
+  fi
+  if [ -r /proc/device-tree/model ]; then
+    say "Board: $(tr -d '\0' < /proc/device-tree/model)"
+  fi
+  if [ -d /sys/module/dwc2 ]; then
+    say "dwc2: loaded"
+  else
+    say "dwc2: not loaded (Pi Zero / Pi 4 device mode usually needs dtoverlay=dwc2)"
+  fi
+  return 0
+}
+
+cmd_status() {
+  local iso backend
+  iso="$(current_iso)"
+  backend="$(current_backend)"
+  say "RetroNAS USB CD-ROM"
+  say "ISO folder: ${ISO_DIR}"
+  if [ -n "${iso}" ]; then
+    say "Selected ISO: ${iso}"
+  else
+    say "Selected ISO: (none)"
+  fi
+  say "Backend: ${backend:-none}"
+  if gadget_active; then
+    say "Gadget: active"
+  else
+    say "Gadget: inactive"
+  fi
+  if have_udc; then
+    say "UDC: $(list_udcs | tr '\n' ' ')"
+  else
+    report_no_udc
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --no-pager --full status retronas-usb-cdrom.service 2>/dev/null || true
+  fi
+}
+
+cmd_list() {
+  print_iso_list
+}
+
+resolve_requested_iso() {
+  local requested="${1:-}"
+  if [ -n "${requested}" ] && [ "${requested}" != "pause" ]; then
+    validate_iso "${requested}"
+    return $?
+  fi
+  choose_iso_interactive
+}
+
+cmd_select() {
+  local requested="${1:-}" iso
+  iso="$(resolve_requested_iso "${requested}")" || return 1
+  iso="$(validate_iso "${iso}")" || return 1
+  save_iso "${iso}"
+  say "Selected ${iso}"
+  present_iso "${iso}"
+}
+
+cmd_eject() {
+  clear_iso
+  if ! have_udc; then
+    report_no_udc
+    say "Cleared the saved ISO selection."
+    return 0
+  fi
+  if [ -d "$(gadget_dir)" ] && configfs_bound; then
+    configfs_set_iso ""
+    say "ISO ejected. The USB CD-ROM drive is still connected."
+    return 0
+  fi
+  if legacy_loaded; then
+    legacy_start ""
+    say "ISO ejected."
+    return 0
+  fi
+  say "No ISO is loaded."
+}
+
+cmd_swap() {
+  cmd_eject >/dev/null || true
+  cmd_select "${1:-}"
+}
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  exit 1
+}
+
+COMMAND="${1:-}"
+[ $# -gt 0 ] && shift
+# script_runner passes the first menu argument twice; drop a duplicate command word.
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+if [ $# -gt 0 ] && [ "${!#}" = "pause" ]; then
+  trap 'echo; read -r -p "Press [Enter] to continue..." || true' EXIT
+  if [ "${1}" = "pause" ]; then
+    shift
+  else
+    set -- "${@:1:$(($# - 1))}"
+  fi
+fi
+
+case "${COMMAND}" in
+  start)  cmd_start ;;
+  stop)   cmd_stop ;;
+  status) cmd_status ;;
+  udc)    cmd_udc ;;
+  list)   cmd_list ;;
+  select|mount) cmd_select "${1:-}" ;;
+  eject)  cmd_eject ;;
+  swap)   cmd_swap "${1:-}" ;;
+  *)      usage ;;
+esac
+{% endraw %}

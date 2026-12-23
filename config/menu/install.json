@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "usb-cdrom",
+        "description": "USB CD-ROM gadget for ISO images (Pi Zero / Pi 4 / UDC boards)",
+        "id": "usb_cdrom",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "usb_cdrom",
+        "args": ""
       }
     ]
   }
