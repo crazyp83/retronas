@@ -1,0 +1,44 @@
+#!/bin/bash
+#
+# Build mt32d (Munt's ALSA synth daemon) from the pinned source in {{ munt_src }}
+# and the RetroNAS MIDI input helper munt-midi. Prints BUILT when something was compiled.
+#
+set -eu
+
+SRCDIR="{{ munt_src }}"
+PREFIX="{{ munt_prefix }}"
+STAMP="${PREFIX}/.built-{{ munt_commit }}"
+MIDISRC="{{ munt_midi_src }}"
+
+mkdir -p "${PREFIX}"
+
+if [ ! -f "${STAMP}" ] || [ ! -x "${PREFIX}/mt32d" ]
+then
+  [ -f "${SRCDIR}/mt32emu/CMakeLists.txt" ] || { echo "Munt source not found in ${SRCDIR}"; exit 1; }
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "${WORK}"' EXIT
+
+  # linked statically, so nothing is installed outside ${PREFIX}
+  cmake -S "${SRCDIR}/mt32emu" -B "${WORK}/lib" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    -Dlibmt32emu_SHARED=OFF -DCMAKE_INSTALL_PREFIX="${WORK}/stage" -DCMAKE_INSTALL_LIBDIR=lib
+  cmake --build "${WORK}/lib" -j"$(nproc)"
+  cmake --install "${WORK}/lib"
+
+  cp -R "${SRCDIR}/mt32emu_alsadrv" "${WORK}/alsadrv"
+  # only mt32d, xmt32 needs X11
+  make -C "${WORK}/alsadrv" mt32d INCLUDES="-I${WORK}/stage/include" \
+    LIBS="-L${WORK}/stage/lib -lmt32emu -lm -lasound -lpthread"
+
+  rm -f "${PREFIX}"/.built-*
+  install -m 0755 "${WORK}/alsadrv/mt32d" "${PREFIX}/mt32d"
+  install -m 0644 "${SRCDIR}/mt32emu_alsadrv/COPYING.txt" "${SRCDIR}/mt32emu_alsadrv/COPYING.LESSER.txt" "${PREFIX}/"
+  touch "${STAMP}"
+  echo "BUILT mt32d"
+fi
+
+if [ ! -x "${PREFIX}/munt-midi" ] || [ "${MIDISRC}" -nt "${PREFIX}/munt-midi" ]
+then
+  cc -O2 -Wall -Wextra -o "${PREFIX}/munt-midi.new" "${MIDISRC}" -lasound
+  mv -f "${PREFIX}/munt-midi.new" "${PREFIX}/munt-midi"
+  echo "BUILT munt-midi"
+fi

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Munt</short>
+  <description>Raw MIDI over UDP for the Munt MT-32 emulator</description>
+  <port port="{{ munt_udp_port if munt_udp_port | int > 0 else 1999 }}" protocol="udp"/>
+</service>
