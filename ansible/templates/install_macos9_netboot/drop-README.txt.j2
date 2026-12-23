@@ -1,0 +1,20 @@
+Mac OS 9 NetBoot drop folder
+============================
+
+RetroNAS does not include Apple ROMs or disk images. Copy YOUR OWN files
+from Mac OS 9 / NetBoot media into this folder:
+
+  Mac OS ROM            required. From a Mac OS 9 System Folder, copied in
+                        binary. prepare creates MacROM (no spaces) for TFTP.
+  NetBoot HD.img        required. The boot disk image.
+  Applications HD.img   recommended. Applications disk image.
+  client/               writable per-client shadow images (created as needed)
+  *.nbi/                optional Mac OS X style NetBoot bundles
+
+Then run:  Mac OS 9 NetBoot > Check
+      or:  {{ retronas_root }}/scripts/macos9-netboot.sh status
+
+Hold the N key at boot on a New World ROM Mac (iMac G3, Power Mac G3/G4,
+early iBook / PowerBook) to NetBoot.
+
+See the Mac OS 9 NetBoot section of the RetroNAS README.

@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "macos9-netboot",
+        "description": "Mac OS 9 NetBoot (BOOTP/BSDP, TFTP, AFP/NFS)",
+        "id": "macos9_netboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "macos9_netboot",
+        "args": ""
       }
     ]
   }

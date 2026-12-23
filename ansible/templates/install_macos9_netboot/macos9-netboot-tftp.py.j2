@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Open Firmware compatible TFTP server for Mac OS 9 NetBoot.
+
+tftpd-hpa (the RetroNAS / PXE TFTP server) answers a malformed RRQ with
+NAK 4 "Missing mode". That happens when the filename is empty or the mode
+string is missing. Apple Open Firmware does that when BOOTP did not give
+it a boot file name. This helper is used by the maintainer tests and as a
+fallback when tftpd-hpa is not running. Production installs keep tftpd-hpa
+on UDP 69 so PXE is unchanged, and BOOTP/BSDP always advertise MacROM.
+
+Classic TFTP only: 512-byte blocks, no OACK. Open Firmware TFTP is picky
+about RFC 2347 option negotiation.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import sys
+from typing import Optional, Tuple
+
+OP_RRQ = 1
+OP_DATA = 3
+OP_ACK = 4
+OP_ERROR = 5
+BLOCK = 512
+
+
+def parse_rrq(packet: bytes) -> Tuple[str, str]:
+    if len(packet) < 4 or int.from_bytes(packet[:2], "big") != OP_RRQ:
+        raise ValueError("not an RRQ")
+    rest = packet[2:]
+    parts = rest.split(b"\x00")
+    filename = parts[0].decode("latin1") if parts else ""
+    mode = ""
+    if len(parts) >= 2:
+        mode = parts[1].decode("latin1")
+    return filename, mode
+
+
+def safe_path(root: str, filename: str, default_name: str) -> Optional[str]:
+    name = filename.strip() or default_name
+    name = name.lstrip("/")
+    if not name or ".." in name.split("/"):
+        return None
+    full = os.path.realpath(os.path.join(root, name))
+    root_real = os.path.realpath(root)
+    if full != root_real and not full.startswith(root_real + os.sep):
+        return None
+    return full
+
+
+def nak(code: int, message: str) -> bytes:
+    return b"\x00\x05" + code.to_bytes(2, "big") + message.encode("ascii", "replace") + b"\x00"
+
+
+def serve_file(client: Tuple[str, int], path: str) -> None:
+    xfer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    xfer.bind(("0.0.0.0", 0))
+    try:
+        with open(path, "rb") as fh:
+            block = 1
+            while True:
+                chunk = fh.read(BLOCK)
+                pkt = b"\x00\x03" + block.to_bytes(2, "big") + chunk
+                acked = False
+                for _ in range(5):
+                    xfer.sendto(pkt, client)
+                    xfer.settimeout(2.0)
+                    try:
+                        ack, addr = xfer.recvfrom(516)
+                    except socket.timeout:
+                        continue
+                    if addr[0] != client[0] or len(ack) < 4:
+                        continue
+                    if int.from_bytes(ack[:2], "big") == OP_ACK and int.from_bytes(ack[2:4], "big") == block:
+                        acked = True
+                        break
+                if not acked:
+                    return
+                if len(chunk) < BLOCK:
+                    return
+                block = (block + 1) & 0xFFFF
+                if block == 0:
+                    block = 1
+    finally:
+        xfer.close()
+
+
+def handle(listen: socket.socket, root: str, default_name: str, packet: bytes, client: Tuple[str, int]) -> None:
+    try:
+        filename, mode = parse_rrq(packet)
+    except ValueError:
+        listen.sendto(nak(4, "Illegal TFTP operation"), client)
+        return
+    # Missing mode is accepted and treated as octet (Open Firmware / classic clients).
+    if mode and mode.lower() not in ("octet", "netascii"):
+        listen.sendto(nak(0, "Unknown mode"), client)
+        return
+    path = safe_path(root, filename, default_name)
+    if path is None or not os.path.isfile(path):
+        listen.sendto(nak(1, "File not found"), client)
+        return
+    serve_file(client, path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Mac OS 9 / Open Firmware TFTP helper")
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--default-name", default="apple/netboot/MacROM")
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=69)
+    parser.add_argument("--once", action="store_true", help="serve one request then exit (tests)")
+    args = parser.parse_args()
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((args.bind, args.port))
+    sys.stderr.write("macos9-netboot-tftp listening on %s:%s root %s\n" % (args.bind, args.port, args.root))
+    sys.stderr.flush()
+    while True:
+        sock.settimeout(None)
+        packet, client = sock.recvfrom(2048)
+        handle(sock, args.root, args.default_name, packet, client)
+        if args.once:
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

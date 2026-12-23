@@ -75,3 +75,16 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# Mac OS 9 NetBoot (optional, see the Mac OS 9 NetBoot section of README.md)
+# Off until you choose Enable. Drop YOUR OWN Mac OS ROM and NetBoot HD.img into
+# {{ retronas_path }}/apple/netboot. RetroNAS does not include Apple files.
+#retronas_macos9_server_ip: ""                 # empty = detect from the default route
+#retronas_macos9_afp_share: "MacOS9NB"
+#retronas_macos9_afp_user: "retronas"
+#retronas_macos9_afp_pass: ""                  # sent in clear text in BOOTP, use a dedicated password
+#retronas_macos9_machine_name: "MacNC"
+#retronas_macos9_bootp_start: ""               # Mac-only BOOTP pool; empty = last 16 addresses of the subnet
+#retronas_macos9_bootp_end: ""
+#retronas_macos9_image_proto: "afp"            # afp (Mac OS 9) or nfs
+#retronas_macos9_nfs_root: ""                  # example: 192.168.1.10:/data/retronas/apple/netboot
