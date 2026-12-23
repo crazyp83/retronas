@@ -1,0 +1,90 @@
+#!/bin/bash
+# Install the RetroNAS cups-pdf AppArmor local override and reload the profile
+# when AppArmor is active. Safe to re-run. Exits 0 when AppArmor or the cupsd
+# profile is absent (containers, chroots, non-AppArmor hosts).
+#
+# Debian 13 ships the cups-pdf profile inside /etc/apparmor.d/usr.sbin.cupsd
+# with: include if exists <local/usr.lib.cups.backend.cups-pdf>
+set -u
+
+PROFILE="${RETRONAS_APPARMOR_PROFILE:-/etc/apparmor.d/usr.sbin.cupsd}"
+LOCAL_DIR="${RETRONAS_APPARMOR_LOCAL_DIR:-/etc/apparmor.d/local}"
+LOCAL_FILE="${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf"
+OVERRIDE_SRC="${RETRONAS_APPARMOR_OVERRIDE:-{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf}"
+PARSER="${RETRONAS_APPARMOR_PARSER:-apparmor_parser}"
+INCLUDE_LINE='  #include if exists <local/usr.lib.cups.backend.cups-pdf>'
+
+if [ ! -f "${PROFILE}" ]; then
+  echo "cups-pdf AppArmor profile not present (${PROFILE}); skipping override"
+  exit 0
+fi
+
+if ! grep -q '/usr/lib/cups/backend/cups-pdf' "${PROFILE}"; then
+  echo "cupsd AppArmor profile has no cups-pdf stanza; skipping override"
+  exit 0
+fi
+
+if [ ! -f "${OVERRIDE_SRC}" ]; then
+  echo "missing rendered AppArmor override: ${OVERRIDE_SRC}" >&2
+  exit 1
+fi
+
+mkdir -p "${LOCAL_DIR}"
+
+# Debian 12 and older cupsd profiles have no cups-pdf local include. Add it
+# once so the override is honoured. Debian 13 already has the include.
+if ! grep -q 'local/usr.lib.cups.backend.cups-pdf' "${PROFILE}"; then
+  # Insert the include immediately before the last closing brace of the file,
+  # which is the end of the cups-pdf stanza on Debian's cupsd profile.
+  tmp="$(mktemp)"
+  awk -v line="${INCLUDE_LINE}" '
+    { lines[NR] = $0 }
+    END {
+      last = 0
+      for (i = NR; i >= 1; i--) {
+        if (lines[i] ~ /^}[[:space:]]*$/) { last = i; break }
+      }
+      for (i = 1; i <= NR; i++) {
+        if (i == last) print line
+        print lines[i]
+      }
+    }
+  ' "${PROFILE}" > "${tmp}"
+  cat "${tmp}" > "${PROFILE}"
+  rm -f "${tmp}"
+  echo "added cups-pdf AppArmor local include to ${PROFILE}"
+fi
+
+changed=0
+if [ ! -f "${LOCAL_FILE}" ] || ! cmp -s "${OVERRIDE_SRC}" "${LOCAL_FILE}"; then
+  install -m 0644 "${OVERRIDE_SRC}" "${LOCAL_FILE}"
+  changed=1
+  echo "updated ${LOCAL_FILE}"
+else
+  echo "unchanged ${LOCAL_FILE}"
+fi
+
+apparmor_active() {
+  if [ -n "${RETRONAS_APPARMOR_FORCE_ACTIVE:-}" ]; then
+    [ "${RETRONAS_APPARMOR_FORCE_ACTIVE}" = "1" ]
+    return
+  fi
+  if command -v aa-enabled >/dev/null 2>&1; then
+    aa-enabled --quiet >/dev/null 2>&1
+    return
+  fi
+  if [ -r /sys/module/apparmor/parameters/enabled ]; then
+    grep -q '^Y' /sys/module/apparmor/parameters/enabled
+    return
+  fi
+  return 1
+}
+
+if apparmor_active; then
+  "${PARSER}" -r -T -W "${PROFILE}"
+  echo "reloaded AppArmor profile ${PROFILE}"
+else
+  echo "AppArmor is not active; override installed, reload skipped"
+fi
+
+exit 0

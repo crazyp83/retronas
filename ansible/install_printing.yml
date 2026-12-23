@@ -10,6 +10,9 @@
 #     * Optional local serial (COM) and parallel (LPT) devices configured in
 #       /etc/retronas/retronas-print.conf
 #   Raw jobs are saved to {{ retronas_path }}/print/raw and forwarded to RetroNAS-PDF.
+# - On Debian 13, cups-pdf is confined by AppArmor (/etc/apparmor.d/usr.sbin.cupsd).
+#   The installer writes a local override so PDFs can be created in
+#   {{ retronas_path }}/print/pdf. Systems without AppArmor are left unchanged.
 
 - hosts: localhost
   gather_facts: false
@@ -33,6 +36,7 @@
     templates:
       - { name: "retronas-print-capture.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "retronas-print-status.sh",  dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-print-apparmor.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "retronas-print.service",    dest: "/etc/systemd/system" }
       - { name: "retronas-print.conf",       dest: "/etc/retronas", force: no }
       - { name: "cups-pdf.conf",             dest: "/etc/cups" }
@@ -78,6 +82,33 @@
         - retronas.role.firewalld.port
       loop_control:
         loop_var: "iroles"
+
+    - name: "{{ my_name }} - Create RetroNAS print share directory"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/share/retronas-print"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Render cups-pdf AppArmor local override"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/usr.lib.cups.backend.cups-pdf.j2"
+        dest: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Install cups-pdf AppArmor override when the profile is present"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/retronas-print-apparmor.sh"
+      environment:
+        RETRONAS_APPARMOR_OVERRIDE: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+      register: printing_apparmor
+      changed_when: "'updated ' in printing_apparmor.stdout or 'added cups-pdf AppArmor local include' in printing_apparmor.stdout"
+
+    - name: "{{ my_name }} - AppArmor override result"
+      ansible.builtin.debug:
+        msg: "{{ printing_apparmor.stdout_lines | default([]) }}"
 
     - name: "{{ my_name }} - Add RetroNAS user to printer and serial groups"
       ansible.builtin.user:

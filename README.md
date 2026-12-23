@@ -359,5 +359,11 @@ Every captured job is saved as a timestamped `.prn` file in `<retronas_path>/pri
 `<retronas_path>/print/pdf`. With the RetroNAS firewalld zones, TCP 515, 631 and 9100 are opened in both
 the `retro` and `modern` zones.
 
+On Debian 13, `cups-pdf` runs under the AppArmor profile in `/etc/apparmor.d/usr.sbin.cupsd`, which only
+allows PDF writes under `/var/spool/cups-pdf` and home directories. The printing installer writes
+`/etc/apparmor.d/local/usr.lib.cups.backend.cups-pdf` so `cups-pdf` can create files in
+`<retronas_path>/print/pdf`, and reloads the profile when AppArmor is active. Containers and chroots
+without AppArmor skip the reload.
+
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 

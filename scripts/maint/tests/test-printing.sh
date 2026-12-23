@@ -47,16 +47,20 @@ PY2
 echo "== render templates"
 check "capture daemon renders"   'render "${TPL}/retronas-print-capture.py.j2" "${RN_ROOT}/scripts/retronas-print-capture.py"'
 check "status script renders"    'render "${TPL}/retronas-print-status.sh.j2" "${RN_ROOT}/scripts/retronas-print-status.sh"'
+check "apparmor helper renders"  'render "${TPL}/retronas-print-apparmor.sh.j2" "${RN_ROOT}/scripts/retronas-print-apparmor.sh"'
 check "config template renders"  'render "${TPL}/retronas-print.conf.j2" "${T}/retronas-print.conf"'
 check "systemd unit renders"     'render "${TPL}/retronas-print.service.j2" "${T}/retronas-print.service"'
 check "cups-pdf.conf renders"    'render "${TPL}/cups-pdf.conf.j2" "${T}/cups-pdf.conf"'
-chmod +x "${RN_ROOT}/scripts/retronas-print-capture.py" "${RN_ROOT}/scripts/retronas-print-status.sh"
+mkdir -p "${RN_ROOT}/share/retronas-print"
+check "apparmor override renders" 'render "${TPL}/usr.lib.cups.backend.cups-pdf.j2" "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf"'
+chmod +x "${RN_ROOT}/scripts/retronas-print-capture.py" "${RN_ROOT}/scripts/retronas-print-status.sh" "${RN_ROOT}/scripts/retronas-print-apparmor.sh"
 
 echo "== syntax and unit checks"
 check "capture daemon py_compile passes" '"${PYTHON}" -m py_compile "${RN_ROOT}/scripts/retronas-print-capture.py"'
 check "status script bash -n passes"     'bash -n "${RN_ROOT}/scripts/retronas-print-status.sh"'
+check "apparmor helper bash -n passes"   'bash -n "${RN_ROOT}/scripts/retronas-print-apparmor.sh"'
 if command -v shellcheck >/dev/null 2>&1; then
-  check "shellcheck (errors only) passes" 'shellcheck -S error "${RN_ROOT}/scripts/retronas-print-status.sh"'
+  check "shellcheck (errors only) passes" 'shellcheck -S error "${RN_ROOT}/scripts/retronas-print-status.sh" "${RN_ROOT}/scripts/retronas-print-apparmor.sh"'
 else
   skip "shellcheck not installed"
 fi
@@ -72,6 +76,60 @@ else
 fi
 
 check "cups-pdf.conf points Out to print/pdf" 'grep -q "^Out ${RN_PATH}/print/pdf$" "${T}/cups-pdf.conf"'
+check "apparmor override allows print/pdf writes" \
+  'grep -Fq "\"${RN_PATH}/print/pdf/\" rw," "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" && grep -Fq "\"${RN_PATH}/print/pdf/**\" rw," "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf"'
+check "playbook installs the Debian 13 cups-pdf local override" \
+  'grep -q "retronas-print-apparmor.sh" "${REPO}/ansible/install_printing.yml" && grep -q "usr.lib.cups.backend.cups-pdf" "${REPO}/ansible/install_printing.yml"'
+
+echo "== AppArmor override install and idempotency"
+AA="${T}/apparmor"
+mkdir -p "${AA}/local" "${AA}/bin"
+# Debian 13 cupsd profile ends with the cups-pdf stanza and the local include.
+cat > "${AA}/usr.sbin.cupsd" <<'PROF'
+/usr/lib/cups/backend/cups-pdf {
+  /var/spool/cups-pdf/** rw,
+  #include if exists <local/usr.lib.cups.backend.cups-pdf>
+}
+PROF
+cat > "${AA}/bin/apparmor_parser" <<MOCK
+#!/bin/bash
+echo "apparmor_parser \$*" >> "${AA}/parser.log"
+exit 0
+MOCK
+chmod +x "${AA}/bin/apparmor_parser"
+
+run_aa() {
+  RETRONAS_APPARMOR_PROFILE="${AA}/usr.sbin.cupsd" \
+  RETRONAS_APPARMOR_LOCAL_DIR="${AA}/local" \
+  RETRONAS_APPARMOR_OVERRIDE="${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" \
+  RETRONAS_APPARMOR_PARSER="${AA}/bin/apparmor_parser" \
+  RETRONAS_APPARMOR_FORCE_ACTIVE="${1:-0}" \
+  "${RN_ROOT}/scripts/retronas-print-apparmor.sh"
+}
+
+check "missing cupsd profile is skipped" \
+  'RETRONAS_APPARMOR_PROFILE="${AA}/missing" RETRONAS_APPARMOR_LOCAL_DIR="${AA}/local" RETRONAS_APPARMOR_OVERRIDE="${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" "${RN_ROOT}/scripts/retronas-print-apparmor.sh" | grep -q "skipping override" && [ ! -e "${AA}/local/usr.lib.cups.backend.cups-pdf" ]'
+
+check "override is installed when the Debian 13 profile is present" \
+  'run_aa 0 | grep -q "updated ${AA}/local/usr.lib.cups.backend.cups-pdf" && cmp -s "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" "${AA}/local/usr.lib.cups.backend.cups-pdf"'
+
+check "second install is idempotent" \
+  'run_aa 0 | grep -q "unchanged ${AA}/local/usr.lib.cups.backend.cups-pdf" && [ "$(grep -c "local/usr.lib.cups.backend.cups-pdf" "${AA}/usr.sbin.cupsd")" -eq 1 ]'
+
+check "inactive AppArmor skips profile reload" \
+  '[ ! -f "${AA}/parser.log" ]'
+
+check "active AppArmor reloads the cupsd profile after an update" \
+  'printf "# changed\n" >> "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" && run_aa 1 | grep -q "reloaded AppArmor profile" && grep -q "apparmor_parser -r -T -W ${AA}/usr.sbin.cupsd" "${AA}/parser.log"'
+
+# Older profiles without the cups-pdf local include get the include once.
+cat > "${AA}/usr.sbin.cupsd.old" <<'PROF'
+/usr/lib/cups/backend/cups-pdf {
+  /var/spool/cups-pdf/** rw,
+}
+PROF
+check "missing cups-pdf local include is added once" \
+  'RETRONAS_APPARMOR_PROFILE="${AA}/usr.sbin.cupsd.old" RETRONAS_APPARMOR_LOCAL_DIR="${AA}/local" RETRONAS_APPARMOR_OVERRIDE="${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" RETRONAS_APPARMOR_FORCE_ACTIVE=0 "${RN_ROOT}/scripts/retronas-print-apparmor.sh" >/dev/null && grep -q "include if exists <local/usr.lib.cups.backend.cups-pdf>" "${AA}/usr.sbin.cupsd.old" && RETRONAS_APPARMOR_PROFILE="${AA}/usr.sbin.cupsd.old" RETRONAS_APPARMOR_LOCAL_DIR="${AA}/local" RETRONAS_APPARMOR_OVERRIDE="${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" RETRONAS_APPARMOR_FORCE_ACTIVE=0 "${RN_ROOT}/scripts/retronas-print-apparmor.sh" >/dev/null && [ "$(grep -c "local/usr.lib.cups.backend.cups-pdf" "${AA}/usr.sbin.cupsd.old")" -eq 1 ]'
 
 echo "== live capture daemon tests (Raw 9100, LPD 515, FIFO device)"
 MOCK_LP_LOG="${T}/lp.log"
