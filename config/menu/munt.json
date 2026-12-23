@@ -1,0 +1,88 @@
+{
+  "menu": {
+    "title": "Munt MT-32",
+    "description": "Roland MT-32 / CM-32L synth emulator, plays MIDI from retro computers on the sound card of this machine.||Inputs: USB MIDI interfaces, UDP port 1999 (MiSTer MidiLink, mt32-pi clients) and a serial port (SoftMPU).||You need your own Roland ROM dumps in the bios/mt32 folder, they are not included.",
+    "id": "munt",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install Munt (mt32d and the MIDI input service)",
+        "id": "munt",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "munt",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Check",
+        "description": "Show ROMs, sound devices, MIDI connections and the log",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Test Sound",
+        "description": "Play a test chord through the UDP MIDI input",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt",
+        "args": "test pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start Munt, also after adding ROMs or changing munt.conf",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "munt",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the Munt service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "munt",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop Munt",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "munt",
+        "args": ""
+      }
+    ]
+  }
+}
