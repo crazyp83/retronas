@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS WS-Discovery</short>
+  <description>Windows 10/11 WS-Discovery and LLMNR (wsdd2). WSD is UDP/TCP 3702. LLMNR is UDP/TCP 5355. TCP 5357 is used by Python wsdd, not by Debian 13 wsdd2. NetBIOS 137-139 belongs to Samba nmbd.</description>
+  <port protocol="udp" port="3702"/>
+  <port protocol="tcp" port="3702"/>
+  <port protocol="udp" port="5355"/>
+  <port protocol="tcp" port="5355"/>
+</service>

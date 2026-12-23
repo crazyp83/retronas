@@ -1,0 +1,257 @@
+---
+# WS-Discovery (wsdd2) so Windows 10/11 PCs see RetroNAS Samba shares under Network.
+#
+# Windows 10 and later turned off the SMBv1 Computer Browser. File Explorer now finds
+# other machines with WS-Discovery (WSD). Debian 13 ships wsdd2, which answers those
+# probes and also LLMNR name lookups. Samba itself is unchanged.
+#
+# Ports used by Debian 13 wsdd2 (from wsdd2(8) and a live daemon):
+#   UDP 3702  WSD multicast (239.255.255.250 / ff02::c)
+#   TCP 3702  WSD metadata over HTTP
+#   UDP 5355  LLMNR multicast (224.0.0.252 / ff02::1:3)
+#   TCP 5355  LLMNR unicast
+# Python wsdd (Debian 12 / Ubuntu) uses TCP 5357 for metadata. wsdd2 does not listen
+# on 5357, so that port is not opened. NetBIOS (UDP 137/138, TCP 139) belongs to
+# Samba nmbd, not wsdd2. The Samba installer already opens the firewalld "samba"
+# service on the retro zone.
+#
+# The advertised host name, NetBIOS name and workgroup are taken from Samba
+# (testparm) unless overridden in retronas_vars.yml. A reinstall always restarts
+# wsdd2, because SIGHUP does not re-read those names.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "wsdd2"
+    my_file: "install_wsdd2"
+    module_name: "wsdd2"
+    service_name: "wsdd2"
+
+    packages:
+      - samba
+      - wsdd2
+
+    paths:
+      - { name: "wsdd2.service.d", dest: "/etc/systemd/system" }
+
+    templates:
+      - { name: "retronas.conf", dest: "/etc/systemd/system/wsdd2.service.d" }
+      - { name: "wsdd2-status.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+
+    firewalld_templates:
+      - { name: retronas-wsdd2 }
+
+    # Windows 10/11 PCs are usually on the modern NIC. Retro clients that speak WSD
+    # can sit on the retro NIC too, so both zones get the service.
+    firewalld_rules:
+      - { zone: retro,  service: retronas-wsdd2 }
+      - { zone: modern, service: retronas-wsdd2 }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - Read the Samba workgroup"
+      ansible.builtin.command:
+        argv:
+          - testparm
+          - -s
+          - --parameter-name=workgroup
+      register: wsdd2_samba_workgroup
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Read the Samba NetBIOS name"
+      ansible.builtin.command:
+        argv:
+          - testparm
+          - -s
+          - --parameter-name=netbios name
+      register: wsdd2_samba_netbios
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+
+    - name: "{{ my_name }} - Read the system host name"
+      ansible.builtin.command: hostname -s
+      register: wsdd2_system_hostname
+      changed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Work out the names Windows will see"
+      ansible.builtin.set_fact:
+        wsdd2_workgroup: "{{ (retronas_wsdd2_workgroup | default('', true) | string | trim) or (wsdd2_samba_workgroup.stdout | default('') | trim) or 'WORKGROUP' }}"
+        wsdd2_netbios_name: "{{ (retronas_wsdd2_netbios_name | default('', true) | string | trim) or (wsdd2_samba_netbios.stdout | default('') | trim) or (wsdd2_system_hostname.stdout | default('RETRONAS') | trim | upper) }}"
+        wsdd2_hostname: "{{ (retronas_wsdd2_hostname | default('', true) | string | trim) or (wsdd2_system_hostname.stdout | default('retronas') | trim) }}"
+        wsdd2_interface: "{{ retronas_wsdd2_interface | default('', true) | string | trim }}"
+
+    - name: "{{ my_name }} - Check the names and interface"
+      ansible.builtin.assert:
+        that:
+          - wsdd2_workgroup is match('^[A-Za-z0-9._-]{1,15}$')
+          - wsdd2_netbios_name is match('^[A-Za-z0-9._-]{1,15}$')
+          - wsdd2_hostname is match('^[A-Za-z0-9._-]{1,63}$')
+          - wsdd2_interface == '' or wsdd2_interface is match('^[A-Za-z0-9._:-]{1,15}$')
+        fail_msg: >-
+          retronas_wsdd2_workgroup and retronas_wsdd2_netbios_name must be 1-15 characters
+          (letters, numbers, . _ -), retronas_wsdd2_hostname 1-63 of the same, and
+          retronas_wsdd2_interface empty or a Linux interface name.
+
+    - ansible.builtin.import_role:
+        name: retronas.role.paths
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Look for systemd-resolved"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: wsdd2_resolved_units
+      loop:
+        - /lib/systemd/system/systemd-resolved.service
+        - /usr/lib/systemd/system/systemd-resolved.service
+
+    - name: "{{ my_name }} - Look for the systemd-resolved drop-in directory"
+      ansible.builtin.stat:
+        path: /etc/systemd
+      register: wsdd2_etc_systemd
+
+    - name: "{{ my_name }} - Let wsdd2 own LLMNR when systemd-resolved is installed"
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - wsdd2_resolved_units.results | selectattr('stat.exists') | list | length > 0
+        - wsdd2_etc_systemd.stat.exists
+
+    - name: "{{ my_name }} - Turn off systemd-resolved LLMNR so wsdd2 can bind 5355"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/resolved-llmnr.conf.j2"
+        dest: /etc/systemd/resolved.conf.d/retronas-wsdd2.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: wsdd2_resolved_units.results | selectattr('stat.exists') | list | length > 0
+      notify: "{{ my_name }} - Restart resolved"
+
+    - name: "{{ my_name }} - Look for firewalld"
+      ansible.builtin.stat:
+        path: /etc/firewalld
+      register: wsdd2_firewalld_etc
+
+    - name: "{{ my_name }} - Install the firewalld service definition"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas-wsdd2.xml.j2"
+        dest: /etc/firewalld/services/retronas-wsdd2.xml
+        owner: root
+        group: root
+        mode: "0644"
+      when: wsdd2_firewalld_etc.stat.isdir | default(false)
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Check if Samba is enabled"
+      ansible.builtin.command: systemctl is-enabled smbd.service
+      register: wsdd2_smbd_enabled
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Check if Samba is running"
+      ansible.builtin.command: systemctl is-active smbd.service
+      register: wsdd2_smbd_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Start Samba when it is already enabled (wsdd2 is bound to smbd)"
+      ansible.builtin.service:
+        name: smbd
+        state: started
+      when: wsdd2_smbd_enabled.stdout | default('') == 'enabled' or wsdd2_smbd_active.stdout | default('') in ['active', 'activating']
+
+    - name: "{{ my_name }} - Enable wsdd2"
+      ansible.builtin.service:
+        name: "{{ service_name }}"
+        enabled: true
+
+    - name: "{{ my_name }} - Restart wsdd2 so a reinstall picks up the current names"
+      ansible.builtin.service:
+        name: "{{ service_name }}"
+        state: restarted
+      register: wsdd2_restart
+      failed_when: false
+
+    - name: "{{ my_name }} - Check that wsdd2 is running"
+      ansible.builtin.command: systemctl is-active wsdd2.service
+      register: wsdd2_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - wsdd2 is installed but Samba is not running"
+      ansible.builtin.debug:
+        msg:
+          - "wsdd2 is installed and enabled, but smbd is not running."
+          - "The Debian unit is bound to smbd.service, so install and start Samba (Install > samba), then run this installer again."
+          - "Advertised names: host {{ wsdd2_hostname }}, NetBIOS {{ wsdd2_netbios_name }}, workgroup {{ wsdd2_workgroup }}."
+      when: wsdd2_active.stdout | default('') != 'active' and wsdd2_smbd_active.stdout | default('') not in ['active', 'activating']
+
+    - name: "{{ my_name }} - Get the reason if wsdd2 does not run"
+      ansible.builtin.command: journalctl --no-pager -o cat -n 20 -u wsdd2.service
+      register: wsdd2_log
+      changed_when: false
+      failed_when: false
+      when:
+        - wsdd2_active.stdout | default('') != 'active'
+        - wsdd2_smbd_active.stdout | default('') in ['active', 'activating']
+
+    - name: "{{ my_name }} - wsdd2 is installed but does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['wsdd2 is installed but wsdd2.service does not run:'] + (wsdd2_log.stdout_lines | default([])) }}"
+      when:
+        - wsdd2_active.stdout | default('') != 'active'
+        - wsdd2_smbd_active.stdout | default('') in ['active', 'activating']
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "wsdd2 is running. Windows 10/11 should list {{ wsdd2_netbios_name }} under Network."
+          - "Workgroup {{ wsdd2_workgroup }}, host name {{ wsdd2_hostname }}."
+          - "Ports: UDP/TCP 3702 (WSD), UDP/TCP 5355 (LLMNR). TCP 5357 is not used by wsdd2."
+          - "NetBIOS UDP 137/138 and TCP 139 stay with Samba nmbd."
+          - "Status: {{ retronas_root }}/scripts/wsdd2-status.sh"
+      when: wsdd2_active.stdout | default('') == 'active'
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+  handlers:
+
+    - name: "{{ my_name }} - Restart service"
+      ansible.builtin.service:
+        name: "{{ service_name }}"
+        state: restarted
+      failed_when: false
+
+    - name: "{{ my_name }} - Restart resolved"
+      ansible.builtin.service:
+        name: systemd-resolved
+        state: restarted
+      failed_when: false

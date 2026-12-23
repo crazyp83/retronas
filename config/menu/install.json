@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "wsdd2",
+        "description": "WS-Discovery so Windows 10/11 PCs find Samba shares under Network",
+        "id": "wsdd2",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "wsdd2",
+        "args": ""
       }
     ]
   }

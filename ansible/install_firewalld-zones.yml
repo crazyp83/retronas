@@ -23,6 +23,7 @@
       - { name: "retro_to_modern.xml",                sub: "policies",    dest: "/etc/{{ my_service }}/policies",                 force: no }
       - { name: "retronas-samba-modern.xml",          sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-ps3netsrv.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-wsdd2.xml",                 sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -69,6 +70,11 @@
         rules:
           - { zone: "retro",  service: "nfs3" }
           - { zone: "retro",  service: "rpc-bind" }
+      - name: "wsdd2"
+        path: "/usr/sbin/wsdd2"
+        rules:
+          - { zone: "retro",  service: "retronas-wsdd2" }
+          - { zone: "modern", service: "retronas-wsdd2" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:
