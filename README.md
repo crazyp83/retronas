@@ -46,6 +46,51 @@ names come from the ReplayOS folder documentation. ReplayOS has no RetroNAS equi
 `native_games`, and its Naomi/Atomiswave (`arcade_dc`), NES/FDS, MSX/MSX2 and Neo Geo Pocket/Color systems
 share a folder. Not tested on ReplayOS hardware yet.
 
+## Optional: Munt (Roland MT-32 / CM-32L MIDI synth)
+
+The *Install* menu entry *munt* (last in the list) turns the RetroNAS machine into an MT-32 / CM-32L sound module
+for retro computers. It builds the [Munt](https://github.com/munt/munt) daemon `mt32d` from a pinned source (2.8.4)
+and runs it as `munt.service`. A second service, `munt-midi.service`, brings the MIDI in. **The sound comes out of
+the sound card of the RetroNAS machine**, it is not sent back to the retro computer: connect speakers, a mixer or the
+line-in of the retro PC.
+
+**You need your own ROMs.** The Roland ROMs are copyrighted, RetroNAS does not include or download them. Copy dumps
+of your own unit into `<retronas_path>/bios/mt32` (for example `/data/retronas/bios/mt32`):
+
+| Synth | Control ROM | PCM ROM |
+| --- | --- | --- |
+| MT-32 | 64 KB (128 KB for v2.x) | 512 KB |
+| CM-32L / LAPC-I | 64 KB | 1 MB |
+
+File names do not matter, the files are recognised by checksum. Half dumps (as in MAME sets) must be merged first.
+Then choose *munt > Start*. Without ROMs the installer still finishes and tells you what is missing, and
+`munt.service` fails with the same message in *munt > Check* and `journalctl -u munt`. It does not restart in a loop.
+
+**MIDI inputs** (all can be used at the same time)
+
+| Input | Default | Use |
+| --- | --- | --- |
+| USB MIDI | on | Plug a USB MIDI interface into RetroNAS and connect MIDI OUT of the retro computer (PC with MPU-401 or a game port MIDI cable, Amiga, Atari ST) to its MIDI IN. Connected automatically, also when plugged in later. |
+| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. For [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) set `UDP_SERVER` to the RetroNAS address in `MidiLink.INI` and choose UDP. |
+| Serial | off | Null modem cable or USB serial adapter. For DOS games with [SoftMPU](https://github.com/bjt42/softmpu) in serial mode (`/OUTPUT:COM1`), set `SERIAL_DEVICE` and keep 38400 baud. 31250 also works if the adapter supports it. |
+
+RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
+zones the port is opened in the `retronas-retro` zone only. If you set up the zones after installing Munt, or change
+`UDP_PORT`, run the Munt installer again.
+
+**Settings** are in `/opt/retronas/etc/munt.conf` (written once, not overwritten): synth model, sound device, volume,
+and the inputs. Restart with *munt > Start* after a change. *munt > Test Sound* plays a chord, *munt > Check* shows
+the ROMs, sound devices, MIDI connections and log.
+
+- No sound: check `PCM_DEVICE` against the list in *Check*, and the volume with `alsamixer`. The installer unmutes a sound
+  card only if its volume was never saved. After replugging a USB sound card restart Munt.
+- Debian **cloud** kernels have no sound support, install `linux-image-amd64` or `linux-image-arm64`.
+- A VM needs a sound card or USB device passed through. Docker is not tested: it needs a Linux host with a sound card,
+  and the default bridge setup does not publish UDP port 1999 (host networking does not need that).
+- `SERIAL_DEVICE` must not be a port that is also used as a Linux console.
+
+Tested on Debian 13 in a VM with stand-in ROM files (install, start, reboot, sound, UDP, serial and a virtual MIDI
+port). Not tested yet with real Roland ROMs or real retro hardware. Test script: `scripts/maint/tests/test-munt.sh`.
 ## Optional: NFSv2 server for old Unix workstations
 
 SunOS 4, NeXTSTEP, A/UX and other Unix systems from before about 1995 only speak **NFS version 2**. Debian's kernels
@@ -384,3 +429,73 @@ Notes:
 * RomM verifies and fetches metadata on its own. Keep Hasheous, IGDB, SteamGridDB and RetroAchievements enabled
   in RomM, the *RomM* Install menu entry exposes `roms/` to it. Importing with DATs first just means the files
   RomM scans already carry their verified No-Intro/Redump names.
+
+## PS4 FPKGi
+
+RetroNAS can host your own PlayStation 4 / PlayStation 5 `.pkg` files for [FPKGi](https://github.com/ItsJokerZz/FPKGi)
+over HTTP. RetroNAS does not include, download, or generate any game content; it only serves `.pkg` files you place in
+your RetroNAS share.
+
+Install it from *Install* > *fpkgi* > *Install* (or run `ansible-playbook ansible/install_fpkgi.yml`). This installs a
+lightweight Python 3 standard-library HTTP server (`/opt/retronas/bin/fpkgi/fpkgi-server.py`), enables `fpkgi.service`,
+and opens TCP port `8098` in `firewalld` (configurable via `retronas_fpkgi_port` and `retronas_fpkgi_host` in
+`ansible/retronas_vars.yml`).
+
+### Folder Layout
+
+Place your `.pkg` files in `roms/sony/playstation4/pkg` (also symlinked at `ps4/fpkgi`):
+
+* `.pkg` files placed directly in `roms/sony/playstation4/pkg/` are served under `GAMES.json`.
+* `.pkg` files placed in category subfolders (`games/`, `updates/`, `dlc/`, `apps/`, `demos/`, `homebrew/`,
+  `emulators/`, `themes/`, `ps1/`, `ps2/`, `psp/`, `ps5/`) are served under the matching `<CATEGORY>.json` endpoint.
+* Optional cover images (`.png`, `.jpg`, `.jpeg`) with the same base filename as a `.pkg` are automatically linked via
+  `cover_url`.
+
+### Configuring FPKGi on Your Console
+
+1. Fetch `http://<retronas-ip>:8098/config.json` for a ready-to-use `content_urls` snippet, or edit
+   `/user/data/FPKGi/config.json` on your console.
+2. Enable `populateViaWeb` (`true`) and point the category URLs you use to your RetroNAS host, for example:
+
+```json
+"content_urls": {
+  "games": "http://<retronas-ip>:8098/GAMES.json",
+  "updates": "http://<retronas-ip>:8098/UPDATES.json",
+  "dlc": "http://<retronas-ip>:8098/DLC.json",
+  "homebrew": "http://<retronas-ip>:8098/HOMEBREW.json"
+}
+```
+
+Package downloads support HTTP `HEAD` and `Range` (`206 Partial Content`) requests for resuming and background
+downloads.
+
+## Optional: Printing (CUPS, LPD, Raw 9100, Serial/Parallel)
+
+The *Install* menu entry *printing* sets up a general-purpose print server for retro and modern clients
+without requiring any physical printer or proprietary hardware:
+
+* **CUPS + Virtual PDF printer (`RetroNAS-PDF`, TCP 631):** installs `cups`, `cups-bsd`, `cups-client` and
+  `printer-driver-cups-pdf`, enables remote access and printer sharing, and configures `RetroNAS-PDF` as the
+  default printer. PDFs are written to `<retronas_path>/print/pdf`. You can also add physical USB or network
+  printers through the CUPS web UI at `http://<retronas-ip>:631`.
+* **RetroNAS Print Capture Daemon (`retronas-print.service`):** accepts raw print jobs over:
+  * **LPD / LPR (RFC 1179, TCP 515)** — for DOS `LPR`, Windows 95/98/NT TCP/IP Printing, Classic Mac OS,
+    Amiga, Atari, and Unix/BSD clients.
+  * **Raw TCP / JetDirect / AppSocket (TCP 9100)** — for retro TCP/IP stacks and emulators (DOSBox, 86Box, etc.).
+  * **Serial (COM) and Parallel (LPT) capture (optional)** — set `CAPTURE_DEVICES` in
+    `/etc/retronas/retronas-print.conf` (for example `CAPTURE_DEVICES="/dev/ttyUSB0:9600 /dev/lp0"`) and
+    restart `retronas-print`. Incoming bytes are split into jobs after `CAPTURE_IDLE_SECONDS` of silence.
+
+Every captured job is saved as a timestamped `.prn` file in `<retronas_path>/print/raw` and, when
+`FORWARD_TO_CUPS=1` (the default), forwarded to `RetroNAS-PDF` so a PDF copy is also created in
+`<retronas_path>/print/pdf`. With the RetroNAS firewalld zones, TCP 515, 631 and 9100 are opened in both
+the `retro` and `modern` zones.
+
+On Debian 13, `cups-pdf` runs under the AppArmor profile in `/etc/apparmor.d/usr.sbin.cupsd`, which only
+allows PDF writes under `/var/spool/cups-pdf` and home directories. The printing installer writes
+`/etc/apparmor.d/local/usr.lib.cups.backend.cups-pdf` so `cups-pdf` can create files in
+`<retronas_path>/print/pdf`, and reloads the profile when AppArmor is active. Containers and chroots
+without AppArmor skip the reload.
+
+Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
+

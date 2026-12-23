@@ -1,0 +1,7 @@
+# RetroNAS: allow cups-pdf (Ghostscript inherits this profile) to write PDFs
+# into the RetroNAS print folder. Debian's cups-pdf AppArmor profile otherwise
+# only allows /var/spool/cups-pdf and home directories.
+# Loaded by: include if exists <local/usr.lib.cups.backend.cups-pdf>
+# in /etc/apparmor.d/usr.sbin.cupsd (Debian 13 / cups 2.4.7+).
+"{{ retronas_path }}/print/pdf/" rw,
+"{{ retronas_path }}/print/pdf/**" rw,
