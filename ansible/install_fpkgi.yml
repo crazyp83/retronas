@@ -61,10 +61,10 @@
         state: link
       notify: "{{ my_name }} - Restart service"
 
-    - name: "{{ my_name }} - Enable and start service"
+    - name: "{{ my_name }} - Enable and (re)start service"
       ansible.builtin.service:
         name: "{{ item.name }}.{{ item.type }}"
-        state: "{{ item.state }}"
+        state: restarted
         enabled: "{{ item.enabled }}"
         daemon_reload: true
       with_items: "{{ systemd_units }}"

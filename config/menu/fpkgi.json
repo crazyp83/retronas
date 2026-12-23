@@ -34,9 +34,9 @@
         "description": "Show FPKGi catalog URLs and service status",
         "id": "",
         "prompt": "",
-        "type": "script-static",
+        "type": "script",
         "group": "",
-        "command": "fpkgi-status.sh",
+        "command": "fpkgi-status",
         "args": ""
       },
       {

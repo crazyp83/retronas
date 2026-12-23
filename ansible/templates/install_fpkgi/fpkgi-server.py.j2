@@ -135,6 +135,13 @@ def scan_packages(pkg_dir, base_url):
             fullpath = os.path.join(dirpath, fname)
             if not os.path.isfile(fullpath):
                 continue
+            # Skip symlinks whose target is outside the package root: /pkg/ uses
+            # safe_resolve, which rejects them, so they would be listed but 404.
+            try:
+                if os.path.commonpath([root_real, os.path.realpath(fullpath)]) != root_real:
+                    continue
+            except ValueError:
+                continue
             relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
             category = classify_category(relpath)
             encoded_rel = urllib.parse.quote(relpath, safe="/")

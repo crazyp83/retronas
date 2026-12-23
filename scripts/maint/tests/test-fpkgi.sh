@@ -189,6 +189,43 @@ PY
 }
 check "catalog, config, GET, HEAD, Range 206, cover, and traversal rejection" t_http
 
+echo "== symlinked packages"
+OUTSIDE_DIR="${T}/outside"
+mkdir -p "${OUTSIDE_DIR}"
+"${PYTHON}" - "${PKG_DIR}" "${OUTSIDE_DIR}" <<'PY'
+import os, sys
+pkg_dir, outside = sys.argv[1:3]
+with open(os.path.join(pkg_dir, "Test Homebrew Game v1.00.pkg"), "rb") as src:
+    data = src.read()
+# A symlink whose target is inside the root should be listed and served.
+with open(os.path.join(pkg_dir, "inside-target.pkg"), "wb") as f:
+    f.write(data)
+os.symlink("inside-target.pkg", os.path.join(pkg_dir, "Inside Link.pkg"))
+# A symlink whose target is outside the root should not be advertised.
+with open(os.path.join(outside, "Outside Game.pkg"), "wb") as f:
+    f.write(data)
+os.symlink(os.path.join(outside, "Outside Game.pkg"), os.path.join(pkg_dir, "Outside Link.pkg"))
+PY
+t_links() {
+  "${PYTHON}" - "http://127.0.0.1:${PORT}" <<'PY'
+import json, sys, urllib.error, urllib.parse, urllib.request
+base = sys.argv[1]
+games = json.loads(urllib.request.urlopen(f"{base}/GAMES.json").read())["DATA"]
+names = sorted(urllib.parse.unquote(u.rsplit("/", 1)[1]) for u in games)
+assert "Inside Link.pkg" in names, names
+assert "Outside Link.pkg" not in names, names
+# Every advertised URL must be downloadable
+for u in games:
+    assert urllib.request.urlopen(u).status == 200, u
+try:
+    urllib.request.urlopen(f"{base}/pkg/Outside%20Link.pkg")
+    raise AssertionError("escaping symlink should not be served")
+except urllib.error.HTTPError as e:
+    assert e.code == 404, e.code
+PY
+}
+check "inside symlink listed and served, escaping symlink not advertised" t_links
+
 echo
 echo "FPKGI TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"
 [ "${FAIL}" -eq 0 ]
