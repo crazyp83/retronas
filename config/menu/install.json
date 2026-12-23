@@ -1098,7 +1098,7 @@
         "args": ""
       },
       {
-        "index": "101",
+        "index": "102",
         "title": "printing",
         "description": "Retro printing server (CUPS/PDF, LPD, Raw 9100, COM/LPT capture)",
         "id": "printing",
