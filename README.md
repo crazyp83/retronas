@@ -500,3 +500,33 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: WS-Discovery (wsdd2) for Windows 10/11
+
+Windows 10 and 11 no longer use the SMBv1 Computer Browser, so a Samba server often does not show up under
+**Network** in File Explorer. The *Install* menu entry *wsdd2* installs Debian 13's `wsdd2` daemon, which answers
+WS-Discovery probes and LLMNR name lookups. Install *samba* as well: `wsdd2.service` is bound to `smbd`, and the
+advertised workgroup and NetBIOS name are read from Samba (`testparm`) unless you override them.
+
+| What Windows uses | Port | Who listens |
+| --- | --- | --- |
+| WS-Discovery multicast | UDP 3702 | `wsdd2` |
+| WS-Discovery metadata | TCP 3702 | `wsdd2` (Debian 13). Python `wsdd` on older releases uses TCP 5357 instead; `wsdd2` does **not** listen on 5357, so RetroNAS does not open it |
+| LLMNR | UDP 5355 and TCP 5355 | `wsdd2`. If `systemd-resolved` is installed, its LLMNR is turned off so the two daemons do not fight over 5355 |
+| NetBIOS name / datagram / session | UDP 137, UDP 138, TCP 139 | Samba `nmbd`, not `wsdd2`. The Samba installer already opens the firewalld `samba` service on the retro zone |
+| SMB | TCP 445 | Samba |
+
+With the firewalld zones the `retronas-wsdd2` service is opened in both the `retronas-retro` and `retronas-modern`
+zones, because Windows 10/11 PCs usually sit on the modern network. If you set up the zones after installing wsdd2,
+the zones installer opens the ports again when `/usr/sbin/wsdd2` is present.
+
+The names default to the Samba workgroup, the Samba NetBIOS name (RetroNAS sets `retrosmb` when Samba is installed
+through its own menu) and the system host name. Override them in `retronas_vars.yml` with `retronas_wsdd2_workgroup`,
+`retronas_wsdd2_netbios_name`, `retronas_wsdd2_hostname` and optionally `retronas_wsdd2_interface`, then run the
+installer again. A reinstall always restarts `wsdd2`: SIGHUP rebinds interfaces but does not re-read the names.
+
+On the Windows PC, turn on Network discovery and make sure the network is Private. Discovery is link-local multicast,
+so a Docker bridge or a routed network between the PC and RetroNAS will hide the server. *wsdd2 > Check* shows the
+service, the Samba names and the listening ports.
+
+Test script: `scripts/maint/tests/test-wsdd2.sh`.
+

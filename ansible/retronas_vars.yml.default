@@ -75,3 +75,10 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# WS-Discovery (wsdd2) for Windows 10/11 Network browsing, all optional, see the README.
+# Empty values mean: Samba workgroup / NetBIOS name from testparm, and the system host name.
+#retronas_wsdd2_workgroup: ""
+#retronas_wsdd2_netbios_name: ""
+#retronas_wsdd2_hostname: ""
+#retronas_wsdd2_interface: ""                 # empty = every interface wsdd2 normally uses

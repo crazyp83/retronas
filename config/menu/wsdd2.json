@@ -1,0 +1,77 @@
+{
+    "menu": {
+        "title": "WS-Discovery (wsdd2)",
+        "description": "Makes RetroNAS appear under Network in Windows 10/11 File Explorer.||Windows 10 and later no longer use the SMBv1 browser. wsdd2 answers WS-Discovery and LLMNR so the Samba shares can be found by name.||Install Samba as well. wsdd2 uses the Samba workgroup and NetBIOS name.",
+        "id": "wsdd2",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install wsdd2 and open the WSD / LLMNR firewall ports",
+                "id": "wsdd2",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "wsdd2",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Check",
+                "description": "Show the service, Samba names, and listening ports",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "wsdd2-status",
+                "args": "pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start wsdd2, also after changing the Samba workgroup or host name",
+                "id": "",
+                "prompt": "",
+                "type": "service_restart",
+                "group": "",
+                "command": "wsdd2",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Status",
+                "description": "Query the wsdd2 service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "wsdd2",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop wsdd2",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "wsdd2",
+                "args": ""
+            }
+        ]
+    }
+}

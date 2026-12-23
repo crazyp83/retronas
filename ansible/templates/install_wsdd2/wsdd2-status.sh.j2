@@ -1,0 +1,42 @@
+#!/bin/bash
+# Status helper for RetroNAS WS-Discovery (wsdd2)
+
+echo "=== wsdd2 service ==="
+systemctl status wsdd2 --no-pager 2>&1 | head -n 15
+
+echo ""
+echo "=== Samba (wsdd2 is bound to smbd) ==="
+systemctl is-active smbd nmbd 2>&1 || true
+if command -v testparm >/dev/null 2>&1
+then
+  echo "workgroup: $(testparm -s --parameter-name=workgroup 2>/dev/null)"
+  echo "netbios name: $(testparm -s --parameter-name='netbios name' 2>/dev/null)"
+fi
+echo "hostname: $(hostname -s 2>/dev/null)"
+
+echo ""
+echo "=== advertised names (from the RetroNAS drop-in) ==="
+if [ -f /etc/systemd/system/wsdd2.service.d/retronas.conf ]
+then
+  grep -E '^ExecStart=/usr/sbin/wsdd2' /etc/systemd/system/wsdd2.service.d/retronas.conf || true
+else
+  echo "(no RetroNAS drop-in yet)"
+fi
+
+echo ""
+echo "=== listening WSD / LLMNR ports ==="
+echo "UDP/TCP 3702 = WS-Discovery, UDP/TCP 5355 = LLMNR"
+echo "TCP 5357 is not used by Debian 13 wsdd2"
+ss -lntup 2>/dev/null | grep -E ':(3702|5355|5357)\b' || echo "(none listening)"
+
+echo ""
+echo "=== NetBIOS (Samba nmbd, not wsdd2) ==="
+ss -lntup 2>/dev/null | grep -E ':(137|138|139)\b' || echo "(none listening)"
+
+if [ "${1:-}" = "pause" ]
+then
+  echo ""
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo ""
+fi
