@@ -1,0 +1,47 @@
+# RetroNAS Mac OS 9 NetBoot settings.
+# Written once by install_macos9_netboot.yml and NOT overwritten when you run the installer again.
+# After a change: Mac OS 9 NetBoot > Enable   (or: macos9-netboot.sh enable)
+#
+# NetBoot stays OFF until you choose Enable. PXE, dnsmasq-retro and Netatalk keep their own configs.
+
+# Folder where YOU drop Mac OS ROM, NetBoot HD.img, Applications HD.img and optional .nbi bundles.
+# RetroNAS does not include or download any Apple ROM or disk image.
+NETBOOT_DIR="{{ macos9_netboot_dir }}"
+
+# TFTP root. RetroNAS tftpd-hpa serves {{ retronas_path }}, so the boot file is apple/netboot/MacROM.
+TFTP_ROOT="{{ retronas_path }}"
+
+# TFTP boot file advertised to Open Firmware. No spaces: some TFTP clients mishandle "Mac OS ROM".
+# The installer / prepare step creates MacROM as a copy or symlink of your "Mac OS ROM".
+BOOT_FILE="apple/netboot/MacROM"
+
+# Address Macs should use for TFTP, AFP and BSDP. Empty = detect from the default route.
+SERVER_IP="{{ macos9_server_ip }}"
+
+# AFP share name (no spaces). Created in Netatalk when Netatalk is installed.
+AFP_SHARE="{{ macos9_afp_share }}"
+
+# AFP login sent to the Mac in BOOTP options 232/233 (clear text on the wire).
+# Use a dedicated account. Empty password means guest / no password.
+AFP_USER="{{ macos9_afp_user }}"
+AFP_PASS="{{ macos9_afp_pass }}"
+
+# Image file names inside NETBOOT_DIR
+BOOT_IMAGE="NetBoot HD.img"
+APPS_IMAGE="Applications HD.img"
+CLIENT_DIR="client"
+CLIENT_IMAGE="NetBoot HD.img"
+
+# Machine name sent in BOOTP option 237
+MACHINE_NAME="{{ macos9_machine_name }}"
+
+# BOOTP address pool used only when this module runs its own BOOTP/BSDP daemon
+# (no dnsmasq already listening on UDP 67). Empty = last 16 addresses of the local subnet.
+BOOTP_START="{{ macos9_bootp_start }}"
+BOOTP_END="{{ macos9_bootp_end }}"
+
+# Image serving: afp (Mac OS 9 default) or nfs (optional, for clients that mount NFS roots)
+IMAGE_PROTO="{{ macos9_image_proto }}"
+
+# NFS root used when IMAGE_PROTO=nfs, for example 192.168.1.10:/data/retronas/apple/netboot
+NFS_ROOT="{{ macos9_nfs_root }}"

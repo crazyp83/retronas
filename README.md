@@ -500,3 +500,52 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Mac OS 9 NetBoot
+
+The *Install* menu entry *macos9-netboot* (index 104 on this branch) lets New World ROM Macs
+(tray-loading iMac G3, Power Mac G3/G4, early iBook and PowerBook) start Mac OS 9 from the network.
+Hold **N** at boot.
+
+The installer creates `<retronas_path>/apple/netboot` and leaves NetBoot **disabled**. PXE
+(`dnsmasq` proxyDHCP + `tftpd-hpa`) and `dnsmasq-retro` keep their configs. Choose *Enable* when
+you are ready: the module adds a dnsmasq drop-in if one of those DHCP servers already owns UDP 67,
+otherwise it starts its own BOOTP/BSDP daemon. PXE proxyDHCP does not answer Apple NetBoot by itself,
+so the drop-in adds a Mac-only tagged address range and leaves the PXE `dhcp-range=...,proxy` line
+unchanged. *Disable* removes the drop-in and stops that daemon.
+
+**You need your own files.** Apple ROMs and disk images are copyrighted. RetroNAS does not include
+or download them. Copy files from your Mac OS 9 / NetBoot media into `<retronas_path>/apple/netboot`:
+
+| File | Required | Role |
+| --- | --- | --- |
+| `Mac OS ROM` | yes | Open Firmware loads this over TFTP |
+| `MacROM` | created for you | same file, no spaces, the name advertised to the Mac |
+| `NetBoot HD.img` | yes | boot disk image, mounted over AFP (or NFS) |
+| `Applications HD.img` | recommended | applications disk image |
+| `client/` | created | writable per-client shadow images |
+| `*.nbi/` | optional | Mac OS X style NetBoot bundles |
+
+*Check* (`macos9-netboot.sh status`) reports missing files and the BOOTP/BSDP, TFTP and AFP/NFS
+service state. Install *netatalk4* so the Mac can mount the images. AFP user and password are set
+in `/etc/retronas/macos9-netboot.conf` (or `retronas_macos9_*` in `retronas_vars.yml`) and are sent
+in clear text in the BOOTP reply, as Mac OS 9 NetBoot requires.
+
+**TFTP "Missing mode".** Upstream RetroNAS notes recorded `sending NAK (4, Missing mode)` from
+`tftpd-hpa` while trying to NetBoot Mac OS 9. That NAK is what `tftpd-hpa` returns when the TFTP
+RRQ has an **empty filename** or **no mode string**. Open Firmware uses the BOOTP `file` field as
+the TFTP name, so a PXE-only dnsmasq reply with no Mac boot file makes the Mac send that bad RRQ
+and then fall back to the local disk. A well-formed RRQ for `apple/netboot/MacROM` with mode
+`octet` is served correctly by `tftpd-hpa`, including a name with spaces (`Mac OS ROM`).
+`atftpd` is more lenient (it accepts a missing mode) but conflicts with the `tftpd-hpa` package
+PXE already uses. `dnsmasq` TFTP would also fight `tftpd-hpa` for UDP 69. This module therefore
+keeps `tftpd-hpa`, always advertises `apple/netboot/MacROM`, and while NetBoot is enabled adds a
+systemd drop-in that refuses `blksize`/`tsize` so Open Firmware gets classic 512-byte DATA instead
+of an OACK it may reject. `/etc/default/tftpd-hpa` is not rewritten.
+
+Compatible firmware:
+
+* NetBoot 1.0 (BOOTP, client id `Apple MacNC`): some tray-loading iMacs, Power Mac G3, Yikes G4, Lombard
+* NetBoot 2.0 (BSDP, vendor class `AAPLBSDPC`): later Open Firmware Macs
+
+Tests: `scripts/maint/tests/test-macos9-netboot.sh`.
+

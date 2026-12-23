@@ -1,0 +1,128 @@
+---
+# Mac OS 9 NetBoot for New World ROM Macs (iMac G3, Power Mac G3/G4, early iBook).
+#
+#   BOOTP  NetBoot 1.0 ("Apple MacNC") for tray-loading iMacs and similar
+#   BSDP   NetBoot 2.0 (vendor class AAPLBSDPC) for later Open Firmware Macs
+#   TFTP   MacROM (your "Mac OS ROM"), served by the existing tftpd-hpa
+#   AFP    disk images from {{ retronas_path }}/apple/netboot (Netatalk)
+#   NFS    optional, set IMAGE_PROTO=nfs in /etc/retronas/macos9-netboot.conf
+#
+# Apple ROMs and disk images are copyrighted. They are NOT included or downloaded.
+# Drop your own files into {{ retronas_path }}/apple/netboot.
+#
+# Off by default: the installer creates the folder, scripts and units, but does
+# not advertise BOOTP/BSDP until you choose Enable. PXE (dnsmasq proxyDHCP +
+# tftpd-hpa) and dnsmasq-retro keep their configs; this module only adds a
+# drop-in or starts its own daemon when UDP 67 is free.
+#
+# TFTP "Missing mode": tftpd-hpa returns that NAK when the RRQ filename is empty
+# or the mode string is missing. Open Firmware does that when BOOTP gave it no
+# boot file. Enable always advertises apple/netboot/MacROM.
+
+- import_playbook: install_tftpd-hpa.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "macos9_netboot"
+    my_file: "install_macos9_netboot"
+    module_name: "macos9_netboot"
+
+    macos9_netboot_dir: "{{ retronas_path }}/apple/netboot"
+    macos9_server_ip: "{{ retronas_macos9_server_ip | default('') }}"
+    macos9_afp_share: "{{ retronas_macos9_afp_share | default('MacOS9NB') }}"
+    macos9_afp_user: "{{ retronas_macos9_afp_user | default(retronas_user) }}"
+    macos9_afp_pass: "{{ retronas_macos9_afp_pass | default('') }}"
+    macos9_machine_name: "{{ retronas_macos9_machine_name | default('MacNC') }}"
+    macos9_bootp_start: "{{ retronas_macos9_bootp_start | default('') }}"
+    macos9_bootp_end: "{{ retronas_macos9_bootp_end | default('') }}"
+    macos9_image_proto: "{{ retronas_macos9_image_proto | default('afp') }}"
+    macos9_nfs_root: "{{ retronas_macos9_nfs_root | default('') }}"
+
+    packages:
+      - python3
+      - dnsmasq
+
+    templates:
+      - { name: "macos9-netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "macos9-netboot-bootp.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "macos9-netboot-tftp.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "macos9-netboot.conf", dest: "/etc/retronas", force: no }
+      - { name: "retronas-macos9-bootp.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-macos9-tftp.service", dest: "/etc/systemd/system" }
+
+    firewalld_ports:
+      - { zone: "retro", port: "67", protocol: "udp" }
+      - { zone: "retro", port: "69", protocol: "udp" }
+      - { zone: "retro", port: "548", protocol: "tcp" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - state directory"
+      ansible.builtin.file:
+        path: /var/lib/retronas/macos9-netboot
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - drop folder"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ retronas_path }}/apple"
+        - "{{ macos9_netboot_dir }}"
+        - "{{ macos9_netboot_dir }}/client"
+        - "{{ macos9_netboot_dir }}/images"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - drop folder README"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/drop-README.txt.j2"
+        dest: "{{ macos9_netboot_dir }}/README.txt"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: no
+
+    - name: "{{ my_name }} - prepare drop folder (no Apple files are created)"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/macos9-netboot.sh prepare"
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - leave BOOTP/BSDP off until Enable"
+      ansible.builtin.debug:
+        msg: >-
+          Mac OS 9 NetBoot is installed and disabled. Copy your Mac OS ROM and
+          NetBoot HD.img into {{ macos9_netboot_dir }}, then choose Enable.
+          PXE and dnsmasq-retro configs were not changed.
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

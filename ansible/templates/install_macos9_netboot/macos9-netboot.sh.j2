@@ -1,0 +1,383 @@
+#!/bin/bash
+#
+# Mac OS 9 NetBoot helper.
+#
+#   macos9-netboot.sh prepare   create the drop folder layout (no Apple files)
+#   macos9-netboot.sh enable    advertise BOOTP/BSDP, keep PXE/dnsmasq intact
+#   macos9-netboot.sh disable   stop advertising, leave other services alone
+#   macos9-netboot.sh status    files, BSDP/BOOTP, TFTP, AFP/NFS
+#   macos9-netboot.sh check     same as status, exit 1 if something required is missing
+#
+# Add "pause" as a second argument to wait for Enter (RetroNAS menu).
+#
+CONF="${MACOS9_NETBOOT_CONF:-/etc/retronas/macos9-netboot.conf}"
+ROOT_SCRIPTS="{{ retronas_root }}/scripts"
+BOOTP_PY="${BOOTP_PY:-${ROOT_SCRIPTS}/macos9-netboot-bootp.py}"
+STATE_DIR="${MACOS9_STATE_DIR:-/var/lib/retronas/macos9-netboot}"
+DNSMASQ_DROPIN_PXE="${DNSMASQ_DROPIN_PXE:-/etc/dnsmasq.d/retronas-macos9-netboot.conf}"
+DNSMASQ_DROPIN_RETRO="${DNSMASQ_DROPIN_RETRO:-/etc/dnsmasq.d/retro/macos9-netboot.conf}"
+TFTPD_DROPIN="${TFTPD_DROPIN:-/etc/systemd/system/tftpd-hpa.service.d/retronas-macos9-netboot.conf}"
+ENABLED_FLAG="${STATE_DIR}/enabled"
+DEFAULT_NETBOOT_DIR="{{ macos9_netboot_dir }}"
+DEFAULT_TFTP_ROOT="{{ retronas_path }}"
+DEFAULT_AFP_USER="{{ retronas_user }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD="${1:-status}"
+if [ "${1:-}" = "pause" ]; then
+  CMD="status"
+  PAUSE=1
+fi
+if [ "${2:-}" = "pause" ]; then
+  PAUSE=1
+fi
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+load_conf() {
+  NETBOOT_DIR="${DEFAULT_NETBOOT_DIR}"
+  TFTP_ROOT="${DEFAULT_TFTP_ROOT}"
+  BOOT_FILE="apple/netboot/MacROM"
+  SERVER_IP=""
+  AFP_SHARE="MacOS9NB"
+  AFP_USER="${DEFAULT_AFP_USER}"
+  AFP_PASS=""
+  BOOT_IMAGE="NetBoot HD.img"
+  APPS_IMAGE="Applications HD.img"
+  CLIENT_DIR="client"
+  CLIENT_IMAGE="NetBoot HD.img"
+  MACHINE_NAME="MacNC"
+  BOOTP_START=""
+  BOOTP_END=""
+  IMAGE_PROTO="afp"
+  NFS_ROOT=""
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+}
+
+detect_ip() {
+  if [ -n "${SERVER_IP}" ]; then
+    echo "${SERVER_IP}"
+    return
+  fi
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}'
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+prepare() {
+  load_conf
+  mkdir -p "${NETBOOT_DIR}/${CLIENT_DIR}" "${NETBOOT_DIR}/images" "${STATE_DIR}"
+  if [ ! -f "${NETBOOT_DIR}/README.txt" ]; then
+    cat > "${NETBOOT_DIR}/README.txt" <<EOF
+Mac OS 9 NetBoot drop folder
+
+Copy YOUR OWN files here (RetroNAS does not include Apple ROMs or images):
+  Mac OS ROM
+  NetBoot HD.img
+  Applications HD.img
+  optional *.nbi bundles
+
+Then run: macos9-netboot.sh status
+EOF
+  fi
+  if [ -f "${NETBOOT_DIR}/Mac OS ROM" ] && [ ! -e "${NETBOOT_DIR}/MacROM" ]; then
+    ln -s "Mac OS ROM" "${NETBOOT_DIR}/MacROM" 2>/dev/null || cp -p "${NETBOOT_DIR}/Mac OS ROM" "${NETBOOT_DIR}/MacROM"
+  fi
+  chmod -R a+rX "${NETBOOT_DIR}" 2>/dev/null || true
+  echo "Drop folder ready: ${NETBOOT_DIR}"
+}
+
+write_dnsmasq_dropin() {
+  local dest="$1"
+  local ip
+  ip="$(detect_ip)"
+  [ -n "${ip}" ] || die "cannot detect SERVER_IP"
+  mkdir -p "$(dirname "${dest}")"
+  python3 "${BOOTP_PY}" --config "${CONF}" --server-ip "${ip}" --print-dnsmasq > "${dest}"
+}
+
+apply_tftpd_compat() {
+  # Refuse TFTP option negotiation so Open Firmware gets classic 512-byte DATA
+  # instead of an OACK it may reject. Only a drop-in; /etc/default/tftpd-hpa is left alone.
+  if have_cmd systemctl && systemctl cat tftpd-hpa >/dev/null 2>&1; then
+    mkdir -p "$(dirname "${TFTPD_DROPIN}")"
+    cat > "${TFTPD_DROPIN}" <<'EOF'
+# RetroNAS Mac OS 9 NetBoot: classic TFTP for Open Firmware (no blksize/tsize OACK)
+[Service]
+EnvironmentFile=
+EnvironmentFile=/etc/default/tftpd-hpa
+Environment=TFTP_OPTIONS=--secure --create --permissive --umask 0000 --refuse blksize --refuse tsize
+EOF
+    systemctl daemon-reload
+    systemctl restart tftpd-hpa || true
+  fi
+}
+
+remove_tftpd_compat() {
+  if [ -f "${TFTPD_DROPIN}" ]; then
+    rm -f "${TFTPD_DROPIN}"
+    if have_cmd systemctl; then
+      systemctl daemon-reload 2>/dev/null || true
+      systemctl restart tftpd-hpa 2>/dev/null || true
+    fi
+  fi
+}
+
+enable_afp_nfs() {
+  load_conf
+  local afp=""
+  for afp in /etc/netatalk/afp.conf /opt/retronas/bin/netatalk4/etc/afp.conf; do
+    if [ -f "${afp}" ]; then
+      if ! grep -q "^\[${AFP_SHARE}\]" "${afp}"; then
+        cat >> "${afp}" <<EOF
+
+[${AFP_SHARE}]
+path = ${NETBOOT_DIR}
+rwlist = ${AFP_USER}
+rolist = guest
+ea = ad
+EOF
+        if have_cmd systemctl; then
+          systemctl reload netatalk 2>/dev/null || systemctl restart netatalk 2>/dev/null || true
+        fi
+      fi
+    fi
+  done
+  if [ -f /etc/netatalk/AppleVolumes.default ] && ! grep -q "${NETBOOT_DIR}" /etc/netatalk/AppleVolumes.default; then
+    echo "${NETBOOT_DIR} \"${AFP_SHARE}\" options:usedots,upriv" >> /etc/netatalk/AppleVolumes.default
+    if have_cmd systemctl; then
+      systemctl restart netatalk 2>/dev/null || true
+    fi
+  fi
+  if [ "${IMAGE_PROTO}" = "nfs" ] && [ -d /etc/exports.d ]; then
+    echo "${NETBOOT_DIR} *(ro,async,no_subtree_check,insecure)" > /etc/exports.d/retronas-macos9-netboot.exports
+    exportfs -ra 2>/dev/null || true
+  fi
+}
+
+disable_afp_nfs() {
+  rm -f /etc/exports.d/retronas-macos9-netboot.exports
+  exportfs -ra 2>/dev/null || true
+}
+
+enable() {
+  load_conf
+  prepare
+  mkdir -p "${STATE_DIR}"
+  local ip
+  ip="$(detect_ip)"
+  [ -n "${ip}" ] || die "cannot detect a server IPv4 address, set SERVER_IP in ${CONF}"
+
+  if [ -f /etc/systemd/system/dnsmasq-retro.service ] || { have_cmd systemctl && systemctl is-active dnsmasq-retro >/dev/null 2>&1; }; then
+    echo "dnsmasq-retro owns DHCP, adding a drop-in (retro DHCP pool is unchanged)"
+    write_dnsmasq_dropin "${DNSMASQ_DROPIN_RETRO}"
+    systemctl restart dnsmasq-retro || true
+  elif { have_cmd systemctl && systemctl is-active dnsmasq >/dev/null 2>&1; } || [ -f /etc/dnsmasq.d/retronas-pxe.conf ]; then
+    echo "dnsmasq/PXE is present, adding a drop-in (PXE proxyDHCP config is unchanged)"
+    write_dnsmasq_dropin "${DNSMASQ_DROPIN_PXE}"
+    systemctl restart dnsmasq || true
+  else
+    echo "starting the RetroNAS Mac OS 9 BOOTP/BSDP daemon on UDP 67"
+    touch "${ENABLED_FLAG}"
+    if have_cmd systemctl; then
+      systemctl enable --now retronas-macos9-bootp.service || true
+    fi
+  fi
+
+  if { have_cmd systemctl && systemctl cat tftpd-hpa >/dev/null 2>&1; } || [ -x /usr/sbin/in.tftpd ]; then
+    if have_cmd systemctl; then
+      systemctl enable --now tftpd-hpa 2>/dev/null || true
+    else
+      service tftpd-hpa start 2>/dev/null || true
+    fi
+    apply_tftpd_compat
+  else
+    echo "tftpd-hpa is not installed, starting the Open Firmware TFTP helper"
+    touch "${ENABLED_FLAG}"
+    if have_cmd systemctl; then
+      systemctl enable --now retronas-macos9-tftp.service || true
+    fi
+  fi
+
+  enable_afp_nfs
+  touch "${ENABLED_FLAG}"
+  echo "Mac OS 9 NetBoot enabled. Server IP ${ip}, boot file ${BOOT_FILE}"
+  echo "Hold N at boot on the Mac. PXE and existing DHCP configs were not replaced."
+}
+
+disable() {
+  rm -f "${ENABLED_FLAG}" "${DNSMASQ_DROPIN_PXE}" "${DNSMASQ_DROPIN_RETRO}"
+  if have_cmd systemctl; then
+    systemctl disable --now retronas-macos9-bootp.service 2>/dev/null || true
+    systemctl disable --now retronas-macos9-tftp.service 2>/dev/null || true
+  fi
+  remove_tftpd_compat
+  disable_afp_nfs
+  if have_cmd systemctl && systemctl is-active dnsmasq-retro >/dev/null 2>&1; then
+    systemctl restart dnsmasq-retro || true
+  elif have_cmd systemctl && systemctl is-active dnsmasq >/dev/null 2>&1; then
+    systemctl restart dnsmasq || true
+  fi
+  echo "Mac OS 9 NetBoot disabled. PXE, dnsmasq and Netatalk were left installed."
+}
+
+file_status() {
+  local path="$1" label="$2" required="$3"
+  if [ -f "${path}" ] && [ -s "${path}" ]; then
+    echo "  ok      ${label}: ${path} ($(wc -c < "${path}") bytes)"
+    return 0
+  fi
+  if [ "${required}" = "yes" ]; then
+    echo "  MISSING ${label}: ${path}"
+    return 1
+  fi
+  echo "  absent  ${label}: ${path} (optional)"
+  return 0
+}
+
+tftp_probe() {
+  local ip="$1" name="$2"
+  python3 - "${ip}" "${name}" <<'PY'
+import socket, sys
+ip, name = sys.argv[1], sys.argv[2]
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(2)
+req = b"\x00\x01" + name.encode("latin1") + b"\x00octet\x00"
+s.sendto(req, (ip, 69))
+try:
+    data, addr = s.recvfrom(516)
+except socket.timeout:
+    print("  TFTP    timeout reading %s from %s:69" % (name, ip))
+    sys.exit(1)
+op = int.from_bytes(data[:2], "big")
+if op == 3:
+    print("  ok      TFTP %s (%d bytes in first block) from %s" % (name, len(data)-4, addr[0]))
+    s.sendto(b"\x00\x04\x00\x01", addr)
+    sys.exit(0)
+if op == 6:
+    print("  ok      TFTP %s OACK from %s (server negotiated options)" % (name, addr[0]))
+    sys.exit(0)
+if op == 5:
+    msg = data[4:].split(b"\x00", 1)[0].decode("latin1", "replace")
+    print("  FAIL    TFTP %s: %s" % (name, msg))
+    sys.exit(1)
+print("  FAIL    TFTP unexpected opcode %d" % op)
+sys.exit(1)
+PY
+}
+
+status() {
+  load_conf
+  local rc=0 ip
+  ip="$(detect_ip)"
+  echo "Mac OS 9 NetBoot status"
+  echo "  folder:     ${NETBOOT_DIR}"
+  echo "  server IP:  ${ip:-unknown}"
+  echo "  boot file:  ${BOOT_FILE}"
+  echo "  AFP share:  ${AFP_SHARE}  proto=${IMAGE_PROTO}"
+  echo "  AFP user:   ${AFP_USER}"
+  if [ -n "${AFP_PASS}" ]; then
+    echo "  AFP pass:   set (sent in clear text in BOOTP)"
+  else
+    echo "  AFP pass:   empty"
+  fi
+  echo "  machine:    ${MACHINE_NAME}"
+  echo "  client img: ${CLIENT_DIR}/${CLIENT_IMAGE}"
+  echo "  TFTP root:  ${TFTP_ROOT}"
+  if [ -n "${BOOTP_START}" ] && [ -n "${BOOTP_END}" ]; then
+    echo "  BOOTP pool: ${BOOTP_START} - ${BOOTP_END}"
+  else
+    echo "  BOOTP pool: last 16 addresses of the local subnet"
+  fi
+  if [ "${IMAGE_PROTO}" = "nfs" ]; then
+    echo "  NFS root:   ${NFS_ROOT:-unset}"
+  fi
+  if [ -f "${ENABLED_FLAG}" ]; then
+    echo "  advertise:  enabled"
+  else
+    echo "  advertise:  disabled (off by default)"
+  fi
+  echo
+  echo "Required files (you supply these, they are not included):"
+  file_status "${NETBOOT_DIR}/Mac OS ROM" "Mac OS ROM" yes || rc=1
+  file_status "${NETBOOT_DIR}/MacROM" "MacROM (TFTP name)" yes || rc=1
+  file_status "${NETBOOT_DIR}/${BOOT_IMAGE}" "boot image" yes || rc=1
+  file_status "${NETBOOT_DIR}/${APPS_IMAGE}" "apps image" no || true
+  if ls "${NETBOOT_DIR}"/*.nbi >/dev/null 2>&1; then
+    echo "  ok      .nbi bundle(s) present"
+  else
+    echo "  absent  .nbi bundle (optional, NetBoot 2 / Mac OS X style)"
+  fi
+  echo
+  echo "Services:"
+  if [ -f "${DNSMASQ_DROPIN_RETRO}" ] || [ -f "${DNSMASQ_DROPIN_PXE}" ]; then
+    echo "  ok      dnsmasq drop-in installed"
+  elif have_cmd systemctl && systemctl is-active retronas-macos9-bootp >/dev/null 2>&1; then
+    echo "  ok      retronas-macos9-bootp is running"
+  else
+    echo "  off     BOOTP/BSDP is not advertising"
+    [ -f "${ENABLED_FLAG}" ] && rc=1
+  fi
+  if { have_cmd systemctl && systemctl is-active tftpd-hpa >/dev/null 2>&1; } || pgrep -x in.tftpd >/dev/null 2>&1; then
+    echo "  ok      tftpd-hpa is running"
+  elif have_cmd systemctl && systemctl is-active retronas-macos9-tftp >/dev/null 2>&1; then
+    echo "  ok      retronas-macos9-tftp helper is running"
+  else
+    echo "  off     no TFTP server on this host"
+    [ -f "${ENABLED_FLAG}" ] && rc=1
+  fi
+  if pgrep -x afpd >/dev/null 2>&1 || { have_cmd systemctl && systemctl is-active netatalk >/dev/null 2>&1; }; then
+    echo "  ok      Netatalk/AFP is running"
+  else
+    echo "  warn    Netatalk is not running (install netatalk4 for AFP image serving)"
+  fi
+  if [ "${IMAGE_PROTO}" = "nfs" ]; then
+    if have_cmd systemctl && { systemctl is-active nfs-server >/dev/null 2>&1 || systemctl is-active nfs-kernel-server >/dev/null 2>&1; }; then
+      echo "  ok      NFS server is running"
+    else
+      echo "  warn    IMAGE_PROTO=nfs but NFS is not running"
+    fi
+  fi
+  echo
+  echo "TFTP probe (classic RRQ with mode octet):"
+  if [ -n "${ip}" ] && [ -f "${NETBOOT_DIR}/MacROM" ]; then
+    tftp_probe "${ip}" "${BOOT_FILE}" || tftp_probe "127.0.0.1" "${BOOT_FILE}" || rc=1
+  else
+    echo "  skip    no MacROM to fetch yet"
+  fi
+  echo
+  echo "Root cause note: tftpd-hpa logs NAK 'Missing mode' when the RRQ filename is"
+  echo "empty or the mode string is missing. Enable advertises ${BOOT_FILE} so Open"
+  echo "Firmware sends a normal RRQ. PXE keeps using tftpd-hpa on UDP 69."
+  return "${rc}"
+}
+
+case "${CMD}" in
+  prepare) prepare ;;
+  enable) enable ;;
+  disable) disable ;;
+  status|check)
+    status
+    RC=$?
+    if [ "${CMD}" = "status" ]; then
+      RC=0
+    fi
+    if [ "${PAUSE}" -eq 1 ]; then
+      echo
+      printf 'Press Enter to continue '
+      read -r -s _ || true
+      echo
+    fi
+    exit "${RC}"
+    ;;
+  *)
+    echo "Usage: $0 prepare|enable|disable|status|check [pause]"
+    exit 2
+    ;;
+esac
+{% endraw %}

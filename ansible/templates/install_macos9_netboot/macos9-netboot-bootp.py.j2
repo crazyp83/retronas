@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""BOOTP (Mac OS 9 NetBoot 1.0 / Apple MacNC) and BSDP (NetBoot 2) responder.
+
+Only answers Apple NetBoot clients. Ordinary DHCP clients are ignored so a
+router or dnsmasq can keep handing out addresses.
+
+Mac OS 9 NetBoot 1.0 needs BOOTP options in this order (kea-mboot / ISC
+dhcp Mac patches): 1, 234, 235, 237, 238, 28, 230, 232, 233.
+
+The BOOTP file field MUST be a non-empty TFTP path. An empty filename makes
+Open Firmware send a TFTP RRQ with no name; tftpd-hpa then NAKs
+"Missing mode" and the Mac falls back to the local disk.
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import os
+import socket
+import struct
+import sys
+from typing import Dict, List, Optional, Tuple
+
+MAGIC = b"\x63\x82\x53\x63"
+BOOTREQUEST = 1
+BOOTREPLY = 2
+
+# in-memory BOOTP leases: MAC -> IPv4
+LEASES: Dict[str, str] = {}
+
+
+def load_conf(path: str) -> Dict[str, str]:
+    conf: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return conf
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            conf[key.strip()] = val.strip().strip('"').strip("'")
+    return conf
+
+
+def parse_options(vend: bytes) -> Dict[int, bytes]:
+    opts: Dict[int, bytes] = {}
+    if not vend.startswith(MAGIC):
+        return opts
+    i = 4
+    while i < len(vend):
+        code = vend[i]
+        if code == 0:
+            i += 1
+            continue
+        if code == 255:
+            break
+        if i + 1 >= len(vend):
+            break
+        length = vend[i + 1]
+        opts[code] = vend[i + 2 : i + 2 + length]
+        i += 2 + length
+    return opts
+
+
+def opt(code: int, payload: bytes) -> bytes:
+    if len(payload) > 255:
+        payload = payload[:255]
+    return bytes([code, len(payload)]) + payload
+
+
+def ip_bytes(addr: str) -> bytes:
+    return socket.inet_aton(addr)
+
+
+def afp_image_option(server_ip: str, share: str, path: str) -> bytes:
+    share_b = share.encode("ascii", "replace")
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    path_b = b"\x00".join(p.encode("latin1", "replace") for p in parts)
+    return (
+        ip_bytes(server_ip)
+        + struct.pack("!H", 548)
+        + bytes([len(share_b)])
+        + share_b
+        + struct.pack("!I", 0)
+        + bytes([2])
+        + bytes([len(path_b)])
+        + path_b
+    )
+
+
+def bsdp_image_list(image_id: int, name: str) -> bytes:
+    name_b = name.encode("ascii", "replace")
+    return struct.pack("!I", image_id) + bytes([len(name_b)]) + name_b
+
+
+def parse_bsdp(payload: bytes) -> Dict[int, bytes]:
+    out: Dict[int, bytes] = {}
+    i = 0
+    while i + 1 < len(payload):
+        code = payload[i]
+        length = payload[i + 1]
+        out[code] = payload[i + 2 : i + 2 + length]
+        i += 2 + length
+    return out
+
+
+def mac_str(chaddr: bytes, hlen: int) -> str:
+    return ":".join("%02x" % b for b in chaddr[:hlen])
+
+
+def detect_ip() -> str:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("1.1.1.1", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def pool_from_conf(conf: Dict[str, str], server_ip: str) -> List[str]:
+    start = conf.get("BOOTP_START", "")
+    end = conf.get("BOOTP_END", "")
+    if start and end:
+        a = int(ipaddress.IPv4Address(start))
+        b = int(ipaddress.IPv4Address(end))
+        if a > b:
+            a, b = b, a
+        return [str(ipaddress.IPv4Address(i)) for i in range(a, b + 1)]
+    net = ipaddress.IPv4Network(server_ip + "/24", strict=False)
+    hosts = [str(h) for h in net.hosts()]
+    return [h for h in hosts[-16:] if h != server_ip]
+
+
+def assign_ip(mac: str, requested: str, pool: List[str]) -> str:
+    if mac in LEASES:
+        return LEASES[mac]
+    if requested and requested != "0.0.0.0" and requested in pool:
+        LEASES[mac] = requested
+        return requested
+    used = set(LEASES.values())
+    for addr in pool:
+        if addr not in used:
+            LEASES[mac] = addr
+            return addr
+    return pool[0] if pool else requested
+
+
+def build_reply(
+    req: bytes,
+    conf: Dict[str, str],
+    server_ip: str,
+    yiaddr: str,
+    boot_file: str,
+    options: bytes,
+) -> bytes:
+    hlen = req[2]
+    # BOOTP/DHCP fixed header is 236 bytes. Magic cookie sits at offset 236,
+    # options start at 240. A 240-byte header puts the cookie in the wrong place
+    # and Open Firmware ignores the reply.
+    pkt = bytearray(236)
+    pkt[0] = BOOTREPLY
+    pkt[1] = req[1]
+    pkt[2] = hlen
+    pkt[3] = req[3]
+    pkt[4:8] = req[4:8]
+    pkt[8:10] = req[8:10]
+    pkt[10:12] = b"\x80\x00"  # broadcast reply, Open Firmware often needs this
+    pkt[16:20] = ip_bytes(yiaddr)
+    pkt[20:24] = ip_bytes(server_ip)
+    pkt[24:28] = req[24:28]
+    pkt[28:44] = req[28:44]
+    sname = server_ip.encode("ascii")[:63]
+    pkt[44 : 44 + len(sname)] = sname
+    file_b = boot_file.encode("ascii", "replace")[:127]
+    pkt[108 : 108 + len(file_b)] = file_b
+    reply = bytes(pkt) + MAGIC + options + b"\xff"
+    # RFC 951 packets are at least 300 octets. Old Mac firmware expects that.
+    if len(reply) < 300:
+        reply += b"\x00" * (300 - len(reply))
+    return reply
+
+
+def macnc_options(conf: Dict[str, str], server_ip: str) -> bytes:
+    share = conf.get("AFP_SHARE", "MacOS9NB")
+    boot_img = conf.get("BOOT_IMAGE", "NetBoot HD.img")
+    apps_img = conf.get("APPS_IMAGE", "Applications HD.img")
+    client_dir = conf.get("CLIENT_DIR", "client")
+    client_img = conf.get("CLIENT_IMAGE", "NetBoot HD.img")
+    user = conf.get("AFP_USER", "retronas")
+    passwd = conf.get("AFP_PASS", "")
+    machine = conf.get("MACHINE_NAME", "MacNC")
+    # netmask /24 is enough for Open Firmware; the real mask is option 1
+    mask = conf.get("NETMASK", "255.255.255.0")
+    bcast = conf.get("BROADCAST", "")
+    if not bcast:
+        net = ipaddress.IPv4Network(server_ip + "/24", strict=False)
+        bcast = str(net.broadcast_address)
+    # Required order for early New World ROM Macs
+    out = b""
+    out += opt(1, ip_bytes(mask))
+    out += opt(234, afp_image_option(server_ip, share, boot_img))
+    out += opt(235, afp_image_option(server_ip, share, apps_img))
+    out += opt(237, machine.encode("ascii", "replace"))
+    out += opt(238, afp_image_option(server_ip, share, client_dir + "/" + client_img))
+    out += opt(28, ip_bytes(bcast))
+    out += opt(230, b"\x00\x00\x00\x00")
+    out += opt(232, user.encode("ascii", "replace"))
+    out += opt(233, passwd.encode("ascii", "replace"))
+    return out
+
+
+def bsdp_options(conf: Dict[str, str], server_ip: str, msg_type: int, selected: int) -> bytes:
+    image_id = 0x01000001
+    vendor = b""
+    vendor += opt(1, bytes([msg_type]))
+    vendor += opt(2, b"\x01\x01")
+    vendor += opt(3, ip_bytes(server_ip))
+    vendor += opt(4, b"\xff\xff")
+    vendor += opt(7, struct.pack("!I", image_id))
+    if msg_type == 2:
+        vendor += opt(8, struct.pack("!I", selected or image_id))
+    vendor += opt(9, bsdp_image_list(image_id, "Mac OS 9"))
+    out = opt(43, vendor)
+    out += opt(60, b"AAPLBSDPC")
+    proto = conf.get("IMAGE_PROTO", "afp").lower()
+    if proto == "nfs":
+        root = conf.get("NFS_ROOT") or ("nfs:%s:%s" % (server_ip, conf.get("NETBOOT_DIR", "/data/retronas/apple/netboot")))
+    else:
+        share = conf.get("AFP_SHARE", "MacOS9NB")
+        root = "afp://%s/%s" % (server_ip, share)
+    if msg_type == 2:
+        out += opt(17, root.encode("ascii", "replace"))
+    return out
+
+
+def classify(opts: Dict[int, bytes]) -> Optional[str]:
+    client_id = opts.get(221, b"")
+    if client_id.startswith(b"Apple MacNC"):
+        return "macnc"
+    vclass = opts.get(60, b"")
+    if vclass.startswith(b"AAPLBSDPC"):
+        return "bsdp"
+    return None
+
+
+def handle_packet(data: bytes, conf: Dict[str, str], server_ip: str, pool: List[str]) -> Optional[bytes]:
+    if len(data) < 240 or data[0] != BOOTREQUEST:
+        return None
+    opts = parse_options(data[236:])
+    kind = classify(opts)
+    if kind is None:
+        return None
+    mac = mac_str(data[28:44], data[2] or 6)
+    ciaddr = socket.inet_ntoa(data[12:16])
+    yiaddr = assign_ip(mac, ciaddr, pool)
+    boot_file = conf.get("BOOT_FILE", "apple/netboot/MacROM")
+    if not boot_file:
+        boot_file = "apple/netboot/MacROM"
+    if kind == "macnc":
+        options = macnc_options(conf, server_ip)
+        return build_reply(data, conf, server_ip, yiaddr, boot_file, options)
+    bsdp = parse_bsdp(opts.get(43, b""))
+    msg = bsdp.get(1, b"\x01")
+    msg_type = msg[0] if msg else 1
+    selected = 0x01000001
+    if 8 in bsdp and len(bsdp[8]) == 4:
+        selected = struct.unpack("!I", bsdp[8])[0]
+    # LIST stays LIST (1); SELECT (2) gets the boot file and root path
+    reply_type = 2 if msg_type == 2 else 1
+    options = bsdp_options(conf, server_ip, reply_type, selected)
+    file_name = boot_file if reply_type == 2 else ""
+    # Always advertise a boot file: an empty name is what produced "Missing mode"
+    if not file_name:
+        file_name = boot_file
+    return build_reply(data, conf, server_ip, yiaddr, file_name, options)
+
+
+def print_dnsmasq(conf: Dict[str, str], server_ip: str) -> None:
+    boot_file = conf.get("BOOT_FILE", "apple/netboot/MacROM")
+    share = conf.get("AFP_SHARE", "MacOS9NB")
+    user = conf.get("AFP_USER", "retronas")
+    passwd = conf.get("AFP_PASS", "")
+    machine = conf.get("MACHINE_NAME", "MacNC")
+    boot_img = conf.get("BOOT_IMAGE", "NetBoot HD.img")
+    apps_img = conf.get("APPS_IMAGE", "Applications HD.img")
+    client_dir = conf.get("CLIENT_DIR", "client")
+    client_img = conf.get("CLIENT_IMAGE", "NetBoot HD.img")
+
+    def hexopt(payload: bytes) -> str:
+        return ":".join("%02x" % b for b in payload)
+
+    print("# RetroNAS Mac OS 9 NetBoot drop-in. Generated by macos9-netboot.sh.")
+    print("# Does not replace PXE or dnsmasq-retro DHCP pools.")
+    print("dhcp-match=set:macnc,221,Apple MacNC")
+    print("dhcp-vendorclass=set:bsdp,AAPLBSDPC")
+    print("dhcp-boot=tag:macnc,%s,%s,%s" % (boot_file, server_ip, server_ip))
+    print("dhcp-boot=tag:bsdp,%s,%s,%s" % (boot_file, server_ip, server_ip))
+    print("dhcp-option-force=tag:macnc,230,00:00:00:00")
+    print("dhcp-option-force=tag:macnc,232,%s" % user)
+    print("dhcp-option-force=tag:macnc,233,%s" % passwd)
+    print("dhcp-option-force=tag:macnc,237,%s" % machine)
+    print("dhcp-option-force=tag:macnc,234,%s" % hexopt(afp_image_option(server_ip, share, boot_img)))
+    print("dhcp-option-force=tag:macnc,235,%s" % hexopt(afp_image_option(server_ip, share, apps_img)))
+    print(
+        "dhcp-option-force=tag:macnc,238,%s"
+        % hexopt(afp_image_option(server_ip, share, client_dir + "/" + client_img))
+    )
+    print("dhcp-option-force=tag:bsdp,60,AAPLBSDPC")
+    # BSDP LIST reply: type LIST, version 1.1, server id, default image, image list
+    vendor = b""
+    vendor += opt(1, b"\x01")
+    vendor += opt(2, b"\x01\x01")
+    vendor += opt(3, ip_bytes(server_ip))
+    vendor += opt(4, b"\xff\xff")
+    vendor += opt(7, struct.pack("!I", 0x01000001))
+    vendor += opt(9, bsdp_image_list(0x01000001, "Mac OS 9"))
+    print("dhcp-option-force=tag:bsdp,43,%s" % hexopt(vendor))
+    proto = conf.get("IMAGE_PROTO", "afp").lower()
+    if proto == "nfs":
+        root = conf.get("NFS_ROOT") or ("nfs:%s:%s" % (server_ip, conf.get("NETBOOT_DIR", "")))
+    else:
+        root = "afp://%s/%s" % (server_ip, share)
+    print("dhcp-option-force=tag:bsdp,17,%s" % root)
+    # PXE on RetroNAS is dnsmasq proxyDHCP. Proxy mode is PXE-specific and does
+    # not answer Apple BOOTP/BSDP. A tagged range lets Mac clients get a reply
+    # without handing addresses to ordinary DHCP or PXE clients, and without
+    # rewriting /etc/dnsmasq.d/retronas-pxe.conf.
+    pool = pool_from_conf(conf, server_ip)
+    if pool:
+        print(
+            "dhcp-range=tag:macnc,%s,%s,255.255.255.0,infinite"
+            % (pool[0], pool[-1])
+        )
+        print("bootp-dynamic=tag:macnc")
+        # BSDP clients usually already have an address from the LAN DHCP server.
+        # static lets dnsmasq answer those tagged requests without a second pool.
+        net = ipaddress.IPv4Network(server_ip + "/24", strict=False)
+        print("dhcp-range=tag:bsdp,%s,static" % net.network_address)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Mac OS 9 BOOTP / BSDP responder")
+    parser.add_argument("--config", default="/etc/retronas/macos9-netboot.conf")
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=67)
+    parser.add_argument("--server-ip", default="")
+    parser.add_argument("--print-dnsmasq", action="store_true")
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+
+    conf = load_conf(args.config)
+    server_ip = args.server_ip or conf.get("SERVER_IP") or detect_ip()
+    if args.print_dnsmasq:
+        print_dnsmasq(conf, server_ip)
+        return 0
+
+    pool = pool_from_conf(conf, server_ip)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.bind((args.bind, args.port))
+    sys.stderr.write("macos9-netboot-bootp listening on %s:%s ip %s\n" % (args.bind, args.port, server_ip))
+    sys.stderr.flush()
+    while True:
+        data, addr = sock.recvfrom(2048)
+        reply = handle_packet(data, conf, server_ip, pool)
+        if reply:
+            dest = addr
+            if addr[0] == "0.0.0.0":
+                dest = ("255.255.255.255", 68)
+            try:
+                sock.sendto(reply, dest)
+            except OSError:
+                sock.sendto(reply, ("255.255.255.255", 68))
+        if args.once:
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
