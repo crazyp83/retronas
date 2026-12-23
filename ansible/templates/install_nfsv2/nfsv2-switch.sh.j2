@@ -59,7 +59,8 @@ to_kernel() {
   fi
 }
 
-[ $# -eq 1 ] || usage
+# script_runner.sh passes the argument twice, only the first one counts
+[ $# -ge 1 ] || usage
 RC=0
 case "$1" in
   nfsv2)  to_nfsv2 || RC=1 ;;

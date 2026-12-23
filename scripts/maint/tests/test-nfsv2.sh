@@ -191,6 +191,8 @@ reset ${K}.exists ${N}.exists ${K}.enabled ${K}.active
 check "status changes nothing" 'switch status && [ "$(units)" = "${ON_K}" ]'
 check "nfsv2: kernel server off, NFSv2 on, with a warning" 'switch nfsv2 && [ "$(units)" = "${ON_N}" ] && grep -q WARNING "${T}/switch.out"'
 check "kernel: NFSv2 off, kernel server on" 'switch kernel && [ "$(units)" = "${ON_K}" ]'
+check "works from the menu, script_runner.sh passes the argument twice" \
+  'switch nfsv2 nfsv2 && [ "$(units)" = "${ON_N}" ] && switch kernel kernel && [ "$(units)" = "${ON_K}" ]'
 touch "${T}/st/${N}.broken"
 check "nfsv2 does not start: the kernel server is put back" '! switch nfsv2 && [ "$(units)" = "${ON_K}" ]'
 reset ${N}.exists
