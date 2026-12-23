@@ -1,0 +1,106 @@
+---
+# USB CD-ROM gadget for RetroNAS
+#
+# Presents .iso images from {{ retronas_path }}/cdrom (or retronas_usb_cdrom_path) as a
+# read-only USB CD-ROM drive. Uses the Linux kernel USB gadget interfaces:
+#   configfs libcomposite + mass_storage (cdrom=1, ro=1), with g_mass_storage as fallback.
+#
+# Needs a USB Device Controller (UDC): Raspberry Pi Zero (OTG / dwc2), Raspberry Pi 4 USB-C
+# in device mode, and other SBCs that expose /sys/class/udc. Standard Pi USB-A ports, most
+# PCs and x86_64 VMs have no UDC; the installer still finishes and the helper reports that.
+#
+# This module is original RetroNAS code. It does not include CD-berry or other third-party
+# gadget scripts.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "usb_cdrom"
+    my_file: "install_usb_cdrom"
+    module_name: "usb_cdrom"
+    service_name: "retronas-usb-cdrom"
+
+    usb_cdrom_path: "{{ retronas_usb_cdrom_path | default(retronas_path ~ '/cdrom') }}"
+
+    packages:
+      - kmod
+
+    paths:
+      - { name: "retronas", dest: "/var/lib", state: "directory", mode: "0755", owner: "root", group: "root" }
+      - { name: "usb-cdrom", dest: "/var/lib/retronas", state: "directory", mode: "0755", owner: "root", group: "root" }
+
+    templates:
+      - { name: "retronas-usb-cdrom.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-usb-cdrom.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-usb-cdrom.conf", dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "retronas-usb-cdrom-modules.conf", dest: "/etc/modules-load.d" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Refresh USB CD-ROM path after config load"
+      ansible.builtin.set_fact:
+        usb_cdrom_path: "{{ retronas_usb_cdrom_path | default(retronas_path ~ '/cdrom') }}"
+
+    - name: "{{ my_name }} - Create the ISO folder"
+      ansible.builtin.file:
+        path: "{{ usb_cdrom_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Load gadget kernel modules now (missing modules are reported later)"
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop:
+        - libcomposite
+        - usb_f_mass_storage
+        - g_mass_storage
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable the USB CD-ROM service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Check USB Device Controller hardware"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/retronas-usb-cdrom.sh udc"
+      register: usb_cdrom_udc
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Report UDC status"
+      ansible.builtin.debug:
+        msg: "{{ usb_cdrom_udc.stdout_lines | default([]) + usb_cdrom_udc.stderr_lines | default([]) }}"
+
+    - name: "{{ my_name }} - Start the gadget when a UDC is present"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: started
+      failed_when: false
+      when: usb_cdrom_udc.rc | default(1) == 0
+
+    - name: "{{ my_name }} - No UDC on this host"
+      ansible.builtin.debug:
+        msg:
+          - "USB CD-ROM support is installed, but this machine has no USB Device Controller."
+          - "Copy ISO images to {{ usb_cdrom_path }} and use a Pi Zero, Pi 4 USB-C device mode, or another UDC board to present them."
+          - "Status: {{ retronas_root }}/scripts/retronas-usb-cdrom.sh status"
+      when: usb_cdrom_udc.rc | default(1) != 0
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

@@ -500,3 +500,29 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: USB CD-ROM emulator
+
+The *Install* menu entry *usb-cdrom* lets a RetroNAS machine present `.iso` images as a **read-only USB CD-ROM drive**.
+This is the same idea as community CD-berry setups (Raspberry Pi Zero as a solid-state CD-ROM), implemented with the
+standard Linux USB gadget interfaces only: configfs `libcomposite` + `mass_storage` (`cdrom=1`, `ro=1`), with the
+legacy `g_mass_storage cdrom=1 ro=1` module as a fallback. No third-party gadget scripts are included.
+
+**Hardware:** the board must provide a USB Device Controller (`/sys/class/udc` is not empty). Known working layouts:
+
+* Raspberry Pi Zero / Zero W / Zero 2 W: use the **data** USB port (not PWR) and enable `dtoverlay=dwc2` in `config.txt`.
+* Raspberry Pi 4: the USB-C port can act as a device; `dwc2` (or the board's UDC driver) must be loaded.
+* Other SBCs with a UDC (for example some Rock Pi boards).
+
+Standard USB-A ports, most PCs and x86_64 virtual machines have **no UDC**. On those hosts the installer still
+finishes, `retronas-usb-cdrom.service` does not crash-loop, and *usb-cdrom > UDC Status* prints a clear message.
+
+Copy disc images into `<retronas_path>/cdrom` (default `/data/retronas/cdrom`, override with
+`retronas_usb_cdrom_path` in `ansible/retronas_vars.yml`). Then use *usb-cdrom > Select ISO* to present a disc,
+*Eject* to unload it, or *Swap ISO* to change discs. Only `.iso` files inside that folder are accepted; the helper
+checks ISO9660 / UDF volume descriptors and rejects path tricks.
+
+The existing *linux-gadgets* mass-storage menu is unchanged. Only one gadget can own the UDC at a time, so stop
+the other gadget before starting the CD-ROM drive.
+
+Tests: `scripts/maint/tests/test-usb-cdrom.sh` (no root or real UDC required).
+

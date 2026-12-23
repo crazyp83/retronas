@@ -75,3 +75,7 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# USB CD-ROM gadget (optional). Folder of .iso images presented as a read-only USB CD-ROM.
+# Needs a USB Device Controller (Pi Zero OTG, Pi 4 USB-C device mode, or another UDC board).
+#retronas_usb_cdrom_path: "/data/retronas/cdrom"
