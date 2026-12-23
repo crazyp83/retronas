@@ -22,3 +22,9 @@ CAPTURE_DEVICES=""
 
 # Seconds of silence before a serial/parallel capture is saved as a finished job
 CAPTURE_IDLE_SECONDS=5
+
+# Seconds of silence after raw TCP data before a job that never closed is saved
+RAW_IDLE_SECONDS=120
+
+# Maximum accepted job size in bytes. Larger jobs are rejected, not truncated.
+MAX_JOB_BYTES=67108864

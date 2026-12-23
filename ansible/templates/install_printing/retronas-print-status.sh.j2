@@ -23,3 +23,10 @@ ls -lt "{{ retronas_path }}/print/raw" 2>/dev/null | head -n 11 || echo "(empty)
 echo ""
 echo "=== Recent PDF jobs ({{ retronas_path }}/print/pdf) ==="
 ls -lt "{{ retronas_path }}/print/pdf" 2>/dev/null | head -n 11 || echo "(empty)"
+
+if [ "${1:-}" = "pause" ]; then
+  echo ""
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo ""
+fi

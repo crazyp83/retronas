@@ -122,6 +122,15 @@ check "inactive AppArmor skips profile reload" \
 check "active AppArmor reloads the cupsd profile after an update" \
   'printf "# changed\n" >> "${RN_ROOT}/share/retronas-print/usr.lib.cups.backend.cups-pdf" && run_aa 1 | grep -q "reloaded AppArmor profile" && grep -q "apparmor_parser -r -T -W ${AA}/usr.sbin.cupsd" "${AA}/parser.log"'
 
+cat > "${AA}/bin/apparmor_parser" <<'MOCK'
+#!/bin/bash
+echo "apparmor_parser failed" >&2
+exit 1
+MOCK
+chmod +x "${AA}/bin/apparmor_parser"
+check "failed AppArmor reload exits non-zero" \
+  'run_aa 1 >/dev/null 2>&1; [ $? -ne 0 ]'
+
 # Older profiles without the cups-pdf local include get the include once.
 cat > "${AA}/usr.sbin.cupsd.old" <<'PROF'
 /usr/lib/cups/backend/cups-pdf {
@@ -165,6 +174,9 @@ CUPS_PRINTER=RetroNAS-PDF
 LP_BIN=${T}/bin/lp
 CAPTURE_DEVICES=${FIFO_DEV}
 CAPTURE_IDLE_SECONDS=1
+RAW_IDLE_SECONDS=3
+LPD_TIMEOUT=2
+MAX_JOB_BYTES=1048576
 CONF
 
 "${PYTHON}" "${RN_ROOT}/scripts/retronas-print-capture.py" --config "${T}/test.conf" > "${T}/daemon.log" 2>&1 &
@@ -235,13 +247,109 @@ check "LPD job saved to print/raw"   'grep -rq "HELLO FROM DOS LPR RFC1179" "${R
 check "FIFO job saved to print/raw"  'grep -rq "HELLO FROM LPT0" "${RN_PATH}/print/raw"'
 check "jobs forwarded to CUPS lp"    '[ -f "${MOCK_LP_LOG}" ] && [ "$(grep -c "RetroNAS-PDF" "${MOCK_LP_LOG}")" -ge 3 ]'
 
+check "LPD job is kept when the client leaves the connection open" '"${PYTHON}" - "${LPD_PORT}" "${RN_PATH}/print/raw" <<PY2
+import socket, sys, time, os
+port, raw_dir = int(sys.argv[1]), sys.argv[2]
+before = set(os.listdir(raw_dir))
+s = socket.create_connection(("127.0.0.1", port), timeout=5)
+s.sendall(b"\x02raw\n")
+assert s.recv(1) == b"\x00"
+ctrl = b"Hretro-pc\nJhold-open\n"
+s.sendall(f"\x02{len(ctrl)} cfA002retro-pc\n".encode())
+assert s.recv(1) == b"\x00"
+s.sendall(ctrl + b"\x00")
+assert s.recv(1) == b"\x00"
+data = b"LPD JOB HELD OPEN\n"
+s.sendall(f"\x03{len(data)} dfA002retro-pc\n".encode())
+assert s.recv(1) == b"\x00"
+s.sendall(data + b"\x00")
+assert s.recv(1) == b"\x00"
+time.sleep(3)
+s.close()
+deadline = time.time() + 3
+found = False
+while time.time() < deadline:
+    for name in set(os.listdir(raw_dir)) - before:
+        if b"LPD JOB HELD OPEN" in open(os.path.join(raw_dir, name), "rb").read():
+            found = True
+            break
+    if found:
+        break
+    time.sleep(0.2)
+assert found
+PY2'
+
+check "LPD zero-count data file is saved" '"${PYTHON}" - "${LPD_PORT}" "${RN_PATH}/print/raw" <<PY2
+import socket, sys, time, os
+port, raw_dir = int(sys.argv[1]), sys.argv[2]
+before = set(os.listdir(raw_dir))
+s = socket.create_connection(("127.0.0.1", port), timeout=5)
+s.sendall(b"\x02raw\n")
+assert s.recv(1) == b"\x00"
+ctrl = b"Jzero-count\n"
+s.sendall(f"\x02{len(ctrl)} cfA003retro-pc\n".encode())
+assert s.recv(1) == b"\x00"
+s.sendall(ctrl + b"\x00")
+assert s.recv(1) == b"\x00"
+s.sendall(b"\x030 dfA003retro-pc\n")
+assert s.recv(1) == b"\x00"
+s.sendall(b"ZERO COUNT LPD DATA\n")
+s.shutdown(socket.SHUT_WR)
+# server acks after seeing EOF
+ack = s.recv(1)
+s.close()
+deadline = time.time() + 3
+found = False
+while time.time() < deadline:
+    for name in set(os.listdir(raw_dir)) - before:
+        if b"ZERO COUNT LPD DATA" in open(os.path.join(raw_dir, name), "rb").read():
+            found = True
+            break
+    if found:
+        break
+    time.sleep(0.2)
+assert found, "zero-count LPD job was not saved"
+PY2'
+
+check "oversized raw job is rejected" '"${PYTHON}" - "${RAW_PORT}" "${RN_PATH}/print/raw" <<PY2
+import socket, sys, os, time
+port, raw_dir = int(sys.argv[1]), sys.argv[2]
+before = set(os.listdir(raw_dir))
+s = socket.create_connection(("127.0.0.1", port), timeout=5)
+s.sendall(b"X" * 1048600)
+s.close()
+time.sleep(0.5)
+after = set(os.listdir(raw_dir)) - before
+for name in after:
+    data = open(os.path.join(raw_dir, name), "rb").read()
+    assert b"XXXX" not in data[:20] or len(data) < 1048576
+assert not any(len(open(os.path.join(raw_dir, n), "rb").read()) >= 1048576 for n in after)
+PY2'
+
+check "second daemon exits if Raw port is already taken" '
+  cat > "${T}/busy.conf" <<EOF
+BIND_ADDRESS=127.0.0.1
+RAW_PORT=${RAW_PORT}
+LPD_PORT=0
+RAW_DIR=${RN_PATH}/print/raw
+PDF_DIR=${RN_PATH}/print/pdf
+FORWARD_TO_CUPS=0
+CAPTURE_DEVICES=
+EOF
+  "${PYTHON}" "${RN_ROOT}/scripts/retronas-print-capture.py" --config "${T}/busy.conf" >"${T}/busy.log" 2>&1
+  rc=$?
+  [ "$rc" -ne 0 ] && grep -q "Failed to bind print listener" "${T}/busy.log"
+'
+
 kill "${DAEMON_PID}" 2>/dev/null
 wait "${DAEMON_PID}" 2>/dev/null
 DAEMON_PID=""
 
 echo "== menu JSON and Ansible syntax"
 check "config/menu/printing.json is valid JSON" '"${PYTHON}" -c "import json; d=json.load(open(\"${REPO}/config/menu/printing.json\")); assert d[\"menu\"][\"id\"]==\"printing\""'
-check "config/menu/install.json is valid JSON and includes printing" '"${PYTHON}" -c "import json; d=json.load(open(\"${REPO}/config/menu/install.json\")); assert any(i.get(\"id\")==\"printing\" for i in d[\"menu\"][\"items\"])"'
+check "config/menu/install.json opens printing as a dialog submenu" '"${PYTHON}" -c "import json; d=json.load(open(\"${REPO}/config/menu/install.json\")); item=next(i for i in d[\"menu\"][\"items\"] if i.get(\"id\")==\"printing\"); assert item[\"type\"]==\"dialog\" and item[\"command\"]==\"printing\""'
+check "printing status menu waits for Enter" 'grep -q "\"args\": \"pause\"" "${REPO}/config/menu/printing.json" && grep -q "Press Enter to continue" "${RN_ROOT}/scripts/retronas-print-status.sh"'
+check "playbook restarts retronas-print and keeps an existing CUPS default" 'grep -q "state: restarted" "${REPO}/ansible/install_printing.yml" && grep -q "no system default" "${REPO}/ansible/install_printing.yml"'
 if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1; then
   check "install_printing.yml passes ansible-playbook --syntax-check" \
     '"${ANSIBLE_PLAYBOOK}" --syntax-check "${REPO}/ansible/install_printing.yml" >/dev/null 2>&1'

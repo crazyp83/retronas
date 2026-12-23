@@ -29,7 +29,7 @@ if [ ! -f "${OVERRIDE_SRC}" ]; then
   exit 1
 fi
 
-mkdir -p "${LOCAL_DIR}"
+mkdir -p "${LOCAL_DIR}" || exit 1
 
 # Debian 12 and older cupsd profiles have no cups-pdf local include. Add it
 # once so the override is honoured. Debian 13 already has the include.
@@ -49,15 +49,15 @@ if ! grep -q 'local/usr.lib.cups.backend.cups-pdf' "${PROFILE}"; then
         print lines[i]
       }
     }
-  ' "${PROFILE}" > "${tmp}"
-  cat "${tmp}" > "${PROFILE}"
+  ' "${PROFILE}" > "${tmp}" || { rm -f "${tmp}"; exit 1; }
+  cat "${tmp}" > "${PROFILE}" || { rm -f "${tmp}"; exit 1; }
   rm -f "${tmp}"
   echo "added cups-pdf AppArmor local include to ${PROFILE}"
 fi
 
 changed=0
 if [ ! -f "${LOCAL_FILE}" ] || ! cmp -s "${OVERRIDE_SRC}" "${LOCAL_FILE}"; then
-  install -m 0644 "${OVERRIDE_SRC}" "${LOCAL_FILE}"
+  install -m 0644 "${OVERRIDE_SRC}" "${LOCAL_FILE}" || exit 1
   changed=1
   echo "updated ${LOCAL_FILE}"
 else
@@ -81,7 +81,10 @@ apparmor_active() {
 }
 
 if apparmor_active; then
-  "${PARSER}" -r -T -W "${PROFILE}"
+  if ! "${PARSER}" -r -T -W "${PROFILE}"; then
+    echo "failed to reload AppArmor profile ${PROFILE}" >&2
+    exit 1
+  fi
   echo "reloaded AppArmor profile ${PROFILE}"
 else
   echo "AppArmor is not active; override installed, reload skipped"

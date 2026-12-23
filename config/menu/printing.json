@@ -38,7 +38,7 @@
                 "type": "script",
                 "group": "",
                 "command": "retronas-print-status",
-                "args": ""
+                "args": "pause"
             },
             {
                 "index": "20",

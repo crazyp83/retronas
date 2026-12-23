@@ -1103,7 +1103,7 @@
         "description": "Retro printing server (CUPS/PDF, LPD, Raw 9100, COM/LPT capture)",
         "id": "printing",
         "prompt": "",
-        "type": "menu",
+        "type": "dialog",
         "group": "",
         "command": "printing",
         "args": ""
