@@ -28,6 +28,17 @@
                 "group": "",
                 "command": "resfork",
                 "args": ""
+            },
+            {
+                "index": "03",
+                "title": "arcade-netboot",
+                "description": "Arcade NetBoot web launcher (TCP 8124)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-arcade-netboot",
+                "args": ""
             }
         ]
     }

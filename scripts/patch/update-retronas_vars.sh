@@ -165,3 +165,11 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Arcade NetBoot (Sega NAOMI / Chihiro / Triforce)
+update_config_literal "retronas_arcade_netboot_root"
+update_config_literal "retronas_arcade_netboot_host"
+update_config_literal "retronas_arcade_netboot_port"
+update_config_literal "retronas_arcade_netboot_netdimm_port"
+update_config_literal "retronas_arcade_netboot_keepalive"
+update_config_literal "retronas_arcade_netboot_connect_timeout"

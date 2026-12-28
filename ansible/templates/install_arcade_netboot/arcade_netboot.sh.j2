@@ -1,0 +1,30 @@
+#!/bin/bash
+#
+# RetroNAS menu wrapper for Arcade NetBoot.
+# The real helper is {{ retronas_root }}/bin/retronas-arcade-netboot
+#
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   arcade_netboot.sh status status pause
+#
+BIN="${ARCADE_NETBOOT_BIN:-{{ retronas_root }}/bin/retronas-arcade-netboot}"
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+  else
+    ARGS+=("${arg}")
+  fi
+done
+if [ ! -x "${BIN}" ]; then
+  echo "missing ${BIN}"
+  [ "${PAUSE}" -eq 1 ] && { echo "Press [Enter] to continue..."; read -r _; }
+  exit 1
+fi
+"${BIN}" "${ARGS[@]}"
+RC=$?
+if [ "${PAUSE}" -eq 1 ]; then
+  echo "Press [Enter] to continue..."
+  read -r _
+fi
+exit "${RC}"

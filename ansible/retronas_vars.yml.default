@@ -383,3 +383,12 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# Arcade NetBoot (Sega NAOMI / Chihiro / Triforce), see doc/arcade_netboot.md
+# Web launcher default TCP 8124. NetDIMM transfers are outbound TCP 10703.
+retronas_arcade_netboot_root: ""              # empty = {{ retronas_path }}/arcade/netboot
+retronas_arcade_netboot_host: "0.0.0.0"
+retronas_arcade_netboot_port: 8124
+retronas_arcade_netboot_netdimm_port: 10703
+retronas_arcade_netboot_keepalive: true
+retronas_arcade_netboot_connect_timeout: 8

@@ -1,0 +1,1005 @@
+#!/usr/bin/env python3
+"""RetroNAS Arcade NetBoot helper.
+
+Sends decrypted NetDIMM images (.bin / .dat) to Sega NAOMI, NAOMI 2,
+Atomiswave, Chihiro, and Triforce cabinets over the public-domain
+triforcetools protocol (TCP 10703). Also serves a plain-HTML launcher
+so a phone or browser can pick a game and push it to a cabinet.
+
+Zero-key PIC mode sets the DIMM keycode to eight zero bytes and then
+disconnects. Keep-alive mode does the same upload, then holds the
+TCP session and refreshes TIME_SetLimit so a cabinet without a
+zero-key PIC does not raise Gateway Error 33.
+
+This program implements the published packet layout. It is not a
+copy of triforcetools.py.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "1.0.0"
+SYSTEMS = ("naomi", "naomi2", "atomiswave", "chihiro", "triforce")
+ROM_EXTS = (".bin", ".dat")
+CHUNK = 0x8000
+NETDIMM_PORT_DEFAULT = 10703
+WEB_PORT_DEFAULT = 8124
+TIME_LIMIT_MS = 10 * 60 * 1000
+KEEPALIVE_SLEEP = 5.0
+
+CONF_PATH = os.environ.get("ARCADE_NETBOOT_CONF", "/etc/retronas/arcade-netboot.conf")
+DEFAULTS = {
+    "ARCADE_NETBOOT_ROOT": "/data/retronas/arcade/netboot",
+    "ARCADE_NETBOOT_HOST": "0.0.0.0",
+    "ARCADE_NETBOOT_PORT": str(WEB_PORT_DEFAULT),
+    "ARCADE_NETBOOT_NETDIMM_PORT": str(NETDIMM_PORT_DEFAULT),
+    "ARCADE_NETBOOT_CABINETS": "/var/lib/retronas/arcade-netboot/cabinets.json",
+    "ARCADE_NETBOOT_STATE": "/var/lib/retronas/arcade-netboot",
+    "ARCADE_NETBOOT_KEEPALIVE": "1",
+    "ARCADE_NETBOOT_CONNECT_TIMEOUT": "8",
+}
+
+
+def load_conf():
+    cfg = dict(DEFAULTS)
+    path = CONF_PATH
+    if os.path.isfile(path):
+        with open(path, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                cfg[key.strip()] = val.strip().strip('"').strip("'")
+    for key in DEFAULTS:
+        env = os.environ.get(key)
+        if env is not None and env != "":
+            cfg[key] = env
+    return cfg
+
+
+def cfg_int(cfg, key, default):
+    try:
+        return int(cfg.get(key, default))
+    except (TypeError, ValueError):
+        return int(default)
+
+
+def ensure_state(cfg):
+    state = cfg["ARCADE_NETBOOT_STATE"]
+    os.makedirs(state, exist_ok=True)
+    cab = cfg["ARCADE_NETBOOT_CABINETS"]
+    parent = os.path.dirname(cab)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    if not os.path.isfile(cab):
+        save_cabinets(cfg, [])
+    return state
+
+
+def load_cabinets(cfg):
+    path = cfg["ARCADE_NETBOOT_CABINETS"]
+    if not os.path.isfile(path):
+        return []
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, dict):
+        items = data.get("cabinets", [])
+    else:
+        items = data
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        ip = str(item.get("ip", "")).strip()
+        system = str(item.get("system", "")).strip().lower()
+        if name and ip and system in SYSTEMS:
+            out.append({"name": name, "ip": ip, "system": system})
+    return out
+
+
+def save_cabinets(cfg, cabinets):
+    path = cfg["ARCADE_NETBOOT_CABINETS"]
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"cabinets": cabinets}, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def valid_cabinet_name(name):
+    if not name or len(name) > 32:
+        return False
+    return all(ch.isalnum() or ch in "-_" for ch in name)
+
+
+def valid_ipv4(ip):
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        return all(0 <= int(p) <= 255 and str(int(p)) == p for p in parts)
+    except ValueError:
+        return False
+
+
+def list_roms(cfg):
+    root = cfg["ARCADE_NETBOOT_ROOT"]
+    found = []
+    for system in SYSTEMS:
+        folder = os.path.join(root, system)
+        if not os.path.isdir(folder):
+            continue
+        for dirpath, _dirnames, filenames in os.walk(folder):
+            for name in sorted(filenames):
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in ROM_EXTS:
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root)
+                found.append(
+                    {
+                        "system": system,
+                        "name": name,
+                        "rel": rel.replace(os.sep, "/"),
+                        "path": full,
+                        "size": os.path.getsize(full),
+                    }
+                )
+    return found
+
+
+def resolve_rom(cfg, rom, restrict_root=False):
+    if not rom:
+        raise ValueError("ROM path is empty")
+    root = os.path.realpath(cfg["ARCADE_NETBOOT_ROOT"])
+    candidates = []
+    if os.path.isabs(rom):
+        candidates.append(rom)
+    else:
+        candidates.append(os.path.join(root, rom))
+        candidates.append(os.path.abspath(rom))
+        for item in list_roms(cfg):
+            if item["name"] == rom or item["rel"] == rom:
+                candidates.append(item["path"])
+    seen = set()
+    for cand in candidates:
+        real = os.path.realpath(cand)
+        if real in seen:
+            continue
+        seen.add(real)
+        if not os.path.isfile(real):
+            continue
+        ext = os.path.splitext(real)[1].lower()
+        if ext not in ROM_EXTS:
+            raise ValueError("ROM must be a .bin or .dat NetDIMM image")
+        inside = real == root or real.startswith(root + os.sep)
+        if inside:
+            return real
+        if restrict_root:
+            continue
+        # CLI convenience: an explicit existing file outside the tree.
+        if os.path.isabs(rom) or os.path.isfile(rom):
+            return real
+    raise FileNotFoundError("ROM not found: %s" % rom)
+
+
+def resolve_target(cfg, cabinet_or_ip):
+    target = (cabinet_or_ip or "").strip()
+    if not target:
+        raise ValueError("cabinet name or IP is required")
+    if valid_ipv4(target):
+        return {"name": target, "ip": target, "system": ""}
+    for cab in load_cabinets(cfg):
+        if cab["name"] == target:
+            return cab
+    raise KeyError("unknown cabinet: %s" % target)
+
+
+def crc32_netdimm(path):
+    crc = 0
+    size = 0
+    with open(path, "rb") as fh:
+        while True:
+            data = fh.read(CHUNK)
+            if not data:
+                break
+            crc = zlib.crc32(data, crc)
+            size += len(data)
+    return ((~crc) & 0xFFFFFFFF), size
+
+
+class NetDimmClient:
+    """Minimal triforcetools-compatible TCP client (port 10703)."""
+
+    def __init__(self, ip, port, timeout):
+        self.ip = ip
+        self.port = int(port)
+        self.timeout = float(timeout)
+        self.sock = None
+
+    def connect(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect((self.ip, self.port))
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock = sock
+
+    def close(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+
+    def sendall(self, data):
+        self.sock.sendall(data)
+
+    def read_exact(self, n):
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("NetDIMM closed the connection")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def host_set_mode(self, v_and, v_or):
+        self.sendall(struct.pack("<II", 0x07000004, ((v_and & 0xFF) << 8) | (v_or & 0xFF)))
+        return self.read_exact(8)
+
+    def security_set_keycode(self, key):
+        if len(key) != 8:
+            raise ValueError("keycode must be 8 bytes")
+        self.sendall(struct.pack("<I", 0x7F000008) + key)
+
+    def dimm_upload(self, addr, data, mark):
+        header = struct.pack(
+            "<IIIH",
+            0x04800000 | (len(data) + 0x0A) | ((mark & 0xFF) << 16),
+            0,
+            addr & 0xFFFFFFFF,
+            0,
+        )
+        self.sendall(header + data)
+
+    def dimm_set_information(self, crc, length):
+        self.sendall(struct.pack("<IIII", 0x1900000C, crc & 0xFFFFFFFF, length & 0xFFFFFFFF, 0))
+
+    def host_restart(self):
+        self.sendall(struct.pack("<I", 0x0A000000))
+
+    def time_set_limit(self, millis):
+        self.sendall(struct.pack("<II", 0x17000004, millis & 0xFFFFFFFF))
+
+    def upload_file(self, path):
+        crc = 0
+        addr = 0
+        with open(path, "rb") as fh:
+            while True:
+                data = fh.read(CHUNK)
+                if not data:
+                    break
+                self.dimm_upload(addr, data, 0)
+                crc = zlib.crc32(data, crc)
+                addr += len(data)
+        crc = (~crc) & 0xFFFFFFFF
+        self.dimm_upload(addr, b"12345678", 1)
+        self.dimm_set_information(crc, addr)
+        return crc, addr
+
+
+KEEPALIVE_LOCK = threading.Lock()
+KEEPALIVE_THREADS = {}
+
+
+def keepalive_pid_path(cfg, ip):
+    safe = ip.replace(":", "_")
+    return os.path.join(cfg["ARCADE_NETBOOT_STATE"], "keepalive-%s.pid" % safe)
+
+
+def stop_keepalive(cfg, ip):
+    path = keepalive_pid_path(cfg, ip)
+    if os.path.isfile(path):
+        try:
+            pid = int(open(path, "r", encoding="utf-8").read().strip())
+            os.kill(pid, 15)
+        except (OSError, ValueError):
+            pass
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    with KEEPALIVE_LOCK:
+        thread = KEEPALIVE_THREADS.pop(ip, None)
+    if thread is not None:
+        thread["stop"].set()
+
+
+def keepalive_loop(client, stop_event, seconds=None):
+    deadline = None if seconds is None else (time.time() + float(seconds))
+    try:
+        while not stop_event.is_set():
+            client.time_set_limit(TIME_LIMIT_MS)
+            if deadline is not None and time.time() >= deadline:
+                break
+            stop_event.wait(KEEPALIVE_SLEEP)
+    except OSError:
+        pass
+    finally:
+        client.close()
+
+
+def start_keepalive_thread(cfg, client, ip):
+    stop_keepalive(cfg, ip)
+    stop_event = threading.Event()
+    thread = threading.Thread(
+        target=keepalive_loop,
+        args=(client, stop_event),
+        name="keepalive-%s" % ip,
+        daemon=True,
+    )
+    with KEEPALIVE_LOCK:
+        KEEPALIVE_THREADS[ip] = {"thread": thread, "stop": stop_event, "client": client}
+    thread.start()
+    return thread
+
+
+def send_rom(
+    cfg,
+    cabinet_or_ip,
+    rom,
+    zero_key=False,
+    dry_run=False,
+    keep_alive=None,
+    background=True,
+    restrict_root=False,
+):
+    target = resolve_target(cfg, cabinet_or_ip)
+    path = resolve_rom(cfg, rom, restrict_root=restrict_root)
+    crc, size = crc32_netdimm(path)
+    port = cfg_int(cfg, "ARCADE_NETBOOT_NETDIMM_PORT", NETDIMM_PORT_DEFAULT)
+    timeout = float(cfg.get("ARCADE_NETBOOT_CONNECT_TIMEOUT", "8"))
+    if keep_alive is None:
+        if zero_key:
+            keep_alive = False
+        else:
+            keep_alive = cfg.get("ARCADE_NETBOOT_KEEPALIVE", "1") not in ("0", "false", "False", "no")
+    plan = {
+        "cabinet": target["name"],
+        "ip": target["ip"],
+        "system": target.get("system", ""),
+        "rom": path,
+        "size": size,
+        "crc": crc,
+        "port": port,
+        "zero_key": bool(zero_key),
+        "keep_alive": bool(keep_alive),
+        "dry_run": bool(dry_run),
+    }
+    if dry_run:
+        return plan
+
+    stop_keepalive(cfg, target["ip"])
+    client = NetDimmClient(target["ip"], port, timeout)
+    client.connect()
+    try:
+        client.host_set_mode(0, 1)
+        client.security_set_keycode(b"\x00" * 8)
+        client.upload_file(path)
+        client.host_restart()
+        if keep_alive:
+            if background == "thread":
+                start_keepalive_thread(cfg, client, target["ip"])
+                client = None
+            elif background:
+                pid = os.fork()
+                if pid == 0:
+                    stop_event = threading.Event()
+                    try:
+                        keepalive_loop(client, stop_event)
+                    finally:
+                        os._exit(0)
+                path = keepalive_pid_path(cfg, target["ip"])
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("%d\n" % pid)
+                client.close()
+                client = None
+            else:
+                client.time_set_limit(TIME_LIMIT_MS)
+        plan["sent"] = True
+        return plan
+    finally:
+        if client is not None:
+            client.close()
+
+
+def cmd_status(cfg):
+    ensure_state(cfg)
+    root = cfg["ARCADE_NETBOOT_ROOT"]
+    roms = list_roms(cfg)
+    cabinets = load_cabinets(cfg)
+    print("Arcade NetBoot %s" % VERSION)
+    print("root:      %s (%s)" % (root, "present" if os.path.isdir(root) else "missing"))
+    for system in SYSTEMS:
+        folder = os.path.join(root, system)
+        print("  %-11s %s" % (system + ":", "present" if os.path.isdir(folder) else "missing"))
+    print("roms:      %d" % len(roms))
+    print("cabinets:  %d" % len(cabinets))
+    print("web:       %s:%s" % (cfg["ARCADE_NETBOOT_HOST"], cfg["ARCADE_NETBOOT_PORT"]))
+    print("netdimm:   TCP %s (outbound)" % cfg["ARCADE_NETBOOT_NETDIMM_PORT"])
+    print("keepalive: %s" % ("on" if cfg.get("ARCADE_NETBOOT_KEEPALIVE", "1") not in ("0", "false") else "off"))
+    print("cabinets file: %s" % cfg["ARCADE_NETBOOT_CABINETS"])
+    return 0
+
+
+def cmd_list(cfg):
+    ensure_state(cfg)
+    print("CABINETS")
+    cabinets = load_cabinets(cfg)
+    if not cabinets:
+        print("  (none)")
+    for cab in cabinets:
+        print("  %s  %s  %s" % (cab["name"], cab["ip"], cab["system"]))
+    print("ROMS")
+    roms = list_roms(cfg)
+    if not roms:
+        print("  (none)")
+    for item in roms:
+        print("  %s  %s  %d" % (item["system"], item["rel"], item["size"]))
+    return 0
+
+
+def cmd_add_cabinet(cfg, name, ip, system):
+    ensure_state(cfg)
+    name = (name or "").strip()
+    ip = (ip or "").strip()
+    system = (system or "").strip().lower()
+    if not valid_cabinet_name(name):
+        print("cabinet name must be 1-32 letters, digits, '-' or '_'", file=sys.stderr)
+        return 2
+    if not valid_ipv4(ip):
+        print("cabinet IP must be IPv4", file=sys.stderr)
+        return 2
+    if system not in SYSTEMS:
+        print("system must be one of: %s" % ", ".join(SYSTEMS), file=sys.stderr)
+        return 2
+    cabinets = [c for c in load_cabinets(cfg) if c["name"] != name]
+    cabinets.append({"name": name, "ip": ip, "system": system})
+    cabinets.sort(key=lambda c: c["name"])
+    save_cabinets(cfg, cabinets)
+    print("added cabinet %s %s %s" % (name, ip, system))
+    return 0
+
+
+def cmd_send(cfg, cabinet_or_ip, rom, zero_key, dry_run):
+    ensure_state(cfg)
+    try:
+        plan = send_rom(cfg, cabinet_or_ip, rom, zero_key=zero_key, dry_run=dry_run)
+    except (OSError, ValueError, KeyError, FileNotFoundError) as exc:
+        print("send failed: %s" % exc, file=sys.stderr)
+        return 1
+    mode = "zero-key" if plan["zero_key"] else ("keep-alive" if plan["keep_alive"] else "once")
+    print("target:  %s (%s)" % (plan["cabinet"], plan["ip"]))
+    print("rom:     %s" % plan["rom"])
+    print("size:    %d" % plan["size"])
+    print("crc:     %08x" % plan["crc"])
+    print("port:    %d" % plan["port"])
+    print("mode:    %s" % mode)
+    if plan["dry_run"]:
+        print("dry-run: no packets sent")
+    else:
+        print("sent:    yes")
+        if plan["keep_alive"]:
+            print("keepalive thread is refreshing TIME_SetLimit")
+    return 0
+
+
+def cmd_client_info(cfg):
+    print("Arcade NetBoot client notes")
+    print("")
+    print("NetDIMM board")
+    print("  Firmware 3.03 or newer. Type-3 Chihiro / Triforce boards already")
+    print("  include the Ethernet DIMM. Other cabinets need a NetDIMM cartridge.")
+    print("  A security PIC must be present. A zero-key PIC lets the cabinet stay")
+    print("  up after RetroNAS disconnects. Without that PIC, leave keep-alive on.")
+    print("")
+    print("Cabinet NETWORK SETTING")
+    print("  NETWORK TYPE: ETHER")
+    print("  REMOTE: DISABLE")
+    print("  Set a static IP on the same LAN as RetroNAS, for example 10.0.0.3 /24.")
+    print("  Gateway can be the RetroNAS retro-zone address.")
+    print("")
+    print("Triforce satellite mode")
+    print("  Type-3: SW1 ON ON so the board waits for a network transfer.")
+    print("  Older boards: DIMM jumpers JP1-JP3 in satellite position.")
+    print("")
+    print("Images")
+    print("  Copy decrypted .bin or .dat files into:")
+    for system in SYSTEMS:
+        print("    %s/%s/" % (cfg["ARCADE_NETBOOT_ROOT"], system))
+    print("")
+    print("Launcher")
+    print("  http://<retronas-ip>:%s/" % cfg["ARCADE_NETBOOT_PORT"])
+    print("  Transfer protocol: TCP %s to the cabinet NetDIMM." % cfg["ARCADE_NETBOOT_NETDIMM_PORT"])
+    print("")
+    print("CLI")
+    print("  retronas-arcade-netboot add-cabinet naomi1 10.0.0.3 naomi")
+    print("  retronas-arcade-netboot send naomi1 game.dat --zero-key")
+    print("  retronas-arcade-netboot send 10.0.0.3 game.bin")
+    return 0
+
+
+def html_page(title, body):
+    return (
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>%s</title>"
+        "<style>"
+        "body{font-family:sans-serif;margin:1rem;max-width:52rem;}"
+        "h1{font-size:1.4rem;} table{border-collapse:collapse;width:100%%;}"
+        "td,th{border:1px solid #ccc;padding:.4rem;text-align:left;}"
+        "form{margin:0;} .msg{padding:.6rem;background:#eef;}"
+        "button,input,select{font-size:1rem;}"
+        "</style></head><body>%s</body></html>"
+    ) % (html.escape(title), body)
+
+
+class LauncherHandler(BaseHTTPRequestHandler):
+    cfg = None
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("arcade-netboot: " + (fmt % args) + "\n")
+
+    def _send(self, code, body, content_type="text/html; charset=utf-8"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.cfg = load_conf()
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/healthz":
+            self._send(200, "ok\n", "text/plain; charset=utf-8")
+            return
+        if parsed.path not in ("/", "/index.html"):
+            self._send(404, html_page("Not found", "<p>Not found</p>"))
+            return
+        self._send(200, self._index())
+
+    def do_POST(self):
+        self.cfg = load_conf()
+        parsed = urllib.parse.urlparse(self.path)
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(length) if length > 0 else b""
+        form = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+        if parsed.path == "/add-cabinet":
+            name = (form.get("name") or [""])[0]
+            ip = (form.get("ip") or [""])[0]
+            system = (form.get("system") or [""])[0]
+            rc = cmd_add_cabinet(self.cfg, name, ip, system)
+            msg = "Cabinet saved." if rc == 0 else "Could not save cabinet."
+            self._send(200 if rc == 0 else 400, self._index(msg))
+            return
+        if parsed.path == "/send":
+            cabinet = (form.get("cabinet") or [""])[0]
+            rom = (form.get("rom") or [""])[0]
+            zero_key = (form.get("zero_key") or [""])[0] in ("1", "on", "true")
+            try:
+                # Web ROM values are relative paths under the netboot root.
+                resolve_rom(self.cfg, rom)
+                plan = send_rom(
+                    self.cfg,
+                    cabinet,
+                    rom,
+                    zero_key=zero_key,
+                    dry_run=False,
+                    background="thread",
+                    restrict_root=True,
+                )
+                msg = "Sent %s to %s (%s)." % (
+                    os.path.basename(plan["rom"]),
+                    plan["cabinet"],
+                    "zero-key" if plan["zero_key"] else "keep-alive",
+                )
+                self._send(200, self._index(msg))
+            except Exception as exc:
+                self._send(400, self._index("Send failed: %s" % exc))
+            return
+        self._send(404, html_page("Not found", "<p>Not found</p>"))
+
+    def _index(self, message=""):
+        cfg = self.cfg
+        cabinets = load_cabinets(cfg)
+        roms = list_roms(cfg)
+        parts = ["<h1>Arcade NetBoot</h1>"]
+        parts.append(
+            "<p>Pick a cabinet and a NetDIMM image. RetroNAS pushes the file "
+            "to TCP %s. Use zero-key when the cabinet has a zero-key PIC; "
+            "otherwise keep-alive holds the session.</p>"
+            % html.escape(str(cfg["ARCADE_NETBOOT_NETDIMM_PORT"]))
+        )
+        if message:
+            parts.append("<p class=\"msg\">%s</p>" % html.escape(message))
+        parts.append("<h2>Send a game</h2>")
+        if not cabinets:
+            parts.append("<p>No cabinets yet. Add one below.</p>")
+        elif not roms:
+            parts.append("<p>No .bin or .dat images in the netboot folders.</p>")
+        else:
+            parts.append("<form method=\"post\" action=\"/send\">")
+            parts.append("<p>Cabinet <select name=\"cabinet\">")
+            for cab in cabinets:
+                label = "%s (%s, %s)" % (cab["name"], cab["ip"], cab["system"])
+                parts.append(
+                    "<option value=\"%s\">%s</option>"
+                    % (html.escape(cab["name"]), html.escape(label))
+                )
+            parts.append("</select></p>")
+            parts.append("<p>Game <select name=\"rom\">")
+            for item in roms:
+                parts.append(
+                    "<option value=\"%s\">%s / %s</option>"
+                    % (
+                        html.escape(item["rel"]),
+                        html.escape(item["system"]),
+                        html.escape(item["rel"]),
+                    )
+                )
+            parts.append("</select></p>")
+            parts.append(
+                "<p><label><input type=\"checkbox\" name=\"zero_key\" value=\"1\"> "
+                "Zero-key PIC (do not keep the session alive)</label></p>"
+            )
+            parts.append("<p><button type=\"submit\">Send to cabinet</button></p>")
+            parts.append("</form>")
+        parts.append("<h2>Cabinets</h2><table><tr><th>Name</th><th>IP</th><th>System</th></tr>")
+        if cabinets:
+            for cab in cabinets:
+                parts.append(
+                    "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
+                    % (html.escape(cab["name"]), html.escape(cab["ip"]), html.escape(cab["system"]))
+                )
+        else:
+            parts.append("<tr><td colspan=\"3\">None</td></tr>")
+        parts.append("</table>")
+        parts.append("<h2>Add cabinet</h2>")
+        parts.append("<form method=\"post\" action=\"/add-cabinet\">")
+        parts.append("<p>Name <input name=\"name\" maxlength=\"32\" required></p>")
+        parts.append("<p>IP <input name=\"ip\" required></p>")
+        parts.append("<p>System <select name=\"system\">")
+        for system in SYSTEMS:
+            parts.append("<option value=\"%s\">%s</option>" % (system, system))
+        parts.append("</select></p>")
+        parts.append("<p><button type=\"submit\">Add cabinet</button></p></form>")
+        parts.append("<h2>Images</h2><table><tr><th>System</th><th>File</th><th>Bytes</th></tr>")
+        if roms:
+            for item in roms:
+                parts.append(
+                    "<tr><td>%s</td><td>%s</td><td>%d</td></tr>"
+                    % (html.escape(item["system"]), html.escape(item["rel"]), item["size"])
+                )
+        else:
+            parts.append("<tr><td colspan=\"3\">None</td></tr>")
+        parts.append("</table>")
+        return html_page("Arcade NetBoot", "".join(parts))
+
+
+def cmd_serve(cfg, host=None, port=None):
+    ensure_state(cfg)
+    bind_host = host or cfg["ARCADE_NETBOOT_HOST"]
+    bind_port = int(port or cfg_int(cfg, "ARCADE_NETBOOT_PORT", WEB_PORT_DEFAULT))
+    LauncherHandler.cfg = cfg
+    httpd = ThreadingHTTPServer((bind_host, bind_port), LauncherHandler)
+    print("Arcade NetBoot launcher on http://%s:%d/" % (bind_host, bind_port), flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+class MockNetDimm:
+    """Offline TCP 10703 stand-in used by the test suite."""
+
+    def __init__(self, host, port, out_path):
+        self.host = host
+        self.port = int(port)
+        self.out_path = out_path
+        self.events = []
+        self.memory = bytearray()
+        self.keycode = None
+        self.crc = None
+        self.length = None
+        self.restarted = False
+        self.time_limits = []
+        self.sock = None
+        self.ready = threading.Event()
+        self.bound_port = None
+
+    def serve_once(self, timeout=15.0):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind((self.host, self.port))
+        srv.listen(1)
+        srv.settimeout(timeout)
+        self.bound_port = srv.getsockname()[1]
+        self.ready.set()
+        try:
+            conn, _addr = srv.accept()
+        except socket.timeout:
+            srv.close()
+            raise
+        conn.settimeout(timeout)
+        try:
+            self._session(conn)
+        finally:
+            conn.close()
+            srv.close()
+        if self.out_path:
+            with open(self.out_path, "wb") as fh:
+                fh.write(self.memory)
+        return self.summary()
+
+    def _read_exact(self, conn, n):
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("client closed")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _session(self, conn):
+        while True:
+            try:
+                hdr = conn.recv(4)
+            except socket.timeout:
+                break
+            if not hdr:
+                break
+            if len(hdr) < 4:
+                hdr += self._read_exact(conn, 4 - len(hdr))
+            cmd = struct.unpack("<I", hdr)[0]
+            op = cmd & 0xFF000000
+            if cmd == 0x07000004:
+                rest = self._read_exact(conn, 4)
+                self.events.append("HOST_SetMode")
+                conn.sendall(b"\x00" * 8)
+            elif cmd == 0x7F000008:
+                self.keycode = self._read_exact(conn, 8)
+                self.events.append("SECURITY_SetKeycode")
+            elif op == 0x04000000:
+                rest = self._read_exact(conn, 10)
+                _zero, addr, _pad = struct.unpack("<IIH", rest)
+                payload_len = (cmd & 0xFFFF) - 0x0A
+                # Opcode 0x04800000 already sets bit 23. The end-mark flag is bit 16.
+                mark = 1 if (cmd & 0x00010000) else 0
+                data = self._read_exact(conn, payload_len) if payload_len else b""
+                if mark:
+                    self.events.append("DIMM_UploadMark")
+                else:
+                    end = addr + len(data)
+                    if end > len(self.memory):
+                        self.memory.extend(b"\x00" * (end - len(self.memory)))
+                    self.memory[addr:end] = data
+                    self.events.append("DIMM_Upload")
+            elif cmd == 0x1900000C:
+                rest = self._read_exact(conn, 12)
+                self.crc, self.length, _z = struct.unpack("<III", rest)
+                self.events.append("DIMM_SetInformation")
+            elif cmd == 0x0A000000:
+                self.restarted = True
+                self.events.append("HOST_Restart")
+                # Zero-key senders disconnect after restart. Keep-alive
+                # senders follow with TIME_SetLimit. A short idle ends
+                # the mock session in the zero-key case.
+                conn.settimeout(1.5)
+            elif cmd == 0x17000004:
+                rest = self._read_exact(conn, 4)
+                millis = struct.unpack("<I", rest)[0]
+                self.time_limits.append(millis)
+                self.events.append("TIME_SetLimit")
+                break
+            else:
+                self.events.append("UNKNOWN_%08x" % cmd)
+                break
+
+    def summary(self):
+        return {
+            "events": list(self.events),
+            "size": len(self.memory),
+            "crc": self.crc,
+            "length": self.length,
+            "keycode": None if self.keycode is None else self.keycode.hex(),
+            "restarted": self.restarted,
+            "time_limits": list(self.time_limits),
+            "port": self.bound_port,
+        }
+
+
+def cmd_mock(host, port, out_path, timeout, summary_path):
+    mock = MockNetDimm(host, port, out_path)
+    result = {}
+
+    def run():
+        try:
+            result["summary"] = mock.serve_once(timeout=timeout)
+        except Exception as exc:
+            result["error"] = str(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    if not mock.ready.wait(5):
+        print("mock failed to bind", file=sys.stderr)
+        return 1
+    print("MOCK_PORT=%d" % mock.bound_port, flush=True)
+    thread.join(timeout + 2)
+    summary = result.get("summary")
+    if summary_path and summary:
+        with open(summary_path, "w", encoding="utf-8") as fh:
+            json.dump(summary, fh)
+            fh.write("\n")
+    if "error" in result:
+        print("mock error: %s" % result["error"], file=sys.stderr)
+        return 1
+    if summary:
+        print(json.dumps(summary))
+    return 0
+
+
+def strip_menu_args(argv):
+    # RetroNAS script_runner repeats the first argument and may append "pause".
+    out = []
+    prev = None
+    for arg in argv:
+        if arg == "pause":
+            continue
+        if prev is not None and arg == prev and arg in (
+            "status",
+            "list",
+            "client-info",
+            "serve",
+            "help",
+        ):
+            continue
+        out.append(arg)
+        prev = arg
+    return out
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="retronas-arcade-netboot",
+        description="Sega NAOMI / Chihiro / Triforce NetDIMM sender and web launcher",
+    )
+    p.add_argument("--version", action="store_true")
+    sub = p.add_subparsers(dest="cmd")
+
+    sub.add_parser("status")
+    sub.add_parser("list")
+    sub.add_parser("client-info")
+    sub.add_parser("help")
+
+    add = sub.add_parser("add-cabinet")
+    add.add_argument("name")
+    add.add_argument("ip")
+    add.add_argument("system")
+
+    send = sub.add_parser("send")
+    send.add_argument("cabinet")
+    send.add_argument("rom")
+    send.add_argument("--zero-key", action="store_true")
+    send.add_argument("--dry-run", action="store_true")
+    send.add_argument("--keep-alive", action="store_true")
+    send.add_argument("--no-keep-alive", action="store_true")
+
+    serve = sub.add_parser("serve")
+    serve.add_argument("--host")
+    serve.add_argument("--port", type=int)
+
+    mock = sub.add_parser("mock-netdimm")
+    mock.add_argument("--host", default="127.0.0.1")
+    mock.add_argument("--port", type=int, default=0)
+    mock.add_argument("--out")
+    mock.add_argument("--timeout", type=float, default=12.0)
+    mock.add_argument("--summary")
+    return p
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = strip_menu_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.version:
+        print(VERSION)
+        return 0
+    cfg = load_conf()
+    cmd = args.cmd or "help"
+    if cmd in ("help", None):
+        parser.print_help()
+        print("")
+        print("commands: status list add-cabinet send client-info serve")
+        return 0
+    if cmd == "status":
+        return cmd_status(cfg)
+    if cmd == "list":
+        return cmd_list(cfg)
+    if cmd == "client-info":
+        return cmd_client_info(cfg)
+    if cmd == "add-cabinet":
+        return cmd_add_cabinet(cfg, args.name, args.ip, args.system)
+    if cmd == "send":
+        keep_alive = None
+        if args.zero_key or args.no_keep_alive:
+            keep_alive = False
+        elif args.keep_alive:
+            keep_alive = True
+        ensure_state(cfg)
+        try:
+            plan = send_rom(
+                cfg,
+                args.cabinet,
+                args.rom,
+                zero_key=args.zero_key,
+                dry_run=args.dry_run,
+                keep_alive=keep_alive,
+                background=True,
+            )
+            if plan.get("keep_alive") and not plan.get("dry_run"):
+                # Parent returns; the forked child holds TCP 10703.
+                time.sleep(0.2)
+        except (OSError, ValueError, KeyError, FileNotFoundError) as exc:
+            print("send failed: %s" % exc, file=sys.stderr)
+            return 1
+        mode = "zero-key" if plan["zero_key"] else ("keep-alive" if plan["keep_alive"] else "once")
+        print("target:  %s (%s)" % (plan["cabinet"], plan["ip"]))
+        print("rom:     %s" % plan["rom"])
+        print("size:    %d" % plan["size"])
+        print("crc:     %08x" % plan["crc"])
+        print("port:    %d" % plan["port"])
+        print("mode:    %s" % mode)
+        if plan["dry_run"]:
+            print("dry-run: no packets sent")
+        else:
+            print("sent:    yes")
+        return 0
+    if cmd == "serve":
+        return cmd_serve(cfg, host=args.host, port=args.port)
+    if cmd == "mock-netdimm":
+        return cmd_mock(args.host, args.port, args.out, args.timeout, args.summary)
+    parser.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)

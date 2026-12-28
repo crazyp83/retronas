@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "arcade-netboot",
+        "description": "Sega NAOMI / Chihiro / Triforce NetDIMM sender (WiPi / PiForce, TCP 8124 / 10703)",
+        "id": "arcade_netboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "arcade_netboot",
+        "args": ""
       }
     ]
   }

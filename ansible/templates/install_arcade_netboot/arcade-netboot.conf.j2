@@ -1,0 +1,14 @@
+# RetroNAS Arcade NetBoot settings.
+# Written by install_arcade_netboot.yml. The helper reads this file on every run.
+ARCADE_NETBOOT_ROOT="{{ arcade_netboot_root }}"
+ARCADE_NETBOOT_HOST="{{ arcade_netboot_host }}"
+ARCADE_NETBOOT_PORT="{{ arcade_netboot_port }}"
+ARCADE_NETBOOT_NETDIMM_PORT="{{ arcade_netboot_netdimm_port }}"
+ARCADE_NETBOOT_CABINETS="{{ arcade_netboot_cabinets }}"
+ARCADE_NETBOOT_STATE="{{ arcade_netboot_state }}"
+{% if arcade_netboot_keepalive %}
+ARCADE_NETBOOT_KEEPALIVE="1"
+{% else %}
+ARCADE_NETBOOT_KEEPALIVE="0"
+{% endif %}
+ARCADE_NETBOOT_CONNECT_TIMEOUT="{{ arcade_netboot_connect_timeout }}"
