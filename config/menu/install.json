@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "drivewire",
+        "description": "DriveWire for Tandy CoCo 1/2/3 and Dragon 32/64 (serial, TCP/Becker 65504)",
+        "id": "drivewire",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "drivewire",
+        "args": ""
       }
     ]
   }

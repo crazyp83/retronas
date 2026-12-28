@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS DriveWire</short>
+  <description>DriveWire / Becker for Tandy CoCo and Dragon. TCP {{ drivewire_tcp_port }}{% if drivewire_ui_enable | bool %}, Web UI/telnet TCP {{ drivewire_ui_port }}{% endif %}.</description>
+  <port protocol="tcp" port="{{ drivewire_tcp_port }}"/>
+{% if drivewire_ui_enable | bool %}
+  <port protocol="tcp" port="{{ drivewire_ui_port }}"/>
+{% endif %}
+</service>

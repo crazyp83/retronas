@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS DriveWire</short>
+  <description>DriveWire / Becker for Tandy CoCo and Dragon. TCP {{ retronas_drivewire_tcp_port | default(65504) }}{% if retronas_drivewire_ui_enable | default(true) | bool %}, Web UI/telnet TCP {{ retronas_drivewire_ui_port | default(6809) }}{% endif %}.</description>
+  <port protocol="tcp" port="{{ retronas_drivewire_tcp_port | default(65504) }}"/>
+{% if retronas_drivewire_ui_enable | default(true) | bool %}
+  <port protocol="tcp" port="{{ retronas_drivewire_ui_port | default(6809) }}"/>
+{% endif %}
+</service>
