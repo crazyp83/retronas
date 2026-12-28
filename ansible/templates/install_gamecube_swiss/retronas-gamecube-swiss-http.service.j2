@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroNAS GameCube Swiss HTTP index
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ gamecube_swiss_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/gamecube_swiss/gamecube-swiss-http.py --host {{ gamecube_swiss_http_host }} --port {{ gamecube_swiss_http_port }} --root {{ gamecube_swiss_path }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

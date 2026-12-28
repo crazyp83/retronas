@@ -1,0 +1,401 @@
+#!/bin/bash
+#
+# GameCube Swiss Network Share helper.
+#
+#   swiss-share status           share paths, Samba SMB2, HTTP/FSP, image count
+#   swiss-share audit            scan GameCube images and multi-disc names
+#   swiss-share generate-config  swiss.ini / SMB2 connection parameters
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   swiss-share.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_PATH="{{ gamecube_swiss_path }}"
+DEFAULT_ROMS="{{ gamecube_swiss_roms }}"
+DEFAULT_SHARE="{{ gamecube_swiss_share }}"
+DEFAULT_USER="{{ retronas_user }}"
+DEFAULT_HTTP_PORT="{{ gamecube_swiss_http_port }}"
+DEFAULT_FSP_PORT="{{ gamecube_swiss_fsp_port }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+CONF="${GAMECUBE_SWISS_CONF:-/etc/retronas/gamecube-swiss.conf}"
+GAMECUBE_SWISS_PATH="${GAMECUBE_SWISS_PATH:-${DEFAULT_PATH}}"
+GAMECUBE_SWISS_ROMS="${GAMECUBE_SWISS_ROMS:-${DEFAULT_ROMS}}"
+GAMECUBE_SWISS_SHARE="${GAMECUBE_SWISS_SHARE:-${DEFAULT_SHARE}}"
+GAMECUBE_SWISS_USER="${GAMECUBE_SWISS_USER:-${DEFAULT_USER}}"
+GAMECUBE_SWISS_HTTP_ENABLE="${GAMECUBE_SWISS_HTTP_ENABLE:-1}"
+GAMECUBE_SWISS_HTTP_HOST="${GAMECUBE_SWISS_HTTP_HOST:-0.0.0.0}"
+GAMECUBE_SWISS_HTTP_PORT="${GAMECUBE_SWISS_HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+GAMECUBE_SWISS_FSP_ENABLE="${GAMECUBE_SWISS_FSP_ENABLE:-0}"
+GAMECUBE_SWISS_FSP_PORT="${GAMECUBE_SWISS_FSP_PORT:-${DEFAULT_FSP_PORT}}"
+GAMECUBE_SWISS_SMB_PORT="${GAMECUBE_SWISS_SMB_PORT:-445}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+
+SMB_CONF="${GAMECUBE_SWISS_SMB_CONF:-/etc/samba/smb.conf}"
+SMB_SHARE_CONF="${GAMECUBE_SWISS_SMB_SHARE_CONF:-/etc/samba/retronas_gamecube.conf}"
+SYSTEMCTL_BIN="${GAMECUBE_SWISS_SYSTEMCTL:-systemctl}"
+TESTPARM_BIN="${GAMECUBE_SWISS_TESTPARM:-testparm}"
+SKIP_SYSTEMD="${GAMECUBE_SWISS_SKIP_SYSTEMD:-0}"
+HTTP_UNIT="retronas-gamecube-swiss-http"
+FSP_UNIT="fspd"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ip() {
+  if [ -n "${GAMECUBE_SWISS_IP:-}" ]; then
+    printf '%s\n' "${GAMECUBE_SWISS_IP}"
+    return 0
+  fi
+  local ip=""
+  if have_cmd ip; then
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+  fi
+  if [ -z "${ip}" ] && have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s\n' "${ip:-127.0.0.1}"
+}
+
+service_state() {
+  local unit="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ] || ! have_cmd "${SYSTEMCTL_BIN}"; then
+    printf 'unknown\n'
+    return 0
+  fi
+  if "${SYSTEMCTL_BIN}" is-active --quiet "${unit}" 2>/dev/null; then
+    printf 'active\n'
+  elif "${SYSTEMCTL_BIN}" list-unit-files "${unit}.service" >/dev/null 2>&1; then
+    printf 'inactive\n'
+  else
+    printf 'missing\n'
+  fi
+}
+
+smb_protocol_line() {
+  local key="$1"
+  local value=""
+  if [ -f "${SMB_CONF}" ]; then
+    value="$(awk -F= -v key="${key}" '
+      BEGIN { IGNORECASE=1 }
+      $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+        print tolower($2)
+        exit
+      }
+    ' "${SMB_CONF}")"
+  fi
+  if [ -z "${value}" ] && have_cmd "${TESTPARM_BIN}" && [ -f "${SMB_CONF}" ]; then
+    value="$("${TESTPARM_BIN}" -s -l --parameter-name="${key}" "${SMB_CONF}" 2>/dev/null | tr '[:upper:]' '[:lower:]' | tail -n1)"
+  fi
+  printf '%s\n' "${value}"
+}
+
+protocol_rank() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    core|coreplus|lanman1|lanman2|nt1|smb1) echo 1 ;;
+    smb2|smb2_02|smb2_10) echo 2 ;;
+    smb2_22|smb2_24) echo 3 ;;
+    smb3|smb3_00|smb3_02|smb3_11) echo 4 ;;
+    "") echo 0 ;;
+    *) echo 0 ;;
+  esac
+}
+
+smb2_ok() {
+  local min max min_r max_r
+  min="$(smb_protocol_line "server min protocol")"
+  if [ -z "${min}" ]; then
+    min="$(smb_protocol_line "min protocol")"
+  fi
+  max="$(smb_protocol_line "server max protocol")"
+  if [ -z "${max}" ]; then
+    max="$(smb_protocol_line "max protocol")"
+  fi
+  # Samba defaults: min CORE/SMB2_02 depending on version, max SMB3.
+  min_r="$(protocol_rank "${min:-core}")"
+  max_r="$(protocol_rank "${max:-smb3}")"
+  if [ "${max_r}" -eq 0 ]; then
+    max_r=4
+  fi
+  if [ "${min_r}" -eq 0 ]; then
+    min_r=1
+  fi
+  # SMB2 is usable when the negotiated window includes SMB2 or newer.
+  if [ "${min_r}" -le 3 ] && [ "${max_r}" -ge 2 ]; then
+    return 0
+  fi
+  return 1
+}
+
+count_images() {
+  local dir="$1"
+  local n=0
+  local f base lower
+  [ -d "${dir}" ] || { printf '0\n'; return 0; }
+  while IFS= read -r -d '' f; do
+    base="$(basename "${f}")"
+    lower="$(printf '%s' "${base}" | tr '[:upper:]' '[:lower:]')"
+    case "${lower}" in
+      *.nkit.iso|*.iso|*.gcm|*.ciso|*.dol|*.tgc) n=$((n+1)) ;;
+    esac
+  done < <(find "${dir}" -type f -print0 2>/dev/null)
+  printf '%s\n' "${n}"
+}
+
+cmd_status() {
+  local ip share_ok roms_ok images http_state fsp_state
+  local min max
+  ip="$(detect_ip)"
+  share_ok="missing"
+  roms_ok="missing"
+  [ -d "${GAMECUBE_SWISS_PATH}" ] && share_ok="present"
+  [ -d "${GAMECUBE_SWISS_ROMS}" ] && roms_ok="present"
+  images="$(count_images "${GAMECUBE_SWISS_ROMS}")"
+  if [ -d "${GAMECUBE_SWISS_PATH}" ] && [ "${GAMECUBE_SWISS_PATH}" != "${GAMECUBE_SWISS_ROMS}" ]; then
+    images=$((images + $(count_images "${GAMECUBE_SWISS_PATH}/homebrew")))
+  fi
+  http_state="$(service_state "${HTTP_UNIT}")"
+  fsp_state="$(service_state "${FSP_UNIT}")"
+  min="$(smb_protocol_line "server min protocol")"
+  [ -z "${min}" ] && min="$(smb_protocol_line "min protocol")"
+  max="$(smb_protocol_line "server max protocol")"
+  [ -z "${max}" ] && max="$(smb_protocol_line "max protocol")"
+
+  echo "GameCube Swiss share status"
+  echo "share path: ${GAMECUBE_SWISS_PATH} (${share_ok})"
+  echo "rom path:   ${GAMECUBE_SWISS_ROMS} (${roms_ok})"
+  echo "share name: ${GAMECUBE_SWISS_SHARE}"
+  echo "smb user:   ${GAMECUBE_SWISS_USER}"
+  echo "server ip:  ${ip}"
+  echo "images:     ${images}"
+  if [ -f "${SMB_SHARE_CONF}" ]; then
+    echo "samba share config: ${SMB_SHARE_CONF} (present)"
+  else
+    echo "samba share config: ${SMB_SHARE_CONF} (missing)"
+  fi
+  if [ -f "${SMB_CONF}" ] && grep -q "\\[${GAMECUBE_SWISS_SHARE}\\]" "${SMB_CONF}"; then
+    echo "smb.conf include: [${GAMECUBE_SWISS_SHARE}] present"
+  else
+    echo "smb.conf include: [${GAMECUBE_SWISS_SHARE}] missing"
+  fi
+  echo "samba min protocol: ${min:-default}"
+  echo "samba max protocol: ${max:-default}"
+  if smb2_ok; then
+    echo "samba smb2: compatible"
+  else
+    echo "samba smb2: NOT compatible (min=${min:-?} max=${max:-?})"
+  fi
+  echo "http enable: ${GAMECUBE_SWISS_HTTP_ENABLE} port ${GAMECUBE_SWISS_HTTP_PORT} state ${http_state}"
+  echo "fsp enable:  ${GAMECUBE_SWISS_FSP_ENABLE} port ${GAMECUBE_SWISS_FSP_PORT} state ${fsp_state}"
+  if [ -e "${GAMECUBE_SWISS_PATH}/games" ]; then
+    echo "games link: ${GAMECUBE_SWISS_PATH}/games"
+  else
+    echo "games link: missing"
+  fi
+}
+
+classify_name() {
+  local lower="$1"
+  case "${lower}" in
+    *.nkit.iso) echo "nkit" ;;
+    *.iso) echo "iso" ;;
+    *.gcm) echo "gcm" ;;
+    *.ciso) echo "ciso" ;;
+    *.dol) echo "dol" ;;
+    *.tgc) echo "tgc" ;;
+    *.rvz) echo "rvz" ;;
+    *.gcz|*.wia|*.wbfs) echo "unsupported" ;;
+    *) echo "other" ;;
+  esac
+}
+
+disc_info() {
+  # prints: base|disc_number   or empty if not multi-disc
+  local name="$1"
+  local stem disc base
+  stem="${name%.*}"
+  stem="${stem%.nkit}"
+  if [[ "${stem}" =~ ^(.*)[[:space:]_.-]*[\(\[]?[Dd]isc[[:space:]_.-]*([0-9]+)[\)\]]?$ ]]; then
+    base="${BASH_REMATCH[1]}"
+    disc="${BASH_REMATCH[2]}"
+    base="$(printf '%s' "${base}" | sed 's/[[:space:]_.-]*$//')"
+    printf '%s|%s\n' "${base}" "${disc}"
+    return 0
+  fi
+  return 1
+}
+
+cmd_audit() {
+  local f base lower kind
+  local playable=0 rvz=0 other=0
+  local -A discs=()
+  local -A disc_seen=()
+  local info dbase dnum key
+  local warn=0
+
+  echo "GameCube Swiss audit"
+  if [ ! -d "${GAMECUBE_SWISS_ROMS}" ] && [ ! -d "${GAMECUBE_SWISS_PATH}" ]; then
+    echo "ERROR: neither ${GAMECUBE_SWISS_ROMS} nor ${GAMECUBE_SWISS_PATH} exists"
+    return 1
+  fi
+  echo "scan: ${GAMECUBE_SWISS_ROMS}"
+  echo "scan: ${GAMECUBE_SWISS_PATH}"
+
+  while IFS= read -r -d '' f; do
+    base="$(basename "${f}")"
+    lower="$(printf '%s' "${base}" | tr '[:upper:]' '[:lower:]')"
+    kind="$(classify_name "${lower}")"
+    case "${kind}" in
+      iso|gcm|ciso|nkit|dol|tgc)
+        playable=$((playable+1))
+        echo "OK   ${kind}  ${base}"
+        ;;
+      rvz)
+        rvz=$((rvz+1))
+        warn=1
+        echo "WARN rvz   ${base}  (.rvz is not directly playable by Swiss on hardware)"
+        ;;
+      unsupported)
+        other=$((other+1))
+        warn=1
+        echo "WARN other ${base}  (not a Swiss hardware format)"
+        ;;
+      *)
+        ;;
+    esac
+    if info="$(disc_info "${base}")"; then
+      dbase="${info%%|*}"
+      dnum="${info##*|}"
+      key="$(printf '%s' "${dbase}" | tr '[:upper:]' '[:lower:]')"
+      discs["${key}"]="${dbase}"
+      disc_seen["${key}|${dnum}"]=1
+    fi
+  done < <(
+    [ -d "${GAMECUBE_SWISS_ROMS}" ] && find "${GAMECUBE_SWISS_ROMS}" -type f -print0 2>/dev/null
+    if [ -d "${GAMECUBE_SWISS_PATH}" ] && [ "${GAMECUBE_SWISS_PATH}" != "${GAMECUBE_SWISS_ROMS}" ]; then
+      find "${GAMECUBE_SWISS_PATH}" -type f -print0 2>/dev/null
+    fi
+  )
+
+  echo "playable: ${playable}"
+  echo "rvz warnings: ${rvz}"
+
+  for key in "${!discs[@]}"; do
+    dbase="${discs[${key}]}"
+    if [ -z "${disc_seen[${key}|1]:-}" ]; then
+      echo "WARN multi-disc ${dbase}: Disc 1 is missing"
+      warn=1
+    fi
+    dnum=1
+    while [ "${dnum}" -le 4 ]; do
+      if [ -n "${disc_seen[${key}|${dnum}]:-}" ]; then
+        :
+      elif [ "${dnum}" -gt 1 ] && [ -n "${disc_seen[${key}|$((dnum-1))]:-}" ]; then
+        # stop at first gap after a present disc only if a later disc exists
+        local later=0 n
+        for n in 2 3 4; do
+          if [ "${n}" -gt "${dnum}" ] && [ -n "${disc_seen[${key}|${n}]:-}" ]; then
+            later=1
+          fi
+        done
+        if [ "${later}" -eq 1 ]; then
+          echo "WARN multi-disc ${dbase}: Disc ${dnum} is missing"
+          warn=1
+        fi
+      fi
+      dnum=$((dnum+1))
+    done
+    if [ -n "${disc_seen[${key}|2]:-}" ] && [ -z "${disc_seen[${key}|1]:-}" ]; then
+      :
+    elif [ -n "${disc_seen[${key}|1]:-}" ] && [ -z "${disc_seen[${key}|2]:-}" ]; then
+      echo "WARN multi-disc ${dbase}: Disc 1 is present without Disc 2"
+      warn=1
+    fi
+  done
+
+  if [ "${playable}" -eq 0 ]; then
+    echo "WARN no Swiss-playable images found"
+    warn=1
+  fi
+  return 0
+}
+
+cmd_generate_config() {
+  local ip
+  ip="$(detect_ip)"
+  cat <<EOF
+# Copy to the Swiss SD card as swiss/settings/global.ini
+# Older Swiss builds used swiss.ini in the card root.
+# Swiss 0.7+ uses libsmb2 (SMB2/SMB3). Username is required.
+# Set SMBPassword to the Samba password for ${GAMECUBE_SWISS_USER}.
+
+InitNetwork=Yes
+SMBHostIP=${ip}
+SMBShareName=${GAMECUBE_SWISS_SHARE}
+SMBUserName=${GAMECUBE_SWISS_USER}
+SMBPassword=YOUR_SAMBA_PASSWORD
+FSPHostIP=${ip}
+FSPPort=${GAMECUBE_SWISS_FSP_PORT}
+FSPPathMTU=1500
+
+# Connection parameters
+# protocol: SMB2
+# server:   ${ip}
+# port:     ${GAMECUBE_SWISS_SMB_PORT}
+# share:    ${GAMECUBE_SWISS_SHARE}
+# username: ${GAMECUBE_SWISS_USER}
+# path:     ${GAMECUBE_SWISS_PATH}
+# http:     http://${ip}:${GAMECUBE_SWISS_HTTP_PORT}/
+# fsp:      ${ip}:${GAMECUBE_SWISS_FSP_PORT}
+EOF
+}
+
+usage() {
+  echo "Usage: swiss-share status|audit|generate-config"
+}
+
+rc=0
+case "${CMD}" in
+  status) cmd_status ;;
+  audit) cmd_audit; rc=$? ;;
+  generate-config|generate_config|config) cmd_generate_config ;;
+  -h|--help|help) usage ;;
+  *)
+    usage >&2
+    rc=2
+    ;;
+esac
+
+maybe_pause
+exit "${rc}"
+{% endraw %}

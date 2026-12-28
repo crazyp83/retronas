@@ -342,3 +342,16 @@ retronas_ai_lookup_searxng_port: 8888
 retronas_ai_lookup_llm_port: 4000
 retronas_ai_lookup_searxng_image: "searxng/searxng:latest"
 retronas_ai_lookup_litellm_image: "ghcr.io/berriai/litellm:main-stable"
+
+# GameCube Swiss Network Share & Boot (optional), see doc/gamecube_swiss.md
+# Samba share [gamecube] for Swiss 0.7+ libsmb2 (SMB2/SMB3). ROM path is the
+# RetroNAS GameCube ISO folder. HTTP index defaults to TCP 8091.
+retronas_gamecube_swiss_share: "gamecube"
+retronas_gamecube_swiss_path: "/data/retronas/gamecube/swiss"
+retronas_gamecube_swiss_roms: "/data/retronas/roms/nintendo/gamecube/iso"
+retronas_gamecube_swiss_guest: false
+retronas_gamecube_swiss_http_enable: true
+retronas_gamecube_swiss_http_host: "0.0.0.0"
+retronas_gamecube_swiss_http_port: 8091
+retronas_gamecube_swiss_fsp_enable: false
+retronas_gamecube_swiss_fsp_port: 2121

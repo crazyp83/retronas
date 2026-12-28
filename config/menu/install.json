@@ -1382,6 +1382,17 @@
         "group": "",
         "command": "ai_lookup",
         "args": ""
+      },
+      {
+        "index": "127",
+        "title": "gamecube-swiss",
+        "description": "GameCube Swiss network share and boot (SMB2 / FSP / HTTP)",
+        "id": "gamecube_swiss",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "gamecube_swiss",
+        "args": ""
       }
     ]
   }
