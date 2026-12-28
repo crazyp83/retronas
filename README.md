@@ -111,6 +111,20 @@ Tested on Debian 13 in a VM with stand-in ROM files (install, start, reboot, sou
 port). Not tested yet with real Roland ROMs or real retro hardware. Test script: `scripts/maint/tests/test-munt.sh`.
 The UDP bridge dry-run feeds a real UDP MIDI packet on loopback without a sound card or Roland ROMs.
 
+## Optional: UDP Network-MIDI Bridge for Munt
+
+The *Install* menu entry *munt-netmidi* (index `124`) adds a dedicated UDP
+Network-MIDI receiver for the Munt module. The daemon
+`/opt/retronas/bin/munt-netmidi-bridge` accepts raw MIDI from mt32-pi,
+`udpmidi`, DOSBox-X host forwarders and SoftMPU UDP helpers on port **1999**
+and feeds the local `MT-32` ALSA port. SysEx split across packets is
+reassembled, and the bridge reconnects if `mt32d` restarts.
+
+Install *munt* first. Details, client setup and the helper CLI
+(`status`, `list-ports`, `test-note`, `client-info`) are in
+[doc/munt_netmidi.md](doc/munt_netmidi.md). Test script:
+`tests/test-munt-netmidi.sh`.
+
 ## Optional: NFSv2 server for old Unix workstations
 
 SunOS 4, NeXTSTEP, A/UX and other Unix systems from before about 1995 only speak **NFS version 2**. Debian's kernels

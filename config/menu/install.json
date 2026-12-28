@@ -1481,6 +1481,17 @@
         "group": "",
         "command": "retro_usenet",
         "args": ""
+      },
+      {
+        "index": "136",
+        "title": "munt-netmidi",
+        "description": "UDP Network-MIDI bridge for Munt (mt32-pi / udpmidi / DOSBox-X / SoftMPU, UDP 1999)",
+        "id": "munt_netmidi",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "munt_netmidi",
+        "args": ""
       }
     ]
   }
