@@ -12,6 +12,7 @@ scripts/*.sh
 !scripts/test-econet-aun.sh
 !scripts/test-workstation-netboot.sh
 !scripts/test-arcade-netboot.sh
+!scripts/test-next-pdp11.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -44,6 +45,7 @@ doc
 !/doc/econet_aun.md
 !/doc/workstation_netboot.md
 !/doc/arcade_netboot.md
+!/doc/next_pdp11.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

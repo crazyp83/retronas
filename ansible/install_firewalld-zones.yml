@@ -58,6 +58,7 @@
       - { name: "retronas-econet-aun.xml",            sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-workstation-netboot.xml",   sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-arcade-netboot.xml",        sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-next-pdp11.xml",            sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -274,6 +275,11 @@
         rules:
           - { zone: "retro",  service: "retronas-arcade-netboot" }
           - { zone: "modern", service: "retronas-arcade-netboot" }
+      - name: "next_pdp11"
+        path: "/etc/systemd/system/retronas-tu58fs.service"
+        rules:
+          - { zone: "retro",  service: "retronas-next-pdp11" }
+          - { zone: "modern", service: "retronas-next-pdp11" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

@@ -2597,4 +2597,32 @@ Helper: `/opt/retronas/bin/retronas-drivewire` with `status`, `list`,
 `mount <drive> <image>`, `unmount <drive>`, `config`, and `client-info`.
 
 Full notes: `doc/drivewire.md`. Tests: `scripts/test-drivewire.sh`.
+## Optional: NeXT bootpd and PDP-11 TU58FS
+
+The *Install* menu entry *next-pdp11* (index 130) prepares two related
+legacy services.
+
+**NeXTcube / NeXTstation** NetBoot uses RFC 951 BOOTP, TFTP, and NFSv2.
+The installer writes `bootptab`, a dnsmasq BOOTP drop-in, TFTP staging
+under `<retronas_path>/next/netboot/private/tftpboot`, and an NFSv2 root
+export snippet. Copy your own `mach` kernel into that TFTP folder.
+At the ROM monitor (`Command-~`) type `ben`. Previous can use the same
+BOOTP/TFTP/NFS paths. NeXT BOOTP stays off until Enable so PXE keeps
+UDP 67.
+
+**PDP-11** TU58 DECtape II images (`.dsk` / `.tap`) are served by
+`retronas-tu58fs.service` over TCP **8125** (configurable) or a serial
+adapter such as `/dev/ttyUSB0`. RT-11 and RSX see the drives as `DD0:`.
+SimH can attach a native `tdc` image, or a serial/TCP bridge can speak
+TU58 RSP to this host.
+
+Helper: `/opt/retronas/bin/retronas-next-pdp11` with `status`,
+`next-add-host`, `next-list`, `tu58-list`, `tu58-mount`, and `client-info`.
+
+UDP 67/69 and TCP 8125 are opened in the retro and modern firewalld zones
+when those zones are active, including multi-NIC / VLAN layouts.
+
+More detail: `doc/next_pdp11.md`. Tests: `scripts/test-next-pdp11.sh`.
+
+
 

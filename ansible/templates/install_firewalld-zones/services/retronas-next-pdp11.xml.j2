@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS NeXT bootpd and PDP-11 TU58</short>
+  <description>NeXT RFC-951 BOOTP (UDP 67), TFTP (UDP 69), and TU58FS TCP {{ retronas_tu58_port | default(8125) }}.</description>
+  <port protocol="udp" port="67"/>
+  <port protocol="udp" port="69"/>
+  <port protocol="tcp" port="{{ retronas_tu58_port | default(8125) }}"/>
+</service>

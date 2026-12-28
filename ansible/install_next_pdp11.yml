@@ -1,0 +1,192 @@
+# NeXT Legacy bootpd / NFSv2 NetBoot and DEC PDP-11 TU58 DECtape II emulator.
+#
+# NeXTcube / NeXTstation:
+#   BOOTP  RFC 951, NeXT bootptab (vm=auto) plus a dnsmasq drop-in
+#   TFTP   staging under {{ retronas_path }}/next/netboot/private/tftpboot
+#          (mach kernel; RetroNAS does not include NeXT files)
+#   NFS    NFSv2 root export snippet for NeXTSTEP / OPENSTEP
+#
+# PDP-11:
+#   TU58   Radial Serial Protocol bridge (Python tu58fs) serving .dsk / .tap
+#          images over TCP (default 8125) or /dev/ttyUSB*
+#          systemd unit: retronas-tu58fs.service
+#
+# NeXT kernels, disk images, and PDP-11 tape images are copyrighted. They are
+# NOT included or downloaded. Drop your own files into the folders below.
+#
+# NeXT BOOTP stays off until Enable so PXE and dnsmasq-retro keep UDP 67.
+# TU58FS starts after install because TCP 8125 is unused by other modules.
+#
+#   ansible-playbook ansible/install_next_pdp11.yml
+
+- import_playbook: install_tftpd-hpa.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "next_pdp11"
+    my_file: "install_next_pdp11"
+    module_name: "next_pdp11"
+
+    next_netboot_dir: "{{ retronas_next_netboot_path | default(retronas_path + '/next/netboot', true) }}"
+    pdp11_tu58_dir: "{{ retronas_pdp11_tu58_path | default(retronas_path + '/pdp11/tu58', true) }}"
+    next_server_ip: "{{ retronas_next_server_ip | default('') }}"
+    next_subnet: "{{ retronas_next_subnet | default('255.255.255.0') }}"
+    next_gateway: "{{ retronas_next_gateway | default('') }}"
+    next_bootfile: "{{ retronas_next_bootfile | default('mach') }}"
+    tu58_port: "{{ retronas_tu58_port | default(8125) }}"
+    tu58_serial: "{{ retronas_tu58_serial | default('') }}"
+    tu58_baud: "{{ retronas_tu58_baud | default(38400) }}"
+    tu58_bind: "{{ retronas_tu58_bind | default('0.0.0.0') }}"
+
+    packages:
+      - python3
+      - dnsmasq
+
+    templates:
+      - { name: "retronas-next-pdp11", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "next-pdp11.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "next-bootpd.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "tu58fs.py", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "next-pdp11.conf", dest: "/etc/retronas", force: no }
+      - { name: "retronas-tu58fs.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-next-bootpd.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-next-pdp11 }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-next-pdp11 }
+      - { zone: modern, service: retronas-next-pdp11 }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        next_netboot_dir: "{{ retronas_next_netboot_path | default(retronas_path + '/next/netboot', true) }}"
+        pdp11_tu58_dir: "{{ retronas_pdp11_tu58_path | default(retronas_path + '/pdp11/tu58', true) }}"
+        next_server_ip: "{{ retronas_next_server_ip | default('') }}"
+        next_subnet: "{{ retronas_next_subnet | default('255.255.255.0') }}"
+        next_gateway: "{{ retronas_next_gateway | default('') }}"
+        next_bootfile: "{{ retronas_next_bootfile | default('mach') }}"
+        tu58_port: "{{ retronas_tu58_port | default(8125) }}"
+        tu58_serial: "{{ retronas_tu58_serial | default('') }}"
+        tu58_baud: "{{ retronas_tu58_baud | default(38400) }}"
+        tu58_bind: "{{ retronas_tu58_bind | default('0.0.0.0') }}"
+
+    - name: "{{ my_name }} - Check ports, baud, and paths"
+      ansible.builtin.assert:
+        that:
+          - tu58_port | int >= 1
+          - tu58_port | int <= 65535
+          - tu58_baud | int >= 300
+          - next_netboot_dir | length > 1
+          - pdp11_tu58_dir | length > 1
+          - next_bootfile | length > 0
+        fail_msg: >-
+          retronas_tu58_port must be 1-65535, retronas_tu58_baud at least 300,
+          and the NeXT / PDP-11 paths plus default boot file must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - state directory"
+      ansible.builtin.file:
+        path: /var/lib/retronas/next-pdp11
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - drop folders"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ retronas_path }}/next"
+        - "{{ next_netboot_dir }}"
+        - "{{ next_netboot_dir }}/private"
+        - "{{ next_netboot_dir }}/private/tftpboot"
+        - "{{ next_netboot_dir }}/Clients"
+        - "{{ retronas_path }}/pdp11"
+        - "{{ pdp11_tu58_dir }}"
+        - "{{ pdp11_tu58_dir }}/images"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - helper symlink"
+      ansible.builtin.file:
+        src: "{{ retronas_root }}/bin/retronas-next-pdp11"
+        dest: /usr/local/bin/retronas-next-pdp11
+        state: link
+        force: true
+
+    - name: "{{ my_name }} - drop folder README files"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.src }}.j2"
+        dest: "{{ item.dest }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: no
+      loop:
+        - { src: "next-README.txt", dest: "{{ next_netboot_dir }}/README.txt" }
+        - { src: "tu58-README.txt", dest: "{{ pdp11_tu58_dir }}/README.txt" }
+
+    - name: "{{ my_name }} - generate bootptab, dnsmasq, TFTP staging, NFS snippet"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-next-pdp11 prepare"
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - enable and start TU58FS"
+      ansible.builtin.systemd:
+        name: retronas-tu58fs.service
+        enabled: true
+        state: restarted
+      register: tu58_start
+      failed_when: false
+
+    - name: "{{ my_name }} - leave NeXT BOOTP off until Enable"
+      ansible.builtin.systemd:
+        name: retronas-next-bootpd.service
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "NeXT NetBoot folder: {{ next_netboot_dir }}"
+          - "TFTP staging: {{ next_netboot_dir }}/private/tftpboot (copy YOUR mach kernel here)"
+          - "bootptab: {{ next_netboot_dir }}/bootptab"
+          - "dnsmasq drop-in: {{ next_netboot_dir }}/dnsmasq-next.conf"
+          - "NFSv2 export snippet: {{ next_netboot_dir }}/exports.nfsv2"
+          - "PDP-11 TU58 images: {{ pdp11_tu58_dir }}/images"
+          - "TU58FS: retronas-tu58fs.service TCP {{ tu58_port }} (serial {{ tu58_serial | default('none', true) }})"
+          - "NeXT BOOTP is installed and disabled. Choose Enable after PXE/DHCP are understood."
+          - "Helper: {{ retronas_root }}/bin/retronas-next-pdp11 status|next-add-host|next-list|tu58-list|tu58-mount|client-info"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

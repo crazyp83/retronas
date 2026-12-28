@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""RFC 951 BOOTP responder for NeXT ROM monitors.
+
+Only answers hosts listed in <NEXT_PATH>/hosts.db. Ordinary DHCP clients
+are ignored. Replies use vm=auto behaviour: if the request has no DHCP
+magic cookie the reply stays classic BOOTP; otherwise RFC 1048 options
+are added. The boot file is the per-host bootfile (default mach).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import struct
+import sys
+from typing import Dict, List, Optional, Tuple
+
+MAGIC = b"\x63\x82\x53\x63"
+BOOTREQUEST = 1
+BOOTREPLY = 2
+
+
+def load_conf(path: str) -> Dict[str, str]:
+    conf: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return conf
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            conf[key.strip()] = val.strip().strip('"').strip("'")
+    return conf
+
+
+def norm_mac(mac: str) -> str:
+    hexmac = "".join(ch for ch in mac.lower() if ch in "0123456789abcdef")
+    if len(hexmac) != 12:
+        return ""
+    return ":".join(hexmac[i : i + 2] for i in range(0, 12, 2))
+
+
+def load_hosts(path: str) -> Dict[str, Dict[str, str]]:
+    hosts: Dict[str, Dict[str, str]] = {}
+    if not os.path.isfile(path):
+        return hosts
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            name, mac, ip = parts[0], norm_mac(parts[1]), parts[2]
+            bootfile = parts[3] if len(parts) > 3 else "mach"
+            if not mac:
+                continue
+            hosts[mac] = {"name": name, "mac": mac, "ip": ip, "bootfile": bootfile}
+    return hosts
+
+
+def detect_ip() -> str:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def parse_request(data: bytes) -> Optional[dict]:
+    if len(data) < 236:
+        return None
+    op, htype, hlen, hops, xid, secs, flags = struct.unpack("!BBBBIHH", data[:12])
+    if op != BOOTREQUEST:
+        return None
+    ciaddr, yiaddr, siaddr, giaddr = data[12:16], data[16:20], data[20:24], data[24:28]
+    chaddr = data[28:44]
+    sname = data[44:108]
+    file_field = data[108:236]
+    vend = data[236:]
+    mac = ":".join("%02x" % b for b in chaddr[:hlen or 6])
+    return {
+        "htype": htype,
+        "hlen": hlen,
+        "xid": xid,
+        "flags": flags,
+        "ciaddr": ciaddr,
+        "yiaddr": yiaddr,
+        "siaddr": siaddr,
+        "giaddr": giaddr,
+        "chaddr": chaddr,
+        "sname": sname,
+        "file": file_field,
+        "vend": vend,
+        "mac": mac,
+        "rfc1048": vend.startswith(MAGIC),
+    }
+
+
+def build_reply(req: dict, host: dict, server_ip: str, subnet: str, gateway: str) -> bytes:
+    bootfile = host["bootfile"] or "mach"
+    file_bytes = bootfile.encode("ascii", "replace")[:127] + b"\x00"
+    file_bytes = file_bytes.ljust(128, b"\x00")
+    sname = b"retronas".ljust(64, b"\x00")
+    yiaddr = socket.inet_aton(host["ip"])
+    siaddr = socket.inet_aton(server_ip)
+    header = struct.pack(
+        "!BBBBIHH",
+        BOOTREPLY,
+        req["htype"] or 1,
+        req["hlen"] or 6,
+        0,
+        req["xid"],
+        0,
+        req["flags"],
+    )
+    header += socket.inet_aton("0.0.0.0")
+    header += yiaddr
+    header += siaddr
+    header += req["giaddr"]
+    header += req["chaddr"]
+    header += sname
+    header += file_bytes
+    if req["rfc1048"]:
+        vend = bytearray(MAGIC)
+        vend += bytes((1, 4)) + socket.inet_aton(subnet or "255.255.255.0")
+        if gateway:
+            vend += bytes((3, 4)) + socket.inet_aton(gateway)
+        vend += bytes((54, 4)) + siaddr
+        vend += bytes((12, len(host["name"]))) + host["name"].encode("ascii", "replace")
+        vend += bytes((255,))
+        vend = bytes(vend).ljust(64, b"\x00")
+    else:
+        # Classic NeXT BOOTP: empty vendor area (vm=auto).
+        vend = b"\x00" * 64
+    return header + vend
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="RetroNAS NeXT BOOTP responder")
+    parser.add_argument("--config", default="/etc/retronas/next-pdp11.conf")
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=67)
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+
+    conf = load_conf(args.config)
+    next_path = conf.get("NEXT_PATH", "/data/retronas/next/netboot")
+    hosts_db = os.path.join(next_path, "hosts.db")
+    server_ip = conf.get("NEXT_SERVER_IP") or detect_ip()
+    subnet = conf.get("NEXT_SUBNET") or "255.255.255.0"
+    gateway = conf.get("NEXT_GATEWAY") or ""
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.bind((args.bind, args.port))
+    sys.stderr.write("next-bootpd listening on %s:%s ip %s\n" % (args.bind, args.port, server_ip))
+
+    while True:
+        data, addr = sock.recvfrom(2048)
+        req = parse_request(data)
+        if not req:
+            continue
+        hosts = load_hosts(hosts_db)
+        host = hosts.get(req["mac"])
+        if not host:
+            continue
+        reply = build_reply(req, host, server_ip, subnet, gateway)
+        dest = addr
+        if req["giaddr"] != b"\x00\x00\x00\x00":
+            dest = (socket.inet_ntoa(req["giaddr"]), 67)
+        elif addr[0] not in ("0.0.0.0", "") and addr[1] != 68:
+            # Unicast back to the requesting socket (tests, Previous, relays).
+            dest = addr
+        elif req["flags"] & 0x8000 or addr[0] == "0.0.0.0":
+            dest = ("255.255.255.255", 68)
+        else:
+            dest = (host["ip"], 68)
+        try:
+            sock.sendto(reply, dest)
+        except OSError as exc:
+            sys.stderr.write("next-bootpd send failed: %s\n" % exc)
+        sys.stderr.write("next-bootpd %s -> %s file %s\n" % (req["mac"], host["ip"], host["bootfile"]))
+        if args.once:
+            break
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

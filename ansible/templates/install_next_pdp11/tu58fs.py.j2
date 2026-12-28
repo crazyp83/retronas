@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""TU58 DECtape II Radial Serial Protocol bridge (tu58fs-compatible).
+
+Serves .dsk / .tap images over TCP (default 8125) and optionally a serial
+device such as /dev/ttyUSB0. Drive mapping is read from
+<TU58_PATH>/drives.conf on every new connection and on SIGHUP.
+
+Protocol: DEC EK-0TU58-TM-001. Command packets are 14 bytes, data packets
+carry 1-128 bytes, checksum is a 16-bit end-around carry sum.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import select
+import signal
+import socket
+import sys
+import termios
+import threading
+import time
+from typing import Dict, Optional, Tuple
+
+FLAG_DATA = 0x01
+FLAG_CMD = 0x02
+FLAG_INIT = 0x04
+FLAG_BOOT = 0x08
+FLAG_CONT = 0x10
+FLAG_XOFF = 0x13
+
+OP_NOP = 0
+OP_INIT = 1
+OP_READ = 2
+OP_WRITE = 3
+OP_POS = 5
+OP_DIAG = 7
+OP_GETSTAT = 8
+OP_SETSTAT = 9
+OP_END = 0x40
+
+ST_OK = 0
+ST_BADUNIT = 0xF8  # -8
+ST_NOCART = 0xF7  # -9
+ST_WPROT = 0xF5  # -11
+ST_BADOP = 0xD0  # -48
+ST_BADBLK = 0xC9  # -55
+
+BLOCK = 512
+CART = 262144
+MAX_DATA = 128
+
+RELOAD = threading.Event()
+
+
+def load_conf(path: str) -> Dict[str, str]:
+    conf: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return conf
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            conf[key.strip()] = val.strip().strip('"').strip("'")
+    return conf
+
+
+def rsp_checksum(data: bytes) -> int:
+    buf = data if len(data) % 2 == 0 else data + b"\x00"
+    total = 0
+    for i in range(0, len(buf), 2):
+        total += buf[i] | (buf[i + 1] << 8)
+        total = (total & 0xFFFF) + (total >> 16)
+    return total & 0xFFFF
+
+
+def pack_checksum(payload: bytes) -> bytes:
+    csum = rsp_checksum(payload)
+    return payload + bytes((csum & 0xFF, (csum >> 8) & 0xFF))
+
+
+def end_packet(unit: int, success: int, count: int) -> bytes:
+    body = bytes(
+        (
+            FLAG_CMD,
+            10,
+            OP_END,
+            success & 0xFF,
+            unit & 0xFF,
+            0,
+            0,
+            0,
+            count & 0xFF,
+            (count >> 8) & 0xFF,
+            0,
+            0,
+        )
+    )
+    return pack_checksum(body)
+
+
+def data_packet(chunk: bytes) -> bytes:
+    body = bytes((FLAG_DATA, len(chunk))) + chunk
+    return pack_checksum(body)
+
+
+class Drive:
+    def __init__(self, path: str, writable: bool = True) -> None:
+        self.path = path
+        self.writable = writable
+        self._fh = open(path, "r+b" if writable else "rb")
+        self._fh.seek(0, os.SEEK_END)
+        self.size = self._fh.tell()
+
+    def close(self) -> None:
+        try:
+            self._fh.close()
+        except OSError:
+            pass
+
+    def read(self, offset: int, count: int) -> bytes:
+        if offset >= self.size:
+            return b""
+        self._fh.seek(offset)
+        data = self._fh.read(count)
+        if len(data) < count:
+            data += b"\x00" * (count - len(data))
+        return data
+
+    def write(self, offset: int, data: bytes) -> None:
+        if not self.writable:
+            raise PermissionError("write protected")
+        self._fh.seek(offset)
+        self._fh.write(data)
+        self._fh.flush()
+        end = offset + len(data)
+        if end > self.size:
+            self.size = end
+
+
+def load_drives(map_path: str, image_dir: str) -> Dict[int, Drive]:
+    drives: Dict[int, Drive] = {}
+    if not os.path.isfile(map_path):
+        return drives
+    with open(map_path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            try:
+                unit = int(parts[0])
+            except ValueError:
+                continue
+            image = parts[1]
+            mode = parts[2] if len(parts) > 2 else "w"
+            if not os.path.isabs(image):
+                cand = os.path.join(image_dir, image)
+                image = cand if os.path.isfile(cand) else image
+            if not os.path.isfile(image):
+                sys.stderr.write("tu58fs: missing image for drive %s: %s\n" % (unit, image))
+                continue
+            writable = mode != "r"
+            if not writable:
+                drives[unit] = Drive(image, writable=False)
+            else:
+                try:
+                    drives[unit] = Drive(image, writable=True)
+                except OSError:
+                    drives[unit] = Drive(image, writable=False)
+    return drives
+
+
+class RspSession:
+    def __init__(self, sock_or_fd, drives_loader) -> None:
+        self.io = sock_or_fd
+        self.drives_loader = drives_loader
+        self.drives: Dict[int, Drive] = {}
+        self.buf = bytearray()
+        self.inited = False
+
+    def reload(self) -> None:
+        for drv in self.drives.values():
+            drv.close()
+        self.drives = self.drives_loader()
+
+    def send(self, data: bytes) -> None:
+        if hasattr(self.io, "sendall"):
+            self.io.sendall(data)
+        else:
+            os.write(self.io, data)
+
+    def recv_more(self, timeout: float = 30.0) -> bool:
+        if hasattr(self.io, "recv"):
+            ready, _, _ = select.select([self.io], [], [], timeout)
+            if not ready:
+                return False
+            chunk = self.io.recv(4096)
+            if not chunk:
+                return False
+            self.buf.extend(chunk)
+            return True
+        ready, _, _ = select.select([self.io], [], [], timeout)
+        if not ready:
+            return False
+        chunk = os.read(self.io, 4096)
+        if not chunk:
+            return False
+        self.buf.extend(chunk)
+        return True
+
+    def need(self, n: int) -> bool:
+        while len(self.buf) < n:
+            if not self.recv_more():
+                return False
+        return True
+
+    def handle(self) -> None:
+        self.reload()
+        try:
+            while True:
+                if RELOAD.is_set():
+                    RELOAD.clear()
+                    self.reload()
+                if not self.need(1):
+                    return
+                flag = self.buf[0]
+                del self.buf[0]
+                if flag == FLAG_INIT:
+                    self.send(bytes((FLAG_CONT,)))
+                    self.inited = True
+                    continue
+                if flag == FLAG_BOOT:
+                    if not self.need(1):
+                        return
+                    unit = self.buf[0]
+                    del self.buf[0]
+                    self.bootstrap(unit)
+                    continue
+                if flag == FLAG_CONT or flag == FLAG_XOFF:
+                    continue
+                if flag == FLAG_CMD:
+                    if not self._read_command():
+                        return
+                    continue
+                if flag == FLAG_DATA:
+                    # Unexpected data; swallow a packet if possible.
+                    if not self.need(1):
+                        return
+                    count = self.buf[0]
+                    if not self.need(1 + count + 2):
+                        return
+                    del self.buf[: 1 + count + 2]
+                    continue
+                # Unknown byte: keep scanning (hosts often send NULs).
+        finally:
+            for drv in self.drives.values():
+                drv.close()
+
+    def _read_command(self) -> bool:
+        if not self.need(13):
+            return False
+        rest = bytes(self.buf[:13])
+        del self.buf[:13]
+        packet = bytes((FLAG_CMD,)) + rest
+        if rsp_checksum(packet[:12]) != (packet[12] | (packet[13] << 8)):
+            self.send(bytes((FLAG_INIT,)))
+            return True
+        count = packet[1]
+        if count != 10:
+            self.send(end_packet(packet[4], ST_BADOP, 0))
+            return True
+        opcode = packet[2]
+        modifier = packet[3]
+        unit = packet[4]
+        byte_count = packet[8] | (packet[9] << 8)
+        block = packet[10] | (packet[11] << 8)
+        special = bool(modifier & 0x80)
+        self.dispatch(opcode, unit, byte_count, block, special)
+        return True
+
+    def bootstrap(self, unit: int) -> None:
+        drv = self.drives.get(unit)
+        if drv is None:
+            return
+        self.send(drv.read(0, BLOCK))
+
+    def dispatch(self, opcode: int, unit: int, byte_count: int, block: int, special: bool) -> None:
+        if opcode in (OP_NOP, OP_INIT, OP_DIAG, OP_GETSTAT, OP_SETSTAT, OP_POS):
+            if opcode != OP_NOP and unit not in self.drives and opcode != OP_INIT:
+                self.send(end_packet(unit, ST_NOCART if unit in (0, 1, 2, 3, 4, 5, 6, 7) else ST_BADUNIT, 0))
+                return
+            self.send(end_packet(unit, ST_OK, 0))
+            return
+        if opcode == OP_READ:
+            self.do_read(unit, byte_count, block, special)
+            return
+        if opcode == OP_WRITE:
+            self.do_write(unit, byte_count, block, special)
+            return
+        self.send(end_packet(unit, ST_BADOP, 0))
+
+    def _offset(self, block: int, special: bool) -> Tuple[int, Optional[int]]:
+        size = 128 if special else BLOCK
+        if not special and block > 511:
+            return 0, ST_BADBLK
+        return block * size, None
+
+    def do_read(self, unit: int, byte_count: int, block: int, special: bool) -> None:
+        drv = self.drives.get(unit)
+        if drv is None:
+            self.send(end_packet(unit, ST_NOCART, 0))
+            return
+        offset, err = self._offset(block, special)
+        if err is not None:
+            self.send(end_packet(unit, err, 0))
+            return
+        if byte_count == 0:
+            self.send(end_packet(unit, ST_OK, 0))
+            return
+        data = drv.read(offset, byte_count)
+        sent = 0
+        while sent < len(data):
+            chunk = data[sent : sent + MAX_DATA]
+            self.send(data_packet(chunk))
+            sent += len(chunk)
+        self.send(end_packet(unit, ST_OK, sent))
+
+    def do_write(self, unit: int, byte_count: int, block: int, special: bool) -> None:
+        drv = self.drives.get(unit)
+        if drv is None:
+            self.send(end_packet(unit, ST_NOCART, 0))
+            return
+        if not drv.writable:
+            self.send(end_packet(unit, ST_WPROT, 0))
+            return
+        offset, err = self._offset(block, special)
+        if err is not None:
+            self.send(end_packet(unit, err, 0))
+            return
+        remaining = byte_count
+        written = 0
+        while remaining > 0:
+            self.send(bytes((FLAG_CONT,)))
+            if not self.need(1):
+                return
+            flag = self.buf[0]
+            del self.buf[0]
+            if flag != FLAG_DATA:
+                self.send(end_packet(unit, ST_BADOP, written))
+                return
+            if not self.need(1):
+                return
+            count = self.buf[0]
+            if not self.need(1 + count + 2):
+                return
+            payload = bytes(self.buf[: 1 + count + 2])
+            del self.buf[: 1 + count + 2]
+            packet = bytes((FLAG_DATA,)) + payload
+            if rsp_checksum(packet[: 2 + count]) != (packet[2 + count] | (packet[3 + count] << 8)):
+                self.send(bytes((FLAG_INIT,)))
+                return
+            chunk = packet[2 : 2 + count]
+            if len(chunk) > remaining:
+                chunk = chunk[:remaining]
+            drv.write(offset + written, chunk)
+            written += len(chunk)
+            remaining -= len(chunk)
+        self.send(end_packet(unit, ST_OK, written))
+
+
+def open_serial(path: str, baud: int) -> int:
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    attrs = termios.tcgetattr(fd)
+    attrs[0] = 0
+    attrs[1] = 0
+    attrs[3] = 0
+    baud_map = {
+        9600: termios.B9600,
+        19200: termios.B19200,
+        38400: termios.B38400,
+        57600: getattr(termios, "B57600", termios.B38400),
+        115200: getattr(termios, "B115200", termios.B38400),
+    }
+    speed = baud_map.get(baud, termios.B38400)
+    attrs[4] = speed
+    attrs[5] = speed
+    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    return fd
+
+
+def serve_tcp(bind: str, port: int, loader) -> socket.socket:
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((bind, port))
+    srv.listen(8)
+    srv.setblocking(False)
+    sys.stderr.write("tu58fs listening on %s:%s\n" % (bind, port))
+    return srv
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="RetroNAS TU58FS RSP bridge")
+    parser.add_argument("--config", default="/etc/retronas/next-pdp11.conf")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--bind", default="")
+    parser.add_argument("--serial", default="")
+    parser.add_argument("--once", action="store_true", help="serve one TCP client then exit")
+    args = parser.parse_args()
+
+    conf = load_conf(args.config)
+    tu58_path = conf.get("TU58_PATH", "/data/retronas/pdp11/tu58")
+    image_dir = os.path.join(tu58_path, "images")
+    map_path = os.path.join(tu58_path, "drives.conf")
+    bind = args.bind or conf.get("TU58_BIND", "0.0.0.0")
+    port = args.port or int(conf.get("TU58_PORT", "8125") or "8125")
+    serial = args.serial or conf.get("TU58_SERIAL", "")
+    baud = int(conf.get("TU58_BAUD", "38400") or "38400")
+
+    def loader() -> Dict[int, Drive]:
+        return load_drives(map_path, image_dir)
+
+    def on_hup(_signum, _frame) -> None:
+        RELOAD.set()
+
+    signal.signal(signal.SIGHUP, on_hup)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+    serial_fd = None
+    serial_thread = None
+    if serial:
+        try:
+            serial_fd = open_serial(serial, baud)
+            sys.stderr.write("tu58fs serial %s baud %s\n" % (serial, baud))
+
+            def serial_loop() -> None:
+                while True:
+                    session = RspSession(serial_fd, loader)
+                    session.handle()
+                    time.sleep(0.2)
+
+            serial_thread = threading.Thread(target=serial_loop, daemon=True)
+            serial_thread.start()
+        except OSError as exc:
+            sys.stderr.write("tu58fs: cannot open serial %s: %s\n" % (serial, exc))
+
+    srv = serve_tcp(bind, port, loader)
+    try:
+        while True:
+            ready, _, _ = select.select([srv], [], [], 1.0)
+            if RELOAD.is_set():
+                RELOAD.clear()
+            if not ready:
+                continue
+            client, addr = srv.accept()
+            sys.stderr.write("tu58fs client %s:%s\n" % addr)
+            session = RspSession(client, loader)
+            try:
+                session.handle()
+            finally:
+                client.close()
+            if args.once:
+                break
+    finally:
+        srv.close()
+        if serial_fd is not None:
+            os.close(serial_fd)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

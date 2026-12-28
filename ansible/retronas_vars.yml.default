@@ -758,3 +758,16 @@ retronas_arcade_netboot_port: 8124
 retronas_arcade_netboot_netdimm_port: 10703
 retronas_arcade_netboot_keepalive: true
 retronas_arcade_netboot_connect_timeout: 8
+
+# NeXT Legacy bootpd / NFSv2 NetBoot and PDP-11 TU58FS (optional, see doc/next_pdp11.md)
+# NeXT BOOTP stays off until Enable. TU58FS listens on TCP 8125 by default.
+#retronas_next_netboot_path: ""               # empty = {{ retronas_path }}/next/netboot
+#retronas_pdp11_tu58_path: ""                 # empty = {{ retronas_path }}/pdp11/tu58
+#retronas_next_server_ip: ""                  # empty = detect from a local IPv4 address
+#retronas_next_subnet: "255.255.255.0"
+#retronas_next_gateway: ""
+#retronas_next_bootfile: "mach"
+#retronas_tu58_port: 8125
+#retronas_tu58_bind: "0.0.0.0"
+#retronas_tu58_serial: ""                     # example: /dev/ttyUSB0
+#retronas_tu58_baud: 38400
