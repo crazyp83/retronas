@@ -1657,6 +1657,17 @@
         "group": "",
         "command": "install_hub",
         "args": ""
+      },
+      {
+        "index": "152",
+        "title": "mac-updates",
+        "description": "Classic Mac and legacy macOS Software Update server (System 1-macOS 10.15)",
+        "id": "mac_updates",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "mac_updates",
+        "args": ""
       }
     ]
   }

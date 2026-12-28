@@ -2341,4 +2341,41 @@ those kits.
 
 Full notes: `doc/install_hub.md`. Tests: `tests/test-install-hub.sh`.
 
+## Optional: Classic Mac and legacy macOS Software Update
+
+The *Install* menu entry *mac-updates* (index `130`) serves a local Apple
+updater cache for System 1 through macOS 10.15. Vintage Macs can browse a
+plain HTTP/1.0 portal on TCP **8116**, mount the `[Mac Updates]` AFP volume,
+or point built-in Software Update at RetroNAS.
+
+RetroNAS does **not** include Apple updaters. Drop files you own into
+`<retronas_path>/apple/updates`, or opt in to `retronas-mac-updates sync`.
+The default storage mode is `link`: online updaters are proxied over plain
+HTTP and are not stored locally. Use `cache` or `mirror`, `pin`, and
+`sync --max-mb` when you want files hosted on disk or AFP.
+
+Mac OS X 10.2-10.6:
+
+```
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate CatalogURL http://<retronas-ip>:8116/content/catalogs/index.sucatalog
+```
+
+Mac OS 9 Software Update can use the `swscan.apple.com` / `swquery.apple.com`
+responders after LAN DNS or a proxy points those names at RetroNAS.
+System 6/7 and Mac OS 8 use the numbered AFP folders or
+`RetroNAS-Auto-Updater.applescript`. Each era also lists required utilities, recommended everyday apps, and
+modern-hardware drivers at `http://<retronas-ip>:8116/apps` or
+`retronas-mac-updates apps <os>`. `retronas-mac-updates ai-discover`
+prints suggested manifest entries from forum search and never downloads
+files. Prefer `.bin` / `.sit` or ResFork-unpacked Netatalk 4 shares so
+resource forks stay intact. For G4 MDD FW800 and other unsupported G4s,
+use patched Mac OS ROMs. Do not use the irreversible FW400 BootROM
+downgrade. `OS9Forever` (`OS9 Helper`) unlocks Mac OS 9.2.1/9.2.2 on
+Old World PCI Power Macs that otherwise stop at 9.1.
+
+Full notes: [doc/mac_updates.md](doc/mac_updates.md).
+Helper: `/opt/retronas/bin/retronas-mac-updates`.
+Tests: `scripts/maint/tests/test-mac-updates.sh`.
+
+
 

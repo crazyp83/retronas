@@ -637,3 +637,14 @@ retronas_install_hub_landisc_http_port: 8080
 retronas_install_hub_landisc_telnet_port: 2323
 retronas_install_hub_landisc_iscsi_port: 3260
 retronas_install_hub_landisc_netdrive_port: 2002
+
+# Classic Mac and legacy macOS Software Update server (optional, see doc/mac_updates.md)
+# Serves System 1 through macOS 10.15 updaters you provide. Apple files are not included.
+#retronas_mac_updates_host: "0.0.0.0"
+#retronas_mac_updates_port: 8116
+#retronas_mac_updates_path: "/data/retronas/apple/updates"
+#retronas_mac_updates_advertise: ""            # empty = detect LAN IP for CatalogURL helpers
+#retronas_mac_updates_afp_share: "Mac Updates"
+#retronas_mac_updates_port80: false            # optional TCP 80 for Mac OS 9 Software Update
+#retronas_mac_updates_storage_mode: "link"     # link (default, no local bloat), cache, or mirror
+#retronas_mac_updates_max_cache_mb: 2048       # LRU cache cap when storage mode is cache

@@ -294,3 +294,13 @@ update_config_literal "retronas_install_hub_landisc_http_port"
 update_config_literal "retronas_install_hub_landisc_telnet_port"
 update_config_literal "retronas_install_hub_landisc_iscsi_port"
 update_config_literal "retronas_install_hub_landisc_netdrive_port"
+
+# Classic Mac and legacy macOS Software Update server
+update_config_literal "retronas_mac_updates_host"
+update_config_literal "retronas_mac_updates_port"
+update_config_literal "retronas_mac_updates_path"
+update_config_literal "retronas_mac_updates_advertise"
+update_config_literal "retronas_mac_updates_afp_share"
+update_config_literal "retronas_mac_updates_port80"
+update_config_literal "retronas_mac_updates_storage_mode"
+update_config_literal "retronas_mac_updates_max_cache_mb"

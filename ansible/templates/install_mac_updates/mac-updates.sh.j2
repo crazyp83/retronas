@@ -1,0 +1,69 @@
+#!/bin/bash
+#
+# RetroNAS menu wrapper for the Mac updates helper.
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   mac-updates.sh status status pause
+#
+HELPER="{{ retronas_root }}/bin/retronas-mac-updates"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+CMD=""
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    ARGS+=("${arg}")
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+
+if [ "${#ARGS[@]}" -eq 0 ]; then
+  ARGS=("status")
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+if [ ! -x "${HELPER}" ]; then
+  echo "ERROR: ${HELPER} is not installed. Run Install > mac-updates first."
+  maybe_pause
+  exit 1
+fi
+
+if [ "${ARGS[0]}" = "sync-menu" ]; then
+  echo "Sync cached Apple updaters from the editable sources manifest."
+  echo "Apple files are copyrighted. Only download software you are entitled to use."
+  echo
+  echo "OS folders: system1-5 system6 system7 macos8 macos9 macosx"
+  echo "            macosx-10.0 .. macosx-10.11  macos-10.12 .. macos-10.15  all"
+  printf 'OS to sync [all]: '
+  read -r CHOICE || true
+  CHOICE="${CHOICE:-all}"
+  "${HELPER}" sync --os "${CHOICE}"
+  RC=$?
+  maybe_pause
+  exit "${RC}"
+fi
+
+"${HELPER}" "${ARGS[@]}"
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}
