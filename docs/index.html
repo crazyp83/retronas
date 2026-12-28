@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroNAS fork — 160+ retro NAS modules for Mac, DOS, Windows, MiSTer, and NetBoot</title>
+  <meta name="description" content="Independent personal fork of RetroNAS with 160+ modules: all-era Mac, Windows, DOS, and legacy OS update hubs, install media and NetBoot, WPAD/PAC web proxy hub, RomM bridge, LanDisc, ResFork, and classic computer servers.">
+  <meta name="robots" content="index,follow">
+  <meta name="author" content="crazyp83">
+  <link rel="canonical" href="https://crazyp83.github.io/retronas/">
+  <link rel="icon" href="assets/retronas-logo.png" type="image/png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RetroNAS fork (crazyp83/retronas)">
+  <meta property="og:title" content="RetroNAS fork — 160+ modules for retro NAS, NetBoot, and update hubs">
+  <meta property="og:description" content="Actively maintained independent fork of RetroNAS. All-era update hubs, Universal NetBoot, WPAD/PAC, MiSTer cloud saves, RomM bridge, LanDisc, and ResFork.">
+  <meta property="og:url" content="https://crazyp83.github.io/retronas/">
+  <meta property="og:image" content="https://crazyp83.github.io/retronas/assets/retronas-logo.png">
+  <meta property="og:locale" content="en_US">
+
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="RetroNAS fork — 160+ modules for retro computing NAS">
+  <meta name="twitter:description" content="Independent RetroNAS fork with update hubs, NetBoot, WPAD/PAC, RomM, LanDisc, ResFork, and a searchable module catalog.">
+  <meta name="twitter:image" content="https://crazyp83.github.io/retronas/assets/retronas-logo.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "RetroNAS (crazyp83/retronas fork)",
+    "alternateName": "RetroNAS active fork",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Debian, Raspberry Pi OS, Linux",
+    "description": "Independent personal fork of RetroNAS with 160+ installable modules for retro computers, consoles, NetBoot, update hubs, and ROM libraries.",
+    "url": "https://crazyp83.github.io/retronas/",
+    "downloadUrl": "https://github.com/crazyp83/retronas",
+    "installUrl": "https://github.com/crazyp83/retronas/tree/testing",
+    "codeRepository": "https://github.com/crazyp83/retronas",
+    "license": "https://opensource.org/licenses/MIT",
+    "isBasedOn": {
+      "@type": "SoftwareApplication",
+      "name": "RetroNAS",
+      "url": "https://github.com/retronas/retronas"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "crazyp83",
+      "url": "https://github.com/crazyp83"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "softwareHelp": {
+      "@type": "CreativeWork",
+      "url": "https://github.com/crazyp83/retronas/blob/testing/README.md"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#catalog">Skip to module catalog</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top">
+        <img src="assets/retronas-logo.png" width="48" height="48" alt="RetroNAS logo">
+        <span>
+          <strong>RetroNAS</strong>
+          <small>crazyp83/retronas fork</small>
+        </span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="#whats-new">What's new</a>
+        <a href="#quick-start">Quick Start</a>
+        <a href="#catalog">Modules</a>
+        <a href="https://github.com/crazyp83/retronas">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <p class="eyebrow">Independent personal fork · MIT · Debian / Raspberry Pi / VM</p>
+      <h1>Retro storage, NetBoot, and update hubs for every era of machine on your LAN.</h1>
+      <p class="lede">
+        This site documents <a href="https://github.com/crazyp83/retronas">crazyp83/retronas</a>,
+        an actively maintained personal fork of
+        <a href="https://github.com/retronas/retronas">retronas/retronas</a>.
+        Upstream RetroNAS remains the original project. This fork adds all-era update hubs,
+        a Universal NetBoot and install-media hub, companion tools, and a catalog of
+        <span id="hero-count">160+</span> installable modules.
+      </p>
+      <div class="hero-actions">
+        <a class="btn primary" href="#quick-start">Install from testing</a>
+        <a class="btn" href="#catalog">Search modules</a>
+        <a class="btn ghost" href="https://github.com/crazyp83/retronas">View the fork</a>
+      </div>
+      <ul class="stat-row">
+        <li><strong id="stat-count">160+</strong><span>Install menu modules</span></li>
+        <li><strong>8115–8118</strong><span>Update and media hub ports</span></li>
+        <li><strong>MIT</strong><span>Same license as upstream</span></li>
+      </ul>
+    </section>
+
+    <section id="whats-new" class="wrap section">
+      <h2>What's new in this active fork</h2>
+      <p class="section-lead">Major additions on top of upstream RetroNAS. Credit for the original project stays with the RetroNAS maintainers.</p>
+      <div class="card-grid">
+        <article class="card">
+          <h3>All-era update hubs</h3>
+          <p>Classic Mac and legacy macOS Software Update, Legacy Windows Update Mirror, and a Universal Legacy OS Update Hub for vintage package managers over plain HTTP/1.0.</p>
+        </article>
+        <article class="card">
+          <h3>Install Media &amp; Universal NetBoot</h3>
+          <p>OS install media over HTTP, Samba, AFP, NFS, and FTP, plus Mac NetBoot, OS Media Finder, DOS/VM optimizer kits, and LanDisc bootstrap.</p>
+        </article>
+        <article class="card">
+          <h3>Retro Web Proxy Hub</h3>
+          <p>One PAC/WPAD endpoint for MacProxy, Wayback Proxy, WebOne, WRP, and FrogFind so vintage browsers can reach the modern web.</p>
+        </article>
+        <article class="card">
+          <h3>DOS FAT loop-mount &amp; TrueNAS doctor</h3>
+          <p>Mount a real FAT image inside the RetroNAS VM for EtherDFS and NetMount, and repair TrueNAS NFS ownership drift.</p>
+        </article>
+        <article class="card">
+          <h3>MiSTer Cloud Saves</h3>
+          <p>Sync MiSTer saves across CIFS, USB, and SD with timestamped backups when copies disagree.</p>
+        </article>
+        <article class="card">
+          <h3>ROM Manager &amp; RomM Bridge</h3>
+          <p>DAT/igir ROM import, optional Hasheous lookup, and the RomM CIFS layout so an external RomM instance can scan verified folders.</p>
+        </article>
+        <article class="card">
+          <h3>LanDisc &amp; ResFork</h3>
+          <p>Companion CraZyP tools: multi-slot network CD-ROM serving, and Classic Mac resource forks with Type/Creator on Netatalk and Samba.</p>
+        </article>
+        <article class="card">
+          <h3>Classic computer NetBoot</h3>
+          <p>C64, Amiga, MSX, Acorn Econet/AUN, Tandy CoCo DriveWire, Unix workstation NetBoot, and Sega arcade NetDIMM senders.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="quick-start" class="wrap section">
+      <h2>Quick Start</h2>
+      <p class="section-lead">Use the <code>testing</code> branch of this fork. Read the RetroNAS security notes before exposing services beyond a private LAN.</p>
+
+      <div class="tabs" role="tablist" aria-label="Install targets">
+        <button class="tab is-active" role="tab" aria-selected="true" data-tab="debian">Debian VM</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="truenas">TrueNAS + RomM</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="nas">Unraid / Synology / OMV</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="appliance">Standalone appliance</button>
+      </div>
+
+      <div class="tab-panel is-active" data-panel="debian">
+        <h3>Debian VM or Raspberry Pi OS</h3>
+        <pre><code>sudo apt update &amp;&amp; sudo apt install -y git curl
+curl -fsSL -o /tmp/install_retronas.sh \
+  https://raw.githubusercontent.com/crazyp83/retronas/testing/install_retronas.sh
+sudo bash /tmp/install_retronas.sh \
+  -o https://github.com/crazyp83/retronas.git \
+  -b testing
+sudo retronas</code></pre>
+        <p>On first launch, read the terms and type <code>AGREE</code>. Then open <strong>Install</strong> and pick modules from the catalog below.</p>
+      </div>
+
+      <div class="tab-panel" data-panel="truenas" hidden>
+        <h3>TrueNAS SCALE VM + external RomM bridge</h3>
+        <ol>
+          <li>Create a Debian VM. Prefer a VirtIO zvol or a POSIX-ACL dataset with NFS <code>mapall</code> for the RetroNAS library.</li>
+          <li>Install this fork with the Debian commands, then run the <code>dos-fat-image</code> permissions doctor if EtherDFS will serve DOS clients.</li>
+          <li>Install <code>romimport</code> and <code>romm</code>. Keep RomM itself as a TrueNAS app or separate container.</li>
+          <li>Point RomM at the RetroNAS <code>roms/</code> share. The RomM CIFS module keeps the folder layout RomM expects.</li>
+        </ol>
+      </div>
+
+      <div class="tab-panel" data-panel="nas" hidden>
+        <h3>Unraid, Synology, OpenMediaVault</h3>
+        <p>The reliable path is a Debian VM or container host on the NAS, then the same <code>testing</code> installer. Map a dataset or share to the RetroNAS data path. If the NAS already owns TCP 445, keep RetroNAS Samba on the VM or stop the NAS SMB service before using host networking.</p>
+        <p>Docker notes for NAS hosts live in <a href="https://github.com/crazyp83/retronas/blob/testing/DOCKER.md">DOCKER.md</a>.</p>
+      </div>
+
+      <div class="tab-panel" data-panel="appliance" hidden>
+        <h3>Standalone appliance</h3>
+        <p>Flash Debian or Raspberry Pi OS, attach the disk that will hold ROMs and install media, then run the Debian Quick Start. Use a wired NIC for EtherDFS, NetBoot, and AppleTalk. After install, <code>sudo retronas</code> opens the menu.</p>
+      </div>
+    </section>
+
+    <section id="catalog" class="wrap section">
+      <div class="catalog-head">
+        <div>
+          <h2>Searchable module catalog</h2>
+          <p class="section-lead">Loaded from <code>modules.json</code>, generated from <code>config/menu/install.json</code>.</p>
+        </div>
+        <p class="catalog-status" id="catalog-status" aria-live="polite">Loading modules…</p>
+      </div>
+      <div class="catalog-tools">
+        <label class="search-label" for="module-search">Search modules</label>
+        <input id="module-search" type="search" placeholder="Search samba, netboot, romm, c64, wpad…" autocomplete="off">
+        <div id="category-filters" class="filters" role="group" aria-label="Filter by category"></div>
+      </div>
+      <div id="module-grid" class="module-grid"></div>
+      <p id="catalog-empty" class="empty" hidden>No modules match that search.</p>
+    </section>
+
+    <section class="wrap section links">
+      <h2>Project links</h2>
+      <ul class="link-list">
+        <li><a href="https://github.com/crazyp83/retronas">crazyp83/retronas</a> — this independent personal fork</li>
+        <li><a href="https://github.com/CraZyP-industries/landisc">LanDisc</a> — multi-slot network CD-ROM / ISO server</li>
+        <li><a href="https://github.com/CraZyP-industries/resfork">ResFork</a> — Classic Mac resource forks and Type/Creator</li>
+        <li><a href="https://github.com/retronas/retronas">retronas/retronas</a> — upstream RetroNAS, with thanks to its maintainers</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>RetroNAS is original work by the <a href="https://github.com/retronas/retronas">retronas/retronas</a> project. This fork is independently maintained and is not an official upstream release.</p>
+      <p><a href="https://crazyp83.github.io/retronas/">https://crazyp83.github.io/retronas/</a></p>
+    </div>
+  </footer>
+  <script src="app.js" defer></script>
+</body>
+</html>

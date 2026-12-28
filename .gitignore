@@ -14,6 +14,7 @@ scripts/*.sh
 !scripts/test-arcade-netboot.sh
 !scripts/test-next-pdp11.sh
 !scripts/test-amiga-net.sh
+!scripts/test-docs-site.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
