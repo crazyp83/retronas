@@ -193,3 +193,8 @@ update_config_literal "retronas_aol_p3ol_network_mode"
 update_config_literal "retronas_web_exploits_host"
 update_config_literal "retronas_web_exploits_port"
 update_config_literal "retronas_web_exploits_path"
+# Local Usenet / NNTP (WendzelNNTPd)
+update_config_literal "retronas_retro_usenet_port"
+update_config_literal "retronas_retro_usenet_bind"
+update_config_literal "retronas_retro_usenet_welcome"
+update_config_literal "retronas_retro_usenet_auth"

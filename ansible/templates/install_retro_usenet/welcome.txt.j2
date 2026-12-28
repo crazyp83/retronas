@@ -1,0 +1,16 @@
+Welcome to the RetroNAS local Usenet server.
+
+This is a private NNTP spool for vintage newsreaders on your LAN.
+It is not connected to public Usenet and does not download newsgroups
+from the internet.
+
+Starter groups:
+{% for g in retro_usenet_groups %}
+  {{ g }}
+{% endfor %}
+
+Point your newsreader at this RetroNAS host, port {{ retro_usenet_port }},
+with no SSL and no login unless you enabled AUTHINFO yourself.
+
+Helper: {{ retronas_root }}/bin/retro-usenet status
+Docs:   {{ retronas_root }}/doc/retro_usenet.md

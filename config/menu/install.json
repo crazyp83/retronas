@@ -1470,6 +1470,17 @@
         "group": "",
         "command": "web_exploits",
         "args": ""
+      },
+      {
+        "index": "135",
+        "title": "retro-usenet",
+        "description": "Local Usenet / NNTP server (WendzelNNTPd) for vintage newsreaders",
+        "id": "retro_usenet",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retro_usenet",
+        "args": ""
       }
     ]
   }

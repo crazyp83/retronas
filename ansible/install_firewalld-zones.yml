@@ -38,6 +38,7 @@
       - { name: "retronas-retro-irc.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-aol-p3ol.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-web-exploits.xml",          sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-retro-usenet.xml",          sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -154,6 +155,11 @@
         rules:
           - { zone: "retro",  service: "retronas-web-exploits" }
           - { zone: "modern", service: "retronas-web-exploits" }
+      - name: "retro_usenet"
+        path: "/etc/systemd/system/retronas-retro-usenet.service"
+        rules:
+          - { zone: "retro",  service: "retronas-retro-usenet" }
+          - { zone: "modern", service: "retronas-retro-usenet" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

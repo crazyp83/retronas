@@ -1910,5 +1910,35 @@ Install it from *Install* > *web-exploits* > *Install*, or run
 `/opt/retronas/bin/retronas-exploits status|list|add|rebuild-index|client-info`.
 
 Tests: `scripts/maint/tests/test-web-exploits.sh`.
+## Optional: Local Usenet (WendzelNNTPd)
+
+The *Install* menu entry *retro-usenet* (index `124`) installs a private
+NNTP / Usenet server for vintage newsreaders. The daemon is
+[WendzelNNTPd](https://github.com/cdpxe/WendzelNNTPd) with the SQLite
+backend. This is a LAN news spool. It is not a public Usenet feed and
+RetroNAS does not download articles from the internet.
+
+*Install* > *retro-usenet* > *Install* (or
+`ansible-playbook ansible/install_retro_usenet.yml`).
+
+The installer uses the Debian package `wendzelnntpd` when apt can see it.
+Otherwise it builds WendzelNNTPd 2.1.3 from a pinned, checksum-verified
+source tarball with MySQL disabled and SQLite enabled. The server listens
+on TCP **119** by default (`retronas_retro_usenet_port`, or `1119` if 119
+is already taken). Starter groups are `retro.general`, `retro.pc`,
+`retro.mac`, `retro.consoles` and `retro.binaries`. An optional welcome
+article is posted to `retro.general`.
+
+Point newsreaders at the RetroNAS LAN address, port 119, with SSL off and
+no login. Outlook Express, Netscape Collabra, NewsWatcher on Classic Mac,
+and slrn/tin on DOS or Linux are documented in `doc/retro_usenet.md`.
+
+Helper commands (`/opt/retronas/bin/retro-usenet`): `status`,
+`list-groups`, `add-group`, `post`, `client-info`.
+
+NNTP on a LAN is unencrypted. Keep this service on a private retro
+network. Leave `retronas_retro_usenet_auth` false for vintage readers.
+
+Tests: `scripts/maint/tests/test-retro-usenet.sh`.
 
 
