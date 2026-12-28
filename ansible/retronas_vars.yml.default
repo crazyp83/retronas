@@ -288,3 +288,17 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Browservice vintage browser proxy (optional, see doc/browservice.md)
+# Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11.
+# RetroNAS provides this module as-is for vintage LAN browsing.
+# Default TCP 8088 avoids WebOne / WRP (8080). EmulatorJS also defaults to 8088.
+# Docker Engine and `docker compose` must already be installed.
+#retronas_browservice_image: "ghcr.io/alex-286/browservice:0.9.14.0"
+#retronas_browservice_port: 8088
+#retronas_browservice_bind: "0.0.0.0"
+#retronas_browservice_conf_dir: "/etc/retronas/browservice"
+#retronas_browservice_data_dir: "/var/lib/retronas/browservice"
+#retronas_browservice_shm_size: "2gb"
+#retronas_browservice_mem_limit: "4g"
+#retronas_browservice_window_limit: 4
