@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""RetroNAS launcher for TashRouter.
+
+Reads tashrouter.yaml and starts TashRouter ports for TashTalk serial
+LocalTalk, LToUDP (UDP 1954), and EtherTalk. Missing serial hardware or
+macvtap is skipped so a VM install stays usable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+DEFAULT_CONFIG = "{{ tashtalk_conf }}"
+DEFAULT_INSTALL = "{{ tashtalk_dir }}"
+SERIAL_CANDIDATES = (
+    "/dev/ttyUSB0",
+    "/dev/serial0",
+    "/dev/ttyAMA0",
+    "/dev/ttyACM0",
+)
+
+
+def load_yaml(path):
+    try:
+        import yaml
+    except ImportError as exc:
+        raise SystemExit("python3-yaml is required to read %s (%s)" % (path, exc))
+    with open(path, "r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise SystemExit("tashrouter.yaml must be a mapping")
+    return data
+
+
+def as_bool(value, default=False):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def zone_bytes(name):
+    text = str(name or "RetroNAS").strip() or "RetroNAS"
+    return text.encode("mac_roman", "replace")
+
+
+def find_serial(configured):
+    wanted = str(configured or "auto").strip() or "auto"
+    candidates = []
+    if wanted != "auto":
+        candidates.append(wanted)
+    candidates.extend(SERIAL_CANDIDATES)
+    seen = set()
+    for path in candidates:
+        if path in seen:
+            continue
+        seen.add(path)
+        if os.path.exists(path):
+            return path
+    for pattern_dir, prefix in (("/dev", "ttyUSB"), ("/dev", "ttyACM")):
+        try:
+            names = sorted(os.listdir(pattern_dir))
+        except OSError:
+            names = []
+        for name in names:
+            if name.startswith(prefix):
+                path = os.path.join(pattern_dir, name)
+                if os.path.exists(path):
+                    return path
+    by_id = "/dev/serial/by-id"
+    if os.path.isdir(by_id):
+        for name in sorted(os.listdir(by_id)):
+            path = os.path.join(by_id, name)
+            if os.path.exists(path):
+                return path
+    return ""
+
+
+def macvtap_ready(name):
+    return bool(name) and os.path.isdir("/sys/class/net/%s" % name)
+
+
+def validate_config(cfg):
+    errors = []
+    zone = str(cfg.get("zone") or "").strip()
+    if not zone:
+        errors.append("zone is required")
+    elif len(zone) > 32:
+        errors.append("zone must be 32 characters or fewer")
+
+    network = cfg.get("network") or {}
+    try:
+        start = int(network.get("start", 10))
+        end = int(network.get("end", 14))
+    except (TypeError, ValueError):
+        errors.append("network.start and network.end must be integers")
+        start, end = 10, 14
+    if start < 1 or end > 65279 or end < start:
+        errors.append("network range %s-%s is invalid" % (start, end))
+
+    ports_enabled = 0
+    tashtalk = cfg.get("tashtalk") or {}
+    ltoudp = cfg.get("ltoudp") or {}
+    ethertalk = cfg.get("ethertalk") or {}
+    if as_bool(tashtalk.get("enabled"), True):
+        ports_enabled += 1
+        net = int(tashtalk.get("seed_network", start))
+        if net < 1 or net > 65279:
+            errors.append("tashtalk.seed_network is invalid")
+    if as_bool(ltoudp.get("enabled"), True):
+        ports_enabled += 1
+        port = int(ltoudp.get("port", 1954))
+        if port < 1 or port > 65535:
+            errors.append("ltoudp.port must be 1-65535")
+        net = int(ltoudp.get("seed_network", start + 1))
+        if net < 1 or net > 65279:
+            errors.append("ltoudp.seed_network is invalid")
+    if as_bool(ethertalk.get("enabled"), True):
+        ports_enabled += 1
+        nmin = int(ethertalk.get("seed_network_min", start + 2))
+        nmax = int(ethertalk.get("seed_network_max", end))
+        if nmin < 1 or nmax > 65279 or nmax < nmin:
+            errors.append("ethertalk seed network range is invalid")
+    if ports_enabled < 1:
+        errors.append("enable at least one of tashtalk, ltoudp, or ethertalk")
+
+    nets = []
+    if as_bool(tashtalk.get("enabled"), True):
+        nets.append(("tashtalk", int(tashtalk.get("seed_network", start)), int(tashtalk.get("seed_network", start))))
+    if as_bool(ltoudp.get("enabled"), True):
+        nets.append(("ltoudp", int(ltoudp.get("seed_network", start + 1)), int(ltoudp.get("seed_network", start + 1))))
+    if as_bool(ethertalk.get("enabled"), True):
+        nets.append((
+            "ethertalk",
+            int(ethertalk.get("seed_network_min", start + 2)),
+            int(ethertalk.get("seed_network_max", end)),
+        ))
+    for i, (name_a, a0, a1) in enumerate(nets):
+        for name_b, b0, b1 in nets[i + 1 :]:
+            if a0 <= b1 and b0 <= a1:
+                errors.append("%s net %s-%s overlaps %s net %s-%s" % (name_a, a0, a1, name_b, b0, b1))
+    return errors
+
+
+def import_tashrouter(install_dir):
+    install = str(install_dir or DEFAULT_INSTALL)
+    if install not in sys.path:
+        sys.path.insert(0, install)
+    from tashrouter.port.appletalk.ethertalk.macvtap import MacvtapPort
+    from tashrouter.port.appletalk.localtalk.ltoudp import LtoudpPort
+    from tashrouter.port.appletalk.localtalk.tashtalk import TashTalkPort
+    from tashrouter.router.router import Router
+    return Router, TashTalkPort, LtoudpPort, MacvtapPort
+
+
+def build_ports(cfg, dry_run=False):
+    notes = []
+    ports = []
+    zone = zone_bytes(cfg.get("zone"))
+    tashtalk = cfg.get("tashtalk") or {}
+    ltoudp = cfg.get("ltoudp") or {}
+    ethertalk = cfg.get("ethertalk") or {}
+
+    serial_path = ""
+    if as_bool(tashtalk.get("enabled"), True):
+        serial_path = find_serial(tashtalk.get("serial_port", "auto"))
+        if not serial_path:
+            notes.append("tashtalk: skipped (no serial device)")
+        else:
+            notes.append("tashtalk: %s net %s zone %s" % (
+                serial_path,
+                tashtalk.get("seed_network"),
+                cfg.get("zone"),
+            ))
+            if not dry_run:
+                ports.append(("tashtalk", serial_path, tashtalk))
+
+    if as_bool(ltoudp.get("enabled"), True):
+        notes.append("ltoudp: UDP %s net %s zone %s" % (
+            ltoudp.get("port", 1954),
+            ltoudp.get("seed_network"),
+            cfg.get("zone"),
+        ))
+        if not dry_run:
+            ports.append(("ltoudp", None, ltoudp))
+
+    if as_bool(ethertalk.get("enabled"), True):
+        macvtap = str(ethertalk.get("macvtap") or "macvtap0")
+        if not macvtap_ready(macvtap):
+            notes.append("ethertalk: skipped (macvtap %s missing)" % macvtap)
+        else:
+            notes.append("ethertalk: %s nets %s-%s zone %s" % (
+                macvtap,
+                ethertalk.get("seed_network_min"),
+                ethertalk.get("seed_network_max"),
+                cfg.get("zone"),
+            ))
+            if not dry_run:
+                ports.append(("ethertalk", macvtap, ethertalk))
+
+    return ports, notes, zone, serial_path
+
+
+def instantiate_ports(cfg, built):
+    Router, TashTalkPort, LtoudpPort, MacvtapPort = import_tashrouter(cfg.get("install_dir") or DEFAULT_INSTALL)
+    zone = zone_bytes(cfg.get("zone"))
+    objects = []
+    for kind, extra, section in built:
+        if kind == "tashtalk":
+            objects.append(TashTalkPort(
+                serial_port=extra,
+                seed_network=int(section.get("seed_network")),
+                seed_zone_name=zone,
+            ))
+        elif kind == "ltoudp":
+            bind = str(section.get("bind") or "0.0.0.0")
+            objects.append(LtoudpPort(
+                intf_address=bind,
+                seed_network=int(section.get("seed_network")),
+                seed_zone_name=zone,
+            ))
+        elif kind == "ethertalk":
+            zones = section.get("seed_zone_names") or [cfg.get("zone")]
+            objects.append(MacvtapPort(
+                macvtap_name=extra,
+                seed_network_min=int(section.get("seed_network_min")),
+                seed_network_max=int(section.get("seed_network_max")),
+                seed_zone_names=[zone_bytes(z) for z in zones],
+            ))
+    return Router, objects
+
+
+def check_config(path):
+    cfg = load_yaml(path)
+    errors = validate_config(cfg)
+    _ports, notes, _zone, serial_path = build_ports(cfg, dry_run=True)
+    print("config: %s" % path)
+    print("zone: %s" % cfg.get("zone"))
+    network = cfg.get("network") or {}
+    print("network: %s-%s" % (network.get("start"), network.get("end")))
+    for note in notes:
+        print(note)
+    if serial_path:
+        print("serial: %s" % serial_path)
+    else:
+        print("serial: not attached (TashTalk port will be skipped)")
+    if errors:
+        for err in errors:
+            print("ERROR: %s" % err)
+        return 1
+    print("check-config: ok")
+    return 0
+
+
+def run_router(path):
+    cfg = load_yaml(path)
+    errors = validate_config(cfg)
+    if errors:
+        for err in errors:
+            logging.error("%s", err)
+        return 78
+
+    log_level = str(cfg.get("log_level") or "INFO").upper()
+    logging.basicConfig(level=getattr(logging, log_level, logging.INFO), format="%(asctime)s %(levelname)s: %(message)s")
+
+    built, notes, _zone, _serial = build_ports(cfg, dry_run=False)
+    for note in notes:
+        logging.info("%s", note)
+
+    if not built:
+        logging.warning("no TashRouter ports could start; waiting until stopped")
+        stop = {"flag": False}
+
+        def _halt(_signo, _frame):
+            stop["flag"] = True
+
+        signal.signal(signal.SIGTERM, _halt)
+        signal.signal(signal.SIGINT, _halt)
+        while not stop["flag"]:
+            time.sleep(1)
+        return 0
+
+    try:
+        Router, objects = instantiate_ports(cfg, built)
+    except Exception as exc:
+        logging.error("failed to load TashRouter from %s: %s", cfg.get("install_dir") or DEFAULT_INSTALL, exc)
+        return 1
+
+    router = Router(str(cfg.get("router_name") or "retronas"), ports=tuple(objects))
+    logging.info("starting TashRouter with %d port(s)", len(objects))
+    router.start()
+
+    def _stop(_signo, _frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        while True:
+            time.sleep(1)
+    except (KeyboardInterrupt, SystemExit):
+        router.stop()
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS TashRouter launcher")
+    parser.add_argument("--config", default=os.environ.get("TASHROUTER_CONFIG", DEFAULT_CONFIG))
+    parser.add_argument("--check", action="store_true", help="validate config and exit")
+    args = parser.parse_args(argv)
+    config = Path(args.config)
+    if not config.is_file():
+        print("ERROR: config not found: %s" % config, file=sys.stderr)
+        return 78
+    if args.check:
+        return check_config(str(config))
+    return run_router(str(config))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

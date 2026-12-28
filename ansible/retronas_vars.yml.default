@@ -126,6 +126,23 @@ retronas_macip_zone: ""                   # empty = retronas_appletalk_zone
 retronas_macip_nat: true                  # IPv4 forward + MASQUERADE
 retronas_macip_interface: ""              # empty = default-route interface
 
+# TashTalk & TashRouter LocalTalk Bridge (optional, see doc/tashtalk_router.md).
+# Serial LocalTalk (TashTalk HAT / USB) to EtherTalk and LToUDP (UDP 1954).
+# Empty retronas_tashtalk_zone uses retronas_appletalk_zone (default RetroNAS).
+# Keep this net range off the Netatalk atalkd range (default 1-1).
+# A missing TashTalk serial device is skipped; the installer still succeeds.
+retronas_tashtalk_install_path: "/opt/retronas/tashtalk-router"
+retronas_tashtalk_serial: ""                 # empty = auto (/dev/ttyUSB0, /dev/serial0, ...)
+retronas_tashtalk_zone: ""                   # empty = retronas_appletalk_zone
+retronas_tashtalk_interface: "eth0"
+retronas_tashtalk_enable_tashtalk: true
+retronas_tashtalk_enable_ltoudp: true
+retronas_tashtalk_enable_ethertalk: true
+retronas_tashtalk_ltoudp_port: 1954
+retronas_tashtalk_net_start: 10
+retronas_tashtalk_net_end: 14
+retronas_tashtalk_macvtap: "macvtap0"
+
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
 #retronas_nfsv2_readonly: false               # true: clients can only read

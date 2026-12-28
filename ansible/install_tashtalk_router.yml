@@ -1,0 +1,328 @@
+# TashTalk & TashRouter LocalTalk Bridge
+#
+# Bridges serial LocalTalk (TashTalk HAT or USB) to EtherTalk and/or
+# LocalTalk-over-UDP (LToUDP, UDP 1954) so LocalTalk Macs, LaserWriters, and
+# Apple II machines can reach Netatalk, papd, TimeLord, and MacIP on RetroNAS.
+#
+# Upstream TashRouter (GPLv3): https://github.com/lampmerchant/tashrouter
+# TashTalk firmware / HATs:    https://github.com/lampmerchant/tashtalk
+#
+# TashRouter itself is configured from a Python snippet. RetroNAS stages the
+# clone under /opt/retronas/tashtalk-router (override with
+# retronas_tashtalk_install_path) and drives it from tashrouter.yaml.
+#
+# VM-safe: a missing TashTalk serial device, missing macvtap, or a kernel
+# without EtherTalk support never fails this playbook. Configs and
+# retronas-tashrouter.service are still installed. The launcher skips ports
+# whose hardware is absent and keeps LToUDP running when UDP 1954 can bind.
+#
+# Pair with Netatalk 4 (Install > netatalk4), AppleTalk Print (papd), and
+# TimeLord / MacIP. Keep TashRouter network numbers off the Netatalk atalkd
+# range (default 1-1). See doc/tashtalk_router.md.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "tashtalk_router"
+    my_file: "install_tashtalk_router"
+    module_name: "tashtalk_router"
+    service_name: "retronas-tashrouter"
+
+    tashtalk_repo: "{{ retronas_tashtalk_repo | default('https://github.com/lampmerchant/tashrouter') }}"
+    tashtalk_commit: "{{ retronas_tashtalk_commit | default('09e20d2725495e6b22b31d20cb40657e1e7348cc') }}"
+    tashtalk_dir: "{{ retronas_tashtalk_install_path | default(retronas_root + '/tashtalk-router') }}"
+    tashtalk_conf: "{{ retronas_tashtalk_conf | default('/etc/retronas/tashrouter.yaml') }}"
+
+    # Distinct local names. Never assign retronas_tashtalk_* to themselves.
+    tashtalk_serial_cfg: "{{ retronas_tashtalk_serial | default('') }}"
+    tashtalk_zone_cfg: "{{ retronas_tashtalk_zone | default('') }}"
+    tashtalk_iface_cfg: "{{ retronas_tashtalk_interface | default('') }}"
+    tashtalk_enable_tashtalk: "{{ retronas_tashtalk_enable_tashtalk | default(true) }}"
+    tashtalk_enable_ltoudp: "{{ retronas_tashtalk_enable_ltoudp | default(true) }}"
+    tashtalk_enable_ethertalk: "{{ retronas_tashtalk_enable_ethertalk | default(true) }}"
+    tashtalk_ltoudp_port: "{{ retronas_tashtalk_ltoudp_port | default(1954) }}"
+    tashtalk_net_start: "{{ retronas_tashtalk_net_start | default(10) }}"
+    tashtalk_net_end: "{{ retronas_tashtalk_net_end | default(14) }}"
+    tashtalk_macvtap: "{{ retronas_tashtalk_macvtap | default('macvtap0') }}"
+    appletalk_zone: "{{ retronas_appletalk_zone | default('RetroNAS') }}"
+
+    packages:
+      - git
+      - ca-certificates
+      - python3
+      - python3-serial
+      - python3-yaml
+      - iproute2
+
+    templates:
+      - { name: "tashrouter.yaml", dest: "/etc/retronas" }
+      - { name: "retronas-tashrouter.py", dest: "{{ tashtalk_dir }}", mode: "0755" }
+      - { name: "retronas-tashtalk", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-tashtalk.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-tashrouter.service", dest: "/etc/systemd/system" }
+      - { name: "99-retronas-tashtalk.rules", dest: "/etc/udev/rules.d" }
+
+    firewalld_templates:
+      - { name: retronas-tashtalk }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-tashtalk }
+      - { zone: modern, service: retronas-tashtalk }
+
+    firewalld_ports:
+      - { port: "{{ tashtalk_ltoudp_port }}", protocol: udp, zone: retro }
+      - { port: "{{ tashtalk_ltoudp_port }}", protocol: udp, zone: modern }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve zone, interface, and serial default"
+      ansible.builtin.set_fact:
+        tashtalk_zone: "{{ tashtalk_zone_cfg if (tashtalk_zone_cfg | length > 0) else appletalk_zone }}"
+        tashtalk_iface: "{{ tashtalk_iface_cfg if (tashtalk_iface_cfg | length > 0) else (ansible_default_ipv4.interface | default(retronas_net_retro_interface | default('eth0'))) }}"
+        tashtalk_serial: "{{ tashtalk_serial_cfg if (tashtalk_serial_cfg | length > 0) else 'auto' }}"
+
+    - name: "{{ my_name }} - derive per-port AppleTalk network numbers from the range"
+      ansible.builtin.set_fact:
+        tashtalk_net_tashtalk: "{{ tashtalk_net_start | int }}"
+        tashtalk_net_ltoudp: "{{ (tashtalk_net_start | int) + 1 }}"
+        tashtalk_net_ether_min: "{{ (tashtalk_net_start | int) + 2 }}"
+        tashtalk_net_ether_max: "{{ tashtalk_net_end | int }}"
+
+    - name: "{{ my_name }} - validate zone, serial, LToUDP port, and network range"
+      ansible.builtin.assert:
+        that:
+          - tashtalk_zone | length >= 1
+          - tashtalk_zone | length <= 32
+          - tashtalk_ltoudp_port | int >= 1
+          - tashtalk_ltoudp_port | int <= 65535
+          - tashtalk_net_start | int >= 1
+          - tashtalk_net_end | int <= 65279
+          - (tashtalk_net_end | int) >= ((tashtalk_net_start | int) + 2)
+          - tashtalk_dir | length > 1
+          - tashtalk_macvtap is match('^[A-Za-z0-9._-]+$')
+          - tashtalk_iface is match('^[A-Za-z0-9._-]+$')
+        fail_msg: >-
+          retronas_tashtalk_zone must be 1-32 characters, LToUDP port 1-65535,
+          and retronas_tashtalk_net_start/end must leave room for TashTalk,
+          LToUDP, and an EtherTalk range (end >= start+2). Interface and
+          macvtap names must be simple Linux device names.
+
+    - name: "{{ my_name }} - Create RetroNAS config and install directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ retronas_root }}/bin"
+        - "{{ retronas_root }}/scripts"
+        - "{{ tashtalk_dir }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - Check whether the TashRouter source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ tashtalk_dir }} rev-parse --verify HEAD"
+      register: tashtalk_git_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Remove an incomplete TashRouter source folder"
+      ansible.builtin.file:
+        path: "{{ tashtalk_dir }}"
+        state: absent
+      when:
+        - tashtalk_git_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Recreate the TashRouter directory after a cleanup"
+      ansible.builtin.file:
+        path: "{{ tashtalk_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Clone or update TashRouter (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ tashtalk_repo }}"
+        dest: "{{ tashtalk_dir }}"
+        version: "{{ tashtalk_commit }}"
+        force: true
+        recursive: false
+        update: true
+      register: tashtalk_clone
+      failed_when: false
+
+    - name: "{{ my_name }} - warn when TashRouter could not be cloned"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: TashRouter clone from {{ tashtalk_repo }} failed."
+          - "Configs and retronas-tashrouter.service are still installed."
+          - "Re-run this installer when git clone is available."
+      when: tashtalk_clone.failed | default(false) | bool
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Copy tashrouter.yaml into the TashRouter directory"
+      ansible.builtin.copy:
+        src: "{{ tashtalk_conf }}"
+        dest: "{{ tashtalk_dir }}/tashrouter.yaml"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Add the RetroNAS user to dialout for TashTalk serial"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - dialout
+        append: true
+      failed_when: false
+
+    - name: "{{ my_name }} - probe TashTalk serial devices"
+      ansible.builtin.shell: |
+        set -u
+        found=""
+        for cand in "{{ tashtalk_serial }}" /dev/ttyUSB0 /dev/serial0 /dev/ttyAMA0 /dev/ttyACM0; do
+          [ -n "${cand}" ] || continue
+          [ "${cand}" = "auto" ] && continue
+          if [ -e "${cand}" ]; then
+            found="${cand}"
+            break
+          fi
+        done
+        if [ -z "${found}" ]; then
+          for cand in /dev/ttyUSB* /dev/ttyACM* /dev/serial/by-id/*; do
+            [ -e "${cand}" ] || continue
+            found="${cand}"
+            break
+          done
+        fi
+        if [ -n "${found}" ]; then
+          echo "yes ${found}"
+        else
+          echo "no"
+        fi
+      args:
+        executable: /bin/bash
+      register: tashtalk_serial_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record whether a TashTalk serial device is present"
+      ansible.builtin.set_fact:
+        tashtalk_serial_ok: "{{ (tashtalk_serial_probe.stdout | default('no') | trim).startswith('yes') }}"
+        tashtalk_serial_path: "{{ (tashtalk_serial_probe.stdout | default('no') | trim).split(' ')[1] if (tashtalk_serial_probe.stdout | default('no') | trim).startswith('yes') else '' }}"
+
+    - name: "{{ my_name }} - warn when no TashTalk serial device is attached"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: no TashTalk serial device found (/dev/ttyUSB0, /dev/serial0, /dev/ttyAMA0)."
+          - "This is expected on a VM. Configs and retronas-tashrouter.service are installed."
+          - "The launcher skips the TashTalk port until a HAT or USB adapter appears."
+          - "LToUDP (UDP {{ tashtalk_ltoudp_port }}) and EtherTalk can still run."
+      when: not (tashtalk_serial_ok | bool)
+
+    - name: "{{ my_name }} - prepare EtherTalk macvtap when the parent interface exists"
+      ansible.builtin.shell: |
+        set -u
+        IFACE="{{ tashtalk_iface }}"
+        MACVTAP="{{ tashtalk_macvtap }}"
+        if [ ! -d "/sys/class/net/${IFACE}" ]; then
+          echo "missing-iface"
+          exit 0
+        fi
+        if [ ! -d "/sys/class/net/${MACVTAP}" ]; then
+          ip link add link "${IFACE}" name "${MACVTAP}" type macvtap || { echo "macvtap-failed"; exit 0; }
+        fi
+        ip link set dev "${MACVTAP}" promisc on || true
+        ip link set dev "${MACVTAP}" up || true
+        if [ -d "/sys/class/net/${MACVTAP}" ]; then
+          echo "yes"
+        else
+          echo "no"
+        fi
+      args:
+        executable: /bin/bash
+      register: tashtalk_macvtap_probe
+      changed_when: "'yes' in (tashtalk_macvtap_probe.stdout | default(''))"
+      failed_when: false
+      when:
+        - tashtalk_enable_ethertalk | bool
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - warn when EtherTalk macvtap is unavailable"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: EtherTalk macvtap {{ tashtalk_macvtap }} on {{ tashtalk_iface }} is not available."
+          - "TashRouter will skip EtherTalk and keep TashTalk / LToUDP if those ports can start."
+      when:
+        - tashtalk_enable_ethertalk | bool
+        - not ansible_check_mode
+        - (tashtalk_macvtap_probe.stdout | default('no') | trim) != 'yes'
+
+    - name: "{{ my_name }} - reload udev rules for TashTalk USB"
+      ansible.builtin.command: udevadm control --reload-rules
+      failed_when: false
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable retronas-tashrouter"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - Start retronas-tashrouter when TashRouter is present"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+      register: tashtalk_start
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - not (tashtalk_clone.failed | default(false) | bool)
+
+    - name: "{{ my_name }} - leave the service enabled when start is skipped or fails"
+      ansible.builtin.debug:
+        msg:
+          - "retronas-tashrouter.service is installed and enabled."
+          - "Start may be skipped in check mode, after a clone failure, or when LToUDP cannot bind."
+          - "A missing TashTalk serial device does not fail this installer."
+      when: >-
+        ansible_check_mode
+        or (tashtalk_clone.failed | default(false) | bool)
+        or (tashtalk_start.failed | default(false) | bool)
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "TashRouter directory: {{ tashtalk_dir }}"
+          - "Config: {{ tashtalk_conf }}"
+          - "Zone: {{ tashtalk_zone }}"
+          - "Network range: {{ tashtalk_net_start }}-{{ tashtalk_net_end }} (TashTalk {{ tashtalk_net_tashtalk }}, LToUDP {{ tashtalk_net_ltoudp }}, EtherTalk {{ tashtalk_net_ether_min }}-{{ tashtalk_net_ether_max }})"
+          - "Serial: {{ tashtalk_serial_path if (tashtalk_serial_ok | bool) else 'not attached (VM-safe skip)' }}"
+          - "LToUDP: UDP {{ tashtalk_ltoudp_port }} multicast 239.192.76.84"
+          - "EtherTalk interface: {{ tashtalk_iface }} macvtap {{ tashtalk_macvtap }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-tashtalk status"
+          - "Docs: {{ retronas_root }}/doc/tashtalk_router.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
