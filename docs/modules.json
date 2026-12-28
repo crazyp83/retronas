@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 162,
+  "count": 164,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1800,6 +1800,28 @@
       "command": "amiga_net",
       "category": "Classic Computers",
       "keywords": "amiga_net amiga-net amiga fizz/fitz file server and amiga-smbfs share classic computers"
+    },
+    {
+      "index": "164",
+      "id": "rom_manager",
+      "title": "rom-manager",
+      "description": "ROM Manager, DAT/BIOS doctor, format conversion, and NAS-agnostic RomM bridge (TCP 8126)",
+      "type": "dialog",
+      "group": "",
+      "command": "rom_manager",
+      "category": "ROM Management",
+      "keywords": "rom_manager rom-manager rom manager, dat/bios doctor, format conversion, and nas-agnostic romm bridge (tcp 8126) rom management"
+    },
+    {
+      "index": "165",
+      "id": "romm_standalone",
+      "title": "romm-standalone",
+      "description": "Optional standalone RomM Docker stack for non-NAS users (ghcr.io/rommapp/romm, MariaDB, Valkey)",
+      "type": "dialog",
+      "group": "",
+      "command": "romm_standalone",
+      "category": "ROM Management",
+      "keywords": "romm_standalone romm-standalone optional standalone romm docker stack for non-nas users (ghcr.io/rommapp/romm, mariadb, valkey) rom management"
     }
   ]
 }
