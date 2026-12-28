@@ -1209,6 +1209,17 @@
       },
       {
         "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "112",
         "title": "smb-afp-interop",
         "description": "Samba + Netatalk shared-folder interop (vfs_fruit, ea, locking, veto)",
         "id": "smb_afp_interop",
