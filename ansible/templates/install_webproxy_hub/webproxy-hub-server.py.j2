@@ -1,0 +1,1200 @@
+#!/usr/bin/env python3
+"""RetroNAS Web Proxy Hub: HTTP/1.0 setup page, PAC/WPAD, and helper CLI.
+
+Vintage browsers (IE 3-6, Netscape 2-4, Classilla, iCab, Mosaic, Opera, Lynx)
+fetch a plain HTML 3.2 landing page and a Proxy Auto-Config script. The hub
+does not proxy traffic itself. It reports RetroNAS web proxies and points
+clients at the chosen default HTTP proxy.
+
+Uses only the Python 3 standard library.
+"""
+
+from __future__ import print_function
+
+import argparse
+import html
+import http.server
+import ipaddress
+import json
+import os
+import re
+import socket
+import socketserver
+import subprocess
+import sys
+import urllib.parse
+
+HUB_HOST = "{{ webproxy_hub_host }}"
+HUB_PORT = int("{{ webproxy_hub_port }}")
+HUB_ADVERTISE = "{{ webproxy_hub_advertise }}"
+HUB_DEFAULT = "{{ webproxy_hub_default }}"
+HUB_SWITCH = "{% if webproxy_hub_switch %}1{% else %}0{% endif %}"
+HUB_CONF = "{{ webproxy_hub_conf }}"
+HUB_DEFAULT_FILE = "{{ webproxy_hub_default_file }}"
+HUB_CATALOG_FILE = "{{ webproxy_hub_catalog }}"
+RETRONAS_PATH = "{{ retronas_path }}"
+RETRONAS_ROOT = "{{ retronas_root }}"
+
+PAC_CONTENT_TYPE = "application/x-ns-proxy-autoconfig"
+HTML_CONTENT_TYPE = "text/html"
+TEXT_CONTENT_TYPE = "text/plain"
+
+RFC1918_CHECKS = (
+    ("10.0.0.0", "255.0.0.0"),
+    ("172.16.0.0", "255.240.0.0"),
+    ("192.168.0.0", "255.255.0.0"),
+    ("127.0.0.0", "255.0.0.0"),
+    ("169.254.0.0", "255.255.0.0"),
+)
+
+
+def builtin_catalog():
+    www = os.path.join(RETRONAS_PATH, "www", "frogfind")
+    return [
+        {
+            "id": "macproxy",
+            "name": "MacProxy Classic",
+            "kind": "http",
+            "service": "macproxy",
+            "units": ["macproxy.service", "macproxy"],
+            "port": 5001,
+            "paths": [
+                "/opt/macproxy_classic",
+                "/etc/systemd/system/macproxy.service",
+            ],
+            "aliases": ["macproxy", "macproxy_classic", "macproxy-classic"],
+            "notes": "HTTP proxy for Classic Mac OS and other vintage browsers",
+        },
+        {
+            "id": "waybackproxy",
+            "name": "Wayback Proxy",
+            "kind": "http",
+            "service": "waybackproxy",
+            "units": ["waybackproxy.service", "waybackproxy"],
+            "port": 8888,
+            "paths": [
+                "/opt/waybackproxy/waybackproxy.py",
+                "/opt/waybackproxy/config.json",
+                "/etc/systemd/system/waybackproxy.service",
+            ],
+            "config_json": "/opt/waybackproxy/config.json",
+            "port_json_key": "LISTEN_PORT",
+            "aliases": ["wayback", "waybackproxy", "wayback-proxy"],
+            "notes": "HTTP proxy that fetches Wayback Machine and OOcities pages",
+        },
+        {
+            "id": "webone",
+            "name": "WebOne",
+            "kind": "http",
+            "service": "webone",
+            "units": ["webone.service", "webone"],
+            "port": 8080,
+            "paths": [
+                os.path.join(RETRONAS_ROOT, "bin", "webone", "webone"),
+                "/usr/lib/systemd/system/webone.service",
+            ],
+            "aliases": ["webone", "web-one"],
+            "notes": "HTTP 1.x proxy for a HTTP 2.x world",
+        },
+        {
+            "id": "privoxy",
+            "name": "Privoxy",
+            "kind": "http",
+            "service": "privoxy",
+            "units": ["privoxy.service", "privoxy"],
+            "port": 8118,
+            "paths": ["/usr/sbin/privoxy", "/etc/privoxy/config"],
+            "aliases": ["privoxy"],
+            "optional": True,
+            "notes": "Optional filtering HTTP proxy",
+        },
+        {
+            "id": "protoweb",
+            "name": "ProtoWeb",
+            "kind": "http",
+            "service": "protoweb",
+            "units": ["protoweb.service", "protoweb"],
+            "port": 8080,
+            "paths": ["/opt/protoweb", "/etc/systemd/system/protoweb.service"],
+            "aliases": ["protoweb", "proto-web"],
+            "optional": True,
+            "notes": "Optional ProtoWeb HTTP proxy",
+        },
+        {
+            "id": "wrp",
+            "name": "WRP (Web Rendering Proxy)",
+            "kind": "portal",
+            "service": "wrp",
+            "units": ["wrp.service", "wrp"],
+            "port": 64888,
+            "paths": ["/opt/wrp", "/usr/lib/systemd/system/wrp.service"],
+            "unit_files": [
+                "/usr/lib/systemd/system/wrp.service",
+                "/etc/systemd/system/wrp.service",
+            ],
+            "aliases": ["wrp", "web-rendering-proxy"],
+            "notes": "Web portal: browse through rendered pages and image maps",
+        },
+        {
+            "id": "frogfind",
+            "name": "FrogFind",
+            "kind": "portal",
+            "service": "nginx",
+            "units": ["nginx.service", "nginx"],
+            "port": 80,
+            "paths": [
+                www,
+                "/etc/nginx/sites-enabled/99-frogfind.conf",
+            ],
+            "host_prefix": "frogfind",
+            "aliases": ["frogfind", "frog-find"],
+            "notes": "Web portal: simplified search for vintage browsers",
+        },
+        {
+            "id": "browservice",
+            "name": "Browservice",
+            "kind": "portal",
+            "service": "browservice",
+            "units": ["browservice.service", "browservice"],
+            "port": 8080,
+            "paths": [
+                "/usr/bin/browservice",
+                "/opt/browservice",
+                "/etc/systemd/system/browservice.service",
+            ],
+            "aliases": ["browservice", "browservice"],
+            "optional": True,
+            "notes": "Optional web portal that renders pages as images or HTML",
+        },
+    ]
+
+
+def read_kv(path):
+    values = {}
+    if not path or not os.path.isfile(path):
+        return values
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                values[key.strip()] = val.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def truthy(value, default=False):
+    if value is None or value == "":
+        return default
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def load_settings(conf_path=None, default_file=None):
+    conf_path = conf_path or os.environ.get("WEBPROXY_HUB_CONF", HUB_CONF)
+    default_file = default_file or os.environ.get(
+        "WEBPROXY_HUB_DEFAULT_FILE", HUB_DEFAULT_FILE
+    )
+    kv = read_kv(conf_path)
+    host = os.environ.get("WEBPROXY_HUB_HOST", kv.get("HOST", HUB_HOST))
+    port = int(os.environ.get("WEBPROXY_HUB_PORT", kv.get("PORT", HUB_PORT)))
+    advertise = os.environ.get(
+        "WEBPROXY_HUB_ADVERTISE", kv.get("ADVERTISE", HUB_ADVERTISE)
+    )
+    switch_enabled = truthy(
+        os.environ.get("WEBPROXY_HUB_SWITCH", kv.get("SWITCH_ENABLED", HUB_SWITCH)),
+        False,
+    )
+    switch_lan_only = truthy(kv.get("SWITCH_LAN_ONLY", "1"), True)
+    chosen = HUB_DEFAULT
+    if os.path.isfile(default_file):
+        try:
+            with open(default_file, "r", encoding="utf-8") as fh:
+                text = fh.read().strip()
+            if text:
+                chosen = text.splitlines()[0].strip()
+        except OSError:
+            pass
+    elif kv.get("DEFAULT_PROXY"):
+        chosen = kv.get("DEFAULT_PROXY")
+    env_default = os.environ.get("WEBPROXY_HUB_DEFAULT")
+    if env_default:
+        chosen = env_default
+    catalog_file = os.environ.get(
+        "WEBPROXY_HUB_CATALOG", kv.get("CATALOG_FILE", HUB_CATALOG_FILE)
+    )
+    return {
+        "host": host,
+        "port": port,
+        "advertise": advertise,
+        "default_proxy": (chosen or "auto").strip().lower(),
+        "switch_enabled": switch_enabled,
+        "switch_lan_only": switch_lan_only,
+        "conf_path": conf_path,
+        "default_file": default_file,
+        "catalog_file": catalog_file,
+        "port_overrides": kv,
+    }
+
+
+def load_catalog(settings):
+    catalog_file = settings.get("catalog_file") or ""
+    if catalog_file and os.path.isfile(catalog_file):
+        with open(catalog_file, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            items = data.get("proxies", [])
+        else:
+            items = data
+        catalog = []
+        for item in items:
+            entry = dict(item)
+            entry.setdefault("kind", "http")
+            entry.setdefault("units", [entry.get("service", entry["id"])])
+            entry.setdefault("paths", [])
+            entry.setdefault("aliases", [entry["id"]])
+            entry.setdefault("notes", "")
+            catalog.append(entry)
+        return catalog
+    catalog = builtin_catalog()
+    overrides = settings.get("port_overrides") or {}
+    for entry in catalog:
+        key = entry["id"].upper() + "_PORT"
+        if key in overrides:
+            try:
+                entry["port"] = int(overrides[key])
+            except ValueError:
+                pass
+        apply_live_port(entry)
+    return catalog
+
+
+def apply_live_port(entry):
+    cfg = entry.get("config_json")
+    key = entry.get("port_json_key")
+    if cfg and key and os.path.isfile(cfg):
+        try:
+            with open(cfg, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            entry["port"] = int(data.get(key, entry["port"]))
+        except (OSError, ValueError, TypeError):
+            pass
+    for unit in entry.get("unit_files") or []:
+        if not os.path.isfile(unit):
+            continue
+        try:
+            with open(unit, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        match = re.search(r"-l\s+:(\d+)", text)
+        if match:
+            entry["port"] = int(match.group(1))
+            break
+
+
+def path_exists_any(paths):
+    for path in paths or []:
+        if path and os.path.exists(path):
+            return True
+    return False
+
+
+def systemd_unit_installed(units):
+    search = (
+        "/etc/systemd/system",
+        "/usr/lib/systemd/system",
+        "/lib/systemd/system",
+    )
+    for unit in units or []:
+        name = unit if unit.endswith(".service") else unit + ".service"
+        for folder in search:
+            if os.path.isfile(os.path.join(folder, name)):
+                return True
+    return False
+
+
+def systemd_is_active(units):
+    if os.environ.get("WEBPROXY_HUB_SKIP_SYSTEMD") == "1":
+        return False
+    for unit in units or []:
+        try:
+            rc = subprocess.call(
+                ["systemctl", "is-active", "--quiet", unit],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return False
+        if rc == 0:
+            return True
+    return False
+
+
+def port_listening(port, host="127.0.0.1", timeout=0.4):
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        return False
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect((host, port))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def proxy_status(entry):
+    installed = path_exists_any(entry.get("paths")) or systemd_unit_installed(
+        entry.get("units")
+    )
+    if entry.get("force_installed"):
+        installed = True
+    active = systemd_is_active(entry.get("units"))
+    listening = port_listening(entry.get("port"))
+    running = bool(active or listening)
+    if entry.get("force_running") is True:
+        running = True
+        listening = True
+    if entry.get("force_running") is False:
+        running = False
+    return {
+        "id": entry["id"],
+        "name": entry.get("name", entry["id"]),
+        "kind": entry.get("kind", "http"),
+        "service": entry.get("service", entry["id"]),
+        "port": int(entry.get("port") or 0),
+        "installed": installed,
+        "active": active,
+        "listening": listening,
+        "running": running,
+        "optional": bool(entry.get("optional")),
+        "notes": entry.get("notes", ""),
+        "host_prefix": entry.get("host_prefix", ""),
+        "aliases": list(entry.get("aliases") or [entry["id"]]),
+    }
+
+
+def visible_proxies(catalog):
+    rows = []
+    for entry in catalog:
+        status = proxy_status(entry)
+        if status["optional"] and not status["installed"]:
+            continue
+        rows.append(status)
+    return rows
+
+
+def find_proxy(catalog, name):
+    if not name:
+        return None
+    needle = name.strip().lower().replace(" ", "").replace("_", "-")
+    for entry in catalog:
+        ids = [entry["id"]] + list(entry.get("aliases") or [])
+        ids.append(entry.get("service", ""))
+        ids.append(entry.get("name", ""))
+        for item in ids:
+            token = str(item).strip().lower().replace(" ", "").replace("_", "-")
+            if token and token == needle:
+                return entry
+    return None
+
+
+def http_proxies(rows):
+    return [row for row in rows if row.get("kind") == "http"]
+
+
+def resolve_default(settings, rows):
+    wanted = (settings.get("default_proxy") or "auto").strip().lower()
+    https = http_proxies(rows)
+    if wanted and wanted != "auto":
+        needle = wanted.replace(" ", "").replace("_", "-")
+        for row in https:
+            names = [row["id"], row.get("service", ""), row.get("name", "")]
+            names.extend(row.get("aliases") or [])
+            tokens = [
+                str(item).strip().lower().replace(" ", "").replace("_", "-")
+                for item in names
+            ]
+            if needle in tokens:
+                return row
+    for row in https:
+        if row.get("running"):
+            return row
+    for row in https:
+        if row.get("installed"):
+            return row
+    return https[0] if https else None
+
+
+def detect_lan_ip():
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    try:
+        hostname = socket.gethostname()
+        ip = socket.gethostbyname(hostname)
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def advertise_host(settings, request_host=None):
+    if settings.get("advertise"):
+        return settings["advertise"]
+    if request_host:
+        host = request_host.split("%")[0]
+        if host.startswith("["):
+            host = host.strip("[]")
+        elif ":" in host and host.count(":") == 1:
+            host = host.split(":")[0]
+        if host and host not in ("0.0.0.0", "::", "localhost"):
+            return host
+    return detect_lan_ip()
+
+
+def hostport(host, port):
+    return "%s:%s" % (host, port)
+
+
+def render_pac(settings, rows, request_host=None):
+    host = advertise_host(settings, request_host)
+    chosen = resolve_default(settings, rows)
+    lines = [
+        "// RetroNAS Web Proxy Hub PAC",
+        "// Vintage browsers: set this file as the automatic proxy configuration URL.",
+        "function FindProxyForURL(url, host) {",
+        "    if (isPlainHostName(host) ||",
+        '        shExpMatch(host, "*.local") ||',
+        '        localHostOrDomainIs(host, "localhost")) {',
+        '        return "DIRECT";',
+        "    }",
+    ]
+    for net, mask in RFC1918_CHECKS:
+        lines.append(
+            '    if (isInNet(host, "%s", "%s")) { return "DIRECT"; }' % (net, mask)
+        )
+    if chosen:
+        proxy = hostport(host, chosen["port"])
+        lines.append("    // default proxy: %s (%s)" % (chosen["id"], chosen["name"]))
+        lines.append('    return "PROXY %s";' % proxy)
+    else:
+        lines.append("    // no HTTP proxy is configured")
+        lines.append('    return "DIRECT";')
+    lines.append("}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def pac_syntax_ok(text):
+    if "function FindProxyForURL" not in text:
+        return False
+    if "return" not in text:
+        return False
+    if text.count("{") != text.count("}"):
+        return False
+    if "PROXY " not in text and 'return "DIRECT"' not in text:
+        return False
+    return True
+
+
+def is_lan_client(addr):
+    if not addr:
+        return False
+    try:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
+
+
+def html_page(title, body):
+    return (
+        '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">\n'
+        "<HTML>\n"
+        "<HEAD>\n"
+        "<TITLE>%s</TITLE>\n"
+        "</HEAD>\n"
+        '<BODY BGCOLOR="#FFFFFF" TEXT="#000000" LINK="#0000EE" VLINK="#551A8B">\n'
+        "%s\n"
+        "</BODY>\n"
+        "</HTML>\n"
+    ) % (html.escape(title), body)
+
+
+def status_word(row):
+    if row.get("running"):
+        return "UP"
+    if row.get("installed"):
+        return "DOWN"
+    return "NOT INSTALLED"
+
+
+def portal_url(host, row):
+    port = int(row["port"])
+    prefix = row.get("host_prefix") or ""
+    if prefix:
+        if port == 80:
+            return "http://%s.%s/" % (prefix, host)
+        return "http://%s.%s:%s/" % (prefix, host, port)
+    if port == 80:
+        return "http://%s/" % host
+    return "http://%s/" % hostport(host, port)
+
+
+def render_landing(settings, rows, request_host=None):
+    host = advertise_host(settings, request_host)
+    hub = hostport(host, settings["port"])
+    chosen = resolve_default(settings, rows)
+    pac_url = "http://%s/proxy.pac" % hub
+    wpad_url = "http://%s/wpad.dat" % hub
+    parts = []
+    parts.append("<H1>RetroNAS Web Proxy Hub</H1>")
+    parts.append(
+        "<P>This page works in Netscape 2, Internet Explorer 3, Classic Mac OS "
+        "browsers, and text browsers. It lists every RetroNAS web proxy, the "
+        "exact host and port, and one automatic setup URL.</P>"
+    )
+    parts.append("<H2>Automatic proxy setup</H2>")
+    parts.append("<P>Give the browser this one URL instead of typing host and port:</P>")
+    parts.append("<PRE>%s\n%s</PRE>" % (html.escape(pac_url), html.escape(wpad_url)))
+    if chosen:
+        parts.append(
+            "<P>Current PAC default: <B>%s</B> at <B>%s</B> (%s).</P>"
+            % (
+                html.escape(chosen["name"]),
+                html.escape(hostport(host, chosen["port"])),
+                html.escape(status_word(chosen)),
+            )
+        )
+    else:
+        parts.append("<P>No HTTP proxy is installed yet. PAC returns DIRECT.</P>")
+    parts.append('<P><A HREF="/proxy.pac">Open proxy.pac</A> | ')
+    parts.append('<A HREF="/wpad.dat">Open wpad.dat</A> | ')
+    parts.append('<A HREF="/switch">Default proxy</A> | ')
+    parts.append('<A HREF="/client-info">Client settings</A></P>')
+
+    parts.append("<H2>Proxy status</H2>")
+    parts.append('<TABLE BORDER="1" CELLPADDING="4" CELLSPACING="0">')
+    parts.append(
+        "<TR><TH>Proxy</TH><TH>Type</TH><TH>Status</TH><TH>Host:Port</TH>"
+        "<TH>Service</TH></TR>"
+    )
+    for row in rows:
+        endpoint = hostport(host, row["port"])
+        parts.append(
+            "<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>"
+            % (
+                html.escape(row["name"]),
+                html.escape("HTTP proxy" if row["kind"] == "http" else "Web portal"),
+                html.escape(status_word(row)),
+                html.escape(endpoint),
+                html.escape(row["service"]),
+            )
+        )
+    parts.append("</TABLE>")
+
+    portals = [row for row in rows if row["kind"] == "portal" and row.get("running")]
+    parts.append("<H2>Web portal proxies</H2>")
+    if portals:
+        parts.append("<P>These are opened as a normal web page, not as an HTTP proxy:</P>")
+        parts.append("<UL>")
+        for row in portals:
+            url = portal_url(host, row)
+            parts.append(
+                '<LI><A HREF="%s">%s</A> (%s)</LI>'
+                % (html.escape(url), html.escape(row["name"]), html.escape(url))
+            )
+        parts.append("</UL>")
+        frog = [row for row in portals if row["id"] == "frogfind"]
+        if frog:
+            parts.append(
+                "<P>FrogFind is served by nginx on port 80. If the name above "
+                "does not resolve, open <A HREF=\"http://%s/\">http://%s/</A> "
+                "or add a hosts entry for frogfind.</P>"
+                % (html.escape(host), html.escape(host))
+            )
+    else:
+        parts.append(
+            "<P>No web portal proxy is running. Install WRP, FrogFind, or "
+            "Browservice, then reload this page.</P>"
+        )
+
+    parts.append("<H2>Internet Explorer 3, 4, 5, 6 (Windows 3.1 / 95 / 98 / ME)</H2>")
+    parts.append("<OL>")
+    parts.append("<LI>Open View or Tools, then Internet Options.</LI>")
+    parts.append("<LI>Open Connection, then LAN Settings or Proxy Settings.</LI>")
+    parts.append("<LI>Tick Use automatic configuration script.</LI>")
+    parts.append("<LI>Enter <TT>%s</TT> and click OK.</LI>" % html.escape(pac_url))
+    parts.append(
+        "<LI>Manual fallback: tick Use a proxy server, address <TT>%s</TT>, "
+        "port <TT>%s</TT>.</LI>"
+        % (
+            html.escape(host),
+            html.escape(str(chosen["port"]) if chosen else "5001"),
+        )
+    )
+    parts.append("</OL>")
+
+    parts.append("<H2>Netscape Navigator 2, 3, 4</H2>")
+    parts.append("<OL>")
+    parts.append("<LI>Open Options or Edit, then Preferences, then Advanced, then Proxies.</LI>")
+    parts.append("<LI>Choose Automatic proxy configuration.</LI>")
+    parts.append("<LI>Enter <TT>%s</TT> and click Reload if shown.</LI>" % html.escape(pac_url))
+    parts.append(
+        "<LI>Manual fallback: Manual proxy configuration, HTTP proxy "
+        "<TT>%s</TT> port <TT>%s</TT>.</LI>"
+        % (
+            html.escape(host),
+            html.escape(str(chosen["port"]) if chosen else "5001"),
+        )
+    )
+    parts.append("</OL>")
+
+    parts.append("<H2>Classilla and iCab (Classic Mac OS)</H2>")
+    parts.append("<OL>")
+    parts.append("<LI>Classilla: Edit, Preferences, Advanced, Proxies. Choose Automatic proxy configuration URL <TT>%s</TT>.</LI>" % html.escape(pac_url))
+    parts.append("<LI>iCab: Edit, Preferences, Network, Proxies. Enable automatic configuration and enter the same URL. iCab 2 can also use a manual HTTP proxy.</LI>")
+    parts.append("<LI>Internet Config or the TCP/IP control panel does not replace the browser proxy. Set the PAC URL in the browser.</LI>")
+    parts.append("</OL>")
+
+    parts.append("<H2>Windows 3.1 / 95 / 98 and Mac OS 7-9 manual host and port</H2>")
+    parts.append("<P>If the browser cannot load a PAC file, enter the HTTP proxy by hand:</P>")
+    parts.append("<PRE>HTTP proxy host: %s\nHTTP proxy port: %s</PRE>" % (
+        html.escape(host),
+        html.escape(str(chosen["port"]) if chosen else "5001"),
+    ))
+    parts.append(
+        "<P>Leave SOCKS empty. Bypass local / intranet addresses if the dialog "
+        "offers that option. On Mac OS 7-9, set TCP/IP to Ethernet and DHCP or "
+        "the LAN addresses first, then set the browser proxy.</P>"
+    )
+
+    parts.append("<H2>Lynx, Mosaic, and other clients</H2>")
+    parts.append(
+        "<PRE>http_proxy=http://%s\nlynx -pauth=off</PRE>"
+        % html.escape(hostport(host, chosen["port"]) if chosen else hub)
+    )
+    parts.append(
+        "<P>Mosaic and early Opera use the same manual HTTP host and port. "
+        "Opera 5 and later can also load the PAC URL.</P>"
+    )
+    parts.append("<HR>")
+    parts.append(
+        "<P>Hub service: retronas-webproxy-hub on port %s. "
+        "Helper: retronas-webproxy status</P>" % html.escape(str(settings["port"]))
+    )
+    return html_page("RetroNAS Web Proxy Hub", "\n".join(parts))
+
+
+def render_switch(settings, rows, request_host=None, message="", error=""):
+    host = advertise_host(settings, request_host)
+    chosen = resolve_default(settings, rows)
+    parts = ["<H1>Default PAC proxy</H1>"]
+    if message:
+        parts.append("<P><B>%s</B></P>" % html.escape(message))
+    if error:
+        parts.append("<P><B>%s</B></P>" % html.escape(error))
+    if chosen:
+        parts.append(
+            "<P>Current default: %s at %s</P>"
+            % (html.escape(chosen["name"]), html.escape(hostport(host, chosen["port"])))
+        )
+    parts.append("<P>PAC URL: http://%s/proxy.pac</P>" % html.escape(hostport(host, settings["port"])))
+    https = http_proxies(rows)
+    if not settings.get("switch_enabled"):
+        parts.append(
+            "<P>Switching from this page is turned off. Use "
+            "<TT>retronas-webproxy set-default NAME</TT> on the RetroNAS host, "
+            "or set SWITCH_ENABLED=1 in the hub config.</P>"
+        )
+        parts.append("<UL>")
+        for row in https:
+            parts.append(
+                "<LI>%s - %s - %s</LI>"
+                % (
+                    html.escape(row["id"]),
+                    html.escape(hostport(host, row["port"])),
+                    html.escape(status_word(row)),
+                )
+            )
+        parts.append("</UL>")
+    else:
+        parts.append("<P>Choose the HTTP proxy that proxy.pac should use:</P>")
+        parts.append('<FORM METHOD="GET" ACTION="/switch">')
+        for row in https:
+            checked = " CHECKED" if chosen and row["id"] == chosen["id"] else ""
+            parts.append(
+                '<P><INPUT TYPE="RADIO" NAME="proxy" VALUE="%s"%s> %s (%s) %s</P>'
+                % (
+                    html.escape(row["id"]),
+                    checked,
+                    html.escape(row["name"]),
+                    html.escape(hostport(host, row["port"])),
+                    html.escape(status_word(row)),
+                )
+            )
+        parts.append('<P><INPUT TYPE="SUBMIT" VALUE="Save default"></P>')
+        parts.append("</FORM>")
+    parts.append('<P><A HREF="/">Back to the hub</A></P>')
+    return html_page("RetroNAS PAC default", "\n".join(parts))
+
+
+def render_client_info(settings, rows, request_host=None):
+    host = advertise_host(settings, request_host)
+    chosen = resolve_default(settings, rows)
+    hub = hostport(host, settings["port"])
+    lines = [
+        "RetroNAS Web Proxy Hub client settings",
+        "Hub: http://%s/" % hub,
+        "PAC: http://%s/proxy.pac" % hub,
+        "WPAD: http://%s/wpad.dat" % hub,
+        "Switch: http://%s/switch" % hub,
+    ]
+    if chosen:
+        lines.append("Default HTTP proxy: %s" % chosen["id"])
+        lines.append("Manual host: %s" % host)
+        lines.append("Manual port: %s" % chosen["port"])
+        lines.append("Manual host:port: %s" % hostport(host, chosen["port"]))
+    lines.append("")
+    lines.append("Known proxies:")
+    for row in rows:
+        lines.append(
+            "  %s  %s  %s  %s  service=%s"
+            % (
+                row["id"],
+                row["kind"],
+                status_word(row),
+                hostport(host, row["port"]),
+                row["service"],
+            )
+        )
+    lines.append("")
+    lines.append("IE / Netscape / Classilla / iCab: automatic configuration URL = PAC")
+    lines.append("Windows 9x / Mac OS 7-9 fallback: HTTP proxy host and port above")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_default(settings, proxy_id):
+    path = settings["default_file"]
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(proxy_id.strip() + "\n")
+    try:
+        os.chmod(path, 0o644)
+    except OSError:
+        pass
+
+
+class HubState(object):
+    def __init__(self, settings=None):
+        self.settings = settings or load_settings()
+
+    def refresh(self):
+        catalog = self.settings.get("catalog_file")
+        host = self.settings.get("host")
+        port = self.settings.get("port")
+        advertise = self.settings.get("advertise")
+        conf = self.settings.get("conf_path")
+        default_file = self.settings.get("default_file")
+        fresh = load_settings(conf, default_file)
+        fresh["catalog_file"] = catalog or fresh.get("catalog_file")
+        fresh["host"] = host
+        fresh["port"] = port
+        if advertise:
+            fresh["advertise"] = advertise
+        env_catalog = os.environ.get("WEBPROXY_HUB_CATALOG")
+        if env_catalog:
+            fresh["catalog_file"] = env_catalog
+        self.settings = fresh
+        return self.settings
+
+    def catalog(self):
+        return load_catalog(self.settings)
+
+    def rows(self):
+        return visible_proxies(self.catalog())
+
+
+class HubHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-WebProxyHub/1.0"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _state(self):
+        return self.server.hub_state
+
+    def _host_header(self):
+        return self.headers.get("Host")
+
+    def _send(self, code, content_type, body, extra_headers=None):
+        if isinstance(body, str):
+            body = body.encode("ascii", "replace")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Pragma", "no-cache")
+        if extra_headers:
+            for key, value in extra_headers:
+                self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path or "/"
+        query = urllib.parse.parse_qs(parsed.query)
+        state = self._state()
+        settings = state.refresh()
+        rows = state.rows()
+        req_host = self._host_header()
+
+        if path in ("/", "/index.html", "/index.htm"):
+            self._send(200, HTML_CONTENT_TYPE, render_landing(settings, rows, req_host))
+            return
+        if path in ("/proxy.pac", "/wpad.dat", "/proxy.pac/", "/wpad.dat/"):
+            self._send(200, PAC_CONTENT_TYPE, render_pac(settings, rows, req_host))
+            return
+        if path in ("/client-info", "/client-info.txt"):
+            self._send(
+                200, TEXT_CONTENT_TYPE, render_client_info(settings, rows, req_host)
+            )
+            return
+        if path in ("/status", "/status.txt"):
+            self._send(
+                200, TEXT_CONTENT_TYPE, render_client_info(settings, rows, req_host)
+            )
+            return
+        if path == "/switch":
+            self._handle_switch(settings, rows, query, req_host)
+            return
+        self._send(
+            404,
+            HTML_CONTENT_TYPE,
+            html_page("Not found", "<H1>Not found</H1><P>Unknown page.</P>"),
+        )
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != "/switch":
+            self._send(
+                404,
+                HTML_CONTENT_TYPE,
+                html_page("Not found", "<H1>Not found</H1>"),
+            )
+            return
+        length = int(self.headers.get("Content-Length") or "0")
+        raw = self.rfile.read(length) if length > 0 else b""
+        query = urllib.parse.parse_qs(raw.decode("ascii", "replace"))
+        state = self._state()
+        settings = state.refresh()
+        self._handle_switch(settings, state.rows(), query, self._host_header())
+
+    def _handle_switch(self, settings, rows, query, req_host):
+        client = self.client_address[0] if self.client_address else ""
+        if settings.get("switch_lan_only") and not is_lan_client(client):
+            self._send(
+                403,
+                HTML_CONTENT_TYPE,
+                render_switch(
+                    settings,
+                    rows,
+                    req_host,
+                    error="Switching is limited to LAN clients.",
+                ),
+            )
+            return
+        wanted = ""
+        if "proxy" in query and query["proxy"]:
+            wanted = query["proxy"][0]
+        if not wanted:
+            self._send(200, HTML_CONTENT_TYPE, render_switch(settings, rows, req_host))
+            return
+        if not settings.get("switch_enabled"):
+            self._send(
+                403,
+                HTML_CONTENT_TYPE,
+                render_switch(
+                    settings,
+                    rows,
+                    req_host,
+                    error="Switching from the web page is disabled.",
+                ),
+            )
+            return
+        catalog = self._state().catalog()
+        entry = find_proxy(catalog, wanted)
+        if not entry or entry.get("kind") != "http":
+            self._send(
+                400,
+                HTML_CONTENT_TYPE,
+                render_switch(
+                    settings,
+                    rows,
+                    req_host,
+                    error="Unknown HTTP proxy: %s" % wanted,
+                ),
+            )
+            return
+        write_default(settings, entry["id"])
+        settings["default_proxy"] = entry["id"]
+        rows = self._state().rows()
+        self._send(
+            200,
+            HTML_CONTENT_TYPE,
+            render_switch(
+                settings,
+                rows,
+                req_host,
+                message="Default proxy is now %s." % entry["id"],
+            ),
+        )
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def cmd_status(settings):
+    rows = visible_proxies(load_catalog(settings))
+    chosen = resolve_default(settings, rows)
+    host = advertise_host(settings)
+    print("RetroNAS Web Proxy Hub")
+    print("listen: %s" % hostport(settings["host"], settings["port"]))
+    print("advertise: %s" % host)
+    print("PAC default: %s" % (chosen["id"] if chosen else "(none)"))
+    print("switch: %s" % ("enabled" if settings["switch_enabled"] else "read-only"))
+    print("")
+    print("%-14s %-8s %-10s %-8s %-8s %-21s %s" % (
+        "ID", "KIND", "INSTALLED", "RUNNING", "PORT", "HOST:PORT", "SERVICE"
+    ))
+    for row in rows:
+        print("%-14s %-8s %-10s %-8s %-8s %-21s %s" % (
+            row["id"],
+            row["kind"],
+            "yes" if row["installed"] else "no",
+            "yes" if row["running"] else "no",
+            row["port"],
+            hostport(host, row["port"]),
+            row["service"],
+        ))
+    return 0
+
+
+def cmd_set_default(settings, name):
+    catalog = load_catalog(settings)
+    entry = find_proxy(catalog, name)
+    if not entry:
+        print("Unknown proxy: %s" % name, file=sys.stderr)
+        return 1
+    if entry.get("kind") != "http":
+        print(
+            "%s is a web portal. Open it in the browser; PAC needs an HTTP proxy."
+            % entry["id"],
+            file=sys.stderr,
+        )
+        return 1
+    write_default(settings, entry["id"])
+    print("PAC default proxy is now %s (port %s)" % (entry["id"], entry["port"]))
+    return 0
+
+
+def cmd_pac(settings):
+    rows = visible_proxies(load_catalog(settings))
+    sys.stdout.write(render_pac(settings, rows))
+    return 0
+
+
+def cmd_test(settings):
+    catalog = load_catalog(settings)
+    rows = visible_proxies(catalog)
+    pac = render_pac(settings, rows)
+    failed = 0
+    if pac_syntax_ok(pac):
+        print("PAC syntax: ok")
+    else:
+        print("PAC syntax: FAIL")
+        failed += 1
+    for token in ("10.0.0.0", "172.16.0.0", "192.168.0.0", "DIRECT"):
+        if token not in pac:
+            print("PAC missing %s" % token)
+            failed += 1
+    hub_up = port_listening(settings["port"], host="127.0.0.1")
+    print("hub port %s: %s" % (settings["port"], "listening" if hub_up else "not listening"))
+    if hub_up:
+        try:
+            sock_body = _http_get("127.0.0.1", settings["port"], "/proxy.pac")
+            if not pac_syntax_ok(sock_body):
+                print("live /proxy.pac: FAIL")
+                failed += 1
+            else:
+                print("live /proxy.pac: ok")
+        except Exception as exc:
+            print("live /proxy.pac: FAIL (%s)" % exc)
+            failed += 1
+    elif os.environ.get("WEBPROXY_HUB_REQUIRE_HUB") == "1":
+        print("hub is required but not listening")
+        failed += 1
+    for row in rows:
+        if not row["running"]:
+            print("%s: not running (port %s)" % (row["id"], row["port"]))
+            continue
+        ok = port_listening(row["port"])
+        print("%s port %s: %s" % (row["id"], row["port"], "open" if ok else "closed"))
+        if not ok:
+            failed += 1
+    return 1 if failed else 0
+
+
+def _http_get(host, port, path):
+    req = (
+        "GET %s HTTP/1.0\r\nHost: %s:%s\r\nConnection: close\r\n\r\n" % (path, host, port)
+    )
+    sock = socket.create_connection((host, int(port)), 3)
+    try:
+        sock.sendall(req.encode("ascii"))
+        chunks = []
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+    finally:
+        sock.close()
+    raw = b"".join(chunks).decode("ascii", "replace")
+    if "\r\n\r\n" in raw:
+        return raw.split("\r\n\r\n", 1)[1]
+    if "\n\n" in raw:
+        return raw.split("\n\n", 1)[1]
+    return raw
+
+
+def cmd_client_info(settings):
+    rows = visible_proxies(load_catalog(settings))
+    sys.stdout.write(render_client_info(settings, rows))
+    return 0
+
+
+def serve(settings):
+    state = HubState(settings)
+    httpd = ThreadingHTTPServer((settings["host"], int(settings["port"])), HubHandler)
+    httpd.hub_state = state
+    print(
+        "RetroNAS Web Proxy Hub listening on http://%s:%s/"
+        % (settings["host"], settings["port"]),
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS Web Proxy Hub")
+    parser.add_argument("--cli", action="store_true", help="Run a helper subcommand")
+    parser.add_argument("--serve", action="store_true", help="Run the HTTP service")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--conf", default=None)
+    parser.add_argument("--default-file", default=None)
+    parser.add_argument("--catalog", default=None)
+    parser.add_argument(
+        "command",
+        nargs="?",
+        default=None,
+        help="serve, status, set-default, pac, test, client-info",
+    )
+    parser.add_argument("rest", nargs="*")
+    return parser
+
+
+def apply_cli_overrides(settings, args):
+    if args.host:
+        settings["host"] = args.host
+    if args.port:
+        settings["port"] = args.port
+    if args.conf:
+        settings["conf_path"] = args.conf
+        settings.update(load_settings(args.conf, args.default_file or settings["default_file"]))
+        if args.host:
+            settings["host"] = args.host
+        if args.port:
+            settings["port"] = args.port
+    if args.default_file:
+        settings["default_file"] = args.default_file
+        settings.update(
+            load_settings(settings["conf_path"], args.default_file)
+        )
+        if args.host:
+            settings["host"] = args.host
+        if args.port:
+            settings["port"] = args.port
+    if args.catalog:
+        settings["catalog_file"] = args.catalog
+    return settings
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    settings = load_settings(args.conf, args.default_file)
+    settings = apply_cli_overrides(settings, args)
+
+    command = args.command
+    if args.serve or command in (None, "serve"):
+        if command in (None, "serve") and not args.cli:
+            return serve(settings)
+    if command in (None, "serve") and args.cli:
+        command = "status"
+    if command == "status":
+        return cmd_status(settings)
+    if command == "set-default":
+        if not args.rest:
+            print("usage: retronas-webproxy set-default <proxy>", file=sys.stderr)
+            return 1
+        return cmd_set_default(settings, args.rest[0])
+    if command == "pac":
+        return cmd_pac(settings)
+    if command == "test":
+        return cmd_test(settings)
+    if command in ("client-info", "client_info"):
+        return cmd_client_info(settings)
+    print("Unknown command: %s" % command, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

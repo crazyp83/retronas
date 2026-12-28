@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "webproxy-hub",
+        "description": "Vintage browser PAC, WPAD, and easy setup for RetroNAS web proxies",
+        "id": "webproxy_hub",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "webproxy_hub",
+        "args": ""
       }
     ]
   }

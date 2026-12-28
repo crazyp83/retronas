@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Web Proxy Hub</short>
+  <description>Vintage browser setup page, PAC, and WPAD. Default TCP {{ retronas_webproxy_hub_port | default(8085) }}.</description>
+  <port protocol="tcp" port="{{ retronas_webproxy_hub_port | default(8085) }}"/>
+</service>

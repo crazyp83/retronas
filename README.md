@@ -1598,4 +1598,49 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: Web Proxy Hub
+
+The *Install* menu entry *webproxy-hub* (index `124`) installs a small
+HTTP/1.0 setup service for vintage browsers. It does not proxy traffic.
+It shows live status for the RetroNAS web proxies, publishes one PAC/WPAD
+URL, and prints the manual host and port for browsers that cannot load PAC.
+
+Default hub URL: `http://<retronas-ip>:8085/`
+
+* Landing page: `/` (HTML 3.2, no JavaScript)
+* PAC: `/proxy.pac` and `/wpad.dat` (`application/x-ns-proxy-autoconfig`)
+* Default proxy form: `/switch` (read-only unless `retronas_webproxy_hub_switch` is true)
+
+Known RetroNAS proxies:
+
+| Proxy | Service | Port | Role |
+| --- | --- | --- | --- |
+| MacProxy Classic | `macproxy` | TCP 5001 | HTTP proxy |
+| Wayback Proxy | `waybackproxy` | TCP 8888 | HTTP proxy |
+| WebOne | `webone` | TCP 8080 | HTTP proxy |
+| WRP | `wrp` | TCP 64888 | Web portal |
+| FrogFind | `nginx` | TCP 80 | Web portal |
+
+The PAC file sends RFC1918 and other LAN addresses DIRECT and sends other
+requests to the chosen default HTTP proxy. Point IE, Netscape, Classilla,
+or iCab at `http://<retronas-ip>:8085/proxy.pac`. Manual fallback is the
+RetroNAS IP plus the default proxy port.
+
+Helper: `/opt/retronas/bin/retronas-webproxy` with `status`, `set-default`,
+`pac`, `test`, and `client-info`.
+
+Step-by-step Windows 3.1/95/98, Classic Mac OS 7-9, Linux, and DOS notes
+are in `doc/webproxy_hub.md`. The installer also copies that guide to
+`/opt/retronas/doc/webproxy_hub.md`.
+
+Optional settings in `ansible/retronas_vars.yml`:
+
+```
+retronas_webproxy_hub_port: 8085
+retronas_webproxy_hub_default: "auto"
+retronas_webproxy_hub_switch: false
+```
+
+Tests: `scripts/maint/tests/test-webproxy-hub.sh`.
+
 

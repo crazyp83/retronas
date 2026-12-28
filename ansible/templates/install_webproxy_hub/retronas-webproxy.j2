@@ -1,0 +1,61 @@
+#!/bin/bash
+#
+# RetroNAS Web Proxy Hub helper.
+#
+#   retronas-webproxy status
+#   retronas-webproxy set-default <proxy>
+#   retronas-webproxy pac
+#   retronas-webproxy test
+#   retronas-webproxy client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-webproxy.sh status status pause
+#
+DEFAULT_SERVER="{{ retronas_root }}/bin/webproxy_hub/webproxy-hub-server.py"
+DEFAULT_CONF="{{ webproxy_hub_conf }}"
+DEFAULT_FILE="{{ webproxy_hub_default_file }}"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+SERVER="${WEBPROXY_HUB_SERVER:-${DEFAULT_SERVER}}"
+CONF="${WEBPROXY_HUB_CONF:-${DEFAULT_CONF}}"
+STATE="${WEBPROXY_HUB_DEFAULT_FILE:-${DEFAULT_FILE}}"
+PYTHON="${PYTHON:-python3}"
+
+if [ ! -f "${SERVER}" ]; then
+  echo "ERROR: hub server not found: ${SERVER}" >&2
+  maybe_pause
+  exit 1
+fi
+
+RC=0
+"${PYTHON}" "${SERVER}" --cli --conf "${CONF}" --default-file "${STATE}" "${COMMAND}" "$@" || RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}

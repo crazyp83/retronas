@@ -128,3 +128,10 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# Web Proxy Hub
+update_config_literal "retronas_webproxy_hub_host"
+update_config_literal "retronas_webproxy_hub_port"
+update_config_literal "retronas_webproxy_hub_advertise"
+update_config_literal "retronas_webproxy_hub_default"
+update_config_literal "retronas_webproxy_hub_switch"
