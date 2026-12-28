@@ -120,6 +120,30 @@ The HTML 3.2 page `http://<retronas-ip>:8116/paths` lists every starting
 version with `[LOCAL]`, `[CACHED]`, `[ONLINE LINK]`, or `[MISSING]` badges
 and download links.
 
+## Required utilities and recommended apps
+
+Each OS era has a curated catalog:
+
+```
+retronas-mac-updates apps macos9
+retronas-mac-updates apps 10.4
+retronas-mac-updates apps system6 --lookup
+```
+
+`http://<retronas-ip>:8116/apps` is the HTML 3.2 catalog. Required utilities
+are part of the auto-updater. Recommended everyday and maintenance apps are
+listed with a short description and a `[LOCAL]`, `[CACHED]`, or
+`[ONLINE LINK]` badge. Lean storage still applies: `link` proxies the file,
+`cache` stores it on first request, and `pin` / `sync` host it locally.
+When a catalog URL is empty and `/opt/retronas/bin/retronas-ai-lookup` is
+installed, `apps --lookup` asks that helper for a public archive URL.
+
+| Era | Required | Recommended |
+| --- | --- | --- |
+| System 1-6 | Disk Copy 4.2, StuffIt Expander 4, AppleShare | ResEdit, TeachText / MacWrite, Disinfectant, SCSIProbe |
+| System 7 / Mac OS 8 / 9 | StuffIt Expander, Disk Copy 6.3.3, ShrinkWrap, Open Transport, CarbonLib, QuickTime, USB/FireWire | Classilla / iCab, Fetch / Anarchie, BBEdit Lite, GraphicConverter, SoundJam MP / Audion, ResEdit, Conflict Catcher / Extension Overload, TechTool / Disk First Aid, ClarisWorks |
+| Mac OS X 10.0-10.15 | The Unarchiver, root/TLS certificate updates, Command Line Tools | OnyX for that release, Carbon Copy Cloner, VLC, TenFourFox / AquaFox / InterWebPPC, Cyberduck, AppCleaner, CoconutBattery, MacPorts / Tigerbrew |
+
 ## Machines with no Software Update control panel
 
 System 6, System 7, and Mac OS 8.0-8.6 never had a working Software Update
@@ -132,8 +156,13 @@ http://<retronas-ip>:8116/api/manifest/system7.txt
 Line format:
 
 ```
-STEP|ID|FILENAME|BYTES|SHA256|TITLE
+STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER|CATEGORY
 ```
+
+`TIER` is `required` or `recommended`. `CATEGORY` is `system-update`,
+`utility`, `everyday`, or `maintenance`. Auto-updater manifests include
+required system updates and required utilities. Recommended apps stay on
+the `/apps` page so they are not forced onto every Mac.
 
 ### System 7.5+ and Mac OS 8
 
@@ -276,6 +305,7 @@ AI lookup helper for archived Apple updater URLs.
 /opt/retronas/bin/retronas-mac-updates prune
 /opt/retronas/bin/retronas-mac-updates pin macos922
 /opt/retronas/bin/retronas-mac-updates evict macos922
+/opt/retronas/bin/retronas-mac-updates apps macos9
 ```
 
 Menu wrapper: `/opt/retronas/scripts/mac-updates.sh`.

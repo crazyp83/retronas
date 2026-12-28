@@ -274,6 +274,7 @@ PORTAL="$(curl -fsS "http://127.0.0.1:18116/")"
 check "portal is HTML 3.2 with no JavaScript" \
   'echo "${PORTAL}" | grep -q "HTML 3.2" && echo "${PORTAL}" | grep -q "Mac OS 9" && echo "${PORTAL}" | grep -q "System 6" && echo "${PORTAL}" | grep -q "10.15" && ! echo "${PORTAL}" | grep -qi "<script"'
 check "portal links the path planner" 'echo "${PORTAL}" | grep -q "/paths"'
+check "portal links the apps catalog" 'echo "${PORTAL}" | grep -q "/apps"'
 check "portal lists imported 7.5.5 and 9.2.2 files" \
   'echo "${PORTAL}" | grep -q "OS755Update.sit" && echo "${PORTAL}" | grep -q "Mac_OS_9.2.2_Update.smi.bin"'
 
@@ -311,6 +312,8 @@ MAN6="$(curl -fsS "http://127.0.0.1:18116/api/manifest/system6.txt")"
 MAN15="$(curl -fsS "http://127.0.0.1:18116/api/manifest/10.15.txt")"
 check "system7 manifest uses STEP|ID|FILENAME|BYTES|SHA256|TITLE" \
   'echo "${MAN7}" | grep -q "STEP|ID|FILENAME|BYTES|SHA256|TITLE" && echo "${MAN7}" | grep -q "OS755Update.sit"'
+check "system7 manifest tags required utilities" \
+  'echo "${MAN7}" | grep -q "TIER|CATEGORY" && echo "${MAN7}" | grep -q "required|utility" && echo "${MAN7}" | grep -q "StuffIt Expander"'
 check "macos8 and macos9 manifests list cached updaters" \
   'echo "${MAN8}" | grep -q "Mac_OS_8.6_Update.smi.bin" && echo "${MAN9}" | grep -q "Mac_OS_9.2.2_Update.smi.bin"'
 check "system6 and 10.15 manifests are served" \
@@ -326,6 +329,25 @@ check "numbered System 6 folder was generated" \
   'ls "${MU_PATH}/system6/numbered" | grep -q "^01_"'
 check "AppleScript is also at the AFP volume root" \
   '[ -f "${MU_PATH}/RetroNAS-Auto-Updater.applescript" ]'
+
+echo "== apps catalog"
+APPS_HTML="$(curl -fsS "http://127.0.0.1:18116/apps")"
+APPS9_HTML="$(curl -fsS "http://127.0.0.1:18116/apps/macos9")"
+check "/apps is HTML 3.2 with no JavaScript" \
+  'echo "${APPS_HTML}" | grep -q "HTML 3.2" && echo "${APPS_HTML}" | grep -q "Required Utilities" && echo "${APPS_HTML}" | grep -q "Recommended Everyday" && ! echo "${APPS_HTML}" | grep -qi "<script"'
+check "/apps/macos9 lists required and recommended apps" \
+  'echo "${APPS9_HTML}" | grep -q "StuffIt Expander 7.0.3" && echo "${APPS9_HTML}" | grep -q "Disk Copy 6.3.3" && echo "${APPS9_HTML}" | grep -q "Classilla" && echo "${APPS9_HTML}" | grep -q "GraphicConverter"'
+check "apps macos9 lists required utilities and recommended apps" \
+  '"${CLI[@]}" apps macos9 | grep -q "Required Utilities" && "${CLI[@]}" apps macos9 | grep -q "StuffIt Expander 7.0.3" && "${CLI[@]}" apps macos9 | grep -q "Classilla" && "${CLI[@]}" apps macos9 | grep -q "ONLINE LINK"'
+check "apps system6 lists Disk Copy and ResEdit" \
+  '"${CLI[@]}" apps system6 | grep -q "Disk Copy 4.2" && "${CLI[@]}" apps system6 | grep -q "ResEdit" && "${CLI[@]}" apps system6 | grep -q "SCSIProbe"'
+check "apps 10.4 lists Unarchiver, OnyX, and TenFourFox" \
+  '"${CLI[@]}" apps 10.4 | grep -q "The Unarchiver" && "${CLI[@]}" apps 10.4 | grep -q "OnyX 10.4" && "${CLI[@]}" apps 10.4 | grep -q "TenFourFox" && "${CLI[@]}" apps 10.4 | grep -q "Tigerbrew"'
+check "apps 10.15 lists Catalina maintenance tools" \
+  '"${CLI[@]}" apps 10.15 | grep -q "OnyX 10.15" && "${CLI[@]}" apps 10.15 | grep -q "AquaFox" && "${CLI[@]}" apps 10.15 | grep -q "MacPorts"'
+printf 'stand-in stuffit expander\n' > "${T}/import/StuffIt_Expander_7.0.3.sit"
+check "imported required utility is badged LOCAL" \
+  '"${CLI[@]}" import macos9 "${T}/import/StuffIt_Expander_7.0.3.sit" >/dev/null && "${CLI[@]}" apps macos9 | grep -q "\[LOCAL\] StuffIt Expander 7.0.3"'
 
 echo "== lean storage"
 LINK_ROOT="${T}/link-root"

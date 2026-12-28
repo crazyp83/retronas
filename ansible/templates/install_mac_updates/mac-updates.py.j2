@@ -173,6 +173,394 @@ PATH_ALIASES = {
     "10.13": "10.13", "10.14": "10.14", "10.15": "10.15",
 }
 
+UTILITY_STEP_IDS = set([
+    "multifinder", "appleshare6", "ot13", "appleshare7", "stuffit",
+    "carbonlib8", "qt8", "ot9", "carbonlib9", "qt9", "usbfirewire",
+])
+
+
+def app_entry(ident, title, tier, category, desc, filename, match, urls=None):
+    return {
+        "id": ident,
+        "title": title,
+        "tier": tier,
+        "category": category,
+        "desc": desc,
+        "filename": filename,
+        "match": match,
+        "urls": list(urls or []),
+    }
+
+
+CLASSIC_APPS = {
+    "system1-5": [
+        app_entry("diskcopy42", "Disk Copy 4.2", "required", "utility",
+                  "Mount and write classic floppy and disk images.",
+                  "DiskCopy4.2.img", ["disk copy", "diskcopy", "disk_copy"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_4.2.img"]),
+        app_entry("stuffit4", "StuffIt Expander 4", "required", "utility",
+                  "Expand .sit, .hqx, and BinHex archives used by System 1-6 software.",
+                  "StuffIt_Expander_4.sit", ["stuffit", "stuff it"],
+                  ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_4.sit"]),
+        app_entry("appleshare15", "AppleShare", "required", "utility",
+                  "Connect to AppleShare and RetroNAS AFP volumes.",
+                  "AppleShare.sit", ["appleshare", "apple share"],
+                  ["https://archive.org/download/Macintosh_Garden/AppleShare.sit"]),
+        app_entry("resedit15", "ResEdit", "recommended", "maintenance",
+                  "Edit menus, icons, and other Macintosh resources.",
+                  "ResEdit.sit", ["resedit", "res edit"],
+                  ["https://archive.org/download/Macintosh_Garden/ResEdit.sit"]),
+        app_entry("teachtext15", "TeachText / MacWrite", "recommended", "everyday",
+                  "Read Read Me files and write simple documents.",
+                  "TeachText.sit", ["teachtext", "teach text", "macwrite", "mac write"],
+                  ["https://archive.org/download/Macintosh_Garden/TeachText.sit"]),
+        app_entry("disinfectant15", "Disinfectant", "recommended", "maintenance",
+                  "Scan classic Mac volumes for known viruses.",
+                  "Disinfectant.sit", ["disinfectant"],
+                  ["https://archive.org/download/Macintosh_Garden/Disinfectant.sit"]),
+        app_entry("scsprobe15", "SCSIProbe", "recommended", "maintenance",
+                  "List SCSI devices and mount removable volumes.",
+                  "SCSIProbe.sit", ["scsprobe", "scsi probe", "scsi"],
+                  ["https://archive.org/download/Macintosh_Garden/SCSIProbe.sit"]),
+    ],
+    "system6": [
+        app_entry("diskcopy42-6", "Disk Copy 4.2", "required", "utility",
+                  "Mount and write classic floppy and disk images.",
+                  "DiskCopy4.2.img", ["disk copy", "diskcopy", "disk_copy"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_4.2.img"]),
+        app_entry("stuffit4-6", "StuffIt Expander 4", "required", "utility",
+                  "Expand .sit, .hqx, and BinHex archives used by System 6 software.",
+                  "StuffIt_Expander_4.sit", ["stuffit", "stuff it"],
+                  ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_4.sit"]),
+        app_entry("appleshare6-app", "AppleShare", "required", "utility",
+                  "Connect to AppleShare and RetroNAS AFP volumes.",
+                  "AppleShare.sit", ["appleshare", "apple share"],
+                  ["https://archive.org/download/Macintosh_Garden/AppleShare.sit"]),
+        app_entry("resedit6", "ResEdit", "recommended", "maintenance",
+                  "Edit menus, icons, and other Macintosh resources.",
+                  "ResEdit.sit", ["resedit", "res edit"],
+                  ["https://archive.org/download/Macintosh_Garden/ResEdit.sit"]),
+        app_entry("teachtext6", "TeachText / MacWrite", "recommended", "everyday",
+                  "Read Read Me files and write simple documents.",
+                  "TeachText.sit", ["teachtext", "teach text", "macwrite", "mac write"],
+                  ["https://archive.org/download/Macintosh_Garden/TeachText.sit"]),
+        app_entry("disinfectant6", "Disinfectant", "recommended", "maintenance",
+                  "Scan classic Mac volumes for known viruses.",
+                  "Disinfectant.sit", ["disinfectant"],
+                  ["https://archive.org/download/Macintosh_Garden/Disinfectant.sit"]),
+        app_entry("scsprobe6", "SCSIProbe", "recommended", "maintenance",
+                  "List SCSI devices and mount removable volumes.",
+                  "SCSIProbe.sit", ["scsprobe", "scsi probe", "scsi"],
+                  ["https://archive.org/download/Macintosh_Garden/SCSIProbe.sit"]),
+    ],
+    "system7": [
+        app_entry("stuffit55-7", "StuffIt Expander 5.5", "required", "utility",
+                  "Expand StuffIt, BinHex, and MacBinary archives on System 7.",
+                  "StuffIt_Expander_5.5.sit", ["stuffit", "stuff it"],
+                  ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_5.5.sit"]),
+        app_entry("diskcopy633-7", "Disk Copy 6.3.3", "required", "utility",
+                  "Mount .img, .smi, and Disk Copy 6 images.",
+                  "DiskCopy6.3.3.smi.bin", ["disk copy", "diskcopy", "disk_copy"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_6.3.3.smi.bin"]),
+        app_entry("shrinkwrap-7", "ShrinkWrap", "required", "utility",
+                  "Mount disk images that Disk Copy cannot open.",
+                  "ShrinkWrap.sit", ["shrinkwrap", "shrink wrap"],
+                  ["https://archive.org/download/Macintosh_Garden/ShrinkWrap.sit"]),
+        app_entry("opentpt-7", "Open Transport", "required", "utility",
+                  "TCP/IP and AppleTalk networking for System 7.5 and later.",
+                  "OpenTransport.smi.bin", ["open transport", "opentpt"],
+                  ["https://archive.org/download/Macintosh_Garden/OpenTransport.smi.bin"]),
+        app_entry("icab-7", "iCab", "recommended", "everyday",
+                  "Lightweight web browser for System 7 and Mac OS 8.",
+                  "iCab.sit", ["icab"],
+                  ["https://archive.org/download/Macintosh_Garden/iCab.sit"]),
+        app_entry("fetch-7", "Fetch", "recommended", "everyday",
+                  "FTP client for moving files to and from RetroNAS.",
+                  "Fetch.sit", ["fetch"],
+                  ["https://archive.org/download/Macintosh_Garden/Fetch.sit"]),
+        app_entry("bbedit-7", "BBEdit Lite", "recommended", "everyday",
+                  "Fast text editor for Read Me files, HTML, and scripts.",
+                  "BBEdit_Lite.sit", ["bbedit", "bb edit"],
+                  ["https://archive.org/download/Macintosh_Garden/BBEdit_Lite.sit"]),
+        app_entry("graphicconverter-7", "GraphicConverter", "recommended", "everyday",
+                  "Open and convert classic Mac and PC image formats.",
+                  "GraphicConverter.sit", ["graphicconverter", "graphic converter"],
+                  ["https://archive.org/download/Macintosh_Garden/GraphicConverter.sit"]),
+        app_entry("soundjam-7", "SoundJam MP", "recommended", "everyday",
+                  "Play MP3 and other compressed audio on PowerPC Macs.",
+                  "SoundJam.sit", ["soundjam", "sound jam"],
+                  ["https://archive.org/download/Macintosh_Garden/SoundJam.sit"]),
+        app_entry("resedit-7", "ResEdit", "recommended", "maintenance",
+                  "Edit menus, icons, and other Macintosh resources.",
+                  "ResEdit.sit", ["resedit", "res edit"],
+                  ["https://archive.org/download/Macintosh_Garden/ResEdit.sit"]),
+        app_entry("conflict-7", "Conflict Catcher", "recommended", "maintenance",
+                  "Manage extensions and isolate startup conflicts.",
+                  "ConflictCatcher.sit", ["conflict catcher", "conflictcatcher"],
+                  ["https://archive.org/download/Macintosh_Garden/Conflict_Catcher.sit"]),
+        app_entry("diskfirstaid-7", "Disk First Aid", "recommended", "maintenance",
+                  "Repair HFS volumes before a System reinstall.",
+                  "DiskFirstAid.sit", ["disk first aid", "diskfirstaid"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_First_Aid.sit"]),
+        app_entry("clarisworks-7", "ClarisWorks", "recommended", "everyday",
+                  "Integrated word processor, spreadsheet, and database.",
+                  "ClarisWorks.sit", ["clarisworks", "claris works", "appleworks"],
+                  ["https://archive.org/download/Macintosh_Garden/ClarisWorks.sit"]),
+    ],
+    "macos8": [
+        app_entry("stuffit55-8", "StuffIt Expander 5.5", "required", "utility",
+                  "Expand StuffIt, BinHex, and MacBinary archives on Mac OS 8.",
+                  "StuffIt_Expander_5.5.sit", ["stuffit", "stuff it"],
+                  ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_5.5.sit"]),
+        app_entry("diskcopy633-8", "Disk Copy 6.3.3", "required", "utility",
+                  "Mount .img, .smi, and Disk Copy 6 images.",
+                  "DiskCopy6.3.3.smi.bin", ["disk copy", "diskcopy", "disk_copy"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_6.3.3.smi.bin"]),
+        app_entry("shrinkwrap-8", "ShrinkWrap", "required", "utility",
+                  "Mount disk images that Disk Copy cannot open.",
+                  "ShrinkWrap.sit", ["shrinkwrap", "shrink wrap"],
+                  ["https://archive.org/download/Macintosh_Garden/ShrinkWrap.sit"]),
+        app_entry("opentpt-8", "Open Transport", "required", "utility",
+                  "TCP/IP and AppleTalk networking for Mac OS 8.",
+                  "OpenTransport.smi.bin", ["open transport", "opentpt"],
+                  ["https://archive.org/download/Macintosh_Garden/OpenTransport.smi.bin"]),
+        app_entry("carbonlib-8", "CarbonLib 1.6", "required", "utility",
+                  "Carbon runtime required by later Mac OS 8.6 applications.",
+                  "CarbonLib.smi.bin", ["carbonlib", "carbon lib"],
+                  ["https://archive.org/download/Macintosh_Garden/CarbonLib.smi.bin"]),
+        app_entry("quicktime-8", "QuickTime", "required", "utility",
+                  "Play movies and use QuickTime-aware installers.",
+                  "QuickTime.smi.bin", ["quicktime", "quick time"],
+                  ["https://archive.org/download/Macintosh_Garden/QuickTime.smi.bin"]),
+        app_entry("icab-8", "iCab", "recommended", "everyday",
+                  "Lightweight web browser for Mac OS 8.",
+                  "iCab.sit", ["icab"],
+                  ["https://archive.org/download/Macintosh_Garden/iCab.sit"]),
+        app_entry("anarchie-8", "Anarchie", "recommended", "everyday",
+                  "FTP client for Mac OS 8 file transfers.",
+                  "Anarchie.sit", ["anarchie"],
+                  ["https://archive.org/download/Macintosh_Garden/Anarchie.sit"]),
+        app_entry("bbedit-8", "BBEdit Lite", "recommended", "everyday",
+                  "Fast text editor for Read Me files, HTML, and scripts.",
+                  "BBEdit_Lite.sit", ["bbedit", "bb edit"],
+                  ["https://archive.org/download/Macintosh_Garden/BBEdit_Lite.sit"]),
+        app_entry("graphicconverter-8", "GraphicConverter", "recommended", "everyday",
+                  "Open and convert classic Mac and PC image formats.",
+                  "GraphicConverter.sit", ["graphicconverter", "graphic converter"],
+                  ["https://archive.org/download/Macintosh_Garden/GraphicConverter.sit"]),
+        app_entry("audion-8", "Audion", "recommended", "everyday",
+                  "Play MP3 and internet radio on Mac OS 8.",
+                  "Audion.sit", ["audion"],
+                  ["https://archive.org/download/Macintosh_Garden/Audion.sit"]),
+        app_entry("resedit-8", "ResEdit", "recommended", "maintenance",
+                  "Edit menus, icons, and other Macintosh resources.",
+                  "ResEdit.sit", ["resedit", "res edit"],
+                  ["https://archive.org/download/Macintosh_Garden/ResEdit.sit"]),
+        app_entry("extoverload-8", "Extension Overload", "recommended", "maintenance",
+                  "Identify extensions and control panels at startup.",
+                  "ExtensionOverload.sit", ["extension overload", "extensionoverload"],
+                  ["https://archive.org/download/Macintosh_Garden/Extension_Overload.sit"]),
+        app_entry("techtool-8", "TechTool", "recommended", "maintenance",
+                  "Check disks, rebuild the desktop, and zap PRAM.",
+                  "TechTool.sit", ["techtool", "tech tool"],
+                  ["https://archive.org/download/Macintosh_Garden/TechTool.sit"]),
+        app_entry("clarisworks-8", "ClarisWorks", "recommended", "everyday",
+                  "Integrated word processor, spreadsheet, and database.",
+                  "ClarisWorks.sit", ["clarisworks", "claris works", "appleworks"],
+                  ["https://archive.org/download/Macintosh_Garden/ClarisWorks.sit"]),
+    ],
+    "macos9": [
+        app_entry("stuffit703-9", "StuffIt Expander 7.0.3", "required", "utility",
+                  "Expand StuffIt, BinHex, and MacBinary archives on Mac OS 9.",
+                  "StuffIt_Expander_7.0.3.sit", ["stuffit", "stuff it"],
+                  ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_7.0.3.sit"]),
+        app_entry("diskcopy633-9", "Disk Copy 6.3.3", "required", "utility",
+                  "Mount .img, .smi, and Disk Copy 6 images.",
+                  "DiskCopy6.3.3.smi.bin", ["disk copy", "diskcopy", "disk_copy"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_6.3.3.smi.bin"]),
+        app_entry("shrinkwrap-9", "ShrinkWrap", "required", "utility",
+                  "Mount disk images that Disk Copy cannot open.",
+                  "ShrinkWrap.sit", ["shrinkwrap", "shrink wrap"],
+                  ["https://archive.org/download/Macintosh_Garden/ShrinkWrap.sit"]),
+        app_entry("opentpt-9", "Open Transport", "required", "utility",
+                  "TCP/IP and AppleTalk networking for Mac OS 9.",
+                  "OpenTransport.smi.bin", ["open transport", "opentpt"],
+                  ["https://archive.org/download/Macintosh_Garden/OpenTransport.smi.bin"]),
+        app_entry("carbonlib-9", "CarbonLib 1.6", "required", "utility",
+                  "Carbon runtime required by later Mac OS 9 applications.",
+                  "CarbonLib.smi.bin", ["carbonlib", "carbon lib"],
+                  ["https://archive.org/download/Macintosh_Garden/CarbonLib.smi.bin"]),
+        app_entry("quicktime-9", "QuickTime", "required", "utility",
+                  "Play movies and use QuickTime-aware installers.",
+                  "QuickTime.smi.bin", ["quicktime", "quick time"],
+                  ["https://archive.org/download/Macintosh_Garden/QuickTime.smi.bin"]),
+        app_entry("usbfirewire-9", "USB / FireWire updates", "required", "utility",
+                  "USB Adapter Card Support and FireWire Support for Mac OS 9.",
+                  "USB_FireWire.smi.bin", ["usb", "firewire", "fire wire"],
+                  ["https://archive.org/download/Macintosh_Garden/USB_FireWire.smi.bin"]),
+        app_entry("classilla-9", "Classilla", "recommended", "everyday",
+                  "Modernized Mozilla browser for Mac OS 9.",
+                  "Classilla.sit", ["classilla"],
+                  ["https://archive.org/download/Macintosh_Garden/Classilla.sit"]),
+        app_entry("fetch-9", "Fetch", "recommended", "everyday",
+                  "FTP client for moving files to and from RetroNAS.",
+                  "Fetch.sit", ["fetch"],
+                  ["https://archive.org/download/Macintosh_Garden/Fetch.sit"]),
+        app_entry("bbedit-9", "BBEdit Lite", "recommended", "everyday",
+                  "Fast text editor for Read Me files, HTML, and scripts.",
+                  "BBEdit_Lite.sit", ["bbedit", "bb edit"],
+                  ["https://archive.org/download/Macintosh_Garden/BBEdit_Lite.sit"]),
+        app_entry("graphicconverter-9", "GraphicConverter", "recommended", "everyday",
+                  "Open and convert classic Mac and PC image formats.",
+                  "GraphicConverter.sit", ["graphicconverter", "graphic converter"],
+                  ["https://archive.org/download/Macintosh_Garden/GraphicConverter.sit"]),
+        app_entry("soundjam-9", "SoundJam MP", "recommended", "everyday",
+                  "Play MP3 and other compressed audio on Mac OS 9.",
+                  "SoundJam.sit", ["soundjam", "sound jam"],
+                  ["https://archive.org/download/Macintosh_Garden/SoundJam.sit"]),
+        app_entry("resedit-9", "ResEdit", "recommended", "maintenance",
+                  "Edit menus, icons, and other Macintosh resources.",
+                  "ResEdit.sit", ["resedit", "res edit"],
+                  ["https://archive.org/download/Macintosh_Garden/ResEdit.sit"]),
+        app_entry("conflict-9", "Conflict Catcher", "recommended", "maintenance",
+                  "Manage extensions and isolate startup conflicts.",
+                  "ConflictCatcher.sit", ["conflict catcher", "conflictcatcher"],
+                  ["https://archive.org/download/Macintosh_Garden/Conflict_Catcher.sit"]),
+        app_entry("techtool-9", "TechTool", "recommended", "maintenance",
+                  "Check disks, rebuild the desktop, and zap PRAM.",
+                  "TechTool.sit", ["techtool", "tech tool"],
+                  ["https://archive.org/download/Macintosh_Garden/TechTool.sit"]),
+        app_entry("clarisworks-9", "ClarisWorks", "recommended", "everyday",
+                  "Integrated word processor, spreadsheet, and database.",
+                  "ClarisWorks.sit", ["clarisworks", "claris works", "appleworks"],
+                  ["https://archive.org/download/Macintosh_Garden/ClarisWorks.sit"]),
+    ],
+}
+
+
+def osx_browser_for(version):
+    numeric = version_tuple(version + ".0")
+    if numeric < (10, 4, 0):
+        return ("iCab", "iCab.dmg", ["icab"],
+                "Lightweight browser for early Mac OS X.",
+                ["https://www.icab.de/"])
+    if numeric < (10, 6, 0):
+        return ("TenFourFox", "TenFourFox.dmg", ["tenfourfox", "ten four fox"],
+                "PowerPC browser for Mac OS X 10.4 and 10.5.",
+                ["https://sourceforge.net/projects/tenfourfox/"])
+    if numeric < (10, 8, 0):
+        return ("InterWebPPC", "InterWebPPC.dmg", ["interweb", "inter web"],
+                "Updated browser for later PowerPC and early Intel OS X.",
+                ["https://github.com/wicknix/InterWebPPC"])
+    return ("AquaFox", "AquaFox.dmg", ["aquafox", "aqua fox"],
+            "Maintained browser for older Intel OS X and macOS.",
+            ["https://github.com/wicknix/AquaFox"])
+
+
+def osx_onyx_title(version):
+    return "OnyX %s" % version
+
+
+def osx_apps_for(version, folder):
+    browser_title, browser_file, browser_match, browser_desc, browser_urls = osx_browser_for(version)
+    pkg_mgr = "Tigerbrew" if version_tuple(version + ".0") < (10, 6, 0) else "MacPorts"
+    pkg_file = "Tigerbrew.pkg" if pkg_mgr == "Tigerbrew" else "MacPorts.pkg"
+    pkg_match = ["tigerbrew", "macports", "mac ports"]
+    pkg_url = ["https://github.com/mistydemeo/tigerbrew"] if pkg_mgr == "Tigerbrew" else ["https://www.macports.org/"]
+    clt_title = "Command Line Tools" if version_tuple(version + ".0") >= (10, 7, 0) else "Developer Tools / Command Line Tools"
+    return [
+        app_entry("unarchiver-%s" % version, "The Unarchiver", "required", "utility",
+                  "Open zip, sit, and other archives on Mac OS X.",
+                  "TheUnarchiver.dmg", ["unarchiver", "the unarchiver"],
+                  ["https://theunarchiver.com/"]),
+        app_entry("rootcerts-%s" % version, "Root / TLS certificate updates", "required", "system-update",
+                  "Refresh expired root certificates so HTTPS sites still work.",
+                  "RootCertificates-%s.pkg" % version, ["root cert", "certificate", "tls"],
+                  ["https://support.apple.com/"]),
+        app_entry("clt-%s" % version, clt_title, "required", "utility",
+                  "Compiler and command-line tools used by MacPorts, Tigerbrew, and source builds.",
+                  "CommandLineTools-%s.dmg" % version, ["command line tools", "commandlinetools", "xcode", "developer tools"],
+                  ["https://developer.apple.com/download/"]),
+        app_entry("onyx-%s" % version, osx_onyx_title(version), "recommended", "maintenance",
+                  "Maintenance, cache cleaning, and repair tasks for this OS X release.",
+                  "OnyX-%s.dmg" % version, ["onyx"],
+                  ["https://www.titanium-software.fr/en/onyx.html"]),
+        app_entry("ccc-%s" % version, "Carbon Copy Cloner", "recommended", "maintenance",
+                  "Clone or back up the startup disk.",
+                  "CarbonCopyCloner-%s.dmg" % version, ["carbon copy", "ccc"],
+                  ["https://bombich.com/"]),
+        app_entry("vlc-%s" % version, "VLC", "recommended", "everyday",
+                  "Play almost any audio or video file.",
+                  "VLC-%s.dmg" % version, ["vlc"],
+                  ["https://www.videolan.org/vlc/"]),
+        app_entry("browser-%s" % version, browser_title, "recommended", "everyday",
+                  browser_desc, browser_file, browser_match, browser_urls),
+        app_entry("cyberduck-%s" % version, "Cyberduck", "recommended", "everyday",
+                  "FTP, SFTP, and cloud file transfers.",
+                  "Cyberduck-%s.dmg" % version, ["cyberduck"],
+                  ["https://cyberduck.io/"]),
+        app_entry("appcleaner-%s" % version, "AppCleaner", "recommended", "maintenance",
+                  "Remove applications and leftover support files.",
+                  "AppCleaner-%s.dmg" % version, ["appcleaner", "app cleaner"],
+                  ["https://freemacsoft.net/appcleaner/"]),
+        app_entry("coconut-%s" % version, "CoconutBattery", "recommended", "maintenance",
+                  "Check laptop battery health and cycle count.",
+                  "coconutBattery-%s.dmg" % version, ["coconut", "coconutbattery"],
+                  ["https://www.coconut-flavour.com/coconutbattery/"]),
+        app_entry("pkgmgr-%s" % version, pkg_mgr, "recommended", "maintenance",
+                  "Install Unix tools and libraries from a package manager.",
+                  pkg_file, pkg_match, pkg_url),
+    ]
+
+
+def apps_for_os(os_name):
+    if os_name in CLASSIC_APPS:
+        return list(CLASSIC_APPS[os_name])
+    if os_name in OSX_COMBOS:
+        return osx_apps_for(os_name, OSX_COMBOS[os_name]["dir"])
+    for ver, info in OSX_COMBOS.items():
+        if info["dir"] == os_name:
+            return osx_apps_for(ver, os_name)
+    if os_name == "macosx":
+        return osx_apps_for("10.4", "macosx")
+    return []
+
+
+def resolve_apps_os(name):
+    raw = (name or "").strip().lower().replace("mac os ", "").replace("macos ", "").replace("system ", "")
+    if raw in OS_DIRS or raw in OSX_COMBOS or raw in CLASSIC_APPS:
+        if raw in OSX_COMBOS:
+            return OSX_COMBOS[raw]["dir"]
+        return raw
+    alias = PATH_ALIASES.get(raw, raw)
+    if alias in OSX_COMBOS:
+        return OSX_COMBOS[alias]["dir"]
+    if alias.startswith("10."):
+        return os_for_version(alias)
+    try:
+        major = int(alias.split(".")[0])
+    except Exception:
+        return ""
+    if major <= 5:
+        return "system1-5"
+    if major == 6:
+        return "system6"
+    if major == 7:
+        return "system7"
+    if major == 8:
+        return "macos8"
+    if major == 9:
+        return "macos9"
+    return ""
+
+
+def step_tags(step):
+    if step.get("tier"):
+        return step.get("tier"), step.get("category") or "system-update"
+    if step.get("id") in UTILITY_STEP_IDS:
+        return "required", "utility"
+    return "required", "system-update"
+
 
 def env(name, default=""):
     value = os.environ.get(name)
@@ -375,23 +763,87 @@ def source_items(cfg):
         return []
 
 
+def catalog_sources():
+    items = []
+    for os_name in list(OS_DIRS):
+        for app in apps_for_os(os_name):
+            items.append({
+                "id": app["id"],
+                "os": os_name if os_name != "macosx" else "macosx",
+                "title": app["title"],
+                "filename": app["filename"],
+                "urls": list(app.get("urls") or []),
+                "sha256": "",
+                "tier": app["tier"],
+                "category": app["category"],
+                "description": app["desc"],
+                "match": list(app.get("match") or []),
+                "kind": "app",
+            })
+    return items
+
+
+def annotate_item(item):
+    blob = ((item.get("name") or "") + " " + (item.get("rel") or "") + " " + (item.get("title") or "")).lower()
+    if item.get("tier") and item.get("category"):
+        return item
+    for app in apps_for_os(item.get("os") or ""):
+        if any(tok in blob for tok in app.get("match") or []):
+            item["id"] = item.get("id") or app["id"]
+            item["tier"] = app["tier"]
+            item["category"] = app["category"]
+            item["title"] = item.get("title") or app["title"]
+            item["description"] = app["desc"]
+            item["kind"] = "app"
+            return item
+    item.setdefault("tier", "required")
+    item.setdefault("category", "system-update")
+    item.setdefault("kind", "update")
+    return item
+
+
 def inventory(cfg):
     local = list_files(cfg)
     seen = set((item["os"], item["name"]) for item in local)
-    items = list(local)
-    for src in source_items(cfg):
+    items = [annotate_item(item) for item in local]
+    merged = list(source_items(cfg)) + catalog_sources()
+    seen_ids = set(item.get("id") for item in items)
+    for src in merged:
         os_name = src.get("os") or "macosx"
         filename = src.get("filename") or ""
         urls = list(src.get("urls") or [])
-        if not filename or not urls:
+        if not filename:
             continue
+        local_hit = None
         if (os_name, filename) in seen:
+            local_hit = True
+        elif src.get("match"):
+            hits = find_cached(items, os_name, src.get("match"))
+            local_hit = hits[0] if hits and hits[0].get("path") else None
+        if local_hit:
             for item in items:
-                if item["os"] == os_name and item["name"] == filename:
+                same_file = item["os"] == os_name and item["name"] == filename
+                same_match = src.get("match") and item.get("path") and any(
+                    tok in (item["name"] + " " + item["rel"]).lower() for tok in src.get("match")
+                )
+                if item["os"] == os_name and (same_file or same_match):
                     item["id"] = src.get("id") or item["id"]
-                    item["online_url"] = urls[0]
+                    if urls:
+                        item["online_url"] = urls[0]
+                    if src.get("tier"):
+                        item["tier"] = src["tier"]
+                        item["category"] = src.get("category") or item.get("category")
+                        item["title"] = src.get("title") or item.get("title")
+                        item["description"] = src.get("description") or item.get("description")
+                        item["kind"] = src.get("kind") or item.get("kind")
             continue
-        items.append({
+        if src.get("id") in seen_ids:
+            continue
+        if not urls and src.get("kind") != "app":
+            continue
+        status = "ONLINE LINK" if urls else "MISSING"
+        href = "/proxy/%s" % (src.get("id") or filename) if urls else ""
+        items.append(annotate_item({
             "os": os_name,
             "name": filename,
             "path": None,
@@ -399,15 +851,21 @@ def inventory(cfg):
             "size": int(src.get("size") or 0),
             "sha256": (src.get("sha256") or ""),
             "id": src.get("id") or filename,
-            "status": "ONLINE LINK",
-            "href": "/proxy/%s" % (src.get("id") or filename),
-            "online_url": urls[0],
-        })
+            "status": status,
+            "href": href,
+            "online_url": urls[0] if urls else "",
+            "tier": src.get("tier"),
+            "category": src.get("category"),
+            "title": src.get("title") or filename,
+            "description": src.get("description") or "",
+            "kind": src.get("kind") or "update",
+        }))
+        seen_ids.add(src.get("id") or filename)
     return items
 
 
 def find_source(cfg, ident):
-    for src in source_items(cfg):
+    for src in list(source_items(cfg)) + catalog_sources():
         if src.get("id") == ident or src.get("filename") == ident:
             return src
     return None
@@ -417,7 +875,14 @@ def local_match(cfg, src):
     os_name = src.get("os") or "macosx"
     filename = src.get("filename") or ""
     path = os.path.join(cfg.root, os_name, filename)
-    return path if os.path.isfile(path) else None
+    if os.path.isfile(path):
+        return path
+    tokens = list(src.get("match") or [])
+    if tokens:
+        hits = [item for item in find_cached(list_files(cfg), os_name, tokens) if item.get("path")]
+        if hits:
+            return hits[0]["path"]
+    return None
 
 
 def cache_usage_bytes(cfg):
@@ -757,14 +1222,17 @@ def manifest_lines(cfg, os_name):
         plan_os = OSX_COMBOS[os_name]["dir"]
     steps = STEPS.get(plan_os)
     rows = []
+    used_ids = set()
     if steps:
         for index, step in enumerate(steps, 1):
             hits = find_cached(files, plan_os, step["match"])
+            tier, category = step_tags(step)
             if not hits:
-                rows.append((index, step["id"], "", 0, "", step["title"], False))
+                rows.append((index, step["id"], "", 0, "", step["title"], False, tier, category))
                 continue
             item = hits[0]
-            rows.append((index, step["id"], item["name"], item["size"], item["sha256"], step["title"], True))
+            used_ids.add(item.get("id") or step["id"])
+            rows.append((index, step["id"], item["name"], item["size"], item.get("sha256") or "", step["title"], True, tier, category))
     else:
         pool = files_for_os(files, plan_os)
         combo = None
@@ -777,24 +1245,46 @@ def manifest_lines(cfg, os_name):
             hits = find_cached(files, plan_os, combo["match"])
             if hits:
                 item = hits[0]
-                rows.append((index, "combo-" + combo["combo"], item["name"], item["size"], item["sha256"], combo["title"], True))
+                used_ids.add(item.get("id") or ("combo-" + combo["combo"]))
+                rows.append((index, "combo-" + combo["combo"], item["name"], item["size"], item.get("sha256") or "", combo["title"], True, "required", "system-update"))
             else:
-                rows.append((index, "combo-" + combo["combo"], "", 0, "", combo["title"], False))
+                rows.append((index, "combo-" + combo["combo"], "", 0, "", combo["title"], False, "required", "system-update"))
             index += 1
         for item in pool:
             if combo and any(tok in item["name"].lower() for tok in combo["match"]):
                 continue
-            rows.append((index, item["name"], item["name"], item["size"], item["sha256"], item["name"], True))
+            if item.get("kind") == "app":
+                continue
+            rows.append((index, item.get("id") or item["name"], item["name"], item["size"], item.get("sha256") or "", item.get("title") or item["name"], True, item.get("tier") or "required", item.get("category") or "system-update"))
+            used_ids.add(item.get("id") or item["name"])
             index += 1
+    index = (rows[-1][0] + 1) if rows else 1
+    for app in apps_for_os(plan_os):
+        if app["tier"] != "required":
+            continue
+        hits = find_cached(files, plan_os, app["match"])
+        item = hits[0] if hits else None
+        filename = item["name"] if item else app["filename"]
+        size = item["size"] if item else 0
+        digest = (item.get("sha256") or "") if item else ""
+        available = bool(item) or bool(app.get("urls"))
+        if app["id"] in used_ids:
+            continue
+        rows.append((index, app["id"], filename, size, digest, app["title"], available, app["tier"], app["category"]))
+        used_ids.add(app["id"])
+        index += 1
     lines = [
         "# RetroNAS Mac Updates manifest",
-        "# STEP|ID|FILENAME|BYTES|SHA256|TITLE",
+        "# STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER|CATEGORY",
         "# OS=%s" % os_name,
+        "# Required utilities are included for the auto-updater. Recommended apps are listed by retronas-mac-updates apps.",
     ]
-    for step, ident, filename, size, digest, title, cached in rows:
+    for step, ident, filename, size, digest, title, cached, tier, category in rows:
         if not cached:
             continue
-        lines.append("%d|%s|%s|%d|%s|%s" % (step, ident, filename, size, digest, title))
+        if tier == "recommended":
+            continue
+        lines.append("%d|%s|%s|%d|%s|%s|%s|%s" % (step, ident, filename, size, digest, title, tier, category))
     return "\n".join(lines) + "\n"
 
 
@@ -820,6 +1310,10 @@ def build_sucatalog(cfg, files, version_filter=None):
     index = 1
     for item in files:
         if not (item["os"] == "macosx" or item["os"].startswith("macosx-") or item["os"].startswith("macos-") or item["os"] == "macos9"):
+            continue
+        if item.get("kind") == "app" and item.get("category") != "system-update":
+            continue
+        if item.get("tier") == "recommended":
             continue
         ver = osx_version_of(item)
         if version_filter and version_filter != "macos9":
@@ -914,7 +1408,13 @@ on run
 			if (count of parts) is greater than or equal to 6 then
 				set stepId to item 2 of parts
 				set fileName to item 3 of parts
-				if receiptText does not contain stepId then
+				set itemTier to "required"
+				if (count of parts) is greater than or equal to 7 then
+					set itemTier to item 7 of parts
+				end if
+				if itemTier is "recommended" then
+					-- Recommended everyday apps stay on the /apps page.
+				else if receiptText does not contain stepId then
 					my copyUpdater(osKey, fileName, deskFolder)
 					if openedOne is false then
 						my openUpdater(deskFolder, fileName)
@@ -1069,14 +1569,15 @@ if command -v softwareupdate >/dev/null 2>&1; then
   sudo softwareupdate -l || true
 fi
 MANIFEST="$(curl -fsSL "$BASE/api/manifest/${MAJOR}.txt" || curl -fsSL "$BASE/api/manifest/macosx-${MAJOR}.txt" || true)"
-echo "$MANIFEST" | while IFS='|' read -r STEP ID FILENAME BYTES SHA TITLE; do
+echo "$MANIFEST" | while IFS='|' read -r STEP ID FILENAME BYTES SHA TITLE TIER CATEGORY; do
   case "$STEP" in
     ''|\\#*) continue ;;
   esac
   [ -n "$FILENAME" ] || continue
+  [ "${TIER:-required}" = "recommended" ] && continue
   DEST="/tmp/retronas-$FILENAME"
   echo "Fetching $TITLE ($FILENAME)"
-  curl -fL -C - -o "$DEST" "$BASE/macosx-${MAJOR}/$FILENAME" || curl -fL -C - -o "$DEST" "$BASE/macosx/$FILENAME" || continue
+  curl -fL -C - -o "$DEST" "$BASE/macosx-${MAJOR}/$FILENAME" || curl -fL -C - -o "$DEST" "$BASE/macosx/$FILENAME" || curl -fL -C - -o "$DEST" "$BASE/proxy/$ID" || continue
   case "$FILENAME" in
     *.pkg) sudo installer -pkg "$DEST" -target / ;;
     *.dmg)
@@ -1121,8 +1622,26 @@ def numbered_folder(cfg, os_name, files):
         except OSError:
             shutil.copy2(item["path"], target)
         index += 1
-    for item in files_for_os(files, os_name):
+    for app in apps_for_os(os_name):
+        if app["tier"] != "required":
+            continue
+        hits = [item for item in find_cached(files, os_name, app["match"]) if item.get("path")]
+        if not hits:
+            continue
+        item = hits[0]
         if item["path"] in used:
+            continue
+        used.add(item["path"])
+        target = os.path.join(dest, "%02d_%s" % (index, item["name"]))
+        try:
+            os.link(item["path"], target)
+        except OSError:
+            shutil.copy2(item["path"], target)
+        index += 1
+    for item in files_for_os(files, os_name):
+        if not item.get("path") or item["path"] in used:
+            continue
+        if item.get("tier") == "recommended":
             continue
         target = os.path.join(dest, "%02d_%s" % (index, item["name"]))
         try:
@@ -1197,6 +1716,7 @@ def portal_html(cfg):
         "<P>Storage mode: %s. Cache cap: %s MB. Badges: [LOCAL] hosted, [CACHED] on-demand, [ONLINE LINK] proxied.</P>"
         % (html.escape(cfg.storage_mode), html.escape(str(cfg.max_cache_mb))),
         "<P><A HREF=\"/paths\">Upgrade Path Planner</A> | ",
+        "<A HREF=\"/apps\">Required Utilities and Recommended Apps</A> | ",
         "<A HREF=\"/clients/RetroNAS-Auto-Updater.applescript\">Auto-Updater AppleScript</A> | ",
         "<A HREF=\"/READ_ME_SYSTEM6.txt\">System 6 numbered folders</A> | ",
         "<A HREF=\"/clients/set-catalog.command\">Set CatalogURL</A> | ",
@@ -1267,6 +1787,111 @@ def paths_html(cfg):
             parts.append("<LI>%s</LI>" % line)
         parts.append("</OL>")
     return html_page("Classic Mac Upgrade Path Planner", "\n".join(parts))
+
+
+def app_status(cfg, os_name, app, files=None):
+    files = files if files is not None else inventory(cfg)
+    hits = find_cached(files, os_name, app["match"])
+    if hits:
+        item = hits[0]
+        return item.get("status") or "LOCAL", item
+    if app.get("urls"):
+        return "ONLINE LINK", {
+            "name": app["filename"],
+            "href": "/proxy/%s" % app["id"],
+            "size": 0,
+            "status": "ONLINE LINK",
+        }
+    return "MISSING", None
+
+
+def maybe_lookup_app(cfg, app, lookup=False):
+    urls = list(app.get("urls") or [])
+    if urls or not lookup:
+        return urls
+    return ai_lookup_urls(cfg, {"title": app["title"], "id": app["id"], "filename": app["filename"]})
+
+
+def format_apps(cfg, os_name=None, lookup=False):
+    folders = [os_name] if os_name else (
+        ["system1-5", "system6", "system7", "macos8", "macos9"]
+        + [info["dir"] for info in OSX_COMBOS.values()]
+    )
+    files = inventory(cfg)
+    lines = [
+        "Required Utilities + Recommended Everyday & Maintenance Apps",
+        "Storage mode: %s. Required utilities are included in the auto-updater." % cfg.storage_mode,
+        "",
+    ]
+    for folder in folders:
+        apps = apps_for_os(folder)
+        if not apps:
+            continue
+        lines.append("== %s ==" % folder)
+        for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday & Maintenance Apps")):
+            lines.append(heading)
+            for app in apps:
+                if app["tier"] != tier:
+                    continue
+                urls = maybe_lookup_app(cfg, app, lookup=lookup)
+                status, item = app_status(cfg, folder, dict(app, urls=urls), files)
+                href = ""
+                if item:
+                    href = item.get("href") or ""
+                elif urls:
+                    href = "/proxy/%s" % app["id"]
+                lines.append("  [%s] %s (%s) - %s" % (status, app["title"], app["category"], app["desc"]))
+                if href:
+                    lines.append("      %s" % href)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def apps_html(cfg, os_name=None):
+    files = inventory(cfg)
+    parts = [
+        "<P>Required utilities are included in the auto-updater. Recommended apps are optional for everyday use and maintenance.</P>",
+        "<P>Storage mode: %s. Badges: [LOCAL] hosted, [CACHED] on-demand, [ONLINE LINK] proxied.</P>"
+        % html.escape(cfg.storage_mode),
+        "<P><A HREF=\"/\">Back to downloads</A> | <A HREF=\"/paths\">Upgrade Path Planner</A></P>",
+    ]
+    folders = [os_name] if os_name else (
+        ["system1-5", "system6", "system7", "macos8", "macos9"]
+        + [info["dir"] for info in OSX_COMBOS.values()]
+    )
+    if not os_name:
+        parts.append("<UL>")
+        for folder in folders:
+            parts.append("<LI><A HREF=\"/apps/%s\">%s</A></LI>" % (html.escape(folder), html.escape(folder)))
+        parts.append("</UL>")
+    for folder in folders:
+        apps = apps_for_os(folder)
+        if not apps:
+            continue
+        parts.append("<H2>%s</H2>" % html.escape(folder))
+        for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday &amp; Maintenance Apps")):
+            parts.append("<H3>%s</H3>" % heading)
+            parts.append("<UL>")
+            shown = 0
+            for app in apps:
+                if app["tier"] != tier:
+                    continue
+                status, item = app_status(cfg, folder, app, files)
+                href = ""
+                if item:
+                    href = item.get("href") or ("/proxy/%s" % app["id"] if app.get("urls") else "")
+                elif app.get("urls"):
+                    href = "/proxy/%s" % app["id"]
+                label = html.escape(app["title"])
+                if href:
+                    label = "<A HREF=\"%s\">%s</A>" % (html.escape(href), html.escape(app["title"]))
+                parts.append("<LI>[%s] %s (%s) - %s</LI>" % (
+                    html.escape(status), label, html.escape(app["category"]), html.escape(app["desc"])))
+                shown += 1
+            if not shown:
+                parts.append("<LI>None listed.</LI>")
+            parts.append("</UL>")
+    return html_page("Required Utilities and Recommended Apps", "\n".join(parts))
 
 
 def os9_scan_xml(cfg):
@@ -1414,6 +2039,16 @@ class MacUpdatesHandler(http.server.BaseHTTPRequestHandler):
             return
         if path in ("/paths", "/paths/"):
             self.send_bytes(200, "text/html", paths_html(cfg), head_only)
+            return
+        if path in ("/apps", "/apps/"):
+            self.send_bytes(200, "text/html", apps_html(cfg), head_only)
+            return
+        if path.startswith("/apps/"):
+            os_name = resolve_apps_os(urllib.parse.unquote(path[len("/apps/"):]).strip("/"))
+            if not os_name:
+                self.send_bytes(404, "text/plain", "Unknown OS\n", head_only)
+                return
+            self.send_bytes(200, "text/html", apps_html(cfg, os_name), head_only)
             return
         if path.startswith("/api/manifest/") and path.endswith(".txt"):
             os_name = os.path.basename(path)[:-4]
@@ -1577,6 +2212,9 @@ def cmd_client_info(cfg):
     print("  %s/clients/RetroNAS-Auto-Updater.applescript" % base)
     print("  %s/api/manifest/system7.txt" % base)
     print("  %s/READ_ME_SYSTEM6.txt" % base)
+    print("Apps:")
+    print("  %s/apps" % base)
+    print("  retronas-mac-updates apps macos9")
     return 0
 
 
@@ -1833,6 +2471,9 @@ def build_parser():
     p_path = sub.add_parser("path")
     p_path.add_argument("version")
     p_path.add_argument("--arch", default="ppc", choices=("68k", "ppc"))
+    p_apps = sub.add_parser("apps")
+    p_apps.add_argument("os_name", nargs="?")
+    p_apps.add_argument("--lookup", action="store_true")
     sub.add_parser("serve")
     return parser
 
@@ -1868,6 +2509,13 @@ def main(argv=None):
         return cmd_evict(cfg, args.ident)
     if cmd == "path":
         sys.stdout.write(format_path(plan_path(cfg, args.version, args.arch)))
+        return 0
+    if cmd == "apps":
+        os_name = resolve_apps_os(args.os_name) if args.os_name else None
+        if args.os_name and not os_name:
+            print("Unknown OS: %s" % args.os_name, file=sys.stderr)
+            return 1
+        sys.stdout.write(format_apps(cfg, os_name, lookup=args.lookup))
         return 0
     if cmd == "serve":
         serve(cfg)

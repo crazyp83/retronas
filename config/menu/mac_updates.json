@@ -118,6 +118,17 @@
       },
       {
         "index": "11",
+        "title": "Required and Recommended Apps",
+        "description": "List required utilities and recommended everyday or maintenance apps for Mac OS 9",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "mac-updates",
+        "args": "apps macos9 pause"
+      },
+      {
+        "index": "12",
         "title": "Storage",
         "description": "Show link/cache/mirror mode, cache usage, and file badges",
         "id": "",
@@ -128,7 +139,7 @@
         "args": "storage pause"
       },
       {
-        "index": "12",
+        "index": "13",
         "title": "Prune Cache",
         "description": "Evict oldest unpinned cached files until the cache is under the cap",
         "id": "",
