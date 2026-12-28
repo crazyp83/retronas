@@ -1,0 +1,114 @@
+# Nintendo Switch NUT / Tinfoil / DBI LAN game server for RetroNAS.
+#
+# Serves user-provided .nsp, .nsz, .xci and .xcz backups from
+# {{ retronas_path }}/roms/nintendo/switch over HTTP:
+#   /              HTML directory listing (Tinfoil File Browser / NUT, DBI ApacheHTTP)
+#   /index.json    Tinfoil custom shop index
+#   /?DBI          DBI URLList
+#
+# Default TCP port 9000. Optional HTTP Basic Auth via retronas_switch_nut_user
+# and retronas_switch_nut_pass. RetroNAS does not include game files, title
+# keys, or copyrighted titles.
+#
+#   ansible-playbook ansible/install_switch_nut.yml
+#
+# After a change to retronas_switch_nut_* in retronas_vars.yml, run the
+# installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "switch_nut"
+    my_file: "install_switch_nut"
+    module_name: "switch_nut"
+    service_name: "retronas-switch-nut"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    switch_nut_host: "{{ retronas_switch_nut_host | default('0.0.0.0') }}"
+    switch_nut_port: "{{ retronas_switch_nut_port | default(9000) }}"
+    switch_nut_roms_dir: "{{ retronas_switch_nut_roms_dir | default(retronas_path + '/roms/nintendo/switch') }}"
+    switch_nut_user: "{{ retronas_switch_nut_user | default('') }}"
+    switch_nut_pass: "{{ retronas_switch_nut_pass | default('') }}"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "switch_nut", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "switch-nut-server.py", dest: "{{ retronas_root }}/bin/switch_nut", mode: "0755" }
+      - { name: "switch-nut.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-switch-nut.service", dest: "/etc/systemd/system" }
+      - { name: "switch-nut.env", dest: "/etc/retronas", mode: "0600", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    firewalld_templates:
+      - { name: retronas-switch-nut }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-switch-nut }
+      - { zone: modern, service: retronas-switch-nut }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Check port, bind address and ROM folder"
+      ansible.builtin.assert:
+        that:
+          - switch_nut_port | int >= 1
+          - switch_nut_port | int <= 65535
+          - switch_nut_host | length > 0
+          - switch_nut_roms_dir | length > 0
+        fail_msg: >-
+          retronas_switch_nut_port must be 1-65535, retronas_switch_nut_host must
+          be set, and retronas_switch_nut_roms_dir must be a folder path.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure Switch ROM folder exists"
+      ansible.builtin.file:
+        path: "{{ switch_nut_roms_dir }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-switch-nut.service"
+      ansible.builtin.systemd:
+        name: retronas-switch-nut.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Switch NUT is running on TCP {{ switch_nut_port }}."
+          - "Tinfoil / DBI listing: http://<retronas-ip>:{{ switch_nut_port }}/"
+          - "Tinfoil shop index:    http://<retronas-ip>:{{ switch_nut_port }}/index.json"
+          - "ROM folder: {{ switch_nut_roms_dir }}"
+          - "Basic Auth: {{ 'enabled' if (switch_nut_user | length > 0 and switch_nut_pass | length > 0) else 'disabled' }}"
+          - "Helper: {{ retronas_root }}/scripts/switch-nut.sh status"

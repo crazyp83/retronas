@@ -284,7 +284,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "landisc"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "114", matches[0]
+assert matches[0]["index"] == "122", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "landisc", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -307,7 +307,7 @@ z = [s for s in zones["vars"]["firewalld_installed_services"] if s["name"] == "l
 assert len(z) == 1 and {r["zone"] for r in z[0]["rules"]} == {"retro", "modern"}
 PY
 }
-check "install.json index 114 and landisc.json" t_menu
+check "install.json index 122 and landisc.json" t_menu
 check "README documents LanDisc" 'grep -q "Optional: LanDisc" "${REPO}/README.md" && grep -q "test-landisc.sh" "${REPO}/README.md" && grep -q "4455" "${REPO}/README.md" && grep -q "8089" "${REPO}/README.md"'
 check "playbook warns about Samba, Netatalk, EmulatorJS, and Cockpit ports" \
   'grep -q "8088" "${PLAY}" && grep -q "9090" "${PLAY}" && grep -q "445" "${PLAY}" && grep -q "548" "${PLAY}"'

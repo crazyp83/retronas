@@ -1,0 +1,143 @@
+{
+  "menu": {
+    "title": "PS Vita PKGj",
+    "description": "Custom PKGj repo for PS Vita / PSTV.||Serves your own .pkg backups and generated TSV lists over LAN HTTP (TCP 8100 by default).||RetroNAS does not include game packages or zRIF licenses.",
+    "id": "vita_pkgj",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the PKGj HTTP repo, TSV generator, and retronas-vita-pkgj.service",
+        "id": "vita_pkgj",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "vita_pkgj",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the repo URL, package folders, TSV counts, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check",
+        "description": "Validate the server, scanner, folders, TSV lists, and service",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "check pause"
+      },
+      {
+        "index": "05",
+        "title": "Scan / Rebuild",
+        "description": "Rebuild PSV_GAMES, PSV_DLCS, PSM_GAMES, PSX_GAMES, and PSP_GAMES TSV lists",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "scan pause"
+      },
+      {
+        "index": "06",
+        "title": "Config",
+        "description": "Print ready-to-paste ux0:pkgj/config.txt lines",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "config pause"
+      },
+      {
+        "index": "07",
+        "title": "Guide",
+        "description": "Folder layout, zRIF sidecars, and PKGj console setup",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "guide pause"
+      },
+      {
+        "index": "08",
+        "title": "Restart Repo",
+        "description": "Rebuild TSV lists and restart retronas-vita-pkgj",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "vita-pkgj",
+        "args": "restart pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-vita-pkgj service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-vita-pkgj",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-vita-pkgj service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-vita-pkgj",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-vita-pkgj service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-vita-pkgj",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-vita-pkgj service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-vita-pkgj",
+        "args": ""
+      }
+    ]
+  }
+}

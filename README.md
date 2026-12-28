@@ -353,16 +353,56 @@ filesystem UUID to *Configure & Connect*. Connecting and mounting can be repeate
 ## Optional: Samba + Netatalk interoperability
 
 By default Netatalk 3/4 stores Mac metadata with `ea = sys`. To share the RetroNAS
-volume over both AFP and SMB without clobbering Finder info and resource forks, set
-`retronas_netatalk_samba_interop: true` in `ansible/retronas_vars.yml` (default
-`false`) and re-run the Samba and Netatalk installers. It sets `ea = samba` in
-Netatalk and enables `vfs objects = catia fruit streams_xattr` (plus matching
-`fruit:`/`streams_xattr:` options) in the Samba RetroNAS share.
+volume over both AFP and SMB without clobbering Finder info and resource forks, use
+*Install > smb-afp-interop* (index 116) after Samba and Netatalk 4 are installed.
+The older flag `retronas_netatalk_samba_interop: true` still works and now loads
+the same drop-in.
 
-**Warning:** `ea = sys` and `ea = samba` metadata are not compatible and there is no
-automatic conversion. Enable this before putting data on the volume, or migrate by
-copying files between volumes with an AFP client. See the
-[Netatalk manual](https://netatalk.io/manual/en/Configuration.html).
+The preset writes `/etc/samba/retronas_smb_afp_interop.conf` and includes it from
+the RetroNAS Samba share:
+
+```
+vfs objects = catia fruit streams_xattr
+fruit:metadata = netatalk
+fruit:resource = file
+fruit:encoding = native
+fruit:locking = netatalk
+veto files = /.AppleDB/.AppleDesktop/.AppleDouble/
+delete veto files = yes
+```
+
+Netatalk gets a volume preset with `multi protocol = yes`, `umask = 0002`,
+matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1 (4.2 removed
+that option; `ea` alone selects the backend). The `ea` value is chosen by
+`retronas_smb_afp_ea`, which defaults to `auto`.
+
+**Default `auto`.** On a share that already has files and is still using
+Netatalk `ea = sys`, the preset keeps `ea = sys`. That preserves existing
+Netatalk 4 Finder metadata (`user.org.netatalk.Metadata` and
+`user.org.netatalk.ResourceFork`). Finder info and `._` resource forks can
+still line up with Samba `vfs_fruit`; generic xattrs may not match
+`streams_xattr`. On an empty/fresh share, or when Netatalk already sets
+`ea = samba`, `auto` uses `ea = samba`.
+
+**Why not always `ea = samba`.** Samba `vfs_streams_xattr` stores a trailing
+NUL on each xattr. Netatalk `ea = samba` writes that same format. The two
+formats are not compatible and there is no automatic conversion. If you
+explicitly set `retronas_smb_afp_ea: samba` on a populated `ea = sys` share,
+the installer refuses that silent switch unless
+`retronas_smb_afp_allow_ea_convert: true`. Migrate by copying files with an
+AFP client onto an empty share. Set `retronas_smb_afp_ea: sys` to keep
+AFP-style xattrs even on an empty share.
+
+Global Samba settings used by DOS, Win9x, LANMAN and PS2 OPL are not changed
+(`min protocol = CORE`, `lanman auth`, `ntlm auth`). The PS2 share keeps
+`retronas_ps2.conf`. Do not export a Time Machine volume over both AFP and SMB.
+
+Helper: `/opt/retronas/scripts/smb-afp-interop.sh` with `status`, `check`,
+`audit` (read-only `.AppleDouble` / `._` scan) and `guide`.
+
+See the [Samba vfs_fruit man page](https://www.samba.org/samba/docs/4.22/man-html/vfs_fruit.8.html)
+and the [Netatalk interop notes](https://netatalk.io/manual/en/Configuration.html).
+Tests: `scripts/maint/tests/test-smb-afp-interop.sh`.
 
 ## Optional: Netatalk 4 AppleTalk, Chooser zones, UniFi VLANs
 
@@ -430,6 +470,67 @@ only if you actually run AURP (`retronas_appletalk_aurp: true`). AFP TCP 548
 is opened as `retronas-netatalk`.
 
 Tests (no root): `scripts/maint/tests/test-appletalk-routing.sh`.
+
+## Optional: TimeLord / Tardis and MacIP Gateway
+
+The *Install* menu entry *timelord-macip* adds two Netatalk 4 AppleTalk
+daemons for Classic Mac OS (System 6/7/8/9):
+
+* **TimeLord** (`timelord`) is an AppleTalk time server. Classic Macs with a
+  dead PRAM battery boot to 1904 or 1956. The Tardis / TimeLord Chooser
+  extension syncs the clock from RetroNAS at boot.
+* **MacIP Gateway** (`macipgw`) carries TCP/IP inside AppleTalk DDP. Macs on
+  LocalTalk or EtherTalk that have MacTCP or Open Transport can use the
+  MacIP stack, take an address from a dedicated subnet, and reach the LAN
+  or internet through a TUN interface plus IPv4 NAT. No Ethernet MacTCP
+  card is required.
+
+Netatalk 4 already builds both daemons when AppleTalk is enabled
+(`-Dwith-appletalk=true`, prefix `/opt/retronas/bin/netatalk4`). This
+installer reuses that prefix and only rebuilds Netatalk 4 when `timelord`
+or `macipgw` is missing.
+
+The installer probes `/proc/net/atalk` (or `/proc/net/appletalk`) and
+`/dev/net/tun`:
+
+* If AppleTalk **is** available, `atalkd` is started first, then TimeLord
+  and/or MacIP according to the enable flags.
+* If AppleTalk is **not** available, the installer **warns**, leaves
+  `timelord` and `macipgw` stopped and disabled, and does **not** fail.
+* If TUN is missing, MacIP stays stopped and disabled. TimeLord can still
+  run when AppleTalk is present.
+
+TimeLord and MacIP can be enabled independently in `ansible/retronas_vars.yml`:
+
+```
+retronas_timelord_enable: true
+retronas_timelord_localtime: true
+retronas_macip_enable: true
+retronas_macip_network: "192.168.151.0"
+retronas_macip_netmask: "255.255.255.0"
+retronas_macip_nameserver: "8.8.8.8"
+retronas_macip_zone: ""          # empty = retronas_appletalk_zone
+retronas_macip_nat: true
+```
+
+The MacIP subnet must not overlap any other RetroNAS interface. The first
+address (default `192.168.151.1`) is the gateway; remaining addresses are
+leased to clients. MacIP traffic is AppleTalk DDP, so no extra TCP/UDP
+firewalld port is opened. NAT uses IPv4 forwarding plus MASQUERADE, and
+firewalld masquerade is enabled on the RetroNAS zones when those zones
+exist.
+
+systemd order is `atalkd` before `timelord` and `macipgw`. Linux kernels
+before 6.7 may filter MacIP unless IPDDP is disabled; Debian 13 (6.12) is
+fine.
+
+On the Mac: install Tardis, pick TimeLord in the Chooser, and set the
+clock. For TCP/IP, set MacTCP or Open Transport to AppleTalk (MacIP) and
+let the server assign the address. The TimeLord / MacIP menu has *Status*,
+*Check*, *Preview*, and *Classic Mac Guide*
+(`/opt/retronas/scripts/timelord-macip.sh`).
+
+Tests (no root): `scripts/maint/tests/test-timelord-macip.sh`.
 
 ## Optional: ROM import, DAT mode (igir)
 
@@ -585,6 +686,63 @@ allows PDF writes under `/var/spool/cups-pdf` and home directories. The printing
 without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
+
+## Optional: AppleTalk Print Server (papd -> CUPS)
+
+The *Install* menu entry *appletalk-print* (index `114`) shares CUPS
+queues with Classic Mac OS over AppleTalk PAP. System 7, Mac OS 8 and Mac OS 9 print
+from the **Chooser** with **LaserWriter 8**. Netatalk 4 `papd` registers each queue as
+an NBP `LaserWriter` name and hands the job to CUPS.
+
+Install **netatalk4** first so `atalkd` and `papd` exist under
+`/opt/retronas/bin/netatalk4`. The print installer adds CUPS (same packages and
+Debian 13 cups-pdf AppArmor override as the Printing module), writes
+`papd.conf`, and installs `papd.service`. `cups` and `atalkd` start before `papd`.
+
+PAP needs kernel AppleTalk. The installer probes `/proc/net/atalk` (or
+`/proc/net/appletalk` if a kernel uses that name), matching Netatalk 4:
+
+* If AppleTalk **is** available, `papd` is enabled and started.
+* If AppleTalk is **not** available (typical cloud kernel), the installer warns,
+  writes `papd.conf`, and leaves `papd` stopped and disabled. The playbook does
+  not fail. AFP-over-TCP cannot carry Chooser LaserWriter jobs.
+
+### Chooser / LaserWriter 8
+
+1. On the Mac, open the Chooser and turn AppleTalk **On**.
+2. Select **LaserWriter** (LaserWriter 8 on System 7.1 and later).
+3. If zones are listed, pick the RetroNAS zone (default `RetroNAS`).
+4. Select the printer. LaserWriter 8: click **Setup**.
+5. Choose a PPD. **Generic** / LaserWriter is enough for RetroNAS-PDF. For a
+   real printer, pick the PPD that matches the CUPS queue.
+6. Print a test page.
+
+With `cupsautoadd` (the default), `papd` uses the PPD already configured on the
+CUPS queue unless you set `retronas_papd_ppd` or a per-printer `ppd`.
+
+### papd.conf, cupsautoadd, custom zone
+
+```
+retronas_papd_cupsautoadd: true
+retronas_papd_zone: ""              # empty = retronas_appletalk_zone
+retronas_papd_nbp_type: "LaserWriter"
+retronas_papd_operator: "root"
+retronas_papd_ppd: ""               # optional global PPD path
+retronas_papd_printers: []
+```
+
+`cupsautoadd` is the first `papd.conf` entry and exports every CUPS queue,
+including `RetroNAS-PDF`. Optional `retronas_papd_printers` lines override a
+single queue (Chooser name, zone, PPD). AFP and PAP should use the same zone
+(`retronas_appletalk_zone`, default `RetroNAS`). Re-run *Install > appletalk-print*
+after changing the vars.
+
+The AppleTalk Print menu has *Print Status*, *Print Check*, *List Printers*,
+*Preview papd.conf*, *Restart papd*, *Reload papd* and *Chooser Guide*
+(`appletalk-print.sh`). *List Printers* shows `papd.conf` entries and NBP
+`LaserWriter` registrations from `nbplkup`.
+
+Tests (no root): `scripts/maint/tests/test-appletalk-print.sh`.
 
 ## Optional: Floppy Disk Manager
 
@@ -1018,9 +1176,256 @@ stops the old unit if it is still present.
 
 Tests: `scripts/maint/tests/test-netmount.sh`.
 
+## Optional: Apple II / IIGS NetBoot
+
+The *Install* menu entry *apple2-netboot* (index 117) lets an Apple IIGS, or an
+Apple IIe with an Apple II Workstation Card, NetBoot ProDOS or GS/OS over
+AppleTalk. This is the same idea as classic A2SERVER: Netatalk `a2boot` serves
+the boot blocks, and AFP (`afpd` / `netatalk`) serves the Apple II volumes.
+
+Install *netatalk4* first (or let this installer rebuild Netatalk 4). `a2boot`
+is produced only when Netatalk is built with `-Dwith-appletalk=true`. The
+installer checks `/opt/retronas/bin/netatalk4` and rebuilds when `a2boot` is
+missing.
+
+The installer probes `/proc/net/atalk` (or `/proc/net/appletalk`). If the
+kernel has no AppleTalk, it warns, leaves `a2boot` stopped and disabled, and
+still creates the folders. systemd starts `atalkd`, then `netatalk`, then
+`a2boot`.
+
+**You need your own files.** Apple ROMs, ProDOS, GS/OS, and AppleShare boot
+blocks are copyrighted. RetroNAS does not include or download them. Copy files
+from media you own into `<retronas_path>/apple2`:
+
+| Path | Required | Role |
+| --- | --- | --- |
+| `a2boot/ProDOS16 Boot Blocks` | IIGS | first-stage IIGS boot blocks |
+| `a2boot/ProDOS16 Image` | IIGS | second-stage image (`Fizzy` and loaders) |
+| `a2boot/Apple :2f:2fe Boot Blocks` | IIe | Workstation Card boot blocks (`//e` slash encoded as `:2f:`). `Apple IIe Boot Blocks` is accepted and renamed. |
+| `A2BOOT/SYSTEM/` | GS/OS | Network Server Startup files, including `START.GS.OS` |
+| `A2FILES/` | recommended | extra ProDOS / GS/OS files |
+
+`a2boot` reads those three boot files from
+`/opt/retronas/bin/netatalk4/etc/a2boot`, which the installer links to
+`apple2/a2boot`. AFP volumes `A2FILES` and `A2BOOT` use `prodos = yes` and
+`casefold = toupper`. `A2BOOT` is last in `afp.conf` so the IIGS sees it first.
+Use ProDOS names: 15 characters, letters, digits, and period.
+
+*Check* (`apple2-netboot.sh status`) reports `a2boot`, `atalkd`, `netatalk`,
+boot-folder contents, and the AFP volumes. *Init folders* creates the layout
+without adding Apple files. *Preview* prints the paths and AFP snippet.
+*IIGS Guide* covers Control Panel -> Slots -> AppleTalk and Startup Slot.
+
+On the IIGS: open the Control Panel, set the AppleTalk slot (built-in on ROM 3,
+or Your Card for a Workstation / EtherTalk card), and set Startup Slot to that
+same slot. Apple IIgs AFP passwords are limited to 8 characters; the installer
+adds `uams_clrtxt.so` and `uams_randnum.so` if they are missing.
+
+Tests: `scripts/maint/tests/test-apple2-netboot.sh`.
+
+## Optional: 3DS CIAServer
+
+The *Install* menu entry *3ds ciaserver* (index `118`) serves your own Nintendo 3DS / 2DS
+`.cia` and `.3dsx` packages over the LAN so FBI, Boop, custom-install, or a phone browser
+can install them without pulling the SD card. RetroNAS does not include, download, or
+generate game packages.
+
+This module complements *3DS QR Codes*. That older module still uses nginx on port **80**
+and pre-generated PNG files under `3ds/qr`. CIAServer uses a dedicated Python HTTP server
+on TCP **8100** by default, with a live web index and per-file QR codes. The two can run
+together.
+
+Install it from *Install* > *3ds ciaserver* > *Install* (or run
+`ansible-playbook ansible/install_3ds_ciaserver.yml`). This installs
+`retronas-3ds-ciaserver.service`, `qrencode`, and opens TCP 8100 in the RetroNAS firewalld
+zones (configurable with `retronas_3ds_ciaserver_port`, `retronas_3ds_ciaserver_host`, and
+`retronas_3ds_ciaserver_base_url` in `retronas_vars.yml`).
+
+Copy packages to:
+
+* `<retronas_path>/3ds/cia` for `.cia` files (same folder as 3DS QR Codes)
+* `<retronas_path>/3ds/3dsx` for `.3dsx` files
+
+Open `http://<retronas-ip>:8100/` on a phone or PC. Each package shows a QR code whose
+payload is the exact LAN URL, for example `http://192.168.1.10:8100/files/cia/homebrew.cia`.
+On the 3DS: FBI → Remote Install → Scan QR Code.
+
+To push a URL instead of scanning:
+
+1. On the 3DS open FBI → Remote Install → Receive URLs over the network (TCP 5000 on the console).
+2. On RetroNAS run `/opt/retronas/scripts/3ds-ciaserver.sh push <3ds-ip> <file.cia>`.
+
+The helper implements the FBI `servefiles` protocol: a 4-byte big-endian payload length
+followed by the ASCII URL. Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`).
+Paths are confined to the 3DS package folder; `..` segments and symlinks that leave that
+folder are rejected.
+
+If the 3DS cannot guess the RetroNAS address, set
+`retronas_3ds_ciaserver_base_url: "http://<lan-ip>:8100"` and run the installer again.
+
+Helper commands: `3ds-ciaserver.sh status`, `check`, `list`, `push <3ds-ip> <file>`,
+`restart`, `guide`. Add `pause` when calling from a terminal if you want the menu-style wait.
+
+LAN only: there is no password. Do not expose this port to the internet.
+
+Tests: `scripts/maint/tests/test-3ds-ciaserver.sh`.
+
+## Optional: PS Vita PKGj custom repo
+
+The *Install* menu entry *vita-pkgj* (index `119`) hosts a LAN custom repo for
+[PKGj](https://github.com/blastrock/pkgj) and [Usagi PKGj](https://github.com/coelhomarcus/usagi-pkgj)
+on a PS Vita or PSTV with HENkaku / Enso. PKGj reads TSV lists and downloads `.pkg` files over HTTP.
+RetroNAS does not include, download, or generate game packages or zRIF licenses; it only indexes
+and serves files you place on this machine.
+
+Install it from *Install* > *vita-pkgj* > *Install* (or run
+`ansible-playbook ansible/install_vita_pkgj.yml`). This installs a Python 3 TSV generator and a
+standard-library HTTP server, enables `retronas-vita-pkgj.service`, and opens TCP port `8100` in
+the RetroNAS firewalld zones (configurable with `retronas_vita_pkgj_port`,
+`retronas_vita_pkgj_host`, `retronas_vita_pkgj_path`, and `retronas_vita_pkgj_advertise` in
+`retronas_vars.yml`).
+
+### Folder Layout
+
+Default repo folder: `<retronas_path>/vita/pkgj`
+
+* `psv/` PS Vita games → `PSV_GAMES.tsv` (`url_games`)
+* `dlc/` PS Vita DLC → `PSV_DLCS.tsv` (`url_dlcs`)
+* `psm/` PlayStation Mobile → `PSM_GAMES.tsv` (`url_psm_games`)
+* `psx/` PS1 classics as PKG → `PSX_GAMES.tsv` (`url_psx_games`)
+* `psp/` PSP games as PKG → `PSP_GAMES.tsv` (`url_psp_games`)
+
+The scanner reads the PKG header Content ID (`\x7fPKG` at offset `0x30`) for Title ID and region.
+If a header is missing, a Title ID in the filename is used. Optional zRIF sidecars (`Game.zrif` or
+`Game.txt` next to `Game.pkg`) are copied into the PSV / DLC / PSM lists. Use zRIFs from your own
+dumps. After adding files, run *Scan / Rebuild* (`vita-pkgj.sh scan`).
+
+### Configuring PKGj on the console
+
+1. Install PKGj or Usagi PKGj and enable unsafe homebrew in HENkaku settings.
+2. Run *Config* (`vita-pkgj.sh config`) and paste the lines into `ux0:pkgj/config.txt`
+   (or `ur0:pkgj/config.txt`), for example:
+
+```
+url_games http://<retronas-ip>:8100/PSV_GAMES.tsv
+url_dlcs http://<retronas-ip>:8100/PSV_DLCS.tsv
+url_psm_games http://<retronas-ip>:8100/PSM_GAMES.tsv
+url_psx_games http://<retronas-ip>:8100/PSX_GAMES.tsv
+url_psp_games http://<retronas-ip>:8100/PSP_GAMES.tsv
+```
+
+3. Refresh the PKGj database on the console. Package downloads support HTTP `HEAD` and `Range`
+   (`206 Partial Content`).
+
+Helper commands: `vita-pkgj.sh status`, `check`, `scan` / `rebuild`, `config`, `restart`, `guide`.
+
+Tests: `scripts/maint/tests/test-vita-pkgj.sh`.
+
+## Optional: Switch NUT / Tinfoil LAN Games Server
+
+The *Install* menu entry *switch-nut* (index `120`) starts a LAN HTTP server so a
+Nintendo Switch running custom firmware can install backups with Tinfoil or DBI.
+RetroNAS does not include, download, or generate game files, title keys, or firmware.
+Place dumps you are legally allowed to use in `<retronas_path>/roms/nintendo/switch`.
+
+Install it from *Install* > *switch-nut* > *Install* (or run
+`ansible-playbook ansible/install_switch_nut.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-switch-nut.service`, and opens TCP
+port `9000` in the RetroNAS firewalld zones (configurable with
+`retronas_switch_nut_port` and `retronas_switch_nut_host` in `retronas_vars.yml`).
+
+Supported files: `.nsp`, `.nsz`, `.xci`, `.xcz`. The server rejects path traversal
+and symlinks that escape the Switch folder, and it honours HTTP `Range` requests
+so large XCI/NSP installs can resume.
+
+| Client | URL |
+| --- | --- |
+| Tinfoil File Browser / NUT HTML listing | `http://<retronas-ip>:9000/` |
+| Tinfoil custom shop index | `http://<retronas-ip>:9000/index.json` |
+| DBI ApacheHTTP | `RetroNAS=ApacheHTTP\|http://<retronas-ip>:9000/` |
+| DBI URLList | `RetroNAS=URLList\|http://<retronas-ip>:9000/?DBI` |
+
+Optional HTTP Basic Auth: set `retronas_switch_nut_user` and
+`retronas_switch_nut_pass` in `retronas_vars.yml`, then run the installer again.
+Credentials are written to `/etc/retronas/switch-nut.env` (mode `0600`) and must
+never be committed. DBI accepts `http://user:password@host:9000/` in `dbi.config`.
+
+Helper commands (`<retronas_root>/scripts/switch-nut.sh`):
+
+* `status` / `check` — URL, ROM folder, auth flag, and service state
+* `scan` — indexed NSP/NSZ/XCI/XCZ count and size
+* `tinfoil-config` — exact Tinfoil and DBI LAN setup lines
+* `restart` — restart `retronas-switch-nut`
+* `guide` — longer client notes
+
+Tests: `scripts/maint/tests/test-switch-nut.sh`.
+
+## Optional: PS3 PKGi / FPKGi+ / ezRemote
+
+RetroNAS can host **your own** PlayStation 3 `.pkg` backups for
+[PKGi PS3](https://github.com/bucanero/pkgi-ps3),
+[FPKGi+](https://github.com/jw-notes/FPKGiPLUS-PS3) and
+[ezRemote Client](https://github.com/cy33hc/ps3-ezremote-client) on CFW/HEN consoles.
+RetroNAS does not include, download, or generate packages, `.rap` files, or licence keys.
+
+Install it from *Install* > *ps3-pkg* > *Install* (index 121), or run
+`ansible-playbook ansible/install_ps3_pkg.yml`. This installs a Python 3 HTTP server
+(`/opt/retronas/bin/ps3_pkg/ps3-pkg-server.py`), enables `retronas-ps3-pkg.service`,
+opens TCP port `8100` in the retro and modern firewalld zones (override with
+`retronas_ps3_pkg_port` / `retronas_ps3_pkg_host`), and writes PKGi catalogs from the
+packages already on disk.
+
+### Folder layout
+
+Place files under `roms/sony/playstation3/pkg` (also linked at `ps3/pkg`):
+
+* `games/`, `updates/`, `dlc/`, `themes/` — categorised packages
+* `rap/` — optional `.rap` files named after the Content ID or Title ID
+* `.pkg` files in the top of the package folder are classified from the folder, the
+  filename, then the PKG Content Type / Package Type fields
+
+The scanner reads the public PS3 PKG header (`\x7fPKG`, Content ID at offset `0x30`)
+and matches a 16-byte `.rap` when one is present. Catalog `rap` columns are filled
+only from those local files. Scan output never prints RAP bytes.
+
+After you add or remove packages:
+
+```
+/opt/retronas/scripts/ps3-pkg.sh rebuild
+```
+
+Helper commands: `status`, `check`, `scan`, `rebuild`, `config`, `restart`, `guide`.
+
+### Console setup
+
+`ps3-pkg.sh config` prints a ready `config.txt` for
+`/dev_hdd0/game/NP00PKGI3/USRDIR/config.txt`:
+
+```
+url_games http://<retronas-ip>:8100/pkgi_games.txt
+url_dlcs http://<retronas-ip>:8100/pkgi_dlcs.txt
+url_updates http://<retronas-ip>:8100/pkgi_updates.txt
+url_themes http://<retronas-ip>:8100/pkgi_themes.txt
+```
+
+In PKGi choose **Refresh**. FPKGi+ can use the same PKGi lists, or the
+`GAMES.json` / `DLC.json` catalogs. In ezRemote Client connect to
+`http://<retronas-ip>:8100/` (HTTP directory listing). RAP files next to a PKG, or
+in `rap/`, are installed with the package.
+
+Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`). Paths that
+leave the package folder, and symlinks that escape it, are rejected.
+
+If RetroNAS nginx is installed, the same tree is also visible on the files vhost
+at `http://<retronas-ip>/roms/sony/playstation3/pkg/`. Use the dedicated port
+`8100` service for live catalogs and Range support. An optional nginx location
+snippet is written to `/etc/nginx/retronas-ps3-pkg.conf` when `/etc/nginx` exists.
+
+Tests: `scripts/maint/tests/test-ps3-pkg.sh`.
+
 ## Optional: LanDisc (multi-slot network CD-ROM / ISO server)
 
-The *Install* menu entry *landisc* (index `114`) installs
+The *Install* menu entry *landisc* (index `122`) installs
 [LanDisc](https://github.com/CraZyP-industries/landisc) (MIT), a multi-slot
 network CD-ROM / ISO server for MS-DOS, Windows, Classic Mac OS, and macOS.
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and HFS/HFS+ images

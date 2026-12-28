@@ -1,0 +1,251 @@
+# Apple II / IIGS NetBoot (A2SERVER-style) using Netatalk 4 a2boot + AFP.
+#
+# Apple IIGS machines, and Apple IIe machines with a Workstation Card, can
+# NetBoot ProDOS or GS/OS over AppleTalk. a2boot serves the boot blocks;
+# afpd/netatalk serves the A2FILES and A2BOOT volumes.
+#
+# Apple ROMs, GS/OS, ProDOS, and AppleShare boot blocks are copyrighted.
+# They are NOT included or downloaded. Drop your own files into
+# {{ retronas_path }}/apple2.
+#
+# If the kernel has no AppleTalk (/proc/net/atalk or /proc/net/appletalk),
+# the playbook warns, leaves a2boot stopped and disabled, and still creates
+# the folders and AFP volume config.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "apple2_netboot"
+    my_file: "install_apple2_netboot"
+    module_name: "apple2_netboot"
+
+    apple2_dir: "{{ retronas_apple2_path | default(retronas_path ~ '/apple2', true) }}"
+    apple2_netatalk_prefix: "{{ retronas_root }}/bin/netatalk4"
+    apple2_a2boot_confdir: "{{ apple2_netatalk_prefix }}/etc/a2boot"
+    apple2_afp_volume: "{{ retronas_apple2_afp_volume | default('A2FILES') }}"
+    apple2_afp_boot_volume: "{{ retronas_apple2_afp_boot_volume | default('A2BOOT') }}"
+    apple2_nbp_name: "{{ retronas_apple2_nbp_name | default('') }}"
+
+    templates:
+      - { name: "apple2-netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "install_apple2_netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "apple2-netboot.conf", dest: "/etc/retronas", force: no }
+      - { name: "a2boot.service", dest: "/etc/systemd/system" }
+      - { name: "afp-apple2.conf", dest: "{{ apple2_netatalk_prefix }}/etc" }
+
+    firewalld_ports:
+      - { zone: "retro", port: "548", protocol: "tcp" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Netatalk etc directory"
+      ansible.builtin.file:
+        path: "{{ apple2_netatalk_prefix }}/etc"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - drop folders"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ retronas_path }}/apple"
+        - "{{ apple2_dir }}"
+        - "{{ apple2_dir }}/a2boot"
+        - "{{ apple2_dir }}/A2FILES"
+        - "{{ apple2_dir }}/A2BOOT"
+        - "{{ apple2_dir }}/A2BOOT/SYSTEM"
+        - "{{ apple2_dir }}/A2BOOT/USERS"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - drop folder README"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/drop-README.txt.j2"
+        dest: "{{ apple2_dir }}/README.txt"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: no
+
+    - name: "{{ my_name }} - probe AppleTalk kernel support"
+      ansible.builtin.shell: |
+        # Linux exposes AppleTalk under /proc/net/atalk (Debian 13
+        # 6.12.122+deb13-amd64). Accept /proc/net/appletalk too, in case a
+        # kernel uses that name.
+        atalk_proc_present() {
+          [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]
+        }
+        if atalk_proc_present; then
+          echo yes
+          exit 0
+        fi
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe appletalk >/dev/null 2>&1 || true
+        fi
+        if atalk_proc_present; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: apple2_atalk_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record whether AppleTalk is usable"
+      ansible.builtin.set_fact:
+        apple2_appletalk_ok: "{{ (apple2_atalk_probe.stdout | default('no') | trim) == 'yes' }}"
+
+    - name: "{{ my_name }} - check for the Netatalk 4 a2boot binary"
+      ansible.builtin.stat:
+        path: "{{ apple2_netatalk_prefix }}/sbin/a2boot"
+      register: apple2_a2boot_bin
+
+    - name: "{{ my_name }} - inspect Netatalk 4 meson AppleTalk option when a2boot is missing"
+      ansible.builtin.shell: |
+        set -u
+        prefix="{{ apple2_netatalk_prefix }}"
+        src="{{ retronas_root }}/src/netatalk"
+        echo "prefix=${prefix}"
+        if [ -x "${prefix}/sbin/a2boot" ]; then
+          echo "a2boot=yes"
+        else
+          echo "a2boot=no"
+        fi
+        if [ -f "${src}/build/meson-info/intro-buildoptions.json" ]; then
+          python3 - <<'PY'
+        import json
+        opts = json.load(open("{{ retronas_root }}/src/netatalk/build/meson-info/intro-buildoptions.json"))
+        for opt in opts:
+            if opt.get("name") == "with-appletalk":
+                print("with-appletalk=%s" % opt.get("value"))
+                break
+        else:
+            print("with-appletalk=unknown")
+        PY
+        elif [ -f "{{ retronas_root }}/scripts/install_netatalk4.sh" ]; then
+          if grep -q "with-appletalk=true" "{{ retronas_root }}/scripts/install_netatalk4.sh"; then
+            echo "with-appletalk=true"
+          else
+            echo "with-appletalk=false"
+          fi
+        else
+          echo "with-appletalk=unknown"
+        fi
+      args:
+        executable: /bin/bash
+      register: apple2_netatalk_build
+      changed_when: false
+      failed_when: false
+      when: not apple2_a2boot_bin.stat.exists
+
+    - name: "{{ my_name }} - warn when a2boot needs a Netatalk 4 AppleTalk rebuild"
+      ansible.builtin.debug:
+        msg: >-
+          a2boot is missing under {{ apple2_netatalk_prefix }}.
+          Netatalk 4 only builds a2boot with -Dwith-appletalk=true.
+          Build probe: {{ apple2_netatalk_build.stdout | default('not run') }}.
+          The installer will try to rebuild Netatalk 4. Apple II folders are
+          created either way.
+      when: not apple2_a2boot_bin.stat.exists
+
+    - name: "{{ my_name }} - ensure a2boot is built and the drop folder is linked"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_apple2_netboot.sh"
+      register: apple2_ensure_a2boot
+      changed_when: "'a2boot is ready' in (apple2_ensure_a2boot.stdout | default(''))"
+      failed_when: false
+
+    - name: "{{ my_name }} - recheck a2boot after the ensure step"
+      ansible.builtin.stat:
+        path: "{{ apple2_netatalk_prefix }}/sbin/a2boot"
+      register: apple2_a2boot_bin_after
+
+    - name: "{{ my_name }} - create layout and merge AFP volumes (no Apple files)"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/apple2-netboot.sh apply"
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - start atalkd then netatalk then a2boot when AppleTalk is available"
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - atalkd
+        - netatalk
+        - a2boot
+      failed_when: false
+      when:
+        - apple2_appletalk_ok | bool
+        - apple2_a2boot_bin_after.stat.exists
+
+    - name: "{{ my_name }} - keep AFP running even when AppleTalk is unavailable"
+      ansible.builtin.service:
+        name: netatalk
+        state: started
+        enabled: true
+      failed_when: false
+
+    - name: "{{ my_name }} - warn and leave a2boot stopped when AppleTalk is unavailable"
+      ansible.builtin.debug:
+        msg: >-
+          AppleTalk is unavailable (/proc/net/atalk and /proc/net/appletalk
+          are missing). a2boot stays stopped and disabled. AFP-over-TCP can
+          still run. Apple II NetBoot folders were created.
+      when: not (apple2_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - leave a2boot stopped and disabled without AppleTalk"
+      ansible.builtin.service:
+        name: a2boot
+        state: stopped
+        enabled: false
+      failed_when: false
+      when: not (apple2_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - leave a2boot stopped when the binary is missing"
+      ansible.builtin.service:
+        name: a2boot
+        state: stopped
+        enabled: false
+      failed_when: false
+      when:
+        - apple2_appletalk_ok | bool
+        - not apple2_a2boot_bin_after.stat.exists
+
+    - name: "{{ my_name }} - remind the admin to supply boot files"
+      ansible.builtin.debug:
+        msg: >-
+          Apple II NetBoot is installed. Copy YOUR OWN ProDOS16 Boot Blocks,
+          ProDOS16 Image, Apple IIe boot blocks, and GS/OS Network Server
+          Startup files into {{ apple2_dir }}. RetroNAS does not include
+          Apple ROMs or system files. Then run Apple II NetBoot > Check.
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

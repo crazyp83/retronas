@@ -1,0 +1,45 @@
+Apple II / IIGS NetBoot drop folder
+===================================
+
+RetroNAS does not include Apple ROMs, GS/OS, ProDOS, or AppleShare boot
+blocks. Copy YOUR OWN files from media you own.
+
+Layout under this folder ({{ apple2_dir }}):
+
+  a2boot/                 boot blocks served by Netatalk a2boot
+    ProDOS16 Boot Blocks  Apple IIGS first-stage blocks
+    ProDOS16 Image        Apple IIGS second-stage image (Fizzy + loaders)
+    Apple :2f:2fe Boot Blocks
+                          Apple IIe / Workstation Card boot blocks
+                          (the Unix name uses :2f: for the slash in //e).
+                          You may also drop Apple IIe Boot Blocks; init-dirs
+                          copies it to the a2boot filename.
+
+  A2BOOT/                 AFP volume used after the Apple II logs on
+    SYSTEM/               GS/OS System folder from Network Server Startup
+    USERS/<name>/SETUP/   optional ATINIT for that user
+
+  A2FILES/                extra AFP volume for ProDOS / GS/OS files
+                          Use ProDOS names: 15 characters, letters, digits, period.
+
+How to populate A2BOOT (GS/OS):
+  1. Boot the IIGS from a local GS/OS disk that can mount AFP, or finish
+     NetBoot once the boot blocks are in place.
+  2. Mount the A2BOOT volume.
+  3. Run the GS/OS Installer and choose Network Server Startup, targeting
+     A2BOOT. Copy files from your own System Disk / SystemTools disks.
+
+a2boot reads the three boot files from:
+  {{ apple2_a2boot_confdir }}
+
+The installer links that directory to {{ apple2_dir }}/a2boot so you only
+drop files in one place.
+
+Then run:  Apple II NetBoot > Check
+      or:  {{ retronas_root }}/scripts/apple2-netboot.sh status
+
+Apple IIGS Control Panel:
+  Slots -> set the AppleTalk slot (built-in on ROM 3, or a Workstation /
+  EtherTalk card) and set Startup Slot to that same slot.
+
+See the Apple II NetBoot section of the RetroNAS README.

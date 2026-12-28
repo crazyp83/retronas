@@ -1,0 +1,272 @@
+---
+# Samba + Netatalk 4 shared-folder interop preset.
+#
+# Aligns the RetroNAS volume so SMB (Windows / modern macOS / consoles) and
+# AFP (Classic Mac OS, older OS X) can share the same directory without
+# fighting over AppleDouble files, extended attributes, locking, or vetoed
+# metadata folders.
+#
+# Verified pairing (Samba 4.22 vfs_fruit + Netatalk 4):
+#   Samba:    vfs objects = catia fruit streams_xattr
+#             fruit:metadata = netatalk
+#             fruit:resource = file
+#             fruit:encoding = native
+#             fruit:locking = netatalk
+#   Netatalk: ea = samba   (NUL-terminated xattrs, matches streams_xattr)
+#             multi protocol = yes
+#
+# retronas_smb_afp_ea defaults to auto:
+#   populated share still on ea = sys  -> keep ea = sys (preserve Finder metadata)
+#   empty/fresh share, or already samba -> ea = samba
+# An explicit retronas_smb_afp_ea: samba on a populated ea = sys share is
+# refused unless retronas_smb_afp_allow_ea_convert is true.
+#
+# ea = sys is the Netatalk default for AFP-only volumes. It is NOT the
+# streams_xattr match. appledouble = ea is set only on Netatalk 4.0/4.1;
+# 4.2 removed that option and ea alone selects the backend.
+#
+# Global Samba SMB1 / DOS / PS2 OPL / Win9x settings are not changed.
+# The PS2 share keeps its own retronas_ps2.conf.
+#
+# Install Samba and Netatalk 4 first. This playbook only writes drop-ins,
+# afp.conf keys, the helper script, and the enable marker.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "smb_afp_interop"
+    my_file: "install_smb_afp_interop"
+    module_name: "smb_afp_interop"
+
+    smb_afp_path: "{{ retronas_smb_afp_path | default(retronas_path) }}"
+    smb_afp_ea: "{{ retronas_smb_afp_ea | default('auto') }}"
+    smb_afp_allow_ea_convert: "{{ retronas_smb_afp_allow_ea_convert | default(false) }}"
+    smb_afp_afp_conf: "{{ retronas_smb_afp_afp_conf | default('/opt/retronas/bin/netatalk4/etc/afp.conf') }}"
+    smb_afp_afp_include: "/etc/retronas/afp-interop.conf"
+    smb_afp_dropin: "/etc/samba/retronas_smb_afp_interop.conf"
+    smb_afp_marker: "/etc/retronas/smb-afp-interop.enabled"
+
+    packages:
+      - attr
+      - samba
+      - samba-vfs-modules
+
+    templates:
+      - { name: "smb-afp-interop.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "smb-afp-interop.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas_smb_afp_interop.conf", dest: "/etc/samba" }
+      - { name: "afp-interop.conf", dest: "/etc/retronas" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve share path and EA mode"
+      ansible.builtin.set_fact:
+        smb_afp_path: "{{ retronas_smb_afp_path | default(retronas_path) }}"
+        smb_afp_ea: "{{ (retronas_smb_afp_ea | default('auto') | string | trim | lower) }}"
+        smb_afp_allow_ea_convert: "{{ retronas_smb_afp_allow_ea_convert | default(false) | bool }}"
+        smb_afp_afp_conf: "{{ retronas_smb_afp_afp_conf | default(retronas_root + '/bin/netatalk4/etc/afp.conf') }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - require Samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: smb_afp_smb_conf
+
+    - name: "{{ my_name }} - stop when Samba is not installed"
+      ansible.builtin.fail:
+        msg: "Install Samba first (Install > samba), then run this preset again."
+      when: not smb_afp_smb_conf.stat.exists
+
+    - name: "{{ my_name }} - locate Netatalk 4 afp.conf"
+      ansible.builtin.stat:
+        path: "{{ smb_afp_afp_conf }}"
+      register: smb_afp_afp_stat
+
+    - name: "{{ my_name }} - fall back to the packaged Netatalk afp.conf"
+      ansible.builtin.set_fact:
+        smb_afp_afp_conf: /etc/netatalk/afp.conf
+      when: not smb_afp_afp_stat.stat.exists
+
+    - name: "{{ my_name }} - require Netatalk"
+      ansible.builtin.stat:
+        path: "{{ smb_afp_afp_conf }}"
+      register: smb_afp_afp_stat
+
+    - name: "{{ my_name }} - stop when Netatalk is not installed"
+      ansible.builtin.fail:
+        msg: "Install Netatalk 4 first (Install > netatalk4), then run this preset again."
+      when: not smb_afp_afp_stat.stat.exists
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - ensure the share directory exists"
+      ansible.builtin.file:
+        path: "{{ smb_afp_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - probe filesystem extended attributes"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import os, sys
+        path = {{ smb_afp_path | to_json }}
+        probe = os.path.join(path, ".retronas-smb-afp-xattr-probe")
+        try:
+            open(probe, "wb").close()
+            os.setxattr(probe, "user.retronas.smbafp", b"ok")
+            got = os.getxattr(probe, "user.retronas.smbafp")
+            os.remove(probe)
+            sys.exit(0 if got == b"ok" else 1)
+        except Exception as exc:
+            try:
+                os.remove(probe)
+            except OSError:
+                pass
+            sys.stderr.write(str(exc) + "\n")
+            sys.exit(1)
+        PY
+      args:
+        executable: /bin/bash
+      register: smb_afp_xattr_probe
+      changed_when: false
+
+    - name: "{{ my_name }} - stop when the share filesystem has no xattr support"
+      ansible.builtin.fail:
+        msg: "{{ smb_afp_path }} does not support user extended attributes. Samba streams_xattr and Netatalk ea = samba/sys both need them. Use a filesystem such as ext4 with user_xattr, or keep AFP and SMB on separate volumes."
+      when: smb_afp_xattr_probe.rc != 0
+
+    - name: "{{ my_name }} - choose ea = sys or ea = samba"
+      ansible.builtin.include_tasks: tasks/smb_afp_ea_mode.yml
+
+    - name: "{{ my_name }} - detect whether this Netatalk still has appledouble"
+      ansible.builtin.shell: |
+        set +e
+        bin=""
+        for c in {{ retronas_root | quote }}/bin/netatalk4/sbin/afpd \
+                 {{ retronas_root | quote }}/bin/netatalk4/bin/afpd \
+                 /usr/sbin/afpd /usr/local/sbin/afpd; do
+          if [ -x "$c" ]; then bin="$c"; break; fi
+        done
+        ver=""
+        if [ -n "$bin" ]; then
+          ver="$("$bin" -V 2>/dev/null | head -n1)"
+        fi
+        echo "$ver"
+        # 4.2.0 removed appledouble. Treat 4.0 / 4.1 as supporting it.
+        echo "$ver" | grep -Eq '4\.[01](\.|$)|netatalk 4\.[01]'
+      args:
+        executable: /bin/bash
+      register: smb_afp_appledouble_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record appledouble support"
+      ansible.builtin.set_fact:
+        smb_afp_set_appledouble: "{{ smb_afp_appledouble_probe.rc == 0 }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - ensure retronas.conf includes the interop drop-in"
+      ansible.builtin.lineinfile:
+        path: /etc/samba/retronas.conf
+        line: "include = {{ smb_afp_dropin }}"
+        insertafter: EOF
+        create: false
+      register: smb_afp_samba_include
+
+    - name: "{{ my_name }} - include the Netatalk preset from afp.conf"
+      ansible.builtin.ini_file:
+        dest: "{{ smb_afp_afp_conf }}"
+        section: Global
+        option: include
+        value: "{{ smb_afp_afp_include }}"
+
+    - name: "{{ my_name }} - apply the interop preset to the retronas AFP volume"
+      ansible.builtin.ini_file:
+        dest: "{{ smb_afp_afp_conf }}"
+        section: retronas
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+      loop:
+        - { option: "vol preset", value: "smb-afp-interop" }
+        - { option: "ea", value: "{{ smb_afp_ea }}" }
+        - { option: "multi protocol", value: "yes" }
+        - { option: "umask", value: "0002" }
+
+    - name: "{{ my_name }} - set appledouble = ea on Netatalk 4.0/4.1"
+      ansible.builtin.ini_file:
+        dest: "{{ smb_afp_afp_conf }}"
+        section: retronas
+        option: appledouble
+        value: ea
+      when: smb_afp_set_appledouble | bool
+
+    - name: "{{ my_name }} - drop appledouble on Netatalk 4.2+"
+      ansible.builtin.ini_file:
+        dest: "{{ smb_afp_afp_conf }}"
+        section: retronas
+        option: appledouble
+        state: absent
+      when: not (smb_afp_set_appledouble | bool)
+
+    - name: "{{ my_name }} - remember that interop is enabled"
+      ansible.builtin.copy:
+        dest: "{{ smb_afp_marker }}"
+        content: "enabled\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - persist the enable flag in retronas_vars.yml"
+      ansible.builtin.lineinfile:
+        path: "{{ retronas_root }}/ansible/retronas_vars.yml"
+        regexp: "^retronas_smb_afp_interop:"
+        line: "retronas_smb_afp_interop: true"
+        create: false
+      failed_when: false
+
+    - name: "{{ my_name }} - persist the legacy interop flag so Samba/Netatalk reinstalls keep the preset"
+      ansible.builtin.lineinfile:
+        path: "{{ retronas_root }}/ansible/retronas_vars.yml"
+        regexp: "^retronas_netatalk_samba_interop:"
+        line: "retronas_netatalk_samba_interop: true"
+        create: false
+      failed_when: false
+
+    - name: "{{ my_name }} - validate smb.conf"
+      ansible.builtin.command: testparm -s
+      register: smb_afp_testparm
+      changed_when: false
+
+    - name: "{{ my_name }} - reload Samba"
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: reloaded
+      loop:
+        - smbd
+        - nmbd
+      failed_when: false
+
+    - name: "{{ my_name }} - reload Netatalk"
+      ansible.builtin.service:
+        name: netatalk
+        state: restarted
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
