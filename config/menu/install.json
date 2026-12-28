@@ -1206,6 +1206,17 @@
         "group": "",
         "command": "macos9_netboot",
         "args": ""
+      },
+      {
+        "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
       }
     ]
   }

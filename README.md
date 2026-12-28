@@ -810,3 +810,54 @@ Compatible firmware:
 
 Tests: `scripts/maint/tests/test-macos9-netboot.sh`.
 
+## Optional: EmulatorJS
+
+The *Install* menu entry *emulatorjs* (index `111`) starts a browser frontend so any
+modern device on the LAN can play games from this RetroNAS ROM library. RetroNAS does
+not include, download, or generate game ROMs or BIOS files.
+
+Install it from *Install* > *emulatorjs* > *Install* (or run
+`ansible-playbook ansible/install_emulatorjs.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-emulatorjs.service`, and opens TCP
+port `8088` in the RetroNAS firewalld zones (configurable with
+`retronas_emulatorjs_port` and `retronas_emulatorjs_host` in `retronas_vars.yml`).
+
+Open `http://<retronas-ip>:8088/` in a browser. The library page lists systems that
+map onto EmulatorJS cores, for example:
+
+| RetroNAS folders | EmulatorJS core |
+| --- | --- |
+| `roms/nintendo/nes`, `roms/nintendo/famicom`, `roms/nes` | `nes` |
+| `roms/nintendo/snes`, `roms/nintendo/superfamicom`, `roms/snes` | `snes` |
+| `roms/nintendo/gameboy`, `roms/gb` | `gb` |
+| `roms/nintendo/gameboycolor`, `roms/gbc` | `gb` |
+| `roms/nintendo/gameboyadvance`, `roms/gba` | `gba` |
+| `roms/nintendo/nintendo64`, `roms/n64` | `n64` |
+| `roms/nintendo/ds`, `roms/nds` | `nds` |
+| `roms/sega/megadrive`, `roms/sega/genesis`, `roms/genesis` | `segaMD` |
+| `roms/sega/mastersystem`, `roms/sms` | `segaMS` |
+| `roms/sega/gamegear` | `segaGG` |
+| `roms/sony/playstation1`, `roms/psx` | `psx` |
+| `roms/nec/pcengine`, `roms/pce` | `pce` |
+| `roms/atari/2600`, `roms/atari2600` | `atari2600` |
+
+Save states and SRAM work in the browser (EmulatorJS IndexedDB). The server also
+accepts copies under `<retronas_path>/saves/emulatorjs`. BIOS files, when a core
+needs them, are read from `<retronas_path>/bios` if you placed your own dumps there.
+
+### Offline assets
+
+Default asset mode is `local`. The installer tries to download the pinned EmulatorJS
+release (`4.2.3`) into `/opt/retronas/share/emulatorjs/data`. After that download,
+play works on an isolated retro LAN with no internet. If the machine is offline
+during install, run *Sync Assets* (`emulatorjs.sh sync-assets`) later.
+
+To load EmulatorJS from the official CDN instead, set
+`retronas_emulatorjs_asset_mode: "cdn"` and run the installer again.
+
+Helper commands: `emulatorjs.sh status`, `check`, `sync-assets`, `list-systems`.
+Add `pause` when calling from a terminal if you want the menu-style wait.
+
+Tests: `scripts/maint/tests/test-emulatorjs.sh`.
+
+
