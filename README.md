@@ -345,6 +345,73 @@ automatic conversion. Enable this before putting data on the volume, or migrate 
 copying files between volumes with an AFP client. See the
 [Netatalk manual](https://netatalk.io/manual/en/Configuration.html).
 
+## Optional: Netatalk 4 AppleTalk, Chooser zones, UniFi VLANs
+
+Netatalk 4 can serve Classic Macs over AppleTalk (AFP-over-DDP) and over TCP
+(AFP, TCP 548). AppleTalk needs a host kernel with `CONFIG_ATALK` (Debian 13
+`retronas-vm` with `6.12.122+deb13-amd64` has `CONFIG_ATALK=m`). Many cloud
+kernels omit the module.
+
+The Netatalk 4 installer probes `modprobe appletalk` and `/proc/net/atalk` (or `/proc/net/appletalk` if a kernel uses that name):
+
+* If AppleTalk **is** available, `afp.conf` gets `appletalk = yes` and
+  `ddp zone = RetroNAS` (or your custom zone), and `atalkd` is started.
+* If AppleTalk is **not** available, the installer sets `appletalk = no`, does
+  **not** fail while starting `atalkd`, and keeps AFP-over-TCP on port 548
+  running.
+
+### Custom Chooser zone
+
+Set the zone (and optional interface / net range) in `ansible/retronas_vars.yml`,
+then re-run *Install > netatalk4*:
+
+```
+retronas_appletalk_zone: "RetroNAS"
+retronas_appletalk_interface: ""     # empty = default-route interface
+retronas_appletalk_seed: true
+retronas_appletalk_net_start: 1
+retronas_appletalk_net_end: 1
+retronas_appletalk_node: 142
+retronas_appletalk_vlans: []         # empty = single LAN, nothing extra
+```
+
+On a single LAN, `atalkd.conf` is one `-router -phase 2` line (`-seed` is for
+two or more interfaces). `afp.conf` uses `ddp zone` so AFPServer registers in
+that Chooser zone.
+
+### UniFi multi-VLAN AppleTalk routing
+
+AppleTalk is layer 2. Classic Macs on different UniFi VLANs need a trunk into
+RetroNAS so `atalkd` can route between the VLAN interfaces.
+
+1. Trunk the RetroNAS switch port with the retro VLANs tagged.
+2. Create `eth0.10`, `eth0.20`, … on RetroNAS.
+3. Set unique, non-overlapping net ranges:
+
+```
+retronas_appletalk_vlans:
+  - { interface: "eth0",    zone: "RetroNAS",        net_start: 1,  net_end: 10, node: 142 }
+  - { interface: "eth0.10", zone: "RetroNAS VLAN10", net_start: 11, net_end: 20, node: 142 }
+  - { interface: "eth0.20", zone: "RetroNAS VLAN20", net_start: 21, net_end: 30, node: 142 }
+```
+
+Each VLAN line is written as
+`-seed -phase 2 -net <start>-<end> -addr <net>.<node> -zone "<name>"`.
+Re-run the Netatalk 4 installer after changing the list.
+
+The Netatalk menu has *AppleTalk Status*, *AppleTalk Check*, *Preview atalkd.conf*
+and *UniFi VLAN Guide* (`appletalk-routing.sh`). Check validates `atalkd.conf`,
+overlapping net ranges, `ddp zone`, and `CONFIG_ATALK`.
+
+If you cannot trunk VLANs, AURP (UDP 387) with experimental
+[jrouter](https://github.com/erichelgeson/jrouter) is a fallback. **Do not run
+jrouter and Netatalk on the same host** — zones have been reported to appear
+and disappear. Prefer the VLAN trunk. Open firewalld service `retronas-aurp`
+only if you actually run AURP (`retronas_appletalk_aurp: true`). AFP TCP 548
+is opened as `retronas-netatalk`.
+
+Tests (no root): `scripts/maint/tests/test-appletalk-routing.sh`.
+
 ## Optional: ROM import, DAT mode (igir)
 
 The classic ROM Import tool matches ROMs against the SmokeMonster SMDB files. Those are no longer
@@ -810,9 +877,59 @@ Compatible firmware:
 
 Tests: `scripts/maint/tests/test-macos9-netboot.sh`.
 
+## Optional: EmulatorJS
+
+The *Install* menu entry *emulatorjs* (index `111`) starts a browser frontend so any
+modern device on the LAN can play games from this RetroNAS ROM library. RetroNAS does
+not include, download, or generate game ROMs or BIOS files.
+
+Install it from *Install* > *emulatorjs* > *Install* (or run
+`ansible-playbook ansible/install_emulatorjs.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-emulatorjs.service`, and opens TCP
+port `8088` in the RetroNAS firewalld zones (configurable with
+`retronas_emulatorjs_port` and `retronas_emulatorjs_host` in `retronas_vars.yml`).
+
+Open `http://<retronas-ip>:8088/` in a browser. The library page lists systems that
+map onto EmulatorJS cores, for example:
+
+| RetroNAS folders | EmulatorJS core |
+| --- | --- |
+| `roms/nintendo/nes`, `roms/nintendo/famicom`, `roms/nes` | `nes` |
+| `roms/nintendo/snes`, `roms/nintendo/superfamicom`, `roms/snes` | `snes` |
+| `roms/nintendo/gameboy`, `roms/gb` | `gb` |
+| `roms/nintendo/gameboycolor`, `roms/gbc` | `gb` |
+| `roms/nintendo/gameboyadvance`, `roms/gba` | `gba` |
+| `roms/nintendo/nintendo64`, `roms/n64` | `n64` |
+| `roms/nintendo/ds`, `roms/nds` | `nds` |
+| `roms/sega/megadrive`, `roms/sega/genesis`, `roms/genesis` | `segaMD` |
+| `roms/sega/mastersystem`, `roms/sms` | `segaMS` |
+| `roms/sega/gamegear` | `segaGG` |
+| `roms/sony/playstation1`, `roms/psx` | `psx` |
+| `roms/nec/pcengine`, `roms/pce` | `pce` |
+| `roms/atari/2600`, `roms/atari2600` | `atari2600` |
+
+Save states and SRAM work in the browser (EmulatorJS IndexedDB). The server also
+accepts copies under `<retronas_path>/saves/emulatorjs`. BIOS files, when a core
+needs them, are read from `<retronas_path>/bios` if you placed your own dumps there.
+
+### Offline assets
+
+Default asset mode is `local`. The installer tries to download the pinned EmulatorJS
+release (`4.2.3`) into `/opt/retronas/share/emulatorjs/data`. After that download,
+play works on an isolated retro LAN with no internet. If the machine is offline
+during install, run *Sync Assets* (`emulatorjs.sh sync-assets`) later.
+
+To load EmulatorJS from the official CDN instead, set
+`retronas_emulatorjs_asset_mode: "cdn"` and run the installer again.
+
+Helper commands: `emulatorjs.sh status`, `check`, `sync-assets`, `list-systems`.
+Add `pause` when calling from a terminal if you want the menu-style wait.
+
+Tests: `scripts/maint/tests/test-emulatorjs.sh`.
+
 ## Optional: Skyscraper (ROM artwork and metadata)
 
-The *Install* menu entry *skyscraper* (index 111) builds [Skyscraper](https://github.com/Gemba/skyscraper),
+The *Install* menu entry *skyscraper* (index 112) builds [Skyscraper](https://github.com/Gemba/skyscraper),
 the maintained Qt scraper originally written by Lars Muldjord. It gathers covers, screenshots and
 game metadata into a local cache, then writes `gamelist.xml` and artwork for EmulationStation,
 RetroPie, Pegasus and AttractMode.

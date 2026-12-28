@@ -1209,6 +1209,17 @@
       },
       {
         "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "112",
         "title": "skyscraper",
         "description": "ROM artwork and metadata scraper (EmulationStation / RetroPie / Pegasus)",
         "id": "skyscraper",

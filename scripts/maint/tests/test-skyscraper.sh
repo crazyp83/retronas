@@ -242,7 +242,7 @@ ix = [i["index"] for i in items]
 assert len(ix) == len(set(ix)), "duplicate install index"
 assert ix == ["%03d" % n for n in range(1, len(ix) + 1)], "indexes are not 001..NNN"
 entry = [i for i in items if i["id"] == "skyscraper"]
-assert len(entry) == 1 and entry[0]["index"] == "111" and entry[0]["type"] == "dialog"
+assert len(entry) == 1 and entry[0]["index"] == "112" and entry[0]["type"] == "dialog"
 assert entry[0]["command"] == "skyscraper"
 assert os.path.exists(repo + "/ansible/install_skyscraper.yml")
 sub = menu("skyscraper")
@@ -265,7 +265,7 @@ for i in sub["items"]:
         assert os.path.exists(repo + "/ansible/templates/install_skyscraper/skyscraper.sh.j2")
 print("menu ok")
 PY
-check "menu JSON: install index 111, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
+check "menu JSON: install index 112, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
 
 echo
 echo "SKYSCRAPER TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"

@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "EmulatorJS",
+    "description": "Play RetroNAS ROMs in a modern browser with EmulatorJS.||The service reads roms/ on this machine and listens on TCP 8088 by default.||Self-hosted assets keep a retro LAN working offline after Sync Assets.",
+    "id": "emulatorjs",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the EmulatorJS web frontend and retronas-emulatorjs.service",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the EmulatorJS URL, asset mode, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "emulatorjs",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check",
+        "description": "Validate the server, ROM folder, assets, and service",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "emulatorjs",
+        "args": "check pause"
+      },
+      {
+        "index": "05",
+        "title": "Sync Assets",
+        "description": "Download self-hosted EmulatorJS files for offline LAN play",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "emulatorjs",
+        "args": "sync-assets pause"
+      },
+      {
+        "index": "06",
+        "title": "List Systems",
+        "description": "Show ROM folder names and the EmulatorJS core for each system",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "emulatorjs",
+        "args": "list-systems pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-emulatorjs service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-emulatorjs service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-emulatorjs service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-emulatorjs service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-emulatorjs",
+        "args": ""
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
     "menu": 
     {
         "title": "netatalk4",
-        "description": "Install netatalk4",
+        "description": "Install netatalk4. AppleTalk is enabled when the kernel supports it; otherwise AFP-over-TCP stays on port 548. Custom Chooser zones and UniFi VLAN routing are in the AppleTalk items below.",
         "id":"netatalk4_install",
         "prompt": "",
         "type": "menu",
@@ -94,6 +94,50 @@
                 "group":"",
                 "command": "atalkd",
                 "args": ""
+            },
+            {
+                "index":"33",
+                "title": "AppleTalk Status",
+                "description": "Kernel appletalk module, atalkd/netatalk, NBP names, zones, VLANs",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "appletalk-routing",
+                "args": "status pause"
+            },
+            {
+                "index":"34",
+                "title": "AppleTalk Check",
+                "description": "Validate atalkd.conf, net ranges, ddp zone, and CONFIG_ATALK",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "appletalk-routing",
+                "args": "check pause"
+            },
+            {
+                "index":"35",
+                "title": "Preview atalkd.conf",
+                "description": "Print the generated atalkd.conf for single-LAN or UniFi VLAN trunk mode",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "appletalk-routing",
+                "args": "preview pause"
+            },
+            {
+                "index":"36",
+                "title": "UniFi VLAN Guide",
+                "description": "UniFi VLAN trunk setup and the experimental AURP / jrouter fallback",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "appletalk-routing",
+                "args": "unifi-guide pause"
             },
             {
                 "index":"99",
