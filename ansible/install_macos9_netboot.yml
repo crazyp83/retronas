@@ -13,7 +13,8 @@
 # Off by default: the installer creates the folder, scripts and units, but does
 # not advertise BOOTP/BSDP until you choose Enable. PXE (dnsmasq proxyDHCP +
 # tftpd-hpa) and dnsmasq-retro keep their configs; this module only adds a
-# drop-in or starts its own daemon when UDP 67 is free.
+# drop-in or starts its own daemon when UDP 67 is free. The drop-in answers
+# BSDP LIST and SELECT as separate replies.
 #
 # TFTP "Missing mode": tftpd-hpa returns that NAK when the RRQ filename is empty
 # or the mode string is missing. Open Firmware does that when BOOTP gave it no

@@ -56,6 +56,9 @@ cleanup() {
     kill "${HPA_PID}" 2>/dev/null || sudo -n kill "${HPA_PID}" 2>/dev/null || true
     stop_test_tftpd
   fi
+  if [ -f "${T}/dnsmasq.pid" ]; then
+    kill "$(cat "${T}/dnsmasq.pid")" 2>/dev/null || sudo -n kill "$(cat "${T}/dnsmasq.pid")" 2>/dev/null || true
+  fi
   rm -rf "${T}"
 }
 trap cleanup EXIT
@@ -149,6 +152,37 @@ OUT="$(MACOS9_NETBOOT_CONF="${CONF}" MACOS9_STATE_DIR="${T}/state" bash "${RN_RO
 check "required files now report ok" 'echo "${OUT}" | grep -q "ok      Mac OS ROM" && echo "${OUT}" | grep -q "ok      boot image"'
 check "advertise stays disabled after prepare" 'echo "${OUT}" | grep -q "advertise:  disabled"'
 
+echo "== menu argument handling"
+# script_runner.sh invokes: bash script <args> <args again>
+# so the helper sees "status status pause", "enable enable pause", ...
+menu_env() {
+  MACOS9_NETBOOT_CONF="${CONF}" MACOS9_STATE_DIR="${T}/state" \
+    MACOS9_SKIP_SYSTEMD=1 \
+    DNSMASQ_DROPIN_PXE="${T}/dnsmasq.d/retronas-macos9-netboot.conf" \
+    DNSMASQ_DROPIN_RETRO="${T}/dnsmasq.d/retro/macos9-netboot.conf" \
+    TFTPD_DROPIN="${T}/tftpd-hpa.service.d/retronas-macos9-netboot.conf" \
+    "$@"
+}
+mkdir -p "${T}/dnsmasq.d" "${T}/dnsmasq.d/retro" "${T}/tftpd-hpa.service.d"
+OUT="$(printf '\n' | menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" status status pause 2>&1)" || true
+check "status status pause runs status" 'echo "${OUT}" | grep -q "Mac OS 9 NetBoot status"'
+check "status status pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
+OUT="$(menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" status status 2>&1)" || true
+check "status status without pause does not wait" '! echo "${OUT}" | grep -q "Press Enter to continue"'
+OUT="$(printf '\n' | menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" check check pause 2>&1)" || true
+check "check check pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
+OUT="$(printf '\n' | menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" prepare prepare pause 2>&1)" || true
+check "prepare prepare pause runs prepare" 'echo "${OUT}" | grep -q "Drop folder ready"'
+check "prepare prepare pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
+OUT="$(printf '\n' | menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" enable enable pause 2>&1)" || true
+check "enable enable pause runs enable" 'echo "${OUT}" | grep -q "Mac OS 9 NetBoot enabled"'
+check "enable enable pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
+OUT="$(printf '\n' | menu_env bash "${RN_ROOT}/scripts/macos9-netboot.sh" disable disable pause 2>&1)" || true
+check "disable disable pause runs disable" 'echo "${OUT}" | grep -q "Mac OS 9 NetBoot disabled"'
+check "disable disable pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
+# leave advertise off for the later service checks
+rm -f "${T}/state/enabled" "${T}/dnsmasq.d/retronas-macos9-netboot.conf" "${T}/dnsmasq.d/retro/macos9-netboot.conf"
+
 echo "== dnsmasq drop-in"
 "${PYTHON}" "${T}/macos9-netboot-bootp.py" --config "${CONF}" --server-ip 127.0.0.1 --print-dnsmasq > "${T}/dnsmasq.conf"
 check "drop-in matches Apple MacNC" 'grep -q "dhcp-match=set:macnc,221,Apple MacNC" "${T}/dnsmasq.conf"'
@@ -161,6 +195,13 @@ check "drop-in enables bootp-dynamic for MacNC only" 'grep -q "^bootp-dynamic=ta
 check "drop-in does not enable dnsmasq TFTP" '! grep -q "enable-tftp" "${T}/dnsmasq.conf"'
 check "drop-in does not rewrite PXE port=0" '! grep -q "^port=0" "${T}/dnsmasq.conf"'
 check "drop-in does not use the invalid enable-bootp option" '! grep -q "enable-bootp" "${T}/dnsmasq.conf"'
+check "drop-in matches BSDP LIST" 'grep -q "^dhcp-match=set:bsdp-list,43,01:01:01$" "${T}/dnsmasq.conf"'
+check "drop-in matches BSDP SELECT" 'grep -q "^dhcp-match=set:bsdp-select,43,01:01:02$" "${T}/dnsmasq.conf"'
+check "drop-in LIST reply uses BSDP type 1" 'grep -q "dhcp-option-force=tag:bsdp,tag:bsdp-list,43,01:01:01" "${T}/dnsmasq.conf"'
+check "drop-in SELECT reply uses BSDP type 2" 'grep -q "dhcp-option-force=tag:bsdp,tag:bsdp-select,43,01:01:02" "${T}/dnsmasq.conf"'
+check "drop-in SELECT reply sends the boot file" 'grep -q "^dhcp-boot=tag:bsdp,tag:bsdp-select,apple/netboot/MacROM" "${T}/dnsmasq.conf"'
+check "drop-in SELECT reply sends the AFP root path" 'grep -q "dhcp-option-force=tag:bsdp,tag:bsdp-select,17,afp://" "${T}/dnsmasq.conf"'
+check "drop-in does not send the BSDP boot file on LIST" '! grep -q "^dhcp-boot=tag:bsdp,apple/netboot/MacROM" "${T}/dnsmasq.conf"'
 if [ -n "${DNSMASQ_BIN}" ] && [ -x "${DNSMASQ_BIN}" ]
 then
   # dnsmasq --test still wants a usable conf; add port=0 so it does not need DNS privileges
@@ -178,6 +219,107 @@ then
   check "combined PXE config still has the proxy range" 'grep -q "^dhcp-range=192.168.1.0,proxy$" "${T}/dnsmasq-pxe.conf"'
 else
   skip "dnsmasq --test (dnsmasq not found)"
+fi
+
+echo "== dnsmasq BSDP LIST and SELECT replies"
+if [ -n "${DNSMASQ_BIN}" ] && [ -x "${DNSMASQ_BIN}" ]
+then
+  {
+    echo "port=0"
+    echo "interface=lo"
+    echo "bind-interfaces"
+    echo "dhcp-alternate-port=1067,1068"
+    echo "dhcp-range=127.0.0.10,127.0.0.20,255.255.255.0,12h"
+    echo "dhcp-authoritative"
+    echo "no-ping"
+    cat "${T}/dnsmasq.conf"
+  } > "${T}/dnsmasq-live.conf"
+  DNSMASQ_LIVE_PID=""
+  if [ "$(id -u)" -eq 0 ]; then
+    "${DNSMASQ_BIN}" -d -C "${T}/dnsmasq-live.conf" --pid-file="${T}/dnsmasq.pid" \
+      --dhcp-leasefile="${T}/dnsmasq.leases" --log-facility="${T}/dnsmasq.log" >/dev/null 2>&1 &
+    DNSMASQ_LIVE_PID=$!
+  elif sudo -n true 2>/dev/null; then
+    sudo -n "${DNSMASQ_BIN}" -d -C "${T}/dnsmasq-live.conf" --pid-file="${T}/dnsmasq.pid" \
+      --dhcp-leasefile="${T}/dnsmasq.leases" --log-facility="${T}/dnsmasq.log" >/dev/null 2>&1 &
+    DNSMASQ_LIVE_PID=$!
+  fi
+  if [ -z "${DNSMASQ_LIVE_PID}" ]; then
+    skip "dnsmasq BSDP live replies (need permission to start dnsmasq)"
+  else
+    PIDS="${PIDS} ${DNSMASQ_LIVE_PID}"
+    sleep 0.4
+    "${PYTHON}" - "${T}" <<'PY'
+import socket, sys, os
+out = sys.argv[1]
+MAGIC = b"\x63\x82\x53\x63"
+
+def opt(code, payload):
+    return bytes([code, len(payload)]) + payload
+
+def pkt(options, xid, ci=b"\x00\x00\x00\x00"):
+    p = bytearray(236)
+    p[0] = 1
+    p[1] = 1
+    p[2] = 6
+    p[4:8] = xid
+    p[10:12] = b"\x80\x00"
+    p[12:16] = ci
+    p[28:34] = b"\x00\x05\x02\xaa\xbb\xcc"
+    raw = bytes(p) + MAGIC + options + b"\xff"
+    if len(raw) < 300:
+        raw += b"\x00" * (300 - len(raw))
+    return raw
+
+def find_opt(data, code):
+    i = 240
+    while i < len(data):
+        c = data[i]
+        if c == 255:
+            break
+        if c == 0:
+            i += 1
+            continue
+        ln = data[i + 1]
+        if c == code:
+            return data[i + 2:i + 2 + ln]
+        i += 2 + ln
+    return b""
+
+def xfer(options, xid, ci=b"\x00\x00\x00\x00"):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    s.settimeout(2)
+    s.bind(("0.0.0.0", 1068))
+    s.sendto(pkt(options, xid, ci), ("127.0.0.1", 1067))
+    data, _ = s.recvfrom(2048)
+    s.close()
+    return data
+
+listed = xfer(opt(53, b"\x01") + opt(60, b"AAPLBSDPC/ppc") + opt(43, opt(1, b"\x01") + opt(2, b"\x01\x01")), b"\x11\x11\x11\x11")
+open(os.path.join(out, "dnsmasq-bsdp-list.bin"), "wb").write(listed)
+yi = listed[16:20]
+selected = xfer(
+    opt(53, b"\x03") + opt(54, b"\x7f\x00\x00\x01") + opt(50, yi) + opt(60, b"AAPLBSDPC/ppc")
+    + opt(43, opt(1, b"\x02") + opt(2, b"\x01\x01") + opt(8, b"\x01\x00\x00\x01")),
+    b"\x22\x22\x22\x22",
+)
+open(os.path.join(out, "dnsmasq-bsdp-select.bin"), "wb").write(selected)
+open(os.path.join(out, "dnsmasq-bsdp-list.opt43"), "wb").write(find_opt(listed, 43))
+open(os.path.join(out, "dnsmasq-bsdp-select.opt43"), "wb").write(find_opt(selected, 43))
+PY
+    check "dnsmasq BSDP LIST reply is type 1" '"${PYTHON}" -c "d=open(\"${T}/dnsmasq-bsdp-list.opt43\",\"rb\").read(); raise SystemExit(0 if d[:3]==b\"\\x01\\x01\\x01\" else 1)"'
+    check "dnsmasq BSDP SELECT reply is type 2" '"${PYTHON}" -c "d=open(\"${T}/dnsmasq-bsdp-select.opt43\",\"rb\").read(); raise SystemExit(0 if d[:3]==b\"\\x01\\x01\\x02\" else 1)"'
+    check "dnsmasq BSDP SELECT reply advertises MacROM" '"${PYTHON}" -c "d=open(\"${T}/dnsmasq-bsdp-select.bin\",\"rb\").read(); raise SystemExit(0 if b\"apple/netboot/MacROM\" in d[108:236] else 1)"'
+    # stop the test dnsmasq; it may be running as root
+    if [ -f "${T}/dnsmasq.pid" ]; then
+      kill "$(cat "${T}/dnsmasq.pid")" 2>/dev/null || sudo -n kill "$(cat "${T}/dnsmasq.pid")" 2>/dev/null || true
+    fi
+    kill "${DNSMASQ_LIVE_PID}" 2>/dev/null || sudo -n kill "${DNSMASQ_LIVE_PID}" 2>/dev/null || true
+  fi
+else
+  skip "dnsmasq BSDP live replies (dnsmasq not found)"
 fi
 
 echo "== BOOTP / BSDP replies"
@@ -222,6 +364,9 @@ open(sys.argv[2], "wb").write(macnc)
 bsdp_opts = opt(60, b"AAPLBSDPC/ppc") + opt(43, opt(1, b"\x01"))
 bsdp = send(bootp(bsdp_opts))
 open(sys.argv[3], "wb").write(bsdp)
+bsdp_select_opts = opt(60, b"AAPLBSDPC/ppc") + opt(43, opt(1, b"\x02") + opt(8, b"\x01\x00\x00\x01"))
+bsdp_select = send(bootp(bsdp_select_opts))
+open(sys.argv[3] + ".select", "wb").write(bsdp_select)
 # ordinary DHCP discover must be ignored (no reply)
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.settimeout(0.4)
@@ -260,6 +405,16 @@ import sys
 d=open(sys.argv[1],\"rb\").read()
 sys.exit(0 if b\"AAPLBSDPC\" in d and b\"Mac OS 9\" in d else 1)
 " "${T}/bootp-bsdp.bin"'
+check "BSDP LIST reply uses message type 1" '"${PYTHON}" -c "
+import sys
+d=open(sys.argv[1],\"rb\").read()
+sys.exit(0 if b\"\\x01\\x01\\x01\" in d else 1)
+" "${T}/bootp-bsdp.bin"'
+check "BSDP SELECT reply uses message type 2 and the boot file" '"${PYTHON}" -c "
+import sys
+d=open(sys.argv[1],\"rb\").read()
+sys.exit(0 if b\"\\x01\\x01\\x02\" in d and b\"apple/netboot/MacROM\" in d[108:236] and b\"afp://\" in d else 1)
+" "${T}/bootp-bsdp.bin.select"'
 check "ordinary DHCP discover is ignored" '[ ! -s "${T}/bootp-other.bin" ]'
 
 echo "== TFTP: Open Firmware helper"

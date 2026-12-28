@@ -511,7 +511,9 @@ The installer creates `<retronas_path>/apple/netboot` and leaves NetBoot **disab
 you are ready: the module adds a dnsmasq drop-in if one of those DHCP servers already owns UDP 67,
 otherwise it starts its own BOOTP/BSDP daemon. PXE proxyDHCP does not answer Apple NetBoot by itself,
 so the drop-in adds a Mac-only tagged address range and leaves the PXE `dhcp-range=...,proxy` line
-unchanged. *Disable* removes the drop-in and stops that daemon.
+unchanged. The drop-in matches BSDP LIST (`option 43` type 1) and SELECT (type 2) separately, so
+later Open Firmware Macs get an image list first and the boot file plus AFP/NFS root path after they
+select an image. *Disable* removes the drop-in and stops that daemon.
 
 **You need your own files.** Apple ROMs and disk images are copyrighted. RetroNAS does not include
 or download them. Copy files from your Mac OS 9 / NetBoot media into `<retronas_path>/apple/netboot`:

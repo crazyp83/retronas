@@ -297,7 +297,6 @@ def print_dnsmasq(conf: Dict[str, str], server_ip: str) -> None:
     print("dhcp-match=set:macnc,221,Apple MacNC")
     print("dhcp-vendorclass=set:bsdp,AAPLBSDPC")
     print("dhcp-boot=tag:macnc,%s,%s,%s" % (boot_file, server_ip, server_ip))
-    print("dhcp-boot=tag:bsdp,%s,%s,%s" % (boot_file, server_ip, server_ip))
     print("dhcp-option-force=tag:macnc,230,00:00:00:00")
     print("dhcp-option-force=tag:macnc,232,%s" % user)
     print("dhcp-option-force=tag:macnc,233,%s" % passwd)
@@ -308,22 +307,39 @@ def print_dnsmasq(conf: Dict[str, str], server_ip: str) -> None:
         "dhcp-option-force=tag:macnc,238,%s"
         % hexopt(afp_image_option(server_ip, share, client_dir + "/" + client_img))
     )
-    print("dhcp-option-force=tag:bsdp,60,AAPLBSDPC")
-    # BSDP LIST reply: type LIST, version 1.1, server id, default image, image list
-    vendor = b""
-    vendor += opt(1, b"\x01")
-    vendor += opt(2, b"\x01\x01")
-    vendor += opt(3, ip_bytes(server_ip))
-    vendor += opt(4, b"\xff\xff")
-    vendor += opt(7, struct.pack("!I", 0x01000001))
-    vendor += opt(9, bsdp_image_list(0x01000001, "Mac OS 9"))
-    print("dhcp-option-force=tag:bsdp,43,%s" % hexopt(vendor))
+    # dnsmasq can tell BSDP LIST from SELECT by matching option 43.
+    # A single static LIST reply leaves later Open Firmware Macs waiting
+    # for a SELECT ACK with the boot file and root path.
+    print("dhcp-match=set:bsdp-list,43,01:01:01")
+    print("dhcp-match=set:bsdp-select,43,01:01:02")
+    image_id = 0x01000001
+    list_vendor = b""
+    list_vendor += opt(1, b"\x01")
+    list_vendor += opt(2, b"\x01\x01")
+    list_vendor += opt(3, ip_bytes(server_ip))
+    list_vendor += opt(4, b"\xff\xff")
+    list_vendor += opt(7, struct.pack("!I", image_id))
+    list_vendor += opt(9, bsdp_image_list(image_id, "Mac OS 9"))
+    select_vendor = b""
+    select_vendor += opt(1, b"\x02")
+    select_vendor += opt(2, b"\x01\x01")
+    select_vendor += opt(3, ip_bytes(server_ip))
+    select_vendor += opt(4, b"\xff\xff")
+    select_vendor += opt(8, struct.pack("!I", image_id))
+    print("dhcp-option-force=tag:bsdp,tag:bsdp-list,60,AAPLBSDPC")
+    print("dhcp-option-force=tag:bsdp,tag:bsdp-list,43,%s" % hexopt(list_vendor))
+    # BSDP packets with no LIST/SELECT type still get a LIST reply.
+    print("dhcp-option-force=tag:bsdp,tag:!bsdp-select,60,AAPLBSDPC")
+    print("dhcp-option-force=tag:bsdp,tag:!bsdp-select,43,%s" % hexopt(list_vendor))
+    print("dhcp-boot=tag:bsdp,tag:bsdp-select,%s,%s,%s" % (boot_file, server_ip, server_ip))
+    print("dhcp-option-force=tag:bsdp,tag:bsdp-select,60,AAPLBSDPC")
+    print("dhcp-option-force=tag:bsdp,tag:bsdp-select,43,%s" % hexopt(select_vendor))
     proto = conf.get("IMAGE_PROTO", "afp").lower()
     if proto == "nfs":
         root = conf.get("NFS_ROOT") or ("nfs:%s:%s" % (server_ip, conf.get("NETBOOT_DIR", "")))
     else:
         root = "afp://%s/%s" % (server_ip, share)
-    print("dhcp-option-force=tag:bsdp,17,%s" % root)
+    print("dhcp-option-force=tag:bsdp,tag:bsdp-select,17,%s" % root)
     # PXE on RetroNAS is dnsmasq proxyDHCP. Proxy mode is PXE-specific and does
     # not answer Apple BOOTP/BSDP. A tagged range lets Mac clients get a reply
     # without handing addresses to ordinary DHCP or PXE clients, and without
