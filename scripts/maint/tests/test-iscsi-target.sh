@@ -324,7 +324,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i["id"] == "iscsi_target"]
 assert len(entry) == 1 and entry[0]["type"] == "dialog" and entry[0]["command"] == "iscsi_target", entry
-assert entry[0]["index"] == "104", entry
+assert entry[0]["index"] == "107", entry
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"
 assert index == sorted(index), index
@@ -358,7 +358,7 @@ for i in sub["items"]:
         assert os.path.exists(repo + "/ansible/templates/install_iscsi_target/retronas-iscsi-target.service.j2")
 assert any(i["type"] == "script" for i in sub["items"])
 PY
-check "menu: schema, index 104, script commands, pause" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
+check "menu: schema, index 107, script commands, pause" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
 check "defaults document the new variables" 'grep -q retronas_iscsi_target_port "${REPO}/ansible/retronas_vars.yml.default"'
 check "README documents the module, presets and gadget notes" \
   'grep -q "^## Optional: Disk Image Manager + iSCSI Target Mode" "${REPO}/README.md" && grep -q g_mass_storage "${REPO}/README.md" && grep -q ps2-40 "${REPO}/README.md"'

@@ -1,0 +1,206 @@
+---
+# Vanilla Wii U GamePad pipe (vanilla-pipe)
+#
+# ALPHA: Vanilla (https://github.com/vanilla-wiiu/vanilla) is a work-in-progress software clone of the
+# Wii U GamePad. This module builds only vanilla-pipe, the Linux helper that talks the Wii U's
+# slightly obfuscated 5 GHz 802.11n GamePad protocol and relays it over UDP to Vanilla clients
+# (phones, PCs, Steam Deck, Android, ...). RetroNAS itself does not run the Vanilla GUI.
+#
+# Hardware: the host needs a SoftMAC Wi-Fi adapter that supports 5 GHz 802.11n (802.11ac/ax is fine
+# if it can run at 5 GHz). FullMAC chipsets, most Broadcom parts, the Raspberry Pi onboard radio
+# (CYW43455 / brcmfmac) and 2.4 GHz-only adapters cannot do this. See the README and
+# https://github.com/vanilla-wiiu/vanilla/wiki/Wireless-Compatibility
+#
+# Niche adapters (upstream Discussion #151): Realtek RTL8812BU (TP-Link Archer T4U Plus / T3U Plus)
+# fails with the out-of-tree 88x2bu driver and works with the in-kernel / lwfinger rtw88 driver.
+#
+# The pipe must run as root. Without a configured compatible interface, retronas-vanilla-pipe.service
+# exits 78 so systemd does not crash-loop.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "vanilla-wiiu"
+    my_file: "install_vanilla_wiiu"
+    module_name: "vanilla_wiiu"
+    service_name: "retronas-vanilla-pipe"
+
+    # pinned source: continuous tag of 2026-12-10
+    vanilla_repo: "https://github.com/vanilla-wiiu/vanilla"
+    vanilla_commit: "9f205694e2f940278ae335adb370c8b660aa7195"
+    vanilla_tag: "continuous"
+
+    vanilla_src: "{{ retronas_root }}/src/vanilla-wiiu"
+    vanilla_prefix: "{{ retronas_root }}/bin/vanilla-wiiu"
+    vanilla_conf: "/etc/retronas/vanilla-pipe.conf"
+    vanilla_interface: "{{ retronas_vanilla_wiiu_interface | default('') }}"
+
+    packages:
+      - build-essential
+      - cmake
+      - git
+      - pkg-config
+      - libnl-genl-3-dev
+      - libnl-route-3-dev
+      - libglib2.0-dev
+      - iw
+      - rfkill
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "vanilla-wiiu", dest: "{{ retronas_root }}/bin" }
+
+    templates:
+      - { name: "install_vanilla_wiiu.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "vanilla-pipe.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "vanilla-pipe.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "{{ service_name }}.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-vanilla-pipe }
+
+    # Client traffic (51000/51100) and GamePad UDP (50110, 50120-50123). Open on both zones:
+    # Vanilla frontends are often on the modern LAN, the Wii U radio may sit in either zone.
+    firewalld_rules:
+      - { zone: retro, service: retronas-vanilla-pipe }
+      - { zone: modern, service: retronas-vanilla-pipe }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - ALPHA warning and 5 GHz hardware requirements"
+      ansible.builtin.debug:
+        msg:
+          - "ALPHA: Vanilla is a work-in-progress Wii U GamePad clone. No warranty is provided."
+          - "This host becomes the headless vanilla-pipe. Vanilla clients connect with Settings > Connection > Via Server."
+          - "You need a SoftMAC 5 GHz 802.11n (or newer) Wi-Fi adapter. 2.4 GHz-only, FullMAC and most Broadcom radios do not work."
+          - "Raspberry Pi onboard Wi-Fi (CYW43455) does not work; use a compatible USB adapter."
+          - "RTL8812BU: do not use the 88x2bu driver; use rtw88 (upstream Vanilla Discussion #151)."
+          - "Set WIRELESS_INTERFACE in {{ vanilla_conf }} to a dedicated adapter, not the Wi-Fi that carries the RetroNAS LAN."
+
+    - name: "{{ my_name }} - Check the optional interface name"
+      ansible.builtin.assert:
+        that:
+          - vanilla_interface is match('^$|^[A-Za-z0-9._-]{1,15}$')
+        fail_msg: >-
+          retronas_vanilla_wiiu_interface must be empty or a Linux interface name
+          (letters, numbers, . _ -, max 15 characters).
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Check for a previous build of this version"
+      ansible.builtin.stat:
+        path: "{{ vanilla_prefix }}/.built-{{ vanilla_commit }}"
+      register: vanilla_built
+
+    - name: "{{ my_name }} - Check if an existing source checkout is usable"
+      ansible.builtin.command: "git --git-dir={{ vanilla_src }}/.git rev-parse --verify --quiet HEAD^{commit}"
+      register: vanilla_git_check
+      changed_when: false
+      failed_when: false
+      when: not vanilla_built.stat.exists
+
+    - name: "{{ my_name }} - Remove an incomplete source folder"
+      ansible.builtin.file:
+        path: "{{ vanilla_src }}"
+        state: absent
+      when:
+        - not vanilla_built.stat.exists
+        - vanilla_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the Vanilla source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ vanilla_repo }}"
+        dest: "{{ vanilla_src }}"
+        version: "{{ vanilla_commit }}"
+        force: true
+      when: not vanilla_built.stat.exists
+
+    - name: "{{ my_name }} - Build vanilla-pipe"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_vanilla_wiiu.sh"
+      register: vanilla_build
+      changed_when: "'BUILT' in vanilla_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable the pipe service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+
+    - name: "{{ my_name }} - Check whether a compatible Wi-Fi interface is configured"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/vanilla-pipe.sh check"
+      register: vanilla_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Installed, but no compatible 5 GHz Wi-Fi interface is configured"
+      ansible.builtin.debug:
+        msg: "{{ vanilla_check.stdout_lines | default([]) + vanilla_check.stderr_lines | default([]) }}"
+      when: vanilla_check.rc | default(1) == 78
+
+    - name: "{{ my_name }} - Start the pipe"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+      register: vanilla_start
+      failed_when: false
+      when: vanilla_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that it runs"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: vanilla_active
+      changed_when: false
+      failed_when: false
+      when: vanilla_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if it does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 20 -u {{ service_name }}.service"
+      register: vanilla_log
+      changed_when: false
+      when:
+        - vanilla_check.rc | default(1) == 0
+        - vanilla_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - vanilla-pipe is installed but does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['vanilla-pipe is installed but retronas-vanilla-pipe.service does not run:'] + vanilla_log.stdout_lines | default([]) }}"
+      when:
+        - vanilla_check.rc | default(1) == 0
+        - vanilla_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Vanilla {{ vanilla_tag }} ({{ vanilla_commit }}) pipe is {{ 'running' if vanilla_check.rc | default(1) == 0 else 'installed but idle until a 5 GHz Wi-Fi interface is configured' }}."
+          - "Config: {{ vanilla_conf }}"
+          - "List adapters: {{ retronas_root }}/scripts/vanilla-pipe.sh list"
+          - "Status: {{ retronas_root }}/scripts/vanilla-pipe.sh status"
+          - "On a Vanilla client: Settings > Connection > Via Server, then this host's IP."
+      when: vanilla_check.rc | default(0) in [0, 78]
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

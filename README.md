@@ -500,9 +500,111 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Floppy Disk Manager
+
+The *Install* menu entry *floppy manager* (index `104` on this branch) installs `mtools` and `dosfstools` and the
+helper `floppy-manager.sh`. It builds standard **1.44 MB FAT12** floppy images (`512 x 18 x 80 x 2`, 1 474 560 bytes)
+and works on the image files directly, so creating, listing and filling a disk does **not** need a loop mount or root.
+
+Folders under `<retronas_path>/floppy` on RetroNAS storage. FlashFloppy export goes to `floppy/flashfloppy`:
+
+| Folder | Use |
+| --- | --- |
+| `images` | 1.44 MB `.img` files |
+| `files` | files to copy onto an image or a USB floppy |
+| `floppy/flashfloppy` | FlashFloppy / Gotek export. Copy this folder to a **FAT32** USB stick |
+
+*Create Image* writes a blank FAT12 volume with `mkfs.fat`. *Inspect Image* uses `mdir`. *Add Files* / *Extract Files* /
+*Populate From Folder* use `mcopy`. Override the folder, FAT label and FlashFloppy host in `retronas_vars.yml`
+(`retronas_floppy_path`, `retronas_floppy_label`, `retronas_floppy_flashfloppy_host`).
+
+**FlashFloppy / Gotek.** *FlashFloppy Export* copies images under their own names (native navigation).
+*FlashFloppy Indexed Export* writes `DSKA0000.IMG`, `DSKA0001.IMG`, ... and a `SLOTS.TXT` map. Both write `FF.CFG`
+(`interface` / `host`, default `ibmpc`), `IMG.CFG` (1.44 MB geometry) and `IMAGE_A.CFG`. If the stick already has an
+`FF/` folder, put the CFG files there.
+
+**USB floppy drives.** *List USB Floppy Drives* accepts classic `/dev/fdN` devices and USB `sdX` drives that are
+removable, floppy-sized (at most 2.88 MB) and not a system disk. *Read USB Floppy* dumps the disk to an image.
+*Write USB Floppy*, *Copy Files To USB Floppy* and *Mount USB Floppy* run the same checks again immediately before
+the operation, refuse a disk that is already mounted, and ask you to type the device name. *Mount USB Floppy* also
+needs root and mounts the disk read-write on `/mnt/retronas-floppy`. A large USB stick, the root disk, NVMe, loop
+and similar devices are rejected even if `--yes` is passed.
+
+Tests: `scripts/maint/tests/test-floppy-manager.sh` (no root or physical floppy drive required).
+
+## Optional: Wii U GamePad pipe (Vanilla, ALPHA)
+
+The *Install* menu entry *vanilla-wiiu* turns a RetroNAS host into a headless **Vanilla pipe**: the Linux
+helper that talks to a Wii U over the GamePad's 5 GHz Wi-Fi link and relays the session to Vanilla clients
+(PC, Steam Deck, Android, and other Vanilla frontends). RetroNAS builds only `vanilla-pipe` from
+[vanilla-wiiu/vanilla](https://github.com/vanilla-wiiu/vanilla), pinned to commit
+`9f205694e2f940278ae335adb370c8b660aa7195` (the `continuous` tag of 2026-12-10). It does not install the
+Vanilla GUI.
+
+> **ALPHA:** Vanilla is a work-in-progress software clone of the Wii U GamePad. No warranty is provided
+> and everything should be considered alpha at best.
+
+**You need a compatible 5 GHz Wi-Fi adapter.** The Wii U GamePad uses 802.11n on 5 GHz with a small
+protocol tweak that only a SoftMAC driver can apply. The adapter must:
+
+* support **5 GHz 802.11n** (802.11ac/ax is fine if the radio can run at 5 GHz)
+* use a **SoftMAC** driver so Linux, not the firmware, owns the 802.11 state
+* be dedicated to the pipe if possible; do not take over the Wi-Fi that carries the RetroNAS LAN
+
+These do **not** work: 2.4 GHz-only adapters, most FullMAC chipsets, most Broadcom radios, and the
+Raspberry Pi onboard Wi-Fi (`CYW43455` / `brcmfmac`). On a Pi, plug in a compatible USB adapter.
+See the [Vanilla wireless compatibility list](https://github.com/vanilla-wiiu/vanilla/wiki/Wireless-Compatibility).
+
+Niche adapters (upstream [Discussion #151](https://github.com/vanilla-wiiu/vanilla/discussions/151)):
+Realtek **RTL8812BU** (TP-Link Archer T4U Plus / T3U Plus) fails with the out-of-tree `88x2bu` driver
+and works with **rtw88**. Other Realtek USB sticks in that discussion needed the same driver change.
+
+After install:
+
+1. List adapters with *vanilla-wiiu > List Wi-Fi* or `/opt/retronas/scripts/vanilla-pipe.sh list`.
+2. Set `WIRELESS_INTERFACE` in `/etc/retronas/vanilla-pipe.conf` (written once, not overwritten).
+3. Start with *vanilla-wiiu > Start*.
+4. On the Vanilla client: *Settings > Connection > Via Server*, then this host's IP.
+
+`retronas-vanilla-pipe.service` runs `vanilla-pipe -udp <interface>` as root. If no compatible interface
+is configured or present, the helper exits **78** and systemd does not restart it in a loop. With the
+RetroNAS firewalld zones, UDP 50110, 50120-50123 (GamePad streams) and 51000/51100 (Vanilla clients)
+are opened in the retro and modern zones.
+
+The pipe is not useful inside Docker unless a compatible USB Wi-Fi adapter is passed through to a
+privileged container with host networking. A VM needs the same adapter passed through.
+
+Tests: `scripts/maint/tests/test-vanilla-wiiu.sh`.
+
+## Optional: USB CD-ROM emulator
+
+The *Install* menu entry *usb-cdrom* lets a RetroNAS machine present `.iso` images as a **read-only USB CD-ROM drive**.
+This is the same idea as community CD-berry setups (Raspberry Pi Zero as a solid-state CD-ROM), implemented with the
+standard Linux USB gadget interfaces only: configfs `libcomposite` + `mass_storage` (`cdrom=1`, `ro=1`), with the
+legacy `g_mass_storage cdrom=1 ro=1` module as a fallback. No third-party gadget scripts are included.
+
+**Hardware:** the board must provide a USB Device Controller (`/sys/class/udc` is not empty). Known working layouts:
+
+* Raspberry Pi Zero / Zero W / Zero 2 W: use the **data** USB port (not PWR) and enable `dtoverlay=dwc2` in `config.txt`.
+* Raspberry Pi 4: the USB-C port can act as a device; `dwc2` (or the board's UDC driver) must be loaded.
+* Other SBCs with a UDC (for example some Rock Pi boards).
+
+Standard USB-A ports, most PCs and x86_64 virtual machines have **no UDC**. On those hosts the installer still
+finishes, `retronas-usb-cdrom.service` does not crash-loop, and *usb-cdrom > UDC Status* prints a clear message.
+
+Copy disc images into `<retronas_path>/cdrom` (default `/data/retronas/cdrom`, override with
+`retronas_usb_cdrom_path` in `ansible/retronas_vars.yml`). Then use *usb-cdrom > Select ISO* to present a disc,
+*Eject* to unload it, or *Swap ISO* to change discs. Only `.iso` files inside that folder are accepted; the helper
+checks ISO9660 / UDF volume descriptors and rejects path tricks.
+
+The existing *linux-gadgets* mass-storage menu is unchanged. Only one gadget can own the UDC at a time, so stop
+the other gadget before starting the CD-ROM drive.
+
+Tests: `scripts/maint/tests/test-usb-cdrom.sh` (no root or real UDC required).
+
 ## Optional: Disk Image Manager + iSCSI Target Mode
 
-The *Install* menu entry *iscsi-target* (index `104` on this branch) adds two tools that share one folder,
+The *Install* menu entry *iscsi-target* (index `107`) adds two tools that share one folder,
 `<retronas_path>/images` (for example `/data/retronas/images`):
 
 1. **Disk Image Manager** (`disk-image-manager.sh`) creates, lists, inspects, grows and safely removes raw

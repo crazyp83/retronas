@@ -76,6 +76,21 @@ retronas_netatalk_samba_interop: false
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
 
+# Floppy Disk Manager (optional), see the Floppy Disk Manager section of README.md
+#retronas_floppy_path: "/data/retronas/floppy"
+#retronas_floppy_label: "RETRONAS"
+#retronas_floppy_flashfloppy_host: "ibmpc"
+#retronas_floppy_flashfloppy_interface: "ibmpc"
+
+# Vanilla Wii U GamePad pipe (ALPHA, optional). SoftMAC 5 GHz 802.11n adapter required.
+# Leave empty until you pick a dedicated adapter; then set WIRELESS_INTERFACE in
+# /etc/retronas/vanilla-pipe.conf (the installer writes that file once).
+#retronas_vanilla_wiiu_interface: ""
+
+# USB CD-ROM gadget (optional). Folder of .iso images presented as a read-only USB CD-ROM.
+# Needs a USB Device Controller (Pi Zero OTG, Pi 4 USB-C device mode, or another UDC board).
+#retronas_usb_cdrom_path: "/data/retronas/cdrom"
+
 # Disk Image Manager + iSCSI Target Mode (optional), see the README.
 # Images live in {{ retronas_path }}/images. Nothing is exported until you map an image.
 #retronas_iscsi_target_port: 3260
