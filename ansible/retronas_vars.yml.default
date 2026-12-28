@@ -288,3 +288,10 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Sega CD / Mega-CD Transfer Suite (optional), see doc/segacd_transfer.md.
+# Workspace, Samba share [segacd-transfer], BRAM backups, serial-bridge unit.
+retronas_segacd_transfer_path: "/data/retronas/sega/segacd-transfer"
+retronas_segacd_transfer_guest: true        # true = guest-friendly DOS/Win98 share
+retronas_segacd_transfer_serial_device: ""  # empty = auto-detect USB serial adapters
+retronas_segacd_transfer_baud: 115200

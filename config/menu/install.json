@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "segacd-transfer",
+        "description": "Sega CD / Mega-CD Transfer Suite staging, BRAM backups, and serial/Link Cable dumps",
+        "id": "segacd_transfer",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "segacd_transfer",
+        "args": ""
       }
     ]
   }

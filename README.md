@@ -1598,4 +1598,24 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: Sega CD Transfer Suite
+
+The *Install* menu entry *segacd-transfer* (index `124`) creates a
+Sega CD / Mega-CD Transfer Suite workspace at
+`{{ retronas_path }}/sega/segacd-transfer` for BRAM (`.brm`) and RAM
+cartridge backups, Transfer Suite client tools, and CHD/CUE+BIN
+staging. The helper `/opt/retronas/bin/retronas-segacd-transfer`
+supports `status`, `list-saves`, `backup-bram`, `serial-bridge`,
+`stage-iso`, and `client-info`. A Samba share `[segacd-transfer]` lets
+Windows/DOS Transfer Suite PCs open saves directly.
+
+USB-to-serial / Genesis Link Cable dumpers use 115200 8N1. The
+serial-bridge systemd unit is installed disabled until a serial device
+is configured. A VM without an adapter is reported cleanly.
+
+Hardware, BRAM layout, and the share map are in
+[doc/segacd_transfer.md](doc/segacd_transfer.md). Test script:
+`tests/test-segacd-transfer.sh`.
+
+
 

@@ -128,3 +128,9 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# Sega CD / Mega-CD Transfer Suite
+update_config_literal "retronas_segacd_transfer_path"
+update_config_literal "retronas_segacd_transfer_guest"
+update_config_literal "retronas_segacd_transfer_serial_device"
+update_config_literal "retronas_segacd_transfer_baud"

@@ -1,0 +1,67 @@
+Sega CD / Mega-CD Transfer Suite workspace
+=========================================
+
+This folder stages Sega CD / Mega-CD disc images, Backup RAM dumps, and
+the PC-side Transfer Suite tools used with a Mega Drive / Genesis.
+
+RetroNAS does not download Transfer Suite binaries, BIOS images, or game
+discs. Copy YOUR OWN files here.
+
+Folders
+-------
+
+saves/bram
+    Internal Backup RAM dumps (.brm). Internal BRAM is 8 KB (64 Kbit).
+
+saves/ramcart
+    Backup RAM cartridge dumps (.crm or .brm). The official cart is
+    128 KB; the hardware can address up to 512 KB.
+
+saves/srm
+    Mega Drive cartridge SRAM extracted from a Transfer Suite dump.
+
+saves/archive
+    Timestamped copies written by backup-bram.
+
+staging/chd
+    CHD disc images you own.
+
+staging/cue
+    CUE sheets. Keep the matching .bin tracks in staging/bin.
+
+staging/bin
+    BIN tracks for CUE sheets.
+
+staging/iso
+    ISO images you own.
+
+clients
+    Transfer Suite PC tools you already have (dump.exe, transfer.exe,
+    and similar). RetroNAS does not include them.
+
+incoming
+    Dumps received by the serial bridge.
+
+outgoing
+    Files queued to send back to the console.
+
+logs
+    Serial-bridge logs.
+
+Samba
+-----
+
+When Samba is installed the folder is exported as
+\\retrosmb\segacd-transfer (or \\<server-ip>\segacd-transfer).
+Windows 98 / DOS Transfer Suite PCs use SMB1. Log in as the RetroNAS
+user, or as guest when guest access is enabled.
+
+Helper
+------
+
+  /opt/retronas/bin/retronas-segacd-transfer status
+  /opt/retronas/bin/retronas-segacd-transfer list-saves
+  /opt/retronas/bin/retronas-segacd-transfer backup-bram
+  /opt/retronas/bin/retronas-segacd-transfer serial-bridge
+  /opt/retronas/bin/retronas-segacd-transfer stage-iso
+  /opt/retronas/bin/retronas-segacd-transfer client-info
