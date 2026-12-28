@@ -1,13 +1,13 @@
 # RetroNAS Classic Mac and legacy macOS Software Update server
-ROOT={{ mac_updates_path }}
-HOST={{ mac_updates_host }}
+ROOT="{{ mac_updates_path }}"
+HOST="{{ mac_updates_host }}"
 PORT={{ mac_updates_port }}
-ADVERTISE={{ mac_updates_advertise }}
-AFP_SHARE={{ mac_updates_afp_share }}
-SOURCES=/etc/retronas/mac-updates-sources.json
-AI_BIN={{ retronas_root }}/bin/retronas-ai-lookup
+ADVERTISE="{{ mac_updates_advertise }}"
+AFP_SHARE="{{ mac_updates_afp_share }}"
+SOURCES="/etc/retronas/mac-updates-sources.json"
+AI_BIN="{{ retronas_root }}/bin/retronas-ai-lookup"
 PORT80={{ mac_updates_port80 | int }}
-STORAGE_MODE={{ mac_updates_storage_mode }}
+STORAGE_MODE="{{ mac_updates_storage_mode }}"
 MAX_CACHE_MB={{ mac_updates_max_cache_mb }}
 # Optional per-OS overrides: link, cache, or mirror
 #STORAGE_MODE_system7=cache

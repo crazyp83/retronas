@@ -39,20 +39,20 @@
 
     paths:
       - { name: "bin", dest: "{{ retronas_root }}" }
-      - { name: "dos", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
-      - { name: "xfs-client", dest: "{{ retronas_path }}/dos", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
-      - { name: "clients", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "dos", dest: "{{ retronas_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_dir_mode }}" }
+      - { name: "xfs-client", dest: "{{ retronas_path }}/dos", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_dir_mode }}" }
+      - { name: "clients", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_dir_mode }}" }
 
     templates:
       - { name: "retronas-dos-xfs", dest: "{{ retronas_root }}/bin", mode: "0755" }
       - { name: "retronas-dos-xfs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "dos-xfs.conf", dest: "/etc/retronas" }
-      - { name: "README.TXT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
-      - { name: "HOSTS", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
-      - { name: "INIT.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
-      - { name: "XFS.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
-      - { name: "XFSINIT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
-      - { name: "INIT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "README.TXT", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
+      - { name: "HOSTS", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
+      - { name: "INIT.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
+      - { name: "XFS.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
+      - { name: "XFSINIT", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
+      - { name: "INIT", dest: "{{ dos_xfs_path }}", owner: "{{ dos_xfs_owner }}", group: "{{ dos_xfs_group }}", mode: "{{ dos_xfs_file_mode }}" }
 
   tasks:
 
@@ -202,6 +202,22 @@
           - dos_xfs_client_ip is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
         fail_msg: "Could not work out a usable IPv4 address, netmask, gateway, broadcast or sample client IP for the XFS templates."
 
+    - name: "{{ my_name }} - Detect whether dos folder is on FAT/vfat"
+      ansible.builtin.command:
+        argv: ["stat", "-f", "-c", "%T", "{{ retronas_path }}/dos"]
+      register: dos_xfs_fstype
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Set filesystem-safe permissions for DOS staging folder"
+      ansible.builtin.set_fact:
+        dos_xfs_is_vfat: "{{ (dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat'] }}"
+        dos_xfs_owner: "{{ omit if ((dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat']) else retronas_user }}"
+        dos_xfs_group: "{{ omit if ((dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat']) else retronas_group }}"
+        dos_xfs_dir_mode: "{{ omit if ((dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat']) else '2775' }}"
+        dos_xfs_file_mode: "{{ omit if ((dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat']) else '0644' }}"
+
     - ansible.builtin.include_role:
         name: "{{ iroles }}"
       loop:
@@ -215,9 +231,9 @@
       ansible.builtin.file:
         path: "{{ dos_xfs_path }}"
         state: directory
-        owner: "{{ retronas_user }}"
-        group: "{{ retronas_group }}"
-        mode: "2775"
+        owner: "{{ dos_xfs_owner }}"
+        group: "{{ dos_xfs_group }}"
+        mode: "{{ dos_xfs_dir_mode }}"
 
     - name: "{{ my_name }} - Write DOS files with CRLF line endings"
       ansible.builtin.command:

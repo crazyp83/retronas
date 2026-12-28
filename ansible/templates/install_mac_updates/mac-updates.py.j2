@@ -2829,7 +2829,9 @@ def build_parser():
     p_apps.add_argument("--lookup", action="store_true")
     p_discover = sub.add_parser("ai-discover")
     p_discover.add_argument("--os", dest="os_name")
-    sub.add_parser("serve")
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("--host", default=argparse.SUPPRESS)
+    p_serve.add_argument("--port", type=int, default=argparse.SUPPRESS)
     return parser
 
 

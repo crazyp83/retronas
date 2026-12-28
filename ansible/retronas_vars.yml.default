@@ -461,14 +461,14 @@ retronas_flashcart_roms: "/data/retronas/roms"
 # Classic AOL 2.x-4.x TCP/IP clients. Default runtime is native Python.
 # Docker is optional and is not installed by this module.
 # TCP 5190 is also used by Open OSCAR Server and Retro Aim Server.
-#retronas_aol_p3ol_runtime: "native"
-#retronas_aol_p3ol_host: "0.0.0.0"
-#retronas_aol_p3ol_port: 5190
-#retronas_aol_p3ol_guest: true
-#retronas_aol_p3ol_data_dir: "/var/lib/retronas-aol"
-#retronas_aol_p3ol_conf_dir: "/etc/retronas/aol-p3ol"
-#retronas_aol_p3ol_image: ""
-#retronas_aol_p3ol_network_mode: "bridge"
+retronas_aol_p3ol_runtime: "native"
+retronas_aol_p3ol_host: "0.0.0.0"
+retronas_aol_p3ol_port: 5190
+retronas_aol_p3ol_guest: true
+retronas_aol_p3ol_data_dir: "/var/lib/retronas-aol"
+retronas_aol_p3ol_conf_dir: "/etc/retronas/aol-p3ol"
+retronas_aol_p3ol_image: ""
+retronas_aol_p3ol_network_mode: "bridge"
 # Local web-exploit host (optional), see doc/web_exploits.md
 # Serves YOUR OWN console browser pages. RetroNAS does not include payloads.
 # Default TCP 8110 so it does not collide with 3DS (8100), Vita PKGj (8101),
