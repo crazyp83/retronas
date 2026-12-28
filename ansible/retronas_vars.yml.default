@@ -144,6 +144,13 @@ retronas_appletalk_aurp: false
 #retronas_macos9_image_proto: "afp"            # afp (Mac OS 9) or nfs
 #retronas_macos9_nfs_root: ""                  # example: 192.168.1.10:/data/retronas/apple/netboot
 
+# EmulatorJS browser frontend (optional), see the EmulatorJS section of README.md
+#retronas_emulatorjs_host: "0.0.0.0"
+#retronas_emulatorjs_port: 8088
+#retronas_emulatorjs_asset_mode: "local"      # local (self-hosted, offline LAN) or cdn
+#retronas_emulatorjs_cdn: "https://cdn.emulatorjs.org/stable/data/"
+#retronas_emulatorjs_version: "4.2.3"
+
 # Apple II / IIGS NetBoot (optional, see the Apple II NetBoot section of README.md)
 # Drop YOUR OWN boot blocks and GS/OS files into {{ retronas_path }}/apple2.
 # RetroNAS does not include Apple ROMs, ProDOS, GS/OS, or AppleShare boot blocks.

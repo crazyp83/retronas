@@ -1,0 +1,260 @@
+#!/bin/bash
+#
+# EmulatorJS helper for RetroNAS.
+#
+#   emulatorjs.sh status         service, URL, asset mode, ROM folders
+#   emulatorjs.sh check          same as status, exit 1 if something required is missing
+#   emulatorjs.sh sync-assets    download and extract self-hosted EmulatorJS files
+#   emulatorjs.sh list-systems   print system id, EmulatorJS core, and ROM folders
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   emulatorjs.sh status status pause
+#
+ROOT_SCRIPTS="{{ retronas_root }}/scripts"
+SERVER_PY="${EMULATORJS_SERVER_PY:-{{ retronas_root }}/bin/emulatorjs/emulatorjs-server.py}"
+ASSETS_DIR="${EMULATORJS_ASSETS_DIR:-{{ emulatorjs_assets_dir }}}"
+ROMS_DIR="${EMULATORJS_ROMS_DIR:-{{ emulatorjs_roms_dir }}}"
+BIOS_DIR="${EMULATORJS_BIOS_DIR:-{{ emulatorjs_bios_dir }}}"
+SAVES_DIR="${EMULATORJS_SAVES_DIR:-{{ emulatorjs_saves_dir }}}"
+HOST="{{ emulatorjs_host }}"
+PORT="{{ emulatorjs_port }}"
+ASSET_MODE="{{ emulatorjs_asset_mode }}"
+CDN_URL="{{ emulatorjs_cdn }}"
+EJS_VERSION="{{ emulatorjs_version }}"
+SERVICE_NAME="retronas-emulatorjs.service"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+FORCE=0
+SKIP_SYSTEMD="${EMULATORJS_SKIP_SYSTEMD:-0}"
+
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ "${arg}" = "--force" ] || [ "${arg}" = "force" ]; then
+    FORCE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+host_ip() {
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+assets_ready() {
+  [ -f "${ASSETS_DIR}/loader.js" ]
+}
+
+print_status() {
+  local ip
+  ip="$(host_ip)"
+  echo "=== RetroNAS EmulatorJS ==="
+  echo "URL:          http://${ip}:${PORT}/"
+  echo "Bind:         ${HOST}:${PORT}"
+  echo "ROM folder:   ${ROMS_DIR}"
+  echo "BIOS folder:  ${BIOS_DIR}"
+  echo "Saves:        ${SAVES_DIR}"
+  echo "Asset mode:   ${ASSET_MODE}"
+  echo "Assets dir:   ${ASSETS_DIR}"
+  echo "CDN URL:      ${CDN_URL}"
+  echo "Version pin:  ${EJS_VERSION}"
+  if assets_ready; then
+    echo "Local assets: present (loader.js)"
+  else
+    echo "Local assets: missing (run: emulatorjs.sh sync-assets)"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    echo
+    systemctl status "${SERVICE_NAME}" --no-pager || true
+  fi
+}
+
+cmd_status() {
+  print_status
+}
+
+cmd_check() {
+  local rc=0
+  print_status
+  echo
+  if [ ! -f "${SERVER_PY}" ]; then
+    echo "missing  server ${SERVER_PY}"
+    rc=1
+  else
+    echo "ok       server ${SERVER_PY}"
+  fi
+  if [ ! -d "${ROMS_DIR}" ]; then
+    echo "missing  ROM folder ${ROMS_DIR}"
+    rc=1
+  else
+    echo "ok       ROM folder ${ROMS_DIR}"
+  fi
+  if [ "${ASSET_MODE}" = "local" ]; then
+    if assets_ready; then
+      echo "ok       local EmulatorJS assets"
+    else
+      echo "missing  local EmulatorJS assets (sync-assets)"
+      rc=1
+    fi
+  else
+    echo "ok       CDN asset mode"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet "${SERVICE_NAME}"; then
+      echo "ok       ${SERVICE_NAME} is active"
+    else
+      echo "down     ${SERVICE_NAME} is not active"
+      rc=1
+    fi
+  fi
+  return "${rc}"
+}
+
+extract_archive() {
+  local archive="$1"
+  local dest="$2"
+  mkdir -p "${dest}"
+  case "${archive}" in
+    *.zip)
+      python3 - "${archive}" "${dest}" <<'PY'
+import os, sys, zipfile
+archive, dest = sys.argv[1:3]
+with zipfile.ZipFile(archive) as zf:
+    zf.extractall(dest)
+PY
+      ;;
+    *.7z)
+      if command -v 7z >/dev/null 2>&1; then
+        7z x -y "-o${dest}" "${archive}" >/dev/null
+      elif command -v 7za >/dev/null 2>&1; then
+        7za x -y "-o${dest}" "${archive}" >/dev/null
+      else
+        die "7z is required to extract ${archive} (install p7zip-full)"
+      fi
+      ;;
+    *)
+      die "Unsupported archive type: ${archive}"
+      ;;
+  esac
+}
+
+find_data_dir() {
+  local root="$1"
+  if [ -f "${root}/loader.js" ]; then
+    echo "${root}"
+    return 0
+  fi
+  if [ -f "${root}/data/loader.js" ]; then
+    echo "${root}/data"
+    return 0
+  fi
+  local found
+  found="$(find "${root}" -maxdepth 3 -type f -name loader.js 2>/dev/null | head -n 1 || true)"
+  if [ -n "${found}" ]; then
+    dirname "${found}"
+    return 0
+  fi
+  return 1
+}
+
+cmd_sync_assets() {
+  local work archive url data_dir
+  if assets_ready && [ "${FORCE}" -eq 0 ]; then
+    echo "Local EmulatorJS assets already present in ${ASSETS_DIR}"
+    echo "synced"
+    return 0
+  fi
+  mkdir -p "${ASSETS_DIR}"
+  work="$(mktemp -d)"
+  archive="${EMULATORJS_ARCHIVE:-}"
+  if [ -z "${archive}" ]; then
+    url="${EMULATORJS_ASSET_URL:-https://github.com/EmulatorJS/EmulatorJS/releases/download/v${EJS_VERSION}/${EJS_VERSION}.7z}"
+    archive="${work}/emulatorjs.archive"
+    case "${url}" in
+      *.zip) archive="${work}/emulatorjs.zip" ;;
+      *.7z) archive="${work}/emulatorjs.7z" ;;
+      *) archive="${work}/emulatorjs.7z" ;;
+    esac
+    echo "Downloading EmulatorJS ${EJS_VERSION} from ${url}"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL --retry 3 --retry-delay 2 -o "${archive}" "${url}" || {
+        rm -rf "${work}"
+        die "Download failed. The LAN can stay offline after a successful sync; retry when GitHub is reachable."
+      }
+    else
+      rm -rf "${work}"
+      die "curl is required to download EmulatorJS assets"
+    fi
+  else
+    [ -f "${archive}" ] || die "EMULATORJS_ARCHIVE not found: ${archive}"
+    echo "Using local archive ${archive}"
+  fi
+  extract_archive "${archive}" "${work}/extract"
+  data_dir="$(find_data_dir "${work}/extract")" || {
+    rm -rf "${work}"
+    die "Archive did not contain EmulatorJS data/loader.js"
+  }
+  rm -rf "${ASSETS_DIR}.new"
+  mkdir -p "${ASSETS_DIR}.new"
+  cp -a "${data_dir}/." "${ASSETS_DIR}.new/"
+  rm -rf "${ASSETS_DIR}"
+  mv "${ASSETS_DIR}.new" "${ASSETS_DIR}"
+  rm -rf "${work}"
+  if ! assets_ready; then
+    die "sync finished but loader.js is still missing"
+  fi
+  echo "EmulatorJS assets synced to ${ASSETS_DIR}"
+  echo "synced"
+}
+
+cmd_list_systems() {
+  if [ ! -f "${SERVER_PY}" ]; then
+    die "server not installed: ${SERVER_PY}"
+  fi
+  echo "id	core	name	rom_dirs"
+  python3 "${SERVER_PY}" --list-systems
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  check) cmd_check || RC=$? ;;
+  sync-assets|sync) cmd_sync_assets ;;
+  list-systems|list) cmd_list_systems ;;
+  *)
+    echo "Usage: emulatorjs.sh {status|check|sync-assets|list-systems} [pause]" >&2
+    RC=1
+    ;;
+esac
+maybe_pause
+exit "${RC}"
+{% endraw %}

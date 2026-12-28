@@ -1209,6 +1209,17 @@
       },
       {
         "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "112",
         "title": "apple2-netboot",
         "description": "Apple II / IIGS NetBoot (a2boot, AFP, GS/OS)",
         "id": "apple2_netboot",
