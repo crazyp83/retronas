@@ -1646,6 +1646,17 @@
         "group": "",
         "command": "legacy_os_updates",
         "args": ""
+      },
+      {
+        "index": "151",
+        "title": "install-hub",
+        "description": "Install media hub, DOS/VM optimizer, and NetBoot bootstrap kits",
+        "id": "install_hub",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "install_hub",
+        "args": ""
       }
     ]
   }

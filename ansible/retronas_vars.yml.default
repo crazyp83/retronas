@@ -621,3 +621,19 @@ retronas_legacy_os_updates_max_cache_mb: 2048
 retronas_legacy_os_updates_conf: "/etc/retronas/legacy-os-updates.conf"
 retronas_legacy_os_updates_sources: "/etc/retronas/legacy-os-updates-sources.json"
 retronas_legacy_os_updates_catalog: "/etc/retronas/legacy-os-updates-catalog.json"
+
+# Install Media & Hardware/VM Optimizer Hub (optional), see doc/install_hub.md
+# HTTP/1.0 HTML 3.2 hub on TCP 8118. Default storage is link (symlinks).
+retronas_install_hub_path: "/data/retronas/install-media"
+retronas_install_hub_http_enable: true
+retronas_install_hub_http_host: "0.0.0.0"
+retronas_install_hub_http_port: 8118
+retronas_install_hub_mode: "link"            # link, cache, or mirror
+retronas_install_hub_max_cache_mb: 2048
+retronas_install_hub_guest: false
+retronas_install_hub_server_ip: ""
+retronas_install_hub_share: "install-media"
+retronas_install_hub_landisc_http_port: 8080
+retronas_install_hub_landisc_telnet_port: 2323
+retronas_install_hub_landisc_iscsi_port: 3260
+retronas_install_hub_landisc_netdrive_port: 2002

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Install Hub</short>
+  <description>Install media, optimizer, and NetBoot bootstrap HTTP/1.0 hub. Default TCP {{ retronas_install_hub_http_port | default(8118) }}.</description>
+  <port protocol="tcp" port="{{ retronas_install_hub_http_port | default(8118) }}"/>
+</service>

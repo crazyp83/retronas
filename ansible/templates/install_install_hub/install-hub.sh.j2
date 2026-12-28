@@ -1,0 +1,34 @@
+#!/bin/bash
+# RetroNAS menu wrapper for retronas-install-hub.
+# The menu may pass duplicated args and "pause".
+set -u
+BIN="${INSTALL_HUB_BIN:-{{ retronas_root }}/bin/retronas-install-hub}"
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+  else
+    ARGS+=("${arg}")
+  fi
+done
+# Drop a duplicated first argument from script_runner.sh
+ARGC=0
+for _ in "${ARGS[@]}"; do
+  ARGC=$((ARGC+1))
+done
+if [ "${ARGC}" -ge 2 ] && [ "${ARGS[0]}" = "${ARGS[1]}" ]; then
+  ARGS=("${ARGS[@]:1}")
+fi
+if [ ! -x "${BIN}" ] && [ ! -f "${BIN}" ]; then
+  echo "retronas-install-hub is not installed: ${BIN}"
+  exit 1
+fi
+python3 "${BIN}" "${ARGS[@]}"
+RC=$?
+if [ "${PAUSE}" -eq 1 ]; then
+  echo
+  echo "Press [Enter] to continue..."
+  read -r _
+fi
+exit "${RC}"

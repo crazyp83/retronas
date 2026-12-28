@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS Install Media and Optimizer Hub (HTTP/1.0)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ install_hub_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=INSTALL_HUB_CONF=/etc/retronas/install-hub.conf
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/retronas-install-hub serve --host {{ install_hub_http_host }} --port {{ install_hub_http_port }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

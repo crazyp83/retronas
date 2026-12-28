@@ -2313,4 +2313,32 @@ Docs: `doc/legacy_os_updates.md`.
 Tests: `tests/test-legacy-os-updates.sh`.
 
 
+## Optional: Install Media & Hardware/VM Optimizer Hub
+
+The *Install* menu entry *install-hub* (index `130`) creates
+`{{ retronas_path }}/install-media` for DOS, Windows, Classic Mac, Linux/BSD,
+OS/2, AmigaOS, and UNIX workstation installers. Media is served over HTTP/1.0
+on TCP **8118** (HTML 3.2, no JavaScript) and through Samba `install-media`,
+AFP `[Install Media]`, NFS, FTP, and LanDisc catalog pointers.
+
+Default storage is `link` (symlinks). `cache` is on-demand LRU with
+`retronas_install_hub_max_cache_mb`. `mirror` is opt-in.
+
+The same helper generates DOS `CONFIG.SYS` / `AUTOEXEC.BAT` conventional
+memory profiles, Windows/Mac/UNIX tuning notes, Universal NetBoot
+bootstrap kits for machines without PXE or Open Firmware NetBoot, and an
+All-Era Mac NetBoot Matrix (`/mac-netboot`, `retronas-install-hub mac-netboot`)
+covering NetBoot 1.0 BOOTP, BSDP `.nbi` images, unsupported G4 Mac OS 9.2.2
+machines, G5, pre-T2 Intel, and Old World ROM bootstrap. The same hub also
+offers an OS Media Finder (`/os-finder`, `find-os` / `fetch` / `import`)
+that downloads official freely redistributable media and points at
+archival sources for commercial vintage systems.
+`/` and `/optimize` also link Post-Install Essentials to each Update Hub
+`/apps` page (`:8115`, `:8116`, `:8117`).
+LanDisc v0.2.1 endpoints (`/boot/landisc.ipxe`, `/boot/ipxe-load`,
+`/boot/mac`, iSCSI install IQN, Telnet 2323, `_LANDISC`) are wired into
+those kits.
+
+Full notes: `doc/install_hub.md`. Tests: `tests/test-install-hub.sh`.
+
 

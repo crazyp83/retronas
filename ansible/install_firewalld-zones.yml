@@ -47,6 +47,7 @@
       - { name: "retronas-browservice.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-tashtalk.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-legacy-os-updates.xml",     sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-install-hub.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -208,6 +209,11 @@
         rules:
           - { zone: "retro",  service: "retronas-legacy-os-updates" }
           - { zone: "modern", service: "retronas-legacy-os-updates" }
+      - name: "install_hub"
+        path: "/etc/systemd/system/retronas-install-hub.service"
+        rules:
+          - { zone: "retro",  service: "retronas-install-hub" }
+          - { zone: "modern", service: "retronas-install-hub" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

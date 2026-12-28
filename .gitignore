@@ -2,6 +2,7 @@ bin
 scripts/*.sh
 !scripts/static/*.sh
 !scripts/test-ipxbox.sh
+!scripts/test-install-media-hub.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -24,6 +25,7 @@ doc
 !/doc/*.md
 !/doc/tashtalk_router.md
 !/doc/legacy_os_updates.md
+!/doc/install_hub.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

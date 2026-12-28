@@ -1,0 +1,245 @@
+# RetroNAS Install Media & Hardware/VM Optimizer Hub.
+#
+# Creates {{ retronas_path }}/install-media with lean link/cache/mirror storage,
+# serves HTML 3.2 over HTTP/1.0 on TCP 8118, and writes Samba / AFP / NFS
+# pointers plus LanDisc catalog symlinks. The same helper generates DOS
+# conventional-memory profiles and Universal NetBoot bootstrap kits for
+# machines that cannot PXE or Open Firmware NetBoot.
+#
+# RetroNAS does not include OS ISOs or copyrighted binaries.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "install_hub"
+    my_file: "install_install_hub"
+    module_name: "install_hub"
+    service_name: "retronas-install-hub"
+
+    install_hub_path: "{{ retronas_install_hub_path | default(retronas_path + '/install-media') }}"
+    install_hub_http_enable: "{{ retronas_install_hub_http_enable | default(true) }}"
+    install_hub_http_host: "{{ retronas_install_hub_http_host | default('0.0.0.0') }}"
+    install_hub_http_port: "{{ retronas_install_hub_http_port | default(8118) }}"
+    install_hub_mode: "{{ retronas_install_hub_mode | default('link') }}"
+    install_hub_max_cache_mb: "{{ retronas_install_hub_max_cache_mb | default(2048) }}"
+    install_hub_guest: "{{ retronas_install_hub_guest | default(false) }}"
+    install_hub_server_ip: "{{ retronas_install_hub_server_ip | default('') }}"
+    install_hub_landisc_http_port: "{{ retronas_install_hub_landisc_http_port | default(retronas_landisc_http_port | default(8080)) }}"
+    install_hub_landisc_telnet_port: "{{ retronas_install_hub_landisc_telnet_port | default(retronas_landisc_telnet_port | default(2323)) }}"
+    install_hub_landisc_iscsi_port: "{{ retronas_install_hub_landisc_iscsi_port | default(retronas_landisc_iscsi_port | default(3260)) }}"
+    install_hub_landisc_netdrive_port: "{{ retronas_install_hub_landisc_netdrive_port | default(2002) }}"
+    install_hub_share: "{{ retronas_install_hub_share | default('install-media') }}"
+    install_hub_share_conf: "/etc/samba/retronas_install_media.conf"
+
+    packages:
+      - python3
+      - curl
+
+    paths:
+      - { name: "install-media", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bin", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "retronas-install-hub", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "install-hub.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "install-hub.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-install-hub.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ install_hub_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "afp-install-media.conf", dest: "/etc/retronas" }
+      - { name: "nfs-install-media.exports", dest: "/etc/retronas" }
+
+    install_hub_firewalld_templates:
+      - { name: retronas-install-hub }
+
+    install_hub_firewalld_rules:
+      - { zone: retro, service: retronas-install-hub }
+      - { zone: modern, service: retronas-install-hub }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve hub settings"
+      ansible.builtin.set_fact:
+        install_hub_path: "{{ retronas_install_hub_path | default(retronas_path + '/install-media') }}"
+        install_hub_http_enable: "{{ retronas_install_hub_http_enable | default(true) | bool }}"
+        install_hub_http_host: "{{ retronas_install_hub_http_host | default('0.0.0.0') }}"
+        install_hub_http_port: "{{ retronas_install_hub_http_port | default(8118) }}"
+        install_hub_mode: "{{ retronas_install_hub_mode | default('link') }}"
+        install_hub_max_cache_mb: "{{ retronas_install_hub_max_cache_mb | default(2048) }}"
+        install_hub_guest: "{{ retronas_install_hub_guest | default(false) | bool }}"
+        install_hub_server_ip: "{{ retronas_install_hub_server_ip | default('') }}"
+        install_hub_landisc_http_port: "{{ retronas_install_hub_landisc_http_port | default(retronas_landisc_http_port | default(8080)) }}"
+        install_hub_landisc_telnet_port: "{{ retronas_install_hub_landisc_telnet_port | default(retronas_landisc_telnet_port | default(2323)) }}"
+        install_hub_landisc_iscsi_port: "{{ retronas_install_hub_landisc_iscsi_port | default(retronas_landisc_iscsi_port | default(3260)) }}"
+        install_hub_landisc_netdrive_port: "{{ retronas_install_hub_landisc_netdrive_port | default(2002) }}"
+        install_hub_share: "{{ retronas_install_hub_share | default('install-media') }}"
+
+    - name: "{{ my_name }} - Check mode, ports, and path"
+      ansible.builtin.assert:
+        that:
+          - install_hub_mode in ['link', 'cache', 'mirror']
+          - install_hub_http_port | int >= 1
+          - install_hub_http_port | int <= 65535
+          - install_hub_max_cache_mb | int >= 1
+          - install_hub_path | length > 0
+          - install_hub_share is match('^[A-Za-z0-9._-]{1,32}$')
+        fail_msg: >-
+          retronas_install_hub_mode must be link, cache, or mirror,
+          retronas_install_hub_http_port must be 1-65535, and the path
+          and share name must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - category folders"
+      ansible.builtin.file:
+        path: "{{ install_hub_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - dos
+        - win3x
+        - win9x
+        - winnt-xp
+        - classic-mac
+        - macosx
+        - linux-bsd
+        - os2
+        - amigaos
+        - unix-workstations
+        - landisc
+        - boot-media
+        - optimize
+        - .cache
+
+    - name: "{{ my_name }} - initialise catalog and layout"
+      ansible.builtin.command: >-
+        /usr/bin/python3 {{ retronas_root }}/bin/retronas-install-hub
+        --conf /etc/retronas/install-hub.conf status
+      changed_when: false
+
+    - name: "{{ my_name }} - generate default bootstrap kits"
+      ansible.builtin.command: >-
+        /usr/bin/python3 {{ retronas_root }}/bin/retronas-install-hub
+        --conf /etc/retronas/install-hub.conf build-boot-media --kind all
+      changed_when: true
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_install_media.conf.j2"
+        dest: "{{ install_hub_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - check whether smb.conf exists"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: install_hub_smb_conf
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ install_hub_share }}"
+        option: include
+        value: "{{ install_hub_share_conf }}"
+      when: install_hub_smb_conf.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: install_hub_smbd_load
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when: (install_hub_smbd_load.stdout | default('') | trim) == 'loaded'
+      failed_when: false
+
+    - name: "{{ my_name }} - locate Netatalk afp.conf"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: install_hub_afp_stat
+      loop:
+        - /opt/retronas/bin/netatalk4/etc/afp.conf
+        - /etc/netatalk/afp.conf
+
+    - name: "{{ my_name }} - append AFP Install Media volume"
+      ansible.builtin.blockinfile:
+        path: "{{ item.item }}"
+        marker: "; {mark} RETRONAS INSTALL MEDIA"
+        block: "{{ lookup('file', '/etc/retronas/afp-install-media.conf') }}"
+      loop: "{{ install_hub_afp_stat.results }}"
+      when: item.stat.exists | default(false)
+
+    - name: "{{ my_name }} - optional NFS export drop-in"
+      ansible.builtin.copy:
+        src: /etc/retronas/nfs-install-media.exports
+        dest: /etc/exports.d/retronas-install-media.exports
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      failed_when: false
+      when: ansible_facts.distribution is not defined or true
+
+    - name: "{{ my_name }} - LanDisc catalog pointer"
+      ansible.builtin.file:
+        src: "{{ install_hub_path }}/landisc"
+        dest: "{{ retronas_path }}/isos/install-media"
+        state: link
+        force: true
+      failed_when: false
+
+    - name: "{{ my_name }} - HTTP hub service"
+      ansible.builtin.systemd:
+        name: retronas-install-hub.service
+        state: "{{ 'started' if install_hub_http_enable else 'stopped' }}"
+        enabled: "{{ install_hub_http_enable }}"
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - restore template directory after roles"
+      ansible.builtin.set_fact:
+        my_file: "install_install_hub"
+        firewalld_templates: "{{ install_hub_firewalld_templates }}"
+        firewalld_rules: "{{ install_hub_firewalld_rules }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+      when: install_hub_http_enable | bool
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Install media is ready at {{ install_hub_path }}."
+          - "Storage mode: {{ install_hub_mode }} (cache limit {{ install_hub_max_cache_mb }} MB)."
+          - "HTTP/1.0 hub: TCP {{ install_hub_http_port }}"
+          - "Samba share: {{ install_hub_share }}"
+          - "AFP volume: [Install Media]"
+          - "Helper: {{ retronas_root }}/bin/retronas-install-hub status|optimize|dos-mem|mac-netboot|find-os|fetch|import|build-boot-media"
+          - "Copy your own OS ISOs and boot floppies. RetroNAS does not include install media."
