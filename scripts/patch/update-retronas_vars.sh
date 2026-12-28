@@ -119,6 +119,19 @@ update_config_literal "retronas_macip_zone"
 update_config_literal "retronas_macip_nat"
 update_config_literal "retronas_macip_interface"
 
+# TashTalk & TashRouter LocalTalk Bridge (copy the default lines as they are)
+update_config_literal "retronas_tashtalk_install_path"
+update_config_literal "retronas_tashtalk_serial"
+update_config_literal "retronas_tashtalk_zone"
+update_config_literal "retronas_tashtalk_interface"
+update_config_literal "retronas_tashtalk_enable_tashtalk"
+update_config_literal "retronas_tashtalk_enable_ltoudp"
+update_config_literal "retronas_tashtalk_enable_ethertalk"
+update_config_literal "retronas_tashtalk_ltoudp_port"
+update_config_literal "retronas_tashtalk_net_start"
+update_config_literal "retronas_tashtalk_net_end"
+update_config_literal "retronas_tashtalk_macvtap"
+
 # Samba + Netatalk shared-folder interop preset
 update_config_literal "retronas_smb_afp_interop"
 update_config_literal "retronas_smb_afp_path"

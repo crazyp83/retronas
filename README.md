@@ -1598,4 +1598,24 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: TashTalk & TashRouter LocalTalk Bridge
+
+The *Install* menu entry *tashtalk-router* (index `124` on this branch)
+bridges serial LocalTalk to EtherTalk and LToUDP with
+[TashRouter](https://github.com/lampmerchant/tashrouter) and a
+[TashTalk](https://github.com/lampmerchant/tashtalk) HAT or USB adapter.
+LocalTalk Macs, LaserWriters, and Apple II machines can then use the same
+Chooser zone as Netatalk, papd, TimeLord, and MacIP.
+
+See [doc/tashtalk_router.md](doc/tashtalk_router.md) for hardware
+(`/dev/ttyUSB0`, `/dev/serial0`), zone and network-range settings, UniFi
+VLAN notes, and pairing with Netatalk. A VM with no TashTalk serial device
+still installs `tashrouter.yaml` and `retronas-tashrouter.service`. LToUDP
+uses UDP `1954` (firewalld service `retronas-tashtalk`).
+
+Helper: `/opt/retronas/bin/retronas-tashtalk` (`status`, `list-serial`,
+`check-config`, `start`, `stop`, `client-info`).
+
+Tests (no root): `scripts/maint/tests/test-tashtalk-router.sh`.
+
 

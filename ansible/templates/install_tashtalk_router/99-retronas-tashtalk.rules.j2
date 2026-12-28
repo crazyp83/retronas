@@ -1,0 +1,5 @@
+# TashTalk USB (Silicon Labs CP210x) and common USB serial adapters.
+# The systemd unit runs as root; this rule also lets the RetroNAS user inspect the port.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0660", GROUP="dialout", TAG+="uaccess"
+KERNEL=="ttyUSB*", MODE="0660", GROUP="dialout"
+KERNEL=="ttyACM*", MODE="0660", GROUP="dialout"

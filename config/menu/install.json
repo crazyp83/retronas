@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "tashtalk-router",
+        "description": "TashTalk LocalTalk bridge to EtherTalk and LToUDP (LaserWriter, Apple II, LocalTalk Macs)",
+        "id": "tashtalk_router",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "tashtalk_router",
+        "args": ""
       }
     ]
   }

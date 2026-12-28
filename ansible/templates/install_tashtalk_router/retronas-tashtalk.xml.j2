@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS TashRouter LToUDP</short>
+  <description>LocalTalk-over-UDP (LToUDP) for TashRouter. Default UDP {{ tashtalk_ltoudp_port }}. Multicast group 239.192.76.84. EtherTalk and TashTalk serial stay on the local segment.</description>
+  <port protocol="udp" port="{{ tashtalk_ltoudp_port }}"/>
+</service>
