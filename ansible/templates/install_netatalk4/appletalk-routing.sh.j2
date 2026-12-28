@@ -43,7 +43,15 @@ CMD="${CMD:-status}"
 VARS_FILE="${VARS_FILE:-${DEFAULT_VARS}}"
 ATALKD_CONF="${ATALKD_CONF:-${DEFAULT_ATALKD}}"
 AFP_CONF="${AFP_CONF:-${DEFAULT_AFP}}"
-ATALK_PROC="${ATALK_PROC:-/proc/net/appletalk}"
+# Linux exposes AppleTalk under /proc/net/atalk. When ATALK_PROC is not set,
+# also accept /proc/net/appletalk in case a kernel uses that name. An explicit
+# ATALK_PROC (tests) is checked as given.
+if [ -n "${ATALK_PROC:-}" ]; then
+  ATALK_PROC_EXPLICIT=1
+else
+  ATALK_PROC_EXPLICIT=0
+fi
+ATALK_PROC="${ATALK_PROC:-/proc/net/atalk}"
 NETATALK_PREFIX="${NETATALK_PREFIX:-${DEFAULT_PREFIX}}"
 SKIP_SYSTEMD="${SKIP_SYSTEMD:-0}"
 SKIP_MODPROBE="${SKIP_MODPROBE:-0}"
@@ -152,14 +160,25 @@ kernel_config_atalk() {
   fi
 }
 
-appletalk_available() {
+atalk_proc_present() {
   if [ -d "${ATALK_PROC}" ]; then
+    return 0
+  fi
+  if [ "${ATALK_PROC_EXPLICIT}" = "0" ] && [ -d /proc/net/appletalk ]; then
+    ATALK_PROC=/proc/net/appletalk
+    return 0
+  fi
+  return 1
+}
+
+appletalk_available() {
+  if atalk_proc_present; then
     return 0
   fi
   if [ "${SKIP_MODPROBE}" != "1" ] && have_cmd modprobe; then
     modprobe appletalk >/dev/null 2>&1 || true
   fi
-  [ -d "${ATALK_PROC}" ]
+  atalk_proc_present
 }
 
 vlan_count() {

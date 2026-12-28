@@ -238,14 +238,20 @@
 
     - name: "{{ my_name }} - probe AppleTalk kernel support"
       ansible.builtin.shell: |
-        if [ -d /proc/net/appletalk ]; then
+        # Linux exposes AppleTalk under /proc/net/atalk (Debian 13
+        # 6.12.122+deb13-amd64). Accept /proc/net/appletalk too, in case a
+        # kernel uses that name.
+        atalk_proc_present() {
+          [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]
+        }
+        if atalk_proc_present; then
           echo yes
           exit 0
         fi
         if command -v modprobe >/dev/null 2>&1; then
           modprobe appletalk >/dev/null 2>&1 || true
         fi
-        if [ -d /proc/net/appletalk ]; then
+        if atalk_proc_present; then
           echo yes
         else
           echo no

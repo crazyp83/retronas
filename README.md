@@ -352,7 +352,7 @@ Netatalk 4 can serve Classic Macs over AppleTalk (AFP-over-DDP) and over TCP
 `retronas-vm` with `6.12.122+deb13-amd64` has `CONFIG_ATALK=m`). Many cloud
 kernels omit the module.
 
-The Netatalk 4 installer probes `modprobe appletalk` and `/proc/net/appletalk`:
+The Netatalk 4 installer probes `modprobe appletalk` and `/proc/net/atalk` (or `/proc/net/appletalk` if a kernel uses that name):
 
 * If AppleTalk **is** available, `afp.conf` gets `appletalk = yes` and
   `ddp zone = RetroNAS` (or your custom zone), and `atalkd` is started.

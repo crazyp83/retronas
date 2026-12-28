@@ -246,6 +246,49 @@ check "preview preview pause waits for Enter" 'echo "${OUT}" | grep -q "Press En
 OUT="$(printf '\n' | run_helper unifi-guide unifi-guide pause 2>&1)" || true
 check "unifi-guide mentions VLAN trunk and jrouter same-host caveat" 'echo "${OUT}" | grep -q "VLAN" && echo "${OUT}" | grep -qi "jrouter" && echo "${OUT}" | grep -qi "same host"'
 
+echo "== AppleTalk proc path regression (/proc/net/atalk)"
+# Debian kernels expose AppleTalk at /proc/net/atalk, not /proc/net/appletalk.
+check "playbook probes /proc/net/atalk" 'grep -q "\\[ -d /proc/net/atalk \\]" "${PLAY}"'
+check "playbook still accepts /proc/net/appletalk as a fallback name" 'grep -q "\\[ -d /proc/net/atalk \\] || \\[ -d /proc/net/appletalk \\]" "${PLAY}"'
+check "playbook no longer probes only /proc/net/appletalk" '! grep -q "if \\[ -d /proc/net/appletalk \\]; then" "${PLAY}"'
+check "helper default probe path is /proc/net/atalk" 'grep -qxF "ATALK_PROC=\"\${ATALK_PROC:-/proc/net/atalk}\"" "${HELPER}"'
+check "helper accepts /proc/net/appletalk when ATALK_PROC is unset" 'grep -q "ATALK_PROC_EXPLICIT}" "${HELPER}" && grep -q "\[ -d /proc/net/appletalk \]" "${HELPER}"'
+check "README documents the /proc/net/atalk probe" 'grep -q "/proc/net/atalk" "${REPO}/README.md"'
+
+# Run the playbook probe snippet itself against a fake root is not possible
+# (/proc is fixed), so exercise the helper with ATALK_PROC unset and confirm it
+# reports the default path, and with the real kernel path when it exists.
+run_helper_default_proc() {
+  env -u ATALK_PROC \
+    VARS_FILE="${T}/missing-vars.yml" \
+    ATALKD_CONF="${RN_ROOT}/bin/netatalk4/etc/atalkd.conf" \
+    AFP_CONF="${RN_ROOT}/bin/netatalk4/etc/afp.conf" \
+    NETATALK_PREFIX="${RN_ROOT}/bin/netatalk4" \
+    SKIP_SYSTEMD=1 SKIP_MODPROBE=1 APPLETALK_INTERFACE=eth0 \
+    bash "${HELPER}" "$@"
+}
+OUT="$(run_helper_default_proc status 2>&1)" || true
+if [ -d /proc/net/atalk ]; then
+  check "helper with ATALK_PROC unset sees kernel AppleTalk at /proc/net/atalk" 'echo "${OUT}" | grep -q "appletalk: available (/proc/net/atalk)"'
+elif [ -d /proc/net/appletalk ]; then
+  check "helper with ATALK_PROC unset falls back to /proc/net/appletalk" 'echo "${OUT}" | grep -q "appletalk: available (/proc/net/appletalk)"'
+else
+  check "helper with ATALK_PROC unset runs cleanly without AppleTalk" 'echo "${OUT}" | grep -q "appletalk: NOT available"'
+fi
+# Extract and run the playbook probe snippet so its logic is tested directly.
+"${PYTHON}" - "${PLAY}" > "${T}/probe.sh" <<'PY'
+import sys, yaml
+play = yaml.safe_load(open(sys.argv[1]))[0]
+probe = [t for t in play["tasks"] if "probe AppleTalk kernel" in t.get("name", "")][0]
+print(probe["ansible.builtin.shell"])
+PY
+check "playbook probe snippet passes bash -n" 'bash -n "${T}/probe.sh"'
+if [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]; then
+  check "playbook probe reports yes when /proc/net/atalk exists" '[ "$(bash "${T}/probe.sh")" = yes ]'
+else
+  check "playbook probe reports no when no AppleTalk proc dir exists" '[ "$(bash "${T}/probe.sh")" = no ]'
+fi
+
 echo "== menu, README, install.json"
 check "netatalk.json is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/netatalk.json"'
 check "install.json is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/install.json"'

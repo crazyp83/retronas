@@ -59,7 +59,7 @@ retronas_netatalk_samba_interop: false
 # Netatalk 4 AppleTalk / Chooser zone (optional, see the README).
 # Default Chooser zone is RetroNAS. Leave retronas_appletalk_vlans empty for a
 # single-LAN install; nothing changes until you add VLAN interfaces.
-# The installer probes the kernel (modprobe appletalk / /proc/net/appletalk).
+# The installer probes the kernel (modprobe appletalk / /proc/net/atalk).
 # If AppleTalk is missing, afp.conf gets "appletalk = no" and AFP-over-TCP
 # (TCP 548) stays enabled. Debian 13 with CONFIG_ATALK=m can load the module.
 retronas_appletalk_zone: "RetroNAS"
