@@ -81,3 +81,8 @@ retronas_netatalk_samba_interop: false
 #retronas_floppy_label: "RETRONAS"
 #retronas_floppy_flashfloppy_host: "ibmpc"
 #retronas_floppy_flashfloppy_interface: "ibmpc"
+
+# Vanilla Wii U GamePad pipe (ALPHA, optional). SoftMAC 5 GHz 802.11n adapter required.
+# Leave empty until you pick a dedicated adapter; then set WIRELESS_INTERFACE in
+# /etc/retronas/vanilla-pipe.conf (the installer writes that file once).
+#retronas_vanilla_wiiu_interface: ""
