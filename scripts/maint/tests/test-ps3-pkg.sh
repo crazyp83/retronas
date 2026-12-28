@@ -42,7 +42,7 @@ ctx = dict(
     retronas_group="retronas",
     retronas_root="/opt/retronas",
     ps3_pkg_host="0.0.0.0",
-    ps3_pkg_port=8100,
+    ps3_pkg_port=8102,
 )
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
 with open(dest, "w") as out:
@@ -85,18 +85,20 @@ check "ExecStart runs ps3-pkg-server.py" \
   'grep -q "^ExecStart=/usr/bin/python3 /opt/retronas/bin/ps3_pkg/ps3-pkg-server.py " "${U}"'
 check "RequiresMountsFor set" 'grep -q "^RequiresMountsFor=/data/retronas$" "${U}"'
 check "WantedBy multi-user.target" 'grep -q "^WantedBy=multi-user.target$" "${U}"'
-check "service default port 8100" 'grep -q -- "--port 8100" "${U}"'
-check "firewall xml opens 8100/tcp" \
-  'grep -q "port=\"8100\"" "${T}/retronas-ps3-pkg.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-ps3-pkg.xml"'
-check "zones firewall xml opens 8100/tcp" \
-  'grep -q "port=\"8100\"" "${T}/retronas-ps3-pkg-zones.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-ps3-pkg-zones.xml"'
+check "service default port 8102" 'grep -q -- "--port 8102" "${U}"'
+check "firewall xml opens 8102/tcp" \
+  'grep -q "port=\"8102\"" "${T}/retronas-ps3-pkg.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-ps3-pkg.xml"'
+check "zones firewall xml opens 8102/tcp" \
+  'grep -q "port=\"8102\"" "${T}/retronas-ps3-pkg-zones.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-ps3-pkg-zones.xml"'
 check "playbook uses firewalld service retronas-ps3-pkg" \
   'grep -q "name: retronas-ps3-pkg" "${PLAY}" && grep -q "service: retronas-ps3-pkg" "${PLAY}"'
 check "firewalld-zones lists retronas-ps3-pkg.xml" \
   'grep -q "retronas-ps3-pkg.xml" "${REPO}/ansible/install_firewalld-zones.yml"'
-check "defaults mention port 8100" 'grep -q "retronas_ps3_pkg_port: 8100" "${REPO}/ansible/retronas_vars.yml.default"'
+check "defaults mention port 8102" 'grep -q "retronas_ps3_pkg_port: 8102" "${REPO}/ansible/retronas_vars.yml.default"'
+check "playbook default port is 8102" 'grep -q "retronas_ps3_pkg_port | default(8102)" "${PLAY}"'
+check "3DS CIA server default stays 8100" 'grep -q "retronas_3ds_ciaserver_port | default(8100)" "${REPO}/ansible/install_3ds_ciaserver.yml"'
 check "README documents the module" \
-  'grep -q "^## Optional: PS3 PKGi / FPKGi+ / ezRemote" "${REPO}/README.md" && grep -q "8100" "${REPO}/README.md"'
+  'grep -q "^## Optional: PS3 PKGi / FPKGi+ / ezRemote" "${REPO}/README.md" && grep -q "8102" "${REPO}/README.md"'
 if command -v systemd-analyze >/dev/null 2>&1; then
   check "systemd-analyze verify (no unit syntax errors)" \
     '! systemd-analyze verify "${U}" 2>&1 | grep -iE "unknown (key|section)|bad|invalid|failed to parse"'
@@ -202,7 +204,7 @@ with open(os.path.join(pkg_dir, "rap", "UNRELATED.rap"), "wb") as handle:
 PY
 
 check "rebuild writes catalogs" \
-  '"${PYTHON}" "${T}/ps3-pkg-server.py" --pkg-dir "${PKG_DIR}" --base-url "http://retronas.test:8100" --rebuild >"${T}/rebuild.out"'
+  '"${PYTHON}" "${T}/ps3-pkg-server.py" --pkg-dir "${PKG_DIR}" --base-url "http://retronas.test:8102" --rebuild >"${T}/rebuild.out"'
 
 t_parse() {
   "${PYTHON}" - "${T}/ps3-pkg-server.py" "${PKG_DIR}" <<'PY'
@@ -254,7 +256,7 @@ assert row[0] == "UP0001-TEST99999_00-TESTGAME00000000", row
 assert row[1] == "1", row
 assert row[2] == "Test Homebrew Game", row
 assert row[4] == bytes(range(16)).hex().upper(), row
-assert row[5] == "http://retronas.test:8100/pkg/games/Test%20Homebrew%20Game.pkg", row
+assert row[5] == "http://retronas.test:8102/pkg/games/Test%20Homebrew%20Game.pkg", row
 assert int(row[6]) > 0xC0, row
 assert len(row[7]) == 64, row
 
@@ -269,7 +271,7 @@ assert len(mixed) == 5, mixed
 db = open(os.path.join(pkg, "dbformat.txt")).read().splitlines()
 assert db[0] == "," and "contentid" in db[1], db
 cfg = open(os.path.join(pkg, "config.txt")).read()
-assert "url_games http://retronas.test:8100/pkgi_games.txt" in cfg, cfg
+assert "url_games http://retronas.test:8102/pkgi_games.txt" in cfg, cfg
 print("catalog ok")
 PY
 }
@@ -278,8 +280,8 @@ check "PKGi CSV catalogs, dbformat.txt and config.txt" t_catalog
 echo "== helper CLI"
 export PS3_PKG_DIR="${PKG_DIR}"
 export PS3_PKG_SERVER="${T}/ps3-pkg-server.py"
-export PS3_PKG_PORT=8100
-export PS3_PKG_BASE_URL="http://retronas.test:8100"
+export PS3_PKG_PORT=8102
+export PS3_PKG_BASE_URL="http://retronas.test:8102"
 export PYTHON
 chmod +x "${T}/ps3-pkg.sh"
 check "helper status" 'bash "${T}/ps3-pkg.sh" status | grep -q "PS3 PKG"'
@@ -287,7 +289,7 @@ check "helper scan hides RAP hex" \
   'bash "${T}/ps3-pkg.sh" scan >"${T}/scan.json" && grep -q "TEST99999" "${T}/scan.json" && ! grep -q "$(python3 -c "print(bytes(range(16)).hex().upper())")" "${T}/scan.json"'
 check "helper rebuild" 'bash "${T}/ps3-pkg.sh" rebuild | grep -q "Rebuilt PKGi catalogs"'
 check "helper config prints PKGi path and ezRemote URL" \
-  'bash "${T}/ps3-pkg.sh" config >"${T}/config.out" && grep -q "NP00PKGI3/USRDIR/config.txt" "${T}/config.out" && grep -q "url_games http://retronas.test:8100/pkgi_games.txt" "${T}/config.out" && grep -q "http://retronas.test:8100/" "${T}/config.out"'
+  'bash "${T}/ps3-pkg.sh" config >"${T}/config.out" && grep -q "NP00PKGI3/USRDIR/config.txt" "${T}/config.out" && grep -q "url_games http://retronas.test:8102/pkgi_games.txt" "${T}/config.out" && grep -q "http://retronas.test:8102/" "${T}/config.out"'
 check "helper guide mentions PKGi and ezRemote" \
   'bash "${T}/ps3-pkg.sh" guide | grep -q "PKGi PS3" && bash "${T}/ps3-pkg.sh" guide | grep -q "ezRemote"'
 check "helper accepts duplicated menu args" \

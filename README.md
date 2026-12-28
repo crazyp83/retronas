@@ -1280,7 +1280,7 @@ and serves files you place on this machine.
 
 Install it from *Install* > *vita-pkgj* > *Install* (or run
 `ansible-playbook ansible/install_vita_pkgj.yml`). This installs a Python 3 TSV generator and a
-standard-library HTTP server, enables `retronas-vita-pkgj.service`, and opens TCP port `8100` in
+standard-library HTTP server, enables `retronas-vita-pkgj.service`, and opens TCP port `8101` in
 the RetroNAS firewalld zones (configurable with `retronas_vita_pkgj_port`,
 `retronas_vita_pkgj_host`, `retronas_vita_pkgj_path`, and `retronas_vita_pkgj_advertise` in
 `retronas_vars.yml`).
@@ -1307,11 +1307,11 @@ dumps. After adding files, run *Scan / Rebuild* (`vita-pkgj.sh scan`).
    (or `ur0:pkgj/config.txt`), for example:
 
 ```
-url_games http://<retronas-ip>:8100/PSV_GAMES.tsv
-url_dlcs http://<retronas-ip>:8100/PSV_DLCS.tsv
-url_psm_games http://<retronas-ip>:8100/PSM_GAMES.tsv
-url_psx_games http://<retronas-ip>:8100/PSX_GAMES.tsv
-url_psp_games http://<retronas-ip>:8100/PSP_GAMES.tsv
+url_games http://<retronas-ip>:8101/PSV_GAMES.tsv
+url_dlcs http://<retronas-ip>:8101/PSV_DLCS.tsv
+url_psm_games http://<retronas-ip>:8101/PSM_GAMES.tsv
+url_psx_games http://<retronas-ip>:8101/PSX_GAMES.tsv
+url_psp_games http://<retronas-ip>:8101/PSP_GAMES.tsv
 ```
 
 3. Refresh the PKGj database on the console. Package downloads support HTTP `HEAD` and `Range`
@@ -1371,7 +1371,7 @@ RetroNAS does not include, download, or generate packages, `.rap` files, or lice
 Install it from *Install* > *ps3-pkg* > *Install* (index 121), or run
 `ansible-playbook ansible/install_ps3_pkg.yml`. This installs a Python 3 HTTP server
 (`/opt/retronas/bin/ps3_pkg/ps3-pkg-server.py`), enables `retronas-ps3-pkg.service`,
-opens TCP port `8100` in the retro and modern firewalld zones (override with
+opens TCP port `8102` in the retro and modern firewalld zones (override with
 `retronas_ps3_pkg_port` / `retronas_ps3_pkg_host`), and writes PKGi catalogs from the
 packages already on disk.
 
@@ -1402,15 +1402,15 @@ Helper commands: `status`, `check`, `scan`, `rebuild`, `config`, `restart`, `gui
 `/dev_hdd0/game/NP00PKGI3/USRDIR/config.txt`:
 
 ```
-url_games http://<retronas-ip>:8100/pkgi_games.txt
-url_dlcs http://<retronas-ip>:8100/pkgi_dlcs.txt
-url_updates http://<retronas-ip>:8100/pkgi_updates.txt
-url_themes http://<retronas-ip>:8100/pkgi_themes.txt
+url_games http://<retronas-ip>:8102/pkgi_games.txt
+url_dlcs http://<retronas-ip>:8102/pkgi_dlcs.txt
+url_updates http://<retronas-ip>:8102/pkgi_updates.txt
+url_themes http://<retronas-ip>:8102/pkgi_themes.txt
 ```
 
 In PKGi choose **Refresh**. FPKGi+ can use the same PKGi lists, or the
 `GAMES.json` / `DLC.json` catalogs. In ezRemote Client connect to
-`http://<retronas-ip>:8100/` (HTTP directory listing). RAP files next to a PKG, or
+`http://<retronas-ip>:8102/` (HTTP directory listing). RAP files next to a PKG, or
 in `rap/`, are installed with the package.
 
 Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`). Paths that
@@ -1418,7 +1418,7 @@ leave the package folder, and symlinks that escape it, are rejected.
 
 If RetroNAS nginx is installed, the same tree is also visible on the files vhost
 at `http://<retronas-ip>/roms/sony/playstation3/pkg/`. Use the dedicated port
-`8100` service for live catalogs and Range support. An optional nginx location
+`8102` service for live catalogs and Range support. An optional nginx location
 snippet is written to `/etc/nginx/retronas-ps3-pkg.conf` when `/etc/nginx` exists.
 
 Tests: `scripts/maint/tests/test-ps3-pkg.sh`.

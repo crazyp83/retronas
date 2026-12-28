@@ -43,10 +43,10 @@ ctx = dict(
     retronas_group="retronas",
     retronas_root="/opt/retronas",
     vita_pkgj_host="0.0.0.0",
-    vita_pkgj_port=8100,
+    vita_pkgj_port=8101,
     vita_pkgj_path="/data/retronas/vita/pkgj",
     vita_pkgj_advertise="",
-    retronas_vita_pkgj_port=8100,
+    retronas_vita_pkgj_port=8101,
 )
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
 with open(dest, "w") as out:
@@ -62,7 +62,10 @@ check "service unit renders"        'render "${TPL}/retronas-vita-pkgj.service.j
 check "firewalld xml renders"       'render "${TPL}/retronas-vita-pkgj.xml.j2" "${T}/retronas-vita-pkgj.xml"'
 check "zones firewalld xml renders" 'render "${REPO}/ansible/templates/install_firewalld-zones/services/retronas-vita-pkgj.xml.j2" "${T}/zones-vita-pkgj.xml"'
 check "default vars file is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${REPO}/ansible/retronas_vars.yml.default"'
-check "default vars mention port 8100" 'grep -q "retronas_vita_pkgj_port: 8100" "${REPO}/ansible/retronas_vars.yml.default"'
+check "default vars mention port 8101" 'grep -q "retronas_vita_pkgj_port: 8101" "${REPO}/ansible/retronas_vars.yml.default"'
+check "playbook default port is 8101" 'grep -q "retronas_vita_pkgj_port | default(8101)" "${PLAY}"'
+check "zones template default port is 8101" 'grep -q "default(8101)" "${REPO}/ansible/templates/install_firewalld-zones/services/retronas-vita-pkgj.xml.j2"'
+check "server and scanner fallback port is 8101" 'grep -q "VITA_PKGJ_PORT.*8101" "${T}/vita-pkgj-server.py" && grep -q "VITA_PKGJ_PORT.*8101" "${T}/vita-pkgj-scan.py" && ! grep -q "VITA_PKGJ_PORT.*8100" "${T}/vita-pkgj-server.py" && ! grep -q "VITA_PKGJ_PORT.*8100" "${T}/vita-pkgj-scan.py"'
 check "playbook uses distinct local var names" \
   '! grep -E "retronas_vita_pkgj_[a-z_]+: \"\{\{ retronas_vita_pkgj_" "${PLAY}" && grep -q "vita_pkgj_port:" "${PLAY}"'
 
@@ -84,8 +87,8 @@ fi
 check "firewalld template is named retronas-vita-pkgj" 'grep -q "name: retronas-vita-pkgj" "${PLAY}" && [ -f "${TPL}/retronas-vita-pkgj.xml.j2" ]'
 check "firewalld-zones lists retronas-vita-pkgj.xml" 'grep -q "retronas-vita-pkgj.xml" "${ZONES}"'
 check "service unit name is retronas-vita-pkgj" 'grep -q "retronas-vita-pkgj.service" "${PLAY}" && grep -q "^ExecStart=/usr/bin/python3 /opt/retronas/bin/vita_pkgj/vita-pkgj-server.py " "${T}/retronas-vita-pkgj.service"'
-check "service default port 8100" 'grep -q -- "--port 8100" "${T}/retronas-vita-pkgj.service"'
-check "firewall xml opens 8100/tcp" 'grep -q "port=\"8100\"" "${T}/retronas-vita-pkgj.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-vita-pkgj.xml"'
+check "service default port 8101" 'grep -q -- "--port 8101" "${T}/retronas-vita-pkgj.service"'
+check "firewall xml opens 8101/tcp" 'grep -q "port=\"8101\"" "${T}/retronas-vita-pkgj.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-vita-pkgj.xml"'
 check "RequiresMountsFor set" 'grep -q "^RequiresMountsFor=/data/retronas$" "${T}/retronas-vita-pkgj.service"'
 check "no copyrighted zRIF or PKG payloads in module files" \
   '! grep -rI "KO5ifR1d" "${PLAY}" "${TPL}" "${REPO}/config/menu/vita_pkgj.json"'
@@ -134,7 +137,7 @@ assert "retronas-vita-pkgj" in zones
 readme = open(repo + "/README.md").read()
 assert "Optional: PS Vita PKGj custom repo" in readme
 assert "test-vita-pkgj.sh" in readme
-assert "8100" in readme
+assert "8101" in readme
 PY
 }
 check "install.json index 119 and vita_pkgj.json" t_menu
