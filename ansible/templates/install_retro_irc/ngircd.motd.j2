@@ -1,0 +1,14 @@
+**************************************************
+*           RetroNAS local IRC                   *
+*  Welcome to {{ retro_irc_network }}.           *
+*                                                *
+*  Join #lobby or #retro                         *
+*  Plain IRC:  port {{ retro_irc_port }}         *
+{% if retro_irc_tls | bool %}
+*  TLS IRC:    port {{ retro_irc_tls_port }}     *
+{% endif %}
+*                                                *
+*  DNS and Ident lookups are disabled so old     *
+*  clients connect without waiting.              *
+*  Nickname length is 9 characters.              *
+**************************************************

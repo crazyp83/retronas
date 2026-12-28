@@ -1,0 +1,230 @@
+# Local Retro IRC Server (ngIRCd) for RetroNAS.
+#
+# Installs the Debian/Ubuntu ngircd package (including Debian 13 trixie) and
+# writes a LAN-friendly /etc/ngircd/ngircd.conf for retro IRC clients:
+#   mIRC on Windows 3.x / 9x, Ircle on Classic Mac OS, BitchX / irssi on
+#   DOS and Linux, AmIRC on Amiga.
+#
+# Defaults:
+#   plain TCP 6667, optional TLS 6697
+#   DNS = no, Ident = no, PAM = no  (no connect stalls on old stacks)
+#   persistent channels #retro and #lobby
+#   optional server password from retronas_retro_irc_password
+#
+#   ansible-playbook ansible/install_retro_irc.yml
+#
+# After a change to retronas_retro_irc_* in retronas_vars.yml, run the
+# installer again. Do not commit a real server password.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "retro_irc"
+    my_file: "install_retro_irc"
+    module_name: "retro_irc"
+    service_name: "ngircd"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    retro_irc_port: "{{ retronas_retro_irc_port | default(6667) }}"
+    retro_irc_tls: "{{ retronas_retro_irc_tls | default(false) }}"
+    retro_irc_tls_port: "{{ retronas_retro_irc_tls_port | default(6697) }}"
+    retro_irc_password: "{{ retronas_retro_irc_password | default('') }}"
+    retro_irc_server_name: "{{ retronas_retro_irc_server_name | default('irc.retronas.local') }}"
+    retro_irc_network: "{{ retronas_retro_irc_network | default('RetroNAS') }}"
+    retro_irc_listen: "{{ retronas_retro_irc_listen | default('0.0.0.0') }}"
+    retro_irc_max_connections: "{{ retronas_retro_irc_max_connections | default(64) }}"
+    retro_irc_max_connections_ip: "{{ retronas_retro_irc_max_connections_ip | default(8) }}"
+    retro_irc_motd_file: "/etc/ngircd/ngircd.motd"
+    retro_irc_conf: "/etc/ngircd/ngircd.conf"
+    retro_irc_tls_cert: "/etc/ngircd/tls/retronas.crt"
+    retro_irc_tls_key: "/etc/ngircd/tls/retronas.key"
+    retro_irc_sslcert_cert: "/etc/ssl/private/retronas.crt"
+    retro_irc_sslcert_key: "/etc/ssl/private/retronas.key"
+
+    packages:
+      - ngircd
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "ngircd.conf", dest: "/etc/ngircd", owner: "root", group: "irc", mode: "0640" }
+      - { name: "ngircd.motd", dest: "/etc/ngircd", owner: "root", group: "irc", mode: "0644" }
+      - { name: "retro-irc", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retro-irc.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retro-irc.conf", dest: "/etc/retronas", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-retro-irc }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-retro-irc }
+      - { zone: modern, service: retronas-retro-irc }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve IRC settings"
+      ansible.builtin.set_fact:
+        retro_irc_port: "{{ retronas_retro_irc_port | default(6667) }}"
+        retro_irc_tls: "{{ retronas_retro_irc_tls | default(false) | bool }}"
+        retro_irc_tls_port: "{{ retronas_retro_irc_tls_port | default(6697) }}"
+        retro_irc_password: "{{ retronas_retro_irc_password | default('') }}"
+        retro_irc_server_name: "{{ retronas_retro_irc_server_name | default('irc.retronas.local') }}"
+        retro_irc_network: "{{ retronas_retro_irc_network | default('RetroNAS') }}"
+        retro_irc_listen: "{{ retronas_retro_irc_listen | default('0.0.0.0') }}"
+        retro_irc_max_connections: "{{ retronas_retro_irc_max_connections | default(64) }}"
+        retro_irc_max_connections_ip: "{{ retronas_retro_irc_max_connections_ip | default(8) }}"
+
+    - name: "{{ my_name }} - Check ports, server name, and password"
+      ansible.builtin.assert:
+        that:
+          - retro_irc_port | int >= 1
+          - retro_irc_port | int <= 65535
+          - retro_irc_tls_port | int >= 1
+          - retro_irc_tls_port | int <= 65535
+          - retro_irc_port | int != retro_irc_tls_port | int
+          - retro_irc_server_name is match('^[A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+$')
+          - retro_irc_network is match('^[A-Za-z0-9._-]{1,32}$')
+          - retro_irc_listen | length > 0
+          - retro_irc_max_connections | int >= 1
+          - retro_irc_max_connections_ip | int >= 1
+          - retro_irc_password | length <= 64
+          - retro_irc_password is not search('\\s')
+        fail_msg: >-
+          retronas_retro_irc_port and retronas_retro_irc_tls_port must be
+          1-65535 and different, retronas_retro_irc_server_name must contain a
+          dot, retronas_retro_irc_network 1-32 letters/digits/._-, and
+          retronas_retro_irc_password must be empty or at most 64 characters
+          with no whitespace.
+
+    - name: "{{ my_name }} - Debian / Ubuntu check"
+      ansible.builtin.stat:
+        path: /etc/debian_version
+      register: retro_irc_debian
+
+    - name: "{{ my_name }} - Require Debian or Ubuntu"
+      ansible.builtin.fail:
+        msg: >-
+          The Retro IRC module installs the distro ngircd package and supports
+          Debian (including Debian 13 trixie) and Ubuntu.
+      when: not retro_irc_debian.stat.exists
+
+    - name: "{{ my_name }} - Create config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/ngircd
+        - /etc/retronas
+        - "{{ retronas_root }}/bin"
+        - "{{ retronas_root }}/scripts"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Optional TLS certificate"
+      when: retro_irc_tls | bool
+      block:
+        - name: "{{ my_name }} - Install openssl for TLS"
+          ansible.builtin.package:
+            name: openssl
+            state: present
+
+        - ansible.builtin.import_role:
+            name: retronas.role.sslcert
+
+        - name: "{{ my_name }} - TLS directory"
+          ansible.builtin.file:
+            path: /etc/ngircd/tls
+            state: directory
+            owner: root
+            group: irc
+            mode: "0750"
+
+        - name: "{{ my_name }} - Copy RetroNAS certificate for ngIRCd"
+          ansible.builtin.copy:
+            src: "{{ retro_irc_sslcert_cert }}"
+            dest: "{{ retro_irc_tls_cert }}"
+            remote_src: true
+            owner: root
+            group: irc
+            mode: "0644"
+
+        - name: "{{ my_name }} - Copy RetroNAS private key for ngIRCd"
+          ansible.builtin.copy:
+            src: "{{ retro_irc_sslcert_key }}"
+            dest: "{{ retro_irc_tls_key }}"
+            remote_src: true
+            owner: root
+            group: irc
+            mode: "0640"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Validate ngircd.conf"
+      ansible.builtin.command: ngircd --configtest --config {{ retro_irc_conf }}
+      register: retro_irc_configtest
+      changed_when: false
+      when: not ansible_check_mode
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start ngircd.service"
+      ansible.builtin.systemd:
+        name: ngircd.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Check that ngircd is running"
+      ansible.builtin.command: systemctl is-active ngircd.service
+      register: retro_irc_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Get the reason if ngircd does not run"
+      ansible.builtin.command: journalctl --no-pager -o cat -n 30 -u ngircd.service
+      register: retro_irc_log
+      changed_when: false
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - retro_irc_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but ngircd does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['ngIRCd is installed but ngircd.service does not run:'] + (retro_irc_log.stdout_lines | default([])) }}"
+      when:
+        - not ansible_check_mode
+        - retro_irc_active.stdout | default('') != 'active'
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Retro IRC (ngIRCd) is listening on TCP {{ retro_irc_port }}."
+          - "{{ ('TLS is enabled on TCP ' ~ retro_irc_tls_port ~ '.') if (retro_irc_tls | bool) else 'TLS is disabled. Set retronas_retro_irc_tls: true to open TCP ' ~ retro_irc_tls_port ~ '.' }}"
+          - "Server name: {{ retro_irc_server_name }}  network: {{ retro_irc_network }}"
+          - "Channels: #retro and #lobby"
+          - "{{ 'Server password: set (clients send PASS before NICK).' if (retro_irc_password | length > 0) else 'Server password: none.' }}"
+          - "DNS, Ident, and PAM lookups are off so retro clients do not stall."
+          - "Helper: {{ retronas_root }}/bin/retro-irc status|channels|motd|test|client-info"
+          - "Docs: {{ retronas_root }}/doc/retro_irc.md"

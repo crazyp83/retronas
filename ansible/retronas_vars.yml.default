@@ -406,3 +406,15 @@ retronas_mergerfs_fsname: "retronas-pool"
 # {{ retronas_path }}/roms and are never moved or deleted.
 retronas_flashcart_path: "/data/retronas/flashcarts"
 retronas_flashcart_roms: "/data/retronas/roms"
+# Local Retro IRC Server / ngIRCd (optional), see doc/retro_irc.md and the README.
+# Plain TCP 6667 for mIRC, Ircle, BitchX, irssi, AmIRC. TLS 6697 is optional.
+# Leave the password empty unless every client should send PASS. Do not commit a real password.
+#retronas_retro_irc_port: 6667
+#retronas_retro_irc_tls: false
+#retronas_retro_irc_tls_port: 6697
+#retronas_retro_irc_password: ""
+#retronas_retro_irc_server_name: "irc.retronas.local"
+#retronas_retro_irc_network: "RetroNAS"
+#retronas_retro_irc_listen: "0.0.0.0"
+#retronas_retro_irc_max_connections: 64
+#retronas_retro_irc_max_connections_ip: 8

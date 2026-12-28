@@ -1851,4 +1851,30 @@ writes a local filename list when lookup is unavailable.
 Full notes: `doc/flashcart_packs.md`.
 Tests: `tests/test-flashcart-packs.sh`.
 
+## Optional: Retro IRC (ngIRCd)
+
+The *Install* menu entry *retro-irc* (index `124`) starts a local IRC server
+with [ngIRCd](https://ngircd.barton.de/) for LAN chat from retro clients:
+mIRC on Windows 3.x / 9x, Ircle on Classic Mac OS, BitchX / irssi on DOS and
+Linux, and AmIRC on Amiga.
+
+Install it from *Install* > *retro-irc* > *Install/Configure* (or run
+`ansible-playbook ansible/install_retro_irc.yml`). The Debian/Ubuntu `ngircd`
+package is used, including Debian 13 (trixie). The service is `ngircd.service`.
+
+Defaults: plain TCP **6667**, optional TLS TCP **6697**, channels `#lobby` and
+`#retro`, nickname length 9, IPv4 listen. `DNS = no`, `Ident = no`, and
+`PAM = no` so old clients do not stall on lookups. An optional server password
+comes from `retronas_retro_irc_password` in `retronas_vars.yml`; leave it empty
+unless every client should send `PASS`. Do not commit a real password.
+
+Helper: `/opt/retronas/bin/retro-irc status|channels|motd|test|client-info`.
+Client notes: `doc/retro_irc.md`.
+
+When firewalld zones are enabled, TCP 6667 is opened on the retro and modern
+zones (and TCP 6697 when TLS is on), including multi-NIC / VLAN layouts.
+
+Tests: `scripts/maint/tests/test-retro-irc.sh`.
+
+
 

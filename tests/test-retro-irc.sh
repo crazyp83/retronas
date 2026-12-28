@@ -1,0 +1,4 @@
+#!/bin/bash
+# Wrapper so the requested tests/ path runs the maintainer suite.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+exec "${HERE}/../scripts/maint/tests/test-retro-irc.sh" "$@"

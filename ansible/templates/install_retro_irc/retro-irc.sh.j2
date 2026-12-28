@@ -1,0 +1,5 @@
+#!/bin/bash
+# RetroNAS menu wrapper for the Retro IRC helper.
+# script_runner.sh looks for scripts/retro-irc.sh and may repeat the first
+# argument ("status status pause").
+exec "{{ retronas_root }}/bin/retro-irc" "$@"
