@@ -1679,6 +1679,17 @@
         "group": "",
         "command": "legacy_winupdate",
         "args": ""
+      },
+      {
+        "index": "154",
+        "title": "meatloaf",
+        "description": "Commodore 64/128/VIC-20/Plus/4 Meatloaf HTTP disk and PRG server",
+        "id": "meatloaf",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "meatloaf",
+        "args": ""
       }
     ]
   }

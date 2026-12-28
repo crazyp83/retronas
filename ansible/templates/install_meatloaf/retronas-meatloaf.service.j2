@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS Meatloaf HTTP disk server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ meatloaf_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/meatloaf/meatloaf-server.py serve --host {{ meatloaf_host }} --port {{ meatloaf_port }} --root {{ meatloaf_path }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

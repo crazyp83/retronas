@@ -314,3 +314,9 @@ update_config_literal "retronas_win_updates_guest"
 update_config_literal "retronas_win_updates_sources"
 update_config_literal "retronas_win_updates_storage"
 update_config_literal "retronas_win_updates_max_cache_mb"
+
+# Meatloaf HTTP Disk Server
+update_config_literal "retronas_meatloaf_host"
+update_config_literal "retronas_meatloaf_port"
+update_config_literal "retronas_meatloaf_path"
+update_config_literal "retronas_meatloaf_enable"

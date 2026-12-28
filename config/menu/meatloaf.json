@@ -1,0 +1,99 @@
+{
+  "menu": {
+    "title": "Meatloaf HTTP Disk Server",
+    "description": "HTTP/1.0 disk and PRG server for Commodore 64 / 128 / VIC-20 / Plus/4 with Meatloaf ESP32 firmware.||Copy your own .d64, .d71, .d81, .t64, .prg, .crt, .tap, .g64 and .zip files into commodore/meatloaf. RetroNAS does not include disk images.||Default TCP 8120. C64: LOAD\"HTTP://<ip>:8120/GAME.PRG\",8",
+    "id": "meatloaf",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the Meatloaf share, HTTP/1.0 server, firewalld TCP 8120, and helper",
+        "id": "meatloaf",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "meatloaf",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Share path, service, health check, and file counts",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "meatloaf",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Share",
+        "description": "List files in the Meatloaf share",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "meatloaf",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Client Info",
+        "description": "Show C64/C128/VIC-20/Plus/4 LOAD HTTP commands",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "meatloaf",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start Server",
+        "description": "Start the Meatloaf HTTP disk server",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-meatloaf",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Server Status",
+        "description": "Query the Meatloaf HTTP disk server",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-meatloaf",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop Server",
+        "description": "Stop the Meatloaf HTTP disk server",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-meatloaf",
+        "args": ""
+      }
+    ]
+  }
+}

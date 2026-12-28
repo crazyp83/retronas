@@ -1,0 +1,1030 @@
+#!/usr/bin/env python3
+"""Meatloaf-compatible HTTP/1.0 disk and PRG server for RetroNAS.
+
+Serves Commodore files from a share folder. Directory requests can return a
+BASIC v2 listing PRG (Meatloaf User-Agent), JSON, plain text, or HTML.
+Disk-image listings use c1541 when present, otherwise a built-in parser.
+
+Python 3 standard library only. Default TCP port 8120.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import posixpath
+import shutil
+import struct
+import subprocess
+import sys
+import urllib.parse
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CHUNK_SIZE = 64 * 1024
+BASIC_START = 0x0401
+ALLOWED_EXT = {
+    ".d64", ".d71", ".d81", ".t64", ".prg", ".crt", ".tap", ".g64", ".zip",
+}
+DISK_EXT = {".d64", ".d71", ".d81"}
+IMAGE_EXT = DISK_EXT | {".t64", ".g64", ".zip", ".tap"}
+
+D64_SPT_35 = [21] * 17 + [19] * 7 + [18] * 6 + [17] * 5
+D64_SPT_40 = D64_SPT_35 + [17] * 5
+D64_SIZES = {
+    174848: D64_SPT_35,
+    175531: D64_SPT_35,  # 35 tracks + error bytes
+    196608: D64_SPT_40,
+    197376: D64_SPT_40,
+}
+D71_SIZE = 349696
+D81_SIZE = 819200
+
+CBM_TYPES = {
+    0x00: "DEL",
+    0x01: "SEQ",
+    0x02: "PRG",
+    0x03: "USR",
+    0x04: "REL",
+    0x80: "DEL",
+    0x81: "SEQ",
+    0x82: "PRG",
+    0x83: "USR",
+    0x84: "REL",
+}
+
+
+def parse_range_header(header, file_size):
+    if not header or not header.startswith("bytes=") or file_size <= 0:
+        return None
+    spec = header[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            suffix = int(end_s)
+            if suffix <= 0:
+                return None
+            start = max(file_size - suffix, 0)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or end < start or start >= file_size:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def safe_join(root, url_path):
+    decoded = urllib.parse.unquote(url_path or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/")
+    parts = []
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        parts.append(segment)
+    candidate = os.path.join(root, *parts) if parts else root
+    root_abs = os.path.abspath(root)
+    cand_abs = os.path.abspath(candidate)
+    if cand_abs != root_abs and not cand_abs.startswith(root_abs + os.sep):
+        return None
+    return candidate
+
+
+def petscii_name(raw):
+    chars = []
+    for byte in raw:
+        if byte in (0xA0, 0x00):
+            break
+        if 32 <= byte < 127:
+            chars.append(chr(byte))
+        elif 0xC1 <= byte <= 0xDA:
+            chars.append(chr(byte - 0x80))
+        else:
+            chars.append("?")
+    return "".join(chars).rstrip()
+
+
+def ascii_to_petscii_upper(text):
+    out = []
+    for ch in text.upper():
+        code = ord(ch)
+        if 32 <= code < 127:
+            out.append(code)
+        else:
+            out.append(0x3F)
+    return bytes(out)
+
+
+def find_c1541():
+    env = os.environ.get("MEATLOAF_C1541", "").strip()
+    if env:
+        return env if os.path.isfile(env) and os.access(env, os.X_OK) else None
+    return shutil.which("c1541")
+
+
+def _read_sector_chain_dir(data, offset_fn, start_track, start_sector, max_hops=64):
+    entries = []
+    track, sector = start_track, start_sector
+    seen = set()
+    hops = 0
+    while track and hops < max_hops:
+        key = (track, sector)
+        if key in seen:
+            break
+        seen.add(key)
+        hops += 1
+        off = offset_fn(track, sector)
+        if off is None or off + 256 > len(data):
+            break
+        block = data[off:off + 256]
+        next_track, next_sector = block[0], block[1]
+        for i in range(8):
+            ent = block[2 + i * 32: 2 + (i + 1) * 32]
+            if len(ent) < 32:
+                continue
+            ftype = ent[0]
+            if ftype == 0x00:
+                continue
+            name = petscii_name(ent[3:19])
+            if not name:
+                continue
+            blocks = ent[28] | (ent[29] << 8)
+            entries.append({
+                "name": name,
+                "type": CBM_TYPES.get(ftype, "PRG"),
+                "blocks": blocks,
+                "closed": bool(ftype & 0x80) or ftype >= 0x80,
+                "track": ent[1],
+                "sector": ent[2],
+            })
+        track, sector = next_track, next_sector
+    return entries
+
+
+def _spt_offset(spt):
+    def offset_fn(track, sector):
+        if track < 1 or track > len(spt):
+            return None
+        if sector < 0 or sector >= spt[track - 1]:
+            return None
+        before = sum(spt[: track - 1])
+        return (before + sector) * 256
+    return offset_fn
+
+
+def parse_d64(data):
+    size = len(data)
+    spt = D64_SIZES.get(size)
+    if spt is None:
+        if size >= 174848:
+            spt = D64_SPT_40 if size >= 196608 else D64_SPT_35
+        else:
+            raise ValueError("not a D64 image")
+    offset_fn = _spt_offset(spt)
+    bam_off = offset_fn(18, 0)
+    disk_name = "RETRO NAS"
+    disk_id = "00"
+    blocks_free = 0
+    if bam_off is not None and bam_off + 256 <= len(data):
+        bam = data[bam_off:bam_off + 256]
+        disk_name = petscii_name(bam[0x90:0xA0]) or disk_name
+        disk_id = petscii_name(bam[0xA2:0xA4]) or disk_id
+        for track in range(1, min(len(spt), 35) + 1):
+            if track == 18:
+                continue
+            entry = 4 + (track - 1) * 4
+            if entry < 0x90:
+                blocks_free += bam[entry]
+    files = _read_sector_chain_dir(data, offset_fn, 18, 1)
+    return {
+        "format": "d64",
+        "name": disk_name,
+        "id": disk_id,
+        "blocks_free": blocks_free,
+        "files": files,
+    }
+
+
+def parse_d71(data):
+    if len(data) < D71_SIZE:
+        raise ValueError("not a D71 image")
+    spt = D64_SPT_35 + D64_SPT_35
+    offset_fn = _spt_offset(spt)
+    bam_off = offset_fn(18, 0)
+    disk_name = "RETRO NAS"
+    disk_id = "00"
+    blocks_free = 0
+    if bam_off is not None and bam_off + 256 <= len(data):
+        bam = data[bam_off:bam_off + 256]
+        disk_name = petscii_name(bam[0x90:0xA0]) or disk_name
+        disk_id = petscii_name(bam[0xA2:0xA4]) or disk_id
+    files = _read_sector_chain_dir(data, offset_fn, 18, 1)
+    return {
+        "format": "d71",
+        "name": disk_name,
+        "id": disk_id,
+        "blocks_free": blocks_free,
+        "files": files,
+    }
+
+
+def parse_d81(data):
+    if len(data) < D81_SIZE:
+        raise ValueError("not a D81 image")
+
+    def offset_fn(track, sector):
+        if track < 1 or track > 80 or sector < 0 or sector > 39:
+            return None
+        return ((track - 1) * 40 + sector) * 256
+
+    bam_off = offset_fn(40, 0)
+    disk_name = "RETRO NAS"
+    disk_id = "00"
+    if bam_off is not None:
+        bam = data[bam_off:bam_off + 256]
+        disk_name = petscii_name(bam[4:20]) or disk_name
+        disk_id = petscii_name(bam[22:24]) or disk_id
+    files = _read_sector_chain_dir(data, offset_fn, 40, 3)
+    return {
+        "format": "d81",
+        "name": disk_name,
+        "id": disk_id,
+        "blocks_free": 0,
+        "files": files,
+    }
+
+
+def parse_t64(data):
+    if len(data) < 64:
+        raise ValueError("not a T64 image")
+    sig = data[:32]
+    if b"TAPE" not in sig.upper() and b"C64" not in sig.upper():
+        raise ValueError("not a T64 image")
+    used = struct.unpack_from("<H", data, 0x24)[0]
+    tape_name = petscii_name(data[0x28:0x40]) or "T64"
+    files = []
+    for i in range(used):
+        off = 64 + i * 32
+        if off + 32 > len(data):
+            break
+        ent = data[off:off + 32]
+        if ent[0] == 0:
+            continue
+        start = struct.unpack_from("<H", ent, 2)[0]
+        end = struct.unpack_from("<H", ent, 4)[0]
+        name = petscii_name(ent[16:32]) or ("FILE%02d" % (i + 1))
+        size = max(end - start, 0)
+        files.append({
+            "name": name,
+            "type": "PRG",
+            "blocks": (size + 255) // 256,
+            "closed": True,
+            "start": start,
+            "end": end,
+        })
+    return {
+        "format": "t64",
+        "name": tape_name,
+        "id": "T64",
+        "blocks_free": 0,
+        "files": files,
+    }
+
+
+def parse_zip(path):
+    files = []
+    with zipfile.ZipFile(path, "r") as zf:
+        for info in zf.infolist():
+            name = info.filename.rstrip("/")
+            if not name or name.startswith("__"):
+                continue
+            base = os.path.basename(name)
+            ext = os.path.splitext(base)[1].upper().lstrip(".") or ("DIR" if info.is_dir() else "PRG")
+            files.append({
+                "name": base,
+                "type": "DIR" if info.is_dir() else (ext[:3] if ext else "PRG"),
+                "blocks": (info.file_size + 255) // 256,
+                "closed": True,
+                "path": name,
+                "size": info.file_size,
+            })
+    return {
+        "format": "zip",
+        "name": os.path.basename(path),
+        "id": "ZIP",
+        "blocks_free": 0,
+        "files": files,
+    }
+
+
+def inspect_image(path, prefer_c1541=True):
+    ext = os.path.splitext(path)[1].lower()
+    c1541 = find_c1541() if prefer_c1541 else None
+    if c1541 and ext in DISK_EXT:
+        try:
+            proc = subprocess.run(
+                [c1541, "-attach", path, "-list"],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=15,
+            )
+            text = proc.stdout.decode("latin-1", "replace")
+            if proc.returncode == 0 and text.strip():
+                files = []
+                disk_name = os.path.basename(path)
+                for line in text.splitlines():
+                    line = line.rstrip()
+                    if not line or line.startswith("reading") or "blocks free" in line.lower():
+                        continue
+                    if line[:1].isdigit() or (line.startswith(" ") and '"' in line):
+                        # 0 "NAME" ID 2A   or   12   "FILE"  PRG
+                        if '"' in line:
+                            parts = line.split('"')
+                            if len(parts) >= 2:
+                                name = parts[1]
+                                rest = parts[2].strip().split()
+                                ftype = rest[-1] if rest else "PRG"
+                                blocks = 0
+                                try:
+                                    blocks = int(line.strip().split()[0])
+                                except (ValueError, IndexError):
+                                    blocks = 0
+                                if ftype in ("2A", "2A"):
+                                    disk_name = name
+                                    continue
+                                files.append({
+                                    "name": name,
+                                    "type": ftype[:3].upper(),
+                                    "blocks": blocks,
+                                    "closed": True,
+                                })
+                return {
+                    "format": ext.lstrip("."),
+                    "name": disk_name,
+                    "id": "00",
+                    "blocks_free": 0,
+                    "files": files,
+                    "source": "c1541",
+                    "listing": text,
+                }
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if ext == ".d64":
+        listing = parse_d64(data)
+    elif ext == ".d71":
+        listing = parse_d71(data)
+    elif ext == ".d81":
+        listing = parse_d81(data)
+    elif ext == ".t64":
+        listing = parse_t64(data)
+    elif ext == ".zip":
+        listing = parse_zip(path)
+    elif ext == ".g64":
+        listing = {
+            "format": "g64",
+            "name": os.path.basename(path),
+            "id": "G64",
+            "blocks_free": 0,
+            "files": [],
+            "note": "G64 is a GCR bitstream image. Meatloaf mounts it; this server lists it as a download.",
+        }
+    elif ext == ".tap":
+        listing = {
+            "format": "tap",
+            "name": os.path.basename(path),
+            "id": "TAP",
+            "blocks_free": 0,
+            "files": [],
+            "note": "TAP is a datasette pulse image. Meatloaf decodes it; this server serves the raw file.",
+        }
+    else:
+        raise ValueError("unsupported image type: %s" % ext)
+    listing["source"] = "python"
+    listing["listing"] = format_cbm_listing(listing)
+    return listing
+
+
+def format_cbm_listing(listing):
+    lines = ['0 "%s" %s 2A' % (listing.get("name", "DISK")[:16], listing.get("id", "00"))]
+    for item in listing.get("files") or []:
+        lines.append('%-5d "%s"  %s' % (int(item.get("blocks") or 0), item.get("name", ""), item.get("type", "PRG")))
+    if listing.get("blocks_free"):
+        lines.append("%d BLOCKS FREE." % int(listing["blocks_free"]))
+    if listing.get("note"):
+        lines.append(listing["note"])
+    return "\n".join(lines) + "\n"
+
+
+def extract_from_image(path, inner_name):
+    """Extract a named PRG/SEQ from a D64/D71/D81/T64/ZIP. Returns bytes or None."""
+    ext = os.path.splitext(path)[1].lower()
+    want = inner_name.upper()
+    if want.endswith(".PRG"):
+        want_base = want[:-4]
+    else:
+        want_base = want
+
+    if ext == ".zip":
+        with zipfile.ZipFile(path, "r") as zf:
+            for info in zf.infolist():
+                base = os.path.basename(info.filename).upper()
+                if base == want or os.path.splitext(base)[0] == want_base:
+                    return zf.read(info)
+        return None
+
+    if ext == ".t64":
+        with open(path, "rb") as handle:
+            data = handle.read()
+        listing = parse_t64(data)
+        used = struct.unpack_from("<H", data, 0x24)[0]
+        for i, item in enumerate(listing["files"]):
+            name = item["name"].upper()
+            if name == want or name == want_base:
+                off = 64 + i * 32
+                start_addr = struct.unpack_from("<H", data, off + 2)[0]
+                file_off = struct.unpack_from("<I", data, off + 8)[0]
+                size = max(item.get("end", 0) - item.get("start", 0), 0)
+                payload = data[file_off:file_off + size]
+                return struct.pack("<H", start_addr) + payload
+        return None
+
+    if ext not in DISK_EXT:
+        return None
+
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if ext == ".d64":
+        listing = parse_d64(data)
+        spt = D64_SIZES.get(len(data)) or (D64_SPT_40 if len(data) >= 196608 else D64_SPT_35)
+        offset_fn = _spt_offset(spt)
+    elif ext == ".d71":
+        listing = parse_d71(data)
+        offset_fn = _spt_offset(D64_SPT_35 + D64_SPT_35)
+    else:
+        listing = parse_d81(data)
+
+        def offset_fn(track, sector):
+            if track < 1 or track > 80 or sector < 0 or sector > 39:
+                return None
+            return ((track - 1) * 40 + sector) * 256
+
+    target = None
+    for item in listing["files"]:
+        name = item["name"].upper()
+        if name == want or name == want_base:
+            target = item
+            break
+    if target is None:
+        return None
+
+    chunks = []
+    track, sector = target["track"], target["sector"]
+    seen = set()
+    hops = 0
+    while track and hops < 1024:
+        key = (track, sector)
+        if key in seen:
+            break
+        seen.add(key)
+        hops += 1
+        off = offset_fn(track, sector)
+        if off is None or off + 256 > len(data):
+            break
+        block = data[off:off + 256]
+        next_track, next_sector = block[0], block[1]
+        if next_track == 0:
+            last = next_sector
+            chunks.append(block[2:last + 1] if last >= 2 else b"")
+            break
+        chunks.append(block[2:])
+        track, sector = next_track, next_sector
+    return b"".join(chunks)
+
+
+def cbm_type_for_name(name, is_dir=False):
+    if is_dir:
+        return "DIR"
+    ext = os.path.splitext(name)[1].lower()
+    mapping = {
+        ".prg": "PRG",
+        ".d64": "D64",
+        ".d71": "D71",
+        ".d81": "D81",
+        ".t64": "T64",
+        ".crt": "CRT",
+        ".tap": "TAP",
+        ".g64": "G64",
+        ".zip": "ZIP",
+        ".seq": "SEQ",
+        ".usr": "USR",
+        ".rel": "REL",
+    }
+    return mapping.get(ext, "PRG")
+
+
+def list_share_dir(target):
+    names = sorted(os.listdir(target), key=lambda n: n.lower())
+    entries = []
+    for name in names:
+        if name.startswith("."):
+            continue
+        full = os.path.join(target, name)
+        is_dir = os.path.isdir(full)
+        try:
+            size = 0 if is_dir else os.path.getsize(full)
+        except OSError:
+            size = 0
+        entries.append({
+            "name": name,
+            "type": cbm_type_for_name(name, is_dir),
+            "size": size,
+            "blocks": 0 if is_dir else (size + 255) // 256,
+            "dir": is_dir,
+        })
+    return entries
+
+
+def basic_line(blocks, text):
+    payload = ascii_to_petscii_upper(text) + b"\x00"
+    return struct.pack("<HH", 0x0101, int(blocks) & 0xFFFF) + payload
+
+
+def meatloaf_basic_listing(url_path, entries, header="MEATLOAF ARCHIVE"):
+    body = bytearray()
+    body += struct.pack("<H", BASIC_START)
+    header = (header or "MEATLOAF ARCHIVE")[:16]
+    body += basic_line(0, '\x12"%s" 08 2A' % header)
+    body += basic_line(0, '"[URL]"              NFO')
+    body += basic_line(0, '"%-19s" NFO' % "RETRONAS")
+    if url_path and url_path not in ("/", ""):
+        body += basic_line(0, '"[PATH]"             NFO')
+        body += basic_line(0, '"%-19s" NFO' % url_path[:19])
+    body += basic_line(0, '"-------------------" NFO')
+    for item in entries:
+        name = item["name"][:16]
+        ftype = item.get("type") or "PRG"
+        blocks = int(item.get("blocks") or 0)
+        pad = 3
+        if ftype != "DIR":
+            if blocks > 9:
+                pad -= 1
+            if blocks > 99:
+                pad -= 1
+        line = '%s"%-16s" %s' % (" " * max(pad, 0), name, ftype)
+        body += basic_line(0 if ftype == "DIR" else blocks, line)
+    body += basic_line(65535, "BLOCKS FREE")
+    body += b"\x00\x00"
+    return bytes(body)
+
+
+def html_listing(url_path, entries, title="RetroNAS Meatloaf"):
+    if not url_path.endswith("/"):
+        url_path += "/"
+    rows = []
+    if url_path != "/":
+        parent = posixpath.dirname(url_path.rstrip("/")) or "/"
+        if not parent.endswith("/"):
+            parent += "/"
+        rows.append('<li><a href="%s">..</a></li>' % html.escape(parent, quote=True))
+    for item in entries:
+        name = item["name"]
+        href = urllib.parse.quote(url_path + name)
+        label = html.escape(name)
+        extra = ""
+        if item.get("dir"):
+            href += "/"
+            label += "/"
+        else:
+            extra = " (%s, %d bytes)" % (html.escape(item.get("type") or ""), int(item.get("size") or 0))
+            ext = os.path.splitext(name)[1].lower()
+            if ext in IMAGE_EXT:
+                extra += ' <a href="%s/$">list</a>' % html.escape(urllib.parse.quote(url_path + name), quote=True)
+        rows.append('<li><a href="%s">%s</a>%s</li>' % (html.escape(href, quote=True), label, extra))
+    page = (
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<title>%s</title></head><body>"
+        "<h1>%s</h1><p>HTTP/1.0 Commodore disk and PRG server. "
+        "Meatloaf: LOAD&quot;HTTP://&lt;ip&gt;:8120/FILE.PRG&quot;,8</p>"
+        "<ul>%s</ul></body></html>\n"
+        % (html.escape(title), html.escape(title), "".join(rows))
+    )
+    return page.encode("utf-8")
+
+
+def text_listing(url_path, entries):
+    lines = ["RetroNAS Meatloaf  %s" % url_path]
+    for item in entries:
+        kind = "DIR" if item.get("dir") else (item.get("type") or "PRG")
+        lines.append("%-4s %6d  %s" % (kind, int(item.get("size") or 0), item["name"]))
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def json_listing(url_path, entries):
+    payload = {
+        "server": "retronas-meatloaf",
+        "path": url_path,
+        "files": entries,
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def resolve_case(root, url_path):
+    """Case-insensitive path resolve under root. Returns filesystem path or None."""
+    decoded = urllib.parse.unquote(url_path or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/")
+    current = os.path.abspath(root)
+    root_abs = current
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        if not os.path.isdir(current):
+            return None
+        match = None
+        try:
+            names = os.listdir(current)
+        except OSError:
+            return None
+        for name in names:
+            if name == segment:
+                match = name
+                break
+        if match is None:
+            lower = segment.lower()
+            for name in names:
+                if name.lower() == lower:
+                    match = name
+                    break
+        if match is None:
+            return None
+        current = os.path.join(current, match)
+        cand_abs = os.path.abspath(current)
+        if cand_abs != root_abs and not cand_abs.startswith(root_abs + os.sep):
+            return None
+    return current
+
+
+class MeatloafHTTPRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-Meatloaf-HTTP/1.0"
+    sys_version = ""
+    root = "/"
+    header_name = "MEATLOAF ARCHIVE"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def _send(self, code, content_type, body, head_only=False, extra_headers=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _wants_json(self, query):
+        fmt = (query.get("format") or [""])[0].lower()
+        if fmt == "json":
+            return True
+        accept = (self.headers.get("Accept") or "").lower()
+        return "application/json" in accept
+
+    def _wants_text(self, query):
+        fmt = (query.get("format") or [""])[0].lower()
+        return fmt in ("text", "plain", "txt")
+
+    def _is_meatloaf(self):
+        ua = self.headers.get("User-Agent") or ""
+        return "MEATLOAF" in ua.upper()
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        query = urllib.parse.parse_qs(parsed.query)
+
+        if path in ("/health", "/healthz"):
+            self._send(200, "text/plain; charset=utf-8", b"RetroNAS Meatloaf HTTP\n", head_only)
+            return
+
+        if path in ("/$", "/$/", "/index.prg"):
+            path = "/"
+
+        # Nested image listing: /DISK.D64/$ or /DISK.D64/
+        nested = self._split_image_path(path)
+        if nested is not None:
+            image_url, inner = nested
+            image_fs = resolve_case(self.root, image_url)
+            if image_fs is None or not os.path.isfile(image_fs):
+                self.send_error(404, "Not found")
+                return
+            if inner in ("", "$", "/"):
+                self._list_image(image_fs, image_url, query, head_only)
+                return
+            payload = extract_from_image(image_fs, inner.lstrip("/"))
+            if payload is None:
+                self.send_error(404, "Not found in image")
+                return
+            self._send(
+                200,
+                "application/octet-stream",
+                payload,
+                head_only,
+                extra_headers={"Content-Disposition": 'attachment; filename="%s"' % os.path.basename(inner)},
+            )
+            return
+
+        target = resolve_case(self.root, path)
+        if target is None:
+            # keep a strict traversal check for missing files too
+            if safe_join(self.root, path) is None:
+                self.send_error(400, "Bad path")
+                return
+            self.send_error(404, "Not found")
+            return
+
+        if os.path.isdir(target):
+            self._list_dir(path, target, query, head_only)
+            return
+        if os.path.isfile(target):
+            list_flag = (query.get("list") or [""])[0].lower()
+            ext = os.path.splitext(target)[1].lower()
+            if list_flag in ("1", "true", "yes") or path.endswith("/$"):
+                if ext in IMAGE_EXT or ext in DISK_EXT:
+                    self._list_image(target, path, query, head_only)
+                    return
+            self._send_file(target, head_only)
+            return
+        self.send_error(404, "Not found")
+
+    def _split_image_path(self, path):
+        parts = [p for p in urllib.parse.unquote(path).split("/") if p]
+        for i, part in enumerate(parts):
+            ext = os.path.splitext(part)[1].lower()
+            if ext in IMAGE_EXT:
+                image_url = "/" + "/".join(parts[: i + 1])
+                rest = parts[i + 1:]
+                if not rest:
+                    return None
+                return image_url, "/".join(rest)
+        return None
+
+    def _list_dir(self, url_path, target, query, head_only):
+        try:
+            entries = list_share_dir(target)
+        except OSError:
+            self.send_error(403, "Cannot list directory")
+            return
+        if self._wants_json(query):
+            self._send(200, "application/json; charset=utf-8", json_listing(url_path, entries), head_only)
+            return
+        if self._wants_text(query):
+            self._send(200, "text/plain; charset=utf-8", text_listing(url_path, entries), head_only)
+            return
+        if self._is_meatloaf():
+            body = meatloaf_basic_listing(url_path, entries, self.header_name)
+            self._send(
+                200,
+                "application/octet-stream",
+                body,
+                head_only,
+                extra_headers={"Content-Disposition": 'attachment; filename="index.prg"'},
+            )
+            return
+        self._send(200, "text/html; charset=utf-8", html_listing(url_path, entries), head_only)
+
+    def _list_image(self, target, url_path, query, head_only):
+        try:
+            listing = inspect_image(target)
+        except (OSError, ValueError) as exc:
+            self.send_error(400, str(exc))
+            return
+        entries = []
+        for item in listing.get("files") or []:
+            entries.append({
+                "name": item.get("name"),
+                "type": item.get("type") or "PRG",
+                "size": int(item.get("blocks") or 0) * 256,
+                "blocks": int(item.get("blocks") or 0),
+                "dir": False,
+            })
+        if self._wants_json(query):
+            payload = {
+                "server": "retronas-meatloaf",
+                "path": url_path,
+                "image": listing.get("name"),
+                "format": listing.get("format"),
+                "source": listing.get("source"),
+                "files": listing.get("files") or [],
+            }
+            self._send(200, "application/json; charset=utf-8", (json.dumps(payload, indent=2) + "\n").encode("utf-8"), head_only)
+            return
+        if self._is_meatloaf():
+            body = meatloaf_basic_listing(url_path, entries, listing.get("name") or self.header_name)
+            self._send(
+                200,
+                "application/octet-stream",
+                body,
+                head_only,
+                extra_headers={"Content-Disposition": 'attachment; filename="index.prg"'},
+            )
+            return
+        if self._wants_text(query):
+            self._send(200, "text/plain; charset=utf-8", format_cbm_listing(listing).encode("utf-8"), head_only)
+            return
+        rows = "".join(
+            "<li>%s (%s, %s blocks)</li>" % (
+                html.escape(e["name"]), html.escape(e["type"]), e["blocks"]
+            ) for e in entries
+        )
+        page = (
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%s</title></head>"
+            "<body><h1>%s</h1><pre>%s</pre><ul>%s</ul></body></html>\n"
+            % (
+                html.escape(os.path.basename(target)),
+                html.escape(listing.get("name") or os.path.basename(target)),
+                html.escape(format_cbm_listing(listing)),
+                rows,
+            )
+        ).encode("utf-8")
+        self._send(200, "text/html; charset=utf-8", page, head_only)
+
+    def _send_file(self, target, head_only):
+        try:
+            file_size = os.path.getsize(target)
+            handle = open(target, "rb")
+        except OSError:
+            self.send_error(404, "Not found")
+            return
+        range_pair = parse_range_header(self.headers.get("Range"), file_size)
+        filename = os.path.basename(target)
+        try:
+            if range_pair is None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(file_size))
+                self.send_header("Content-Disposition", 'attachment; filename="%s"' % filename)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if not head_only:
+                    self._copy(handle, file_size)
+            else:
+                start, end = range_pair
+                length = end - start + 1
+                handle.seek(start)
+                self.send_response(206)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, file_size))
+                self.send_header("Content-Length", str(length))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if not head_only:
+                    self._copy(handle, length)
+        finally:
+            handle.close()
+
+    def _copy(self, handle, remaining):
+        while remaining > 0:
+            chunk = handle.read(min(CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            self.wfile.write(chunk)
+            remaining -= len(chunk)
+
+
+class ThreadingHTTPServerV4(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def cmd_serve(args):
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        sys.stderr.write("root is not a directory: %s\n" % root)
+        return 1
+    MeatloafHTTPRequestHandler.root = root
+    httpd = ThreadingHTTPServerV4((args.host, args.port), MeatloafHTTPRequestHandler)
+    sys.stderr.write("Serving %s on %s:%s (HTTP/1.0)\n" % (root, args.host, args.port))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def cmd_inspect(args):
+    path = args.image
+    if not os.path.isfile(path):
+        sys.stderr.write("image not found: %s\n" % path)
+        return 1
+    try:
+        listing = inspect_image(path, prefer_c1541=not args.python)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write("%s\n" % exc)
+        return 1
+    if args.json:
+        json.dump(listing, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write(listing.get("listing") or format_cbm_listing(listing))
+        sys.stderr.write("source: %s\n" % listing.get("source", "python"))
+    return 0
+
+
+def cmd_list(args):
+    root = os.path.abspath(args.root)
+    target = root
+    if args.path:
+        joined = resolve_case(root, args.path)
+        if joined is None or not os.path.exists(joined):
+            sys.stderr.write("path not found: %s\n" % args.path)
+            return 1
+        target = joined
+    if os.path.isfile(target):
+        listing = inspect_image(target)
+        sys.stdout.write(listing.get("listing") or format_cbm_listing(listing))
+        return 0
+    entries = list_share_dir(target)
+    if args.json:
+        json.dump({"path": args.path or "/", "files": entries}, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+    for item in entries:
+        sys.stdout.write("%-4s %8d  %s\n" % (item["type"], item["size"], item["name"]))
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS Meatloaf HTTP/1.0 disk server")
+    sub = parser.add_subparsers(dest="cmd")
+
+    serve = sub.add_parser("serve", help="run the HTTP/1.0 server")
+    serve.add_argument("--host", default="0.0.0.0")
+    serve.add_argument("--port", type=int, default=8120)
+    serve.add_argument("--root", required=True)
+
+    inspect = sub.add_parser("inspect", help="list files inside a disk image")
+    inspect.add_argument("image")
+    inspect.add_argument("--json", action="store_true")
+    inspect.add_argument("--python", action="store_true", help="skip c1541 and use the Python parser")
+
+    listing = sub.add_parser("list", help="list the share or a disk image")
+    listing.add_argument("--root", required=True)
+    listing.add_argument("--json", action="store_true")
+    listing.add_argument("path", nargs="?", default="")
+
+    return parser
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Back-compat: python meatloaf-server.py --root DIR --port 8120
+    if argv and argv[0].startswith("-"):
+        argv = ["serve"] + argv
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.cmd == "serve":
+        return cmd_serve(args)
+    if args.cmd == "inspect":
+        return cmd_inspect(args)
+    if args.cmd == "list":
+        return cmd_list(args)
+    parser.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

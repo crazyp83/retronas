@@ -1,0 +1,19 @@
+RetroNAS Meatloaf HTTP disk share
+=================================
+
+Copy Commodore files you own into:
+
+  {{ meatloaf_path }}
+
+Supported names: .d64 .d71 .d81 .t64 .prg .crt .tap .g64 .zip
+
+HTTP/1.0 server: TCP {{ meatloaf_port }}
+Helper: {{ retronas_root }}/bin/retronas-meatloaf status|list|inspect|client-info
+
+C64 / C128 / VIC-20 / Plus/4 with Meatloaf firmware:
+
+  LOAD"HTTP://<retronas-ip>:{{ meatloaf_port }}/",8
+  LOAD"HTTP://<retronas-ip>:{{ meatloaf_port }}/GAME.PRG",8
+  LOAD"HTTP://<retronas-ip>:{{ meatloaf_port }}/DISK.D64/*",8
+
+RetroNAS does not include Commodore disk images, tapes, or programs.

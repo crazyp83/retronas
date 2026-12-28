@@ -2417,4 +2417,33 @@ CLI: `/opt/retronas/bin/retronas-win-updates` (`status`, `list`, `import`,
 
 Tests: `tests/test-win-updates.sh`.
 
+## Optional: Meatloaf HTTP Disk Server
+
+The *Install* menu entry *meatloaf* (index 130) starts a lightweight
+HTTP/1.0 disk and PRG server for Commodore 64, 128, VIC-20, and Plus/4
+machines that use Meatloaf ESP32 firmware. The server listens on TCP
+**8120** (`retronas_meatloaf_port`) and serves files from
+`<retronas_path>/commodore/meatloaf`.
+
+Copy your own `.d64`, `.d71`, `.d81`, `.t64`, `.prg`, `.crt`, `.tap`,
+`.g64`, and `.zip` files. RetroNAS does not include disk images or
+programs. Directory requests return a BASIC listing for Meatloaf, JSON,
+plain text, or HTML. Disk-image contents can be listed with VICE `c1541`
+when it is installed, otherwise with a built-in Python parser.
+
+On the Commodore:
+
+```
+LOAD"HTTP://<retronas-ip>:8120/",8
+LOAD"HTTP://<retronas-ip>:8120/GAME.PRG",8
+LOAD"HTTP://<retronas-ip>:8120/DISK.D64/*",8
+```
+
+Helper: `/opt/retronas/bin/retronas-meatloaf` with `status`, `list`,
+`inspect <d64>`, and `client-info`. TCP 8120 is opened in the retro and
+modern firewalld zones when those zones are active.
+
+Full notes: `doc/meatloaf.md`. Tests: `scripts/test-meatloaf.sh`.
+
+
 

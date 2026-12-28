@@ -1,0 +1,220 @@
+#!/bin/bash
+#
+# RetroNAS Meatloaf HTTP disk server helper.
+#
+#   retronas-meatloaf status              service, share, port, file counts
+#   retronas-meatloaf list [path]         list the share or a subdirectory
+#   retronas-meatloaf inspect <image>     list files inside a .d64/.d71/.d81/.t64/.zip
+#   retronas-meatloaf client-info         C64/C128/VIC-20/Plus/4 LOAD commands
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-meatloaf status status pause
+#
+DEFAULT_PATH="{{ meatloaf_path }}"
+DEFAULT_HOST="{{ meatloaf_host }}"
+DEFAULT_PORT="{{ meatloaf_port }}"
+DEFAULT_SERVER="{{ retronas_root }}/bin/meatloaf/meatloaf-server.py"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+CONF="${MEATLOAF_CONF:-/etc/retronas/meatloaf.conf}"
+MEATLOAF_PATH="${MEATLOAF_PATH:-${DEFAULT_PATH}}"
+MEATLOAF_HOST="${MEATLOAF_HOST:-${DEFAULT_HOST}}"
+MEATLOAF_PORT="${MEATLOAF_PORT:-${DEFAULT_PORT}}"
+MEATLOAF_ENABLE="${MEATLOAF_ENABLE:-1}"
+MEATLOAF_SERVER="${MEATLOAF_SERVER:-${DEFAULT_SERVER}}"
+MEATLOAF_UNIT="${MEATLOAF_UNIT:-retronas-meatloaf}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+
+SYSTEMCTL_BIN="${MEATLOAF_SYSTEMCTL:-systemctl}"
+SKIP_SYSTEMD="${MEATLOAF_SKIP_SYSTEMD:-0}"
+PYTHON_BIN="${MEATLOAF_PYTHON:-python3}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ip() {
+  if [ -n "${MEATLOAF_IP:-}" ]; then
+    printf '%s\n' "${MEATLOAF_IP}"
+    return 0
+  fi
+  local ip=""
+  if have_cmd ip; then
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+  fi
+  if [ -z "${ip}" ] && have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s\n' "${ip:-<retronas-ip>}"
+}
+
+count_ext() {
+  local ext="$1"
+  local n=0
+  if [ -d "${MEATLOAF_PATH}" ]; then
+    n="$(find "${MEATLOAF_PATH}" -type f -iname "*.${ext}" 2>/dev/null | wc -l | tr -d ' ')"
+  fi
+  printf '%s\n' "${n}"
+}
+
+service_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    printf '%s\n' "skipped"
+    return 0
+  fi
+  if have_cmd "${SYSTEMCTL_BIN}"; then
+    "${SYSTEMCTL_BIN}" is-active "${MEATLOAF_UNIT}.service" 2>/dev/null || true
+  else
+    printf '%s\n' "unknown"
+  fi
+}
+
+health_code() {
+  if have_cmd curl; then
+    curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:${MEATLOAF_PORT}/health" 2>/dev/null || printf '000'
+  else
+    printf 'n/a'
+  fi
+}
+
+cmd_status() {
+  local ip state health c1541
+  ip="$(detect_ip)"
+  state="$(service_state)"
+  health="$(health_code)"
+  if have_cmd c1541; then
+    c1541="present ($(command -v c1541))"
+  else
+    c1541="missing (Python parser will list disk images)"
+  fi
+  echo "RetroNAS Meatloaf HTTP disk server"
+  echo "share path:  ${MEATLOAF_PATH} $([ -d "${MEATLOAF_PATH}" ] && echo '(present)' || echo '(missing)')"
+  echo "listen:      ${MEATLOAF_HOST}:${MEATLOAF_PORT}"
+  echo "enabled:     ${MEATLOAF_ENABLE}"
+  echo "service:     ${state}"
+  echo "health:      HTTP ${health}"
+  echo "url:         http://${ip}:${MEATLOAF_PORT}/"
+  echo "c1541:       ${c1541}"
+  echo "files:"
+  echo "  d64: $(count_ext d64)  d71: $(count_ext d71)  d81: $(count_ext d81)"
+  echo "  t64: $(count_ext t64)  prg: $(count_ext prg)  crt: $(count_ext crt)"
+  echo "  tap: $(count_ext tap)  g64: $(count_ext g64)  zip: $(count_ext zip)"
+}
+
+cmd_list() {
+  local rel="${REST[0]:-}"
+  if [ ! -d "${MEATLOAF_PATH}" ]; then
+    echo "ERROR: share path missing: ${MEATLOAF_PATH}" >&2
+    return 1
+  fi
+  "${PYTHON_BIN}" "${MEATLOAF_SERVER}" list --root "${MEATLOAF_PATH}" ${rel:+"${rel}"}
+}
+
+cmd_inspect() {
+  local image="${REST[0]:-}"
+  if [ -z "${image}" ]; then
+    echo "ERROR: inspect needs a disk image path" >&2
+    return 2
+  fi
+  if [ ! -f "${image}" ]; then
+    if [ -f "${MEATLOAF_PATH}/${image}" ]; then
+      image="${MEATLOAF_PATH}/${image}"
+    else
+      echo "ERROR: image not found: ${image}" >&2
+      return 1
+    fi
+  fi
+  "${PYTHON_BIN}" "${MEATLOAF_SERVER}" inspect "${image}"
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(detect_ip)"
+  cat <<EOF
+RetroNAS Meatloaf client commands
+=================================
+
+Meatloaf ESP32 firmware turns a Commodore 64, 128, VIC-20, or Plus/4 into
+an IEC drive that understands HTTP URLs. Device 8 is the usual drive number.
+
+Directory of this RetroNAS share:
+  LOAD"HTTP://${ip}:${MEATLOAF_PORT}/",8
+  LIST
+
+Load a PRG:
+  LOAD"HTTP://${ip}:${MEATLOAF_PORT}/GAME.PRG",8
+  RUN
+
+Mount / load the first program on a D64:
+  LOAD"HTTP://${ip}:${MEATLOAF_PORT}/DISK.D64/*",8
+  RUN
+
+Load a named program from a D64:
+  LOAD"HTTP://${ip}:${MEATLOAF_PORT}/DISK.D64/START.PRG",8
+
+C128 (40 or 80 column) uses the same LOAD syntax.
+VIC-20 needs enough RAM for the program; the LOAD line is the same.
+Plus/4 BASIC 3.5:
+  LOAD"HTTP://${ip}:${MEATLOAF_PORT}/GAME.PRG",8
+
+Replace GAME.PRG / DISK.D64 with names from:
+  retronas-meatloaf list
+
+Share: ${MEATLOAF_PATH}
+URL:   http://${ip}:${MEATLOAF_PORT}/
+EOF
+}
+
+usage() {
+  cat <<'EOF'
+Usage: retronas-meatloaf status|list [path]|inspect <image>|client-info
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status || RC=$? ;;
+  list) cmd_list || RC=$? ;;
+  inspect) cmd_inspect || RC=$? ;;
+  client-info|client_info|clients) cmd_client_info || RC=$? ;;
+  -h|--help|help) usage ;;
+  *)
+    echo "ERROR: unknown command: ${CMD}" >&2
+    usage >&2
+    RC=2
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}
