@@ -3,7 +3,8 @@
 # installer again to get a fresh one. Plain KEY="value" lines, no spaces around the = sign.
 #
 # Restart after a change:  systemctl restart munt
-# After changing UDP_PORT also run the installer again, it opens the port in the RetroNAS firewalld retro zone.
+# UDP Network-MIDI settings are in retronas-munt-udp.conf. After changing that UDP_PORT,
+# run the Munt installer again so the firewalld retro zone opens the new port.
 
 # Folder with YOUR OWN ROM dumps (not included, see the README). Any file name works, ROMs are found by checksum.
 ROM_DIR="{{ munt_rom_dir }}"
@@ -27,10 +28,9 @@ MT32D_OPTIONS=""
 # Connect every MIDI input of the machine (USB MIDI cables and interfaces) to the synth, also when plugged in later.
 USB_MIDI="yes"
 
-# Raw MIDI over UDP, the same as mt32-pi (MiSTer MidiLink "UDP" mode and other mt32-pi clients).
-# 0 turns it off. There is no password in this protocol, use it on your own network only.
-UDP_PORT="1999"
-UDP_BIND="0.0.0.0"
+# Raw MIDI over UDP is handled by retronas-munt-udp.service.
+# Settings: {{ retronas_root }}/etc/retronas-munt-udp.conf (port 1999 by default).
+# USB and serial MIDI below keep working when the UDP bridge is stopped.
 
 # MIDI over a serial (RS-232 / USB serial) port, empty = off. Use the /dev/serial/by-id/... name for USB adapters.
 # 38400 is the PC rate (SoftMPU serial mode, Roland Serial MIDI driver), 31250 is the real MIDI rate.

@@ -1,0 +1,491 @@
+/*
+ * retronas-munt-udp: raw MIDI over UDP into the Munt MT-32 emulator (mt32d).
+ *
+ * mt32d is an ALSA sequencer client called "MT-32", port 0 (MT-32:0). This
+ * daemon listens for raw MIDI bytes in UDP datagrams and feeds them to that
+ * port. USB MIDI and serial MIDI stay in munt-midi, so those inputs keep
+ * working when this service is stopped.
+ *
+ * Protocol (no handshake, no password):
+ *   UDP port 1999, raw MIDI bytes. Same as mt32-pi "UDP MIDI" and MiSTer
+ *   MidiLink UDP mode. DOSBox-X has no native UDP MIDI output; a host
+ *   forwarder can send the same packets (see the README).
+ *
+ * Optional SysEx reassembly joins F0 ... F7 split across datagrams from the
+ * same sender. Realtime bytes (F8-FF) pass through immediately.
+ *
+ * Settings come from the environment (retronas-munt-udp.conf):
+ *   UDP_PORT UDP_BIND SYSEX_REASSEMBLY SYSEX_TIMEOUT_MS
+ * Command line flags override those settings.
+ *
+ * Dry-run / loopback (no ALSA, used by the maintainer tests):
+ *   retronas-munt-udp --dry-run --once --bind 127.0.0.1 --port PORT --output FILE
+ *
+ * Exit code 78 means a setting is wrong, so systemd does not try again.
+ */
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <alsa/asoundlib.h>
+
+#define EXIT_CONFIG 78
+#define SYNTH_NAME "MT-32"
+#define SYNTH_PORT 0
+#define SYSEX_CHUNK 256
+#define SYSEX_MAX 65536
+#define SCAN_SECONDS 2
+#define PACKET_MAX 65536
+
+static volatile sig_atomic_t stop_flag;
+
+static snd_seq_t *seq;
+static int seq_port = -1;
+static snd_midi_event_t *encoder;
+
+static int dry_run;
+static int once_mode;
+static FILE *out_fp;
+static int delivered;
+
+struct midi_state {
+	int sysex_reassembly;
+	int in_sysex;
+	unsigned char sysex[SYSEX_MAX];
+	size_t sysex_len;
+	long sysex_started_ms;
+	struct sockaddr_in last;
+	int have_last;
+};
+
+static void on_signal(int sig)
+{
+	(void)sig;
+	stop_flag = 1;
+}
+
+static const char *setting(const char *name, const char *fallback)
+{
+	const char *value = getenv(name);
+	return value != NULL && value[0] != '\0' ? value : fallback;
+}
+
+static long number(const char *name, const char *fallback, long min, long max)
+{
+	const char *text = setting(name, fallback);
+	char *end;
+	long value;
+
+	errno = 0;
+	value = strtol(text, &end, 10);
+	if (errno != 0 || end == text || *end != '\0' || value < min || value > max) {
+		fprintf(stderr, "%s=\"%s\" is not a number from %ld to %ld, fix it in retronas-munt-udp.conf\n",
+			name, text, min, max);
+		exit(EXIT_CONFIG);
+	}
+	return value;
+}
+
+static int yes_no(const char *name, const char *fallback)
+{
+	const char *text = setting(name, fallback);
+
+	if (strcasecmp(text, "yes") == 0 || strcasecmp(text, "true") == 0 || strcmp(text, "1") == 0)
+		return 1;
+	if (strcasecmp(text, "no") == 0 || strcasecmp(text, "false") == 0 || strcmp(text, "0") == 0)
+		return 0;
+	fprintf(stderr, "%s=\"%s\" must be yes or no, fix it in retronas-munt-udp.conf\n", name, text);
+	exit(EXIT_CONFIG);
+}
+
+static long now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+static void dump_bytes(const unsigned char *data, size_t length)
+{
+	size_t i;
+
+	if (length == 0)
+		return;
+	for (i = 0; i < length; i++)
+		fprintf(out_fp, "%s%02x", i ? " " : "", data[i]);
+	fputc('\n', out_fp);
+	fflush(out_fp);
+	delivered = 1;
+}
+
+static void alsa_feed(const unsigned char *data, size_t length)
+{
+	size_t i;
+
+	for (i = 0; i < length; i++) {
+		snd_seq_event_t ev;
+
+		snd_seq_ev_clear(&ev);
+		if (snd_midi_event_encode_byte(encoder, data[i], &ev) != 1 || ev.type == SND_SEQ_EVENT_NONE)
+			continue;
+		snd_seq_ev_set_source(&ev, seq_port);
+		snd_seq_ev_set_subs(&ev);
+		snd_seq_ev_set_direct(&ev);
+		snd_seq_event_output_direct(seq, &ev);
+	}
+	if (length > 0)
+		delivered = 1;
+}
+
+static void emit_bytes(const unsigned char *data, size_t length)
+{
+	if (length == 0)
+		return;
+	if (dry_run)
+		dump_bytes(data, length);
+	else
+		alsa_feed(data, length);
+}
+
+static void sysex_reset(struct midi_state *st)
+{
+	st->in_sysex = 0;
+	st->sysex_len = 0;
+	st->sysex_started_ms = 0;
+}
+
+static void midi_reset(struct midi_state *st)
+{
+	sysex_reset(st);
+	if (!dry_run && encoder != NULL)
+		snd_midi_event_reset_encode(encoder);
+}
+
+static void sysex_append(struct midi_state *st, unsigned char byte)
+{
+	if (st->sysex_len >= SYSEX_MAX) {
+		fprintf(stderr, "Dropping SysEx longer than %d bytes\n", SYSEX_MAX);
+		sysex_reset(st);
+		return;
+	}
+	st->sysex[st->sysex_len++] = byte;
+}
+
+/* Feed one datagram. Incomplete SysEx stays buffered when reassembly is on. */
+static void midi_feed(struct midi_state *st, const unsigned char *data, size_t length)
+{
+	size_t i;
+	unsigned char plain[PACKET_MAX];
+	size_t plain_len = 0;
+
+	if (!st->sysex_reassembly) {
+		emit_bytes(data, length);
+		return;
+	}
+
+	for (i = 0; i < length; i++) {
+		unsigned char byte = data[i];
+
+		if (byte >= 0xF8) {
+			emit_bytes(&byte, 1);
+			continue;
+		}
+		if (byte == 0xF0) {
+			if (plain_len > 0) {
+				emit_bytes(plain, plain_len);
+				plain_len = 0;
+			}
+			sysex_reset(st);
+			st->in_sysex = 1;
+			st->sysex_started_ms = now_ms();
+			sysex_append(st, byte);
+			continue;
+		}
+		if (st->in_sysex) {
+			sysex_append(st, byte);
+			if (byte == 0xF7) {
+				emit_bytes(st->sysex, st->sysex_len);
+				sysex_reset(st);
+			}
+			continue;
+		}
+		if (plain_len < sizeof(plain))
+			plain[plain_len++] = byte;
+	}
+	if (plain_len > 0)
+		emit_bytes(plain, plain_len);
+}
+
+static int find_synth(void)
+{
+	snd_seq_client_info_t *client;
+
+	snd_seq_client_info_alloca(&client);
+	snd_seq_client_info_set_client(client, -1);
+	while (snd_seq_query_next_client(seq, client) >= 0) {
+		if (snd_seq_client_info_get_type(client) == SND_SEQ_USER_CLIENT
+				&& strcmp(snd_seq_client_info_get_name(client), SYNTH_NAME) == 0)
+			return snd_seq_client_info_get_client(client);
+	}
+	return -1;
+}
+
+static void connect_synth(void)
+{
+	snd_seq_port_subscribe_t *subs;
+	snd_seq_addr_t sender = { snd_seq_client_id(seq), seq_port };
+	int synth = find_synth();
+	snd_seq_addr_t dest;
+	int err;
+
+	if (synth < 0)
+		return;
+	dest.client = synth;
+	dest.port = SYNTH_PORT;
+	snd_seq_port_subscribe_alloca(&subs);
+	snd_seq_port_subscribe_set_sender(subs, &sender);
+	snd_seq_port_subscribe_set_dest(subs, &dest);
+	err = snd_seq_subscribe_port(seq, subs);
+	if (err == 0)
+		printf("Connected UDP Network-MIDI to %s:%d\n", SYNTH_NAME, SYNTH_PORT);
+	else if (err != -EBUSY)
+		fprintf(stderr, "Could not connect to %s:%d: %s\n", SYNTH_NAME, SYNTH_PORT, snd_strerror(err));
+}
+
+static int udp_open(const char *bind_address, int port)
+{
+	struct sockaddr_in addr;
+	int fd;
+	int one = 1;
+
+	memset(&addr, 0, sizeof(addr));
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons((unsigned short)port);
+	if (inet_pton(AF_INET, bind_address, &addr.sin_addr) != 1) {
+		fprintf(stderr, "UDP_BIND=\"%s\" is not an IPv4 address, fix it in retronas-munt-udp.conf\n",
+			bind_address);
+		exit(EXIT_CONFIG);
+	}
+	fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (fd < 0) {
+		fprintf(stderr, "Could not create the UDP socket: %s\n", strerror(errno));
+		exit(1);
+	}
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		fprintf(stderr, "Could not listen on UDP %s:%d: %s\n", bind_address, port, strerror(errno));
+		exit(1);
+	}
+	printf("Listening for MIDI on UDP %s:%d\n", bind_address, port);
+	fflush(stdout);
+	return fd;
+}
+
+static void udp_read(int fd, struct midi_state *st)
+{
+	unsigned char data[PACKET_MAX];
+	struct sockaddr_in from;
+	socklen_t from_length = sizeof(from);
+	ssize_t length;
+
+	for (;;) {
+		from_length = sizeof(from);
+		length = recvfrom(fd, data, sizeof(data), 0, (struct sockaddr *)&from, &from_length);
+		if (length <= 0)
+			return;
+		if (st->have_last && (from.sin_addr.s_addr != st->last.sin_addr.s_addr
+				|| from.sin_port != st->last.sin_port))
+			midi_reset(st);
+		st->last = from;
+		st->have_last = 1;
+		midi_feed(st, data, (size_t)length);
+	}
+}
+
+static void usage(const char *argv0)
+{
+	fprintf(stderr,
+		"Usage: %s [--config FILE] [--dry-run] [--once] [--bind ADDR] [--port PORT]\n"
+		"          [--output FILE] [--sysex-reassembly yes|no] [--timeout-ms MS]\n",
+		argv0);
+}
+
+static void load_config_file(const char *path)
+{
+	FILE *fp;
+	char line[512];
+
+	fp = fopen(path, "r");
+	if (fp == NULL) {
+		fprintf(stderr, "Could not read %s: %s\n", path, strerror(errno));
+		exit(EXIT_CONFIG);
+	}
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		char *eq, *key, *val, *end;
+
+		if (line[0] == '#' || line[0] == '\n' || line[0] == '\0')
+			continue;
+		eq = strchr(line, '=');
+		if (eq == NULL)
+			continue;
+		*eq = '\0';
+		key = line;
+		val = eq + 1;
+		end = val + strlen(val);
+		while (end > val && (end[-1] == '\n' || end[-1] == '\r'))
+			*--end = '\0';
+		if (val[0] == '"' && end > val + 1 && end[-1] == '"') {
+			val++;
+			end[-1] = '\0';
+		}
+		setenv(key, val, 1);
+	}
+	fclose(fp);
+}
+
+int main(int argc, char **argv)
+{
+	const char *config_path = NULL;
+	const char *output_path = NULL;
+	const char *bind_override = NULL;
+	const char *port_override = NULL;
+	const char *sysex_override = NULL;
+	long timeout_ms = 0;
+	int udp_port;
+	const char *bind_address;
+	struct midi_state st;
+	struct pollfd pfd;
+	long next_scan = 0;
+	long deadline_ms = 0;
+	int i;
+	int err;
+
+	for (i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "--dry-run") == 0)
+			dry_run = 1;
+		else if (strcmp(argv[i], "--once") == 0)
+			once_mode = 1;
+		else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc)
+			config_path = argv[++i];
+		else if (strcmp(argv[i], "--output") == 0 && i + 1 < argc)
+			output_path = argv[++i];
+		else if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc)
+			bind_override = argv[++i];
+		else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc)
+			port_override = argv[++i];
+		else if (strcmp(argv[i], "--sysex-reassembly") == 0 && i + 1 < argc)
+			sysex_override = argv[++i];
+		else if (strcmp(argv[i], "--timeout-ms") == 0 && i + 1 < argc)
+			timeout_ms = strtol(argv[++i], NULL, 10);
+		else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+			usage(argv[0]);
+			return 0;
+		} else {
+			usage(argv[0]);
+			return EXIT_CONFIG;
+		}
+	}
+
+	if (config_path != NULL)
+		load_config_file(config_path);
+	if (bind_override != NULL)
+		setenv("UDP_BIND", bind_override, 1);
+	if (port_override != NULL)
+		setenv("UDP_PORT", port_override, 1);
+	if (sysex_override != NULL)
+		setenv("SYSEX_REASSEMBLY", sysex_override, 1);
+
+	udp_port = (int)number("UDP_PORT", "1999", 1, 65535);
+	bind_address = setting("UDP_BIND", "0.0.0.0");
+	memset(&st, 0, sizeof(st));
+	st.sysex_reassembly = yes_no("SYSEX_REASSEMBLY", "yes");
+	if (timeout_ms <= 0)
+		timeout_ms = number("SYSEX_TIMEOUT_MS", "2000", 100, 30000);
+
+	out_fp = stdout;
+	if (output_path != NULL) {
+		out_fp = fopen(output_path, "w");
+		if (out_fp == NULL) {
+			fprintf(stderr, "Could not write %s: %s\n", output_path, strerror(errno));
+			return 1;
+		}
+	}
+
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	signal(SIGTERM, on_signal);
+	signal(SIGINT, on_signal);
+
+	if (!dry_run) {
+		err = snd_seq_open(&seq, "default", SND_SEQ_OPEN_OUTPUT, 0);
+		if (err < 0) {
+			fprintf(stderr, "Could not open the ALSA sequencer: %s\n", snd_strerror(err));
+			return 1;
+		}
+		snd_seq_set_client_name(seq, "RetroNAS Munt UDP");
+		seq_port = snd_seq_create_simple_port(seq, "UDP Network-MIDI",
+			SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ,
+			SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION);
+		if (seq_port < 0 || snd_midi_event_new(SYSEX_CHUNK, &encoder) < 0) {
+			fprintf(stderr, "Could not create the ALSA MIDI port\n");
+			return 1;
+		}
+	} else {
+		printf("Dry-run: MIDI bytes are written as hex, ALSA is not opened\n");
+	}
+
+	pfd.fd = udp_open(bind_address, udp_port);
+	pfd.events = POLLIN;
+	if (once_mode)
+		deadline_ms = now_ms() + (timeout_ms > 5000 ? timeout_ms : 5000);
+
+	while (!stop_flag) {
+		int wait_ms = SCAN_SECONDS * 1000;
+		long now = now_ms();
+
+		if (!dry_run && now >= next_scan) {
+			connect_synth();
+			next_scan = now + SCAN_SECONDS * 1000L;
+		}
+		if (st.in_sysex && st.sysex_started_ms > 0 && now - st.sysex_started_ms >= timeout_ms) {
+			fprintf(stderr, "Dropping incomplete SysEx after %ld ms\n", timeout_ms);
+			midi_reset(&st);
+		}
+		if (once_mode) {
+			if (delivered && !st.in_sysex)
+				break;
+			if (now >= deadline_ms) {
+				fprintf(stderr, "Timed out waiting for a MIDI packet\n");
+				return 1;
+			}
+			if (deadline_ms - now < wait_ms)
+				wait_ms = (int)(deadline_ms - now);
+		}
+		if (poll(&pfd, 1, wait_ms) < 0) {
+			if (errno == EINTR)
+				continue;
+			perror("poll");
+			return 1;
+		}
+		if (pfd.revents)
+			udp_read(pfd.fd, &st);
+	}
+
+	if (out_fp != NULL && out_fp != stdout)
+		fclose(out_fp);
+	if (!dry_run) {
+		if (encoder != NULL)
+			snd_midi_event_free(encoder);
+		if (seq != NULL)
+			snd_seq_close(seq);
+	}
+	return 0;
+}
