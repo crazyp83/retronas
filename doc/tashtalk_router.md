@@ -7,7 +7,7 @@ RetroNAS can bridge **serial LocalTalk** to **EtherTalk** and
 LaserWriters, and Apple II machines then reach the same Chooser zone as
 Netatalk AFP, papd printers, TimeLord, and MacIP.
 
-Install from *Install* > *tashtalk-router* (index `124` on this branch) or:
+Install from *Install* > *tashtalk-router* (index `130` on this branch) or:
 
 ```
 ansible-playbook ansible/install_tashtalk_router.yml

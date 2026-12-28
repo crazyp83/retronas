@@ -1,0 +1,22 @@
+# RetroNAS IPXBox (DOS IPX/SPX LAN tunnel).
+# Edit this file, then restart: systemctl restart retronas-ipxbox
+# Or: {{ retronas_root }}/bin/ipxbox-ctl configure ...
+#     {{ retronas_root }}/bin/ipxbox-ctl restart
+#
+# PORT               UDP port. Default 10000 (unprivileged). Ports below 1024
+#                    need CAP_NET_BIND_SERVICE; ipxbox-ctl adds that when needed.
+# BRIDGE             empty = UDP-only DOSBox tunnel (default, no extra caps).
+#                    tap or tap:NAME = create a TAP device (CAP_NET_ADMIN).
+#                    pcap:IFACE = libpcap Ethernet bridge (CAP_NET_RAW).
+# ETHERNET_FRAMING   auto, 802.2, 802.3raw, snap, or eth-ii. Used when bridging.
+# DUMP_PACKETS       empty = off. Or /var/log/ipxbox/NAME.pcap
+# ENABLE_IPXPKT      0 or 1. IPXPKT.COM TCP/IP-over-IPX. Leave 0 unless you
+#                    understand that it can reach the host network.
+# LOGGING            none, stdout, or syslog.
+
+PORT="{{ ipxbox_port }}"
+BRIDGE="{{ ipxbox_bridge }}"
+ETHERNET_FRAMING="{{ ipxbox_ethernet_framing }}"
+DUMP_PACKETS="{{ ipxbox_dump_packets }}"
+ENABLE_IPXPKT="{{ ipxbox_enable_ipxpkt }}"
+LOGGING="{{ ipxbox_logging }}"

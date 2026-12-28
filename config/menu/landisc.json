@@ -20,7 +20,7 @@
       {
         "index": "02",
         "title": "Install",
-        "description": "Clone LanDisc, render Compose files, open firewall ports, start retronas-landisc",
+        "description": "Pull LanDisc 0.2.0 GHCR images (or build from source), render Compose files, open firewall ports, start retronas-landisc",
         "id": "landisc",
         "prompt": "",
         "type": "install",
@@ -31,7 +31,7 @@
       {
         "index": "03",
         "title": "Status",
-        "description": "Show LanDisc ports, URLs, Docker state, and service status",
+        "description": "Show LanDisc ports, boot URLs, GHCR/source image mode, Docker state, and service status",
         "id": "",
         "prompt": "",
         "type": "script",
@@ -42,7 +42,7 @@
       {
         "index": "04",
         "title": "Check",
-        "description": "Validate the checkout, Compose files, library, Docker, and service",
+        "description": "Validate Compose files, GHCR or source images, library, Docker, boot endpoints, and service",
         "id": "",
         "prompt": "",
         "type": "script",
@@ -75,7 +75,7 @@
       {
         "index": "07",
         "title": "Update",
-        "description": "git pull the LanDisc checkout and rebuild the containers",
+        "description": "Pull the GHCR images, or git pull and rebuild when image_mode is source",
         "id": "",
         "prompt": "",
         "type": "script",
@@ -86,7 +86,7 @@
       {
         "index": "08",
         "title": "Guide",
-        "description": "DOS COMMAND.TXT / LANDISC.BAT, Windows SMB/HTTP, Classic Mac AFP, macOS URLs",
+        "description": "DOS, Windows, Classic Mac, macOS, iPXE /boot/landisc.ipxe, and /boot/mac notes",
         "id": "",
         "prompt": "",
         "type": "script",

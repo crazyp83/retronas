@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS ResFork</short>
+  <description>Classic Mac OS resource fork manager and web UI. Default TCP {{ retronas_resfork_port | default(8480) }}.</description>
+  <port protocol="tcp" port="{{ retronas_resfork_port | default(8480) }}"/>
+</service>

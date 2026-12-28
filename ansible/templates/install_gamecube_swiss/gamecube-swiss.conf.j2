@@ -1,0 +1,20 @@
+# RetroNAS GameCube Swiss helper settings.
+# Written by install_gamecube_swiss.yml. The helper reads this file on every run.
+GAMECUBE_SWISS_PATH="{{ gamecube_swiss_path }}"
+GAMECUBE_SWISS_ROMS="{{ gamecube_swiss_roms }}"
+GAMECUBE_SWISS_SHARE="{{ gamecube_swiss_share }}"
+GAMECUBE_SWISS_USER="{{ retronas_user }}"
+{% if gamecube_swiss_http_enable %}
+GAMECUBE_SWISS_HTTP_ENABLE="1"
+{% else %}
+GAMECUBE_SWISS_HTTP_ENABLE="0"
+{% endif %}
+GAMECUBE_SWISS_HTTP_HOST="{{ gamecube_swiss_http_host }}"
+GAMECUBE_SWISS_HTTP_PORT="{{ gamecube_swiss_http_port }}"
+{% if gamecube_swiss_fsp_enable %}
+GAMECUBE_SWISS_FSP_ENABLE="1"
+{% else %}
+GAMECUBE_SWISS_FSP_ENABLE="0"
+{% endif %}
+GAMECUBE_SWISS_FSP_PORT="{{ gamecube_swiss_fsp_port }}"
+GAMECUBE_SWISS_SMB_PORT="445"

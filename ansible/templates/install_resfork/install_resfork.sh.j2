@@ -1,0 +1,174 @@
+#!/bin/bash
+#
+# Install ResFork {{ resfork_version }} for RetroNAS.
+# amd64 / arm64: download the static release tarball and check SHA-256.
+# Other architectures, or RESFORK_BUILD_FROM_SOURCE=true: go build from the
+# pinned commit, using a checksum-verified Go {{ resfork_go_version }} toolchain.
+# Prints INSTALLED or BUILT when the binary changes.
+#
+set -euo pipefail
+
+VERSION="{{ resfork_version }}"
+COMMIT="{{ resfork_commit }}"
+REPO="{{ resfork_repo }}"
+RELEASE_BASE="{{ resfork_release_base }}"
+CHECKSUMS_SHA256="{{ resfork_checksums_sha256 }}"
+AMD64_NAME="{{ resfork_assets.amd64.name }}"
+AMD64_SHA256="{{ resfork_assets.amd64.sha256 }}"
+ARM64_NAME="{{ resfork_assets.arm64.name }}"
+ARM64_SHA256="{{ resfork_assets.arm64.sha256 }}"
+GO_VERSION="{{ resfork_go_version }}"
+DEST="{{ resfork_bin }}"
+LINK="{{ resfork_link }}"
+SRC="{{ resfork_src }}"
+BUILD_FROM_SOURCE="{{ 'true' if resfork_build_from_source | bool else 'false' }}"
+STAMP="${DEST}.stamp"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 is required"
+}
+
+need curl
+need tar
+need sha256sum
+need install
+need uname
+
+ARCH_RAW="$(uname -m)"
+GO_FILE=""
+GO_SHA256=""
+ASSET_NAME=""
+ASSET_SHA256=""
+case "${ARCH_RAW}" in
+  x86_64|amd64)
+    ASSET_NAME="${AMD64_NAME}"
+    ASSET_SHA256="${AMD64_SHA256}"
+    GO_FILE="{{ resfork_go_archives.amd64.file }}"
+    GO_SHA256="{{ resfork_go_archives.amd64.sha256 }}"
+    ;;
+  aarch64|arm64)
+    ASSET_NAME="${ARM64_NAME}"
+    ASSET_SHA256="${ARM64_SHA256}"
+    GO_FILE="{{ resfork_go_archives.arm64.file }}"
+    GO_SHA256="{{ resfork_go_archives.arm64.sha256 }}"
+    ;;
+  i386|i686)
+    GO_FILE="{{ resfork_go_archives['386'].file }}"
+    GO_SHA256="{{ resfork_go_archives['386'].sha256 }}"
+    BUILD_FROM_SOURCE="true"
+    ;;
+  armv6l|armv7l|armhf)
+    GO_FILE="{{ resfork_go_archives.armv6l.file }}"
+    GO_SHA256="{{ resfork_go_archives.armv6l.sha256 }}"
+    BUILD_FROM_SOURCE="true"
+    ;;
+  *)
+    die "unsupported architecture ${ARCH_RAW}"
+    ;;
+esac
+
+if [ "${BUILD_FROM_SOURCE}" != "true" ] && [ -z "${ASSET_NAME}" ]; then
+  BUILD_FROM_SOURCE="true"
+fi
+
+already_installed() {
+  [ -x "${DEST}" ] || return 1
+  [ -f "${STAMP}" ] || return 1
+  grep -qx "version=${VERSION}" "${STAMP}" || return 1
+  grep -qx "commit=${COMMIT}" "${STAMP}" || return 1
+  if [ "${BUILD_FROM_SOURCE}" = "true" ]; then
+    grep -qx "method=source" "${STAMP}" || return 1
+  else
+    grep -qx "method=release" "${STAMP}" || return 1
+    grep -qx "sha256=${ASSET_SHA256}" "${STAMP}" || return 1
+  fi
+  "${DEST}" version 2>/dev/null | grep "${VERSION}" >/dev/null
+}
+
+write_stamp() {
+  local method="$1"
+  local sha="$2"
+  umask 022
+  cat > "${STAMP}" <<EOF
+version=${VERSION}
+commit=${COMMIT}
+method=${method}
+sha256=${sha}
+EOF
+}
+
+install_binary() {
+  local src="$1"
+  mkdir -p "$(dirname "${DEST}")" "$(dirname "${LINK}")"
+  install -m 0755 "${src}" "${DEST}.new"
+  mv -f "${DEST}.new" "${DEST}"
+  ln -sfn "${DEST}" "${LINK}"
+}
+
+WORK="$(mktemp -d)"
+cleanup() { rm -rf "${WORK}"; }
+trap cleanup EXIT
+
+if already_installed; then
+  ln -sfn "${DEST}" "${LINK}"
+  echo "resfork ${VERSION} already installed at ${DEST}"
+  exit 0
+fi
+
+if [ "${BUILD_FROM_SOURCE}" != "true" ]; then
+  echo "Downloading ResFork ${VERSION} ${ASSET_NAME}"
+  curl -fsSL --retry 3 --retry-delay 2 -o "${WORK}/checksums.txt" "${RELEASE_BASE}/checksums.txt"
+  echo "${CHECKSUMS_SHA256}  ${WORK}/checksums.txt" | sha256sum -c -
+  grep -F "${ASSET_SHA256}  ${ASSET_NAME}" "${WORK}/checksums.txt" >/dev/null \
+    || die "checksums.txt does not list ${ASSET_NAME} with the pinned SHA-256"
+  curl -fsSL --retry 3 --retry-delay 2 -o "${WORK}/${ASSET_NAME}" "${RELEASE_BASE}/${ASSET_NAME}"
+  echo "${ASSET_SHA256}  ${WORK}/${ASSET_NAME}" | sha256sum -c -
+  tar -xzf "${WORK}/${ASSET_NAME}" -C "${WORK}"
+  [ -f "${WORK}/resfork" ] || die "release tarball did not contain resfork"
+  chmod 0755 "${WORK}/resfork"
+  "${WORK}/resfork" version | grep "${VERSION}" >/dev/null || die "downloaded resfork is not ${VERSION}"
+  install_binary "${WORK}/resfork"
+  write_stamp release "${ASSET_SHA256}"
+  echo "INSTALLED resfork ${VERSION} from ${ASSET_NAME}"
+  exit 0
+fi
+
+need git
+[ -n "${GO_FILE}" ] || die "no Go toolchain mapping for ${ARCH_RAW}"
+
+echo "Building ResFork ${VERSION} from ${REPO} ${COMMIT}"
+curl -fsSL --retry 3 --retry-delay 2 -o "${WORK}/go.tar.gz" "https://go.dev/dl/${GO_FILE}"
+echo "${GO_SHA256}  ${WORK}/go.tar.gz" | sha256sum -c -
+tar -xzf "${WORK}/go.tar.gz" -C "${WORK}"
+
+if [ -d "${SRC}" ] && [ ! -d "${SRC}/.git" ]; then
+  rm -rf "${SRC}"
+fi
+mkdir -p "${SRC}"
+if [ ! -d "${SRC}/.git" ]; then
+  git -C "${SRC}" init -q
+fi
+git -C "${SRC}" fetch -q --depth 1 "${REPO}" "${COMMIT}"
+git -C "${SRC}" checkout -q --detach FETCH_HEAD
+[ "$(git -C "${SRC}" rev-parse HEAD)" = "${COMMIT}" ] || die "got the wrong resfork commit"
+
+export GOROOT="${WORK}/go"
+export GOPATH="${WORK}/gopath"
+export GOCACHE="${WORK}/gocache"
+export GOTMPDIR="${WORK}/gotmp"
+export GOTOOLCHAIN=local
+export GOENV=off
+export CGO_ENABLED=0
+mkdir -p "${GOPATH}" "${GOCACHE}" "${GOTMPDIR}"
+
+(
+  cd "${SRC}"
+  "${GOROOT}/bin/go" build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${WORK}/resfork" ./cmd/resfork
+)
+[ -x "${WORK}/resfork" ] || die "go build did not produce resfork"
+"${WORK}/resfork" version | grep "${VERSION}" >/dev/null || die "built resfork is not ${VERSION}"
+install_binary "${WORK}/resfork"
+write_stamp source "${COMMIT}"
+echo "BUILT resfork ${VERSION} from ${COMMIT}"

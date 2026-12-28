@@ -38,6 +38,10 @@ check() { if eval "$2"; then ok "$1"; else fail "$1 ($2)"; fi; }
 
 PXE="${T}/data/pxe"
 DNS="${T}/dnsmasq.d"
+export LANDISC_PXE_ENV="${T}/no-landisc-pxe.env"
+export LANDISC_COMPOSE="${T}/no-landisc-compose.yml"
+export LANDISC_ENABLED=""
+export LANDISC_HTTP_PORT=""
 SCRIPTS="${T}/scripts"
 MIRROR="${T}/mirror"
 IPXE_LIB="${T}/ipxe-lib"
@@ -308,6 +312,15 @@ sys.exit(0 if ok else 1)
 PY
 check "menu.ipxe defines menu before chain \${menu}" '[ $? -eq 0 ]'
 check "menu.ipxe lists a floppy over HTTP"    'grep -q "initrd \${http}/floppies/freedos.img" "${PXE}/ipxe/menu.ipxe"'
+check "menu.ipxe has no LanDisc item by default" '! grep -q "item landisc" "${PXE}/ipxe/menu.ipxe"'
+cat > "${T}/landisc-pxe.env" <<'EOF'
+LANDISC_ENABLED=1
+LANDISC_HTTP_PORT=8089
+EOF
+LANDISC_PXE_ENV="${T}/landisc-pxe.env" "${RB}" -d "${PXE}" >/dev/null 2>&1
+check "LanDisc chainload appears in the iPXE menu" 'grep -q "item landisc LanDisc network installers" "${PXE}/ipxe/menu.ipxe" && grep -q ":8089/boot/landisc.ipxe" "${PXE}/ipxe/menu.ipxe"'
+LANDISC_PXE_ENV="${T}/no-landisc-pxe.env" "${RB}" -d "${PXE}" >/dev/null 2>&1
+check "LanDisc chainload disappears when LanDisc is gone" '! grep -q "item landisc" "${PXE}/ipxe/menu.ipxe"'
 check "menu.ipxe falls back to TFTP"          'grep -q "initrd \${tftp}/floppies/freedos.img" "${PXE}/ipxe/menu.ipxe"'
 check "BIOS lkrn menu entry"                  'grep -A4 "^LABEL ipxe$" "${CFG}" | grep -q "KERNEL ipxe/ipxe.lkrn" && grep -A4 "^LABEL ipxe$" "${CFG}" | grep -q "INITRD ipxe/autoexec.ipxe"'
 check "UNDI chainload entry"                  'grep -A3 "^LABEL ipxeundionly$" "${CFG}" | grep -q "^  PXE ipxe/undionly.kpxe$"'

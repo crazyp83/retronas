@@ -1,0 +1,100 @@
+{
+    "menu":
+    {
+        "title": "IPXBox",
+        "description": "DOS IPX/SPX LAN tunnel (ipxbox) for DOSBox, MS-DOS, and Windows 9x.||Default UDP 10000, unprivileged. DOSBox: IPXNET CONNECT <ip> 10000.||Real Ethernet clients need TAP or pcap bridging. Settings: /etc/retronas/ipxbox.conf",
+        "id": "ipxbox",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Build ipxbox from pinned source, open UDP 10000, start the service",
+                "id": "ipxbox",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "ipxbox",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Service, UDP port, server IP, and DOSBox / real-DOS connect lines",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "ipxbox",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Client",
+                "description": "DOSBox IPXNET CONNECT and real-DOS packet-driver / IPX notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "ipxbox",
+                "args": "client pause"
+            },
+            {
+                "index": "05",
+                "title": "Logs",
+                "description": "Recent retronas-ipxbox journal lines",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "ipxbox",
+                "args": "logs pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start IPXBox, also after editing ipxbox.conf",
+                "id": "",
+                "prompt": "",
+                "type": "service_restart",
+                "group": "",
+                "command": "retronas-ipxbox",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Service",
+                "description": "Query the retronas-ipxbox service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-ipxbox",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop IPXBox",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-ipxbox",
+                "args": ""
+            }
+        ]
+    }
+}

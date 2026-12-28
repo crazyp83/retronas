@@ -1,0 +1,289 @@
+# Shared LiteLLM + SearXNG AI lookup for RetroNAS tools.
+#
+# LanDisc, PS2 OPL Artwork, GameCube Swiss, Dial-in PPP and other modules
+# read /etc/retronas/ai-lookup.env or call:
+#   /opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<q>"] [--json]
+#
+# Two modes:
+#   existing      point the env file at a LAN SearXNG and/or OpenAI-compatible
+#                 / LiteLLM endpoint. Docker is not required.
+#   local-docker  run SearXNG on 127.0.0.1:8888 (JSON format enabled) and
+#                 LiteLLM on 127.0.0.1:4000 under retronas-ai-lookup.service.
+#                 Docker Engine and `docker compose` must already be installed.
+#
+#   ansible-playbook ansible/install_ai_lookup.yml
+#
+# After a change to retronas_ai_lookup_* in retronas_vars.yml, run the
+# installer again, or use the helper: retronas-ai-lookup configure
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "ai_lookup"
+    my_file: "install_ai_lookup"
+    module_name: "ai_lookup"
+    service_name: "retronas-ai-lookup"
+
+    ai_lookup_enabled: "{{ retronas_ai_lookup_enabled | default(true) }}"
+    ai_lookup_mode: "{{ retronas_ai_lookup_mode | default('existing') }}"
+    ai_lookup_env: "{{ retronas_ai_lookup_env | default('/etc/retronas/ai-lookup.env') }}"
+    ai_lookup_dir: "{{ retronas_ai_lookup_dir | default(retronas_root + '/etc/ai-lookup') }}"
+    ai_lookup_searxng_url: "{{ retronas_ai_lookup_searxng_url | default('http://127.0.0.1:8888') }}"
+    ai_lookup_llm_url: "{{ retronas_ai_lookup_llm_url | default('http://127.0.0.1:4000/v1') }}"
+    ai_lookup_llm_api_key: "{{ retronas_ai_lookup_llm_api_key | default('') }}"
+    ai_lookup_llm_model: "{{ retronas_ai_lookup_llm_model | default('gpt-4o-mini') }}"
+    ai_lookup_upstream_api_key: "{{ retronas_ai_lookup_upstream_api_key | default('') }}"
+    ai_lookup_upstream_api_base: "{{ retronas_ai_lookup_upstream_api_base | default('') }}"
+    ai_lookup_searxng_port: "{{ retronas_ai_lookup_searxng_port | default(8888) }}"
+    ai_lookup_llm_port: "{{ retronas_ai_lookup_llm_port | default(4000) }}"
+    ai_lookup_searxng_image: "{{ retronas_ai_lookup_searxng_image | default('searxng/searxng:latest') }}"
+    ai_lookup_litellm_image: "{{ retronas_ai_lookup_litellm_image | default('ghcr.io/berriai/litellm:main-stable') }}"
+    ai_lookup_searxng_secret: "retronas-searxng-placeholder"
+    ai_lookup_master_key: ""
+
+    packages:
+      - python3
+      - curl
+      - ca-certificates
+      - openssl
+
+    templates:
+      - { name: "retronas-ai-lookup", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-ai-lookup.service", dest: "/etc/systemd/system" }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Check mode, ports, and URLs"
+      ansible.builtin.assert:
+        that:
+          - ai_lookup_mode in ['existing', 'local-docker']
+          - ai_lookup_searxng_port | int >= 1
+          - ai_lookup_searxng_port | int <= 65535
+          - ai_lookup_llm_port | int >= 1
+          - ai_lookup_llm_port | int <= 65535
+          - ai_lookup_searxng_url | length > 7
+          - ai_lookup_llm_url | length > 7
+          - ai_lookup_llm_model | length > 0
+        fail_msg: >-
+          retronas_ai_lookup_mode must be existing or local-docker, ports must
+          be 1-65535, and the SearXNG URL, LLM URL, and model must be set.
+
+    - name: "{{ my_name }} - Create config directories"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/retronas, owner: root, group: root, mode: "0755" }
+        - { path: "{{ retronas_root }}/bin", owner: root, group: root, mode: "0755" }
+        - { path: "{{ retronas_root }}/scripts", owner: root, group: root, mode: "0755" }
+        - { path: "{{ ai_lookup_dir }}", owner: root, group: root, mode: "0755" }
+        - { path: "{{ ai_lookup_dir }}/searxng", owner: root, group: root, mode: "0755" }
+        - { path: "{{ ai_lookup_dir }}/litellm", owner: root, group: root, mode: "0755" }
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Check whether Docker and docker compose are installed"
+      ansible.builtin.shell: |
+        set -e
+        command -v docker >/dev/null
+        docker compose version >/dev/null
+      args:
+        executable: /bin/bash
+      register: ai_lookup_docker_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: ai_lookup_mode == 'local-docker'
+
+    - name: "{{ my_name }} - Docker is required for local-docker mode"
+      ansible.builtin.fail:
+        msg: >-
+          local-docker mode needs Docker Engine and the Compose plugin
+          (`docker compose`). Install Docker, then run this installer again.
+          RetroNAS does not install Docker as part of the AI Lookup module.
+          On Debian: apt-get install docker.io docker-compose-v2
+          Or set retronas_ai_lookup_mode: existing and point the env file at
+          a LAN SearXNG / LiteLLM endpoint. Syntax and --check runs can
+          continue without Docker.
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - ai_lookup_docker_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Docker missing during check mode"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Docker or docker compose is not installed. A real
+          local-docker install will stop here until Docker is available.
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - ai_lookup_docker_check.rc | default(1) != 0
+        - ansible_check_mode
+
+    - name: "{{ my_name }} - See whether local secrets already exist"
+      ansible.builtin.stat:
+        path: "{{ ai_lookup_dir }}/secrets.env"
+      register: ai_lookup_secrets_stat
+
+    - name: "{{ my_name }} - Generate local Docker secrets once"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        master="sk-retronas-$(openssl rand -hex 24)"
+        searx="$(openssl rand -hex 24)"
+        {
+          echo "# Local Docker secrets for the RetroNAS AI lookup stack. Mode 0600."
+          echo "LITELLM_MASTER_KEY=${master}"
+          echo "OPENAI_API_KEY={{ ai_lookup_upstream_api_key }}"
+          echo "SEARXNG_SECRET=${searx}"
+        } > "{{ ai_lookup_dir }}/secrets.env"
+        chmod 0600 "{{ ai_lookup_dir }}/secrets.env"
+      args:
+        executable: /bin/bash
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - not ai_lookup_secrets_stat.stat.exists
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Read local Docker secrets"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        awk -F= '/^LITELLM_MASTER_KEY=/{print substr($0, index($0,$2))}' "{{ ai_lookup_dir }}/secrets.env"
+        awk -F= '/^SEARXNG_SECRET=/{print substr($0, index($0,$2))}' "{{ ai_lookup_dir }}/secrets.env"
+      args:
+        executable: /bin/bash
+      register: ai_lookup_secret_read
+      changed_when: false
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Keep generated secrets out of later task output"
+      ansible.builtin.set_fact:
+        ai_lookup_master_key: "{{ ai_lookup_secret_read.stdout_lines[0] | default('') }}"
+        ai_lookup_searxng_secret: "{{ ai_lookup_secret_read.stdout_lines[1] | default('retronas-searxng-placeholder') }}"
+        ai_lookup_llm_api_key: "{{ ai_lookup_llm_api_key if (ai_lookup_llm_api_key | length > 0) else (ai_lookup_secret_read.stdout_lines[0] | default('')) }}"
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - not ansible_check_mode
+      no_log: true
+
+    - name: "{{ my_name }} - Point local-docker URLs at localhost"
+      ansible.builtin.set_fact:
+        ai_lookup_searxng_url: "http://127.0.0.1:{{ ai_lookup_searxng_port }}"
+        ai_lookup_llm_url: "http://127.0.0.1:{{ ai_lookup_llm_port }}/v1"
+      when: ai_lookup_mode == 'local-docker'
+
+    - name: "{{ my_name }} - Update upstream provider key in secrets.env"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        if grep -q '^OPENAI_API_KEY=' "{{ ai_lookup_dir }}/secrets.env"; then
+          sed -i "s|^OPENAI_API_KEY=.*|OPENAI_API_KEY={{ ai_lookup_upstream_api_key }}|" "{{ ai_lookup_dir }}/secrets.env"
+        else
+          echo "OPENAI_API_KEY={{ ai_lookup_upstream_api_key }}" >> "{{ ai_lookup_dir }}/secrets.env"
+        fi
+        chmod 0600 "{{ ai_lookup_dir }}/secrets.env"
+      args:
+        executable: /bin/bash
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - ai_lookup_upstream_api_key | length > 0
+        - not ansible_check_mode
+      no_log: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Install the menu helper"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/bin/retronas-ai-lookup"
+        dest: "{{ retronas_root }}/scripts/ai-lookup.sh"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Write local Docker stack files"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: "compose.yml.j2", dest: "{{ ai_lookup_dir }}/compose.yml", mode: "0644" }
+        - { src: "settings.yml.j2", dest: "{{ ai_lookup_dir }}/searxng/settings.yml", mode: "0644" }
+        - { src: "config.yaml.j2", dest: "{{ ai_lookup_dir }}/litellm/config.yaml", mode: "0644" }
+      when: ai_lookup_mode == 'local-docker'
+
+    - name: "{{ my_name }} - Write the shared env contract"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/ai-lookup.env.j2"
+        dest: "{{ ai_lookup_env }}"
+        owner: root
+        group: "{{ retronas_group }}"
+        mode: "0640"
+      no_log: true
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable and start retronas-ai-lookup"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: ai_lookup_start
+      failed_when: false
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - ai_lookup_enabled | bool
+        - ai_lookup_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Stop the local stack in existing mode"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: false
+        state: stopped
+      failed_when: false
+      when: ai_lookup_mode == 'existing'
+
+    - name: "{{ my_name }} - Leave the local stack stopped when disabled"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: false
+        state: stopped
+      failed_when: false
+      when:
+        - ai_lookup_mode == 'local-docker'
+        - not (ai_lookup_enabled | bool)
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "AI lookup mode: {{ ai_lookup_mode }}"
+          - "Enabled: {{ ai_lookup_enabled }}"
+          - "Env contract: {{ ai_lookup_env }} (mode 0640, group {{ retronas_group }})"
+          - "SearXNG: {{ ai_lookup_searxng_url }}"
+          - "LLM: {{ ai_lookup_llm_url }}"
+          - "Model: {{ ai_lookup_llm_model }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-ai-lookup status"
+          - "Shared query: {{ retronas_root }}/bin/retronas-ai-lookup query \"<prompt>\" --search \"<q>\" --json"
+          - "Docs: doc/ai_lookup.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

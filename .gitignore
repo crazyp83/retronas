@@ -1,10 +1,13 @@
 bin
 scripts/*.sh
 !scripts/static/*.sh
+!scripts/test-ipxbox.sh
 src
 log
-doc/*
-!doc/tashtalk_router.md
+# Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
+/doc/**
+!/doc/ipxbox.md
+!/doc/tashtalk_router.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

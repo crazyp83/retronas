@@ -1,0 +1,21 @@
+# RetroNAS dial-in PPP (pi-isp / DreamPi-style).
+# Missing USB modem: the daemon logs a clear wait message and stays up.
+# Exit 78 (no hardware with --no-wait) is not restarted in a loop.
+[Unit]
+Description=RetroNAS dial-in PPP ISP (modem / null-modem)
+Documentation=file://{{ retronas_root }}/doc/dialin_ppp.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre={{ retronas_root }}/bin/retronas-isp apply-net
+ExecStart={{ retronas_root }}/bin/retronas-dialin-isp.py --config /etc/retronas/dialin-isp.conf --wait-device
+ExecStopPost=-{{ retronas_root }}/bin/retronas-isp teardown-net
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,692 @@
+#!/bin/bash
+#
+# RetroNAS shared AI lookup helper (SearXNG + LiteLLM / OpenAI-compatible).
+#
+# Other modules should call this binary instead of talking to SearXNG or the
+# LLM directly:
+#   /opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<searxng query>"] [--json]
+#
+#   retronas-ai-lookup status
+#   retronas-ai-lookup configure [--mode existing|local-docker] [--searxng-url URL]
+#                                [--llm-url URL] [--llm-api-key KEY] [--llm-model NAME]
+#                                [--upstream-api-key KEY] [--interactive]
+#   retronas-ai-lookup test
+#   retronas-ai-lookup enable | disable | start | stop
+#   retronas-ai-lookup query "<prompt>" [--search "<searxng query>"] [--json]
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-ai-lookup status status pause
+#
+DEFAULT_ENV="{{ ai_lookup_env }}"
+DEFAULT_DIR="{{ ai_lookup_dir }}"
+DEFAULT_GROUP="{{ retronas_group }}"
+DEFAULT_MODE="{{ ai_lookup_mode }}"
+DEFAULT_SEARXNG_URL="{{ ai_lookup_searxng_url }}"
+DEFAULT_LLM_URL="{{ ai_lookup_llm_url }}"
+DEFAULT_LLM_MODEL="{{ ai_lookup_llm_model }}"
+DEFAULT_SEARXNG_PORT="{{ ai_lookup_searxng_port }}"
+DEFAULT_LLM_PORT="{{ ai_lookup_llm_port }}"
+DEFAULT_SEARXNG_IMAGE="{{ ai_lookup_searxng_image }}"
+DEFAULT_LITELLM_IMAGE="{{ ai_lookup_litellm_image }}"
+SERVICE_NAME="retronas-ai-lookup.service"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ] && [ "${#REST[@]}" -eq 0 ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+ENV_FILE="${RETRONAS_AI_LOOKUP_ENV:-${DEFAULT_ENV}}"
+STACK_DIR="${RETRONAS_AI_LOOKUP_DIR:-${DEFAULT_DIR}}"
+GROUP_NAME="${RETRONAS_AI_LOOKUP_GROUP:-${DEFAULT_GROUP}}"
+SKIP_SYSTEMD="${AI_LOOKUP_SKIP_SYSTEMD:-0}"
+SKIP_DOCKER="${AI_LOOKUP_SKIP_DOCKER:-0}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+rand_hex() {
+  if have_cmd openssl; then
+    openssl rand -hex 24
+    return 0
+  fi
+  python3 - <<'PY'
+import secrets
+print(secrets.token_hex(24))
+PY
+}
+
+strip_quotes() {
+  local v="$1"
+  v="${v%\"}"
+  v="${v#\"}"
+  v="${v%\'}"
+  v="${v#\'}"
+  printf '%s' "${v}"
+}
+
+load_env() {
+  RETRONAS_AI_LOOKUP_ENABLED="0"
+  RETRONAS_AI_LOOKUP_MODE="${DEFAULT_MODE}"
+  RETRONAS_SEARXNG_URL="${DEFAULT_SEARXNG_URL}"
+  RETRONAS_LLM_URL="${DEFAULT_LLM_URL}"
+  RETRONAS_LLM_API_KEY=""
+  RETRONAS_LLM_MODEL="${DEFAULT_LLM_MODEL}"
+  if [ ! -e "${ENV_FILE}" ]; then
+    return 1
+  fi
+  if [ ! -r "${ENV_FILE}" ]; then
+    return 2
+  fi
+  local line key val
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="$(strip_quotes "${line#*=}")"
+    case "${key}" in
+      RETRONAS_AI_LOOKUP_ENABLED) RETRONAS_AI_LOOKUP_ENABLED="${val}" ;;
+      RETRONAS_AI_LOOKUP_MODE) RETRONAS_AI_LOOKUP_MODE="${val}" ;;
+      RETRONAS_SEARXNG_URL) RETRONAS_SEARXNG_URL="${val}" ;;
+      RETRONAS_LLM_URL) RETRONAS_LLM_URL="${val}" ;;
+      RETRONAS_LLM_API_KEY) RETRONAS_LLM_API_KEY="${val}" ;;
+      RETRONAS_LLM_MODEL) RETRONAS_LLM_MODEL="${val}" ;;
+    esac
+  done < "${ENV_FILE}"
+  return 0
+}
+
+require_configured() {
+  local rc=0
+  load_env || rc=$?
+  if [ "${rc}" -eq 1 ]; then
+    echo "AI lookup is not configured. Missing ${ENV_FILE}." >&2
+    echo "Install the AI Lookup module or run: retronas-ai-lookup configure" >&2
+    maybe_pause
+    exit 2
+  fi
+  if [ "${rc}" -eq 2 ]; then
+    echo "AI lookup env file is not readable: ${ENV_FILE}" >&2
+    maybe_pause
+    exit 2
+  fi
+  if [ "${RETRONAS_AI_LOOKUP_ENABLED}" != "1" ]; then
+    echo "AI lookup is disabled. Set RETRONAS_AI_LOOKUP_ENABLED=1 in ${ENV_FILE}." >&2
+    maybe_pause
+    exit 2
+  fi
+  if [ -z "${RETRONAS_SEARXNG_URL}" ] || [ -z "${RETRONAS_LLM_URL}" ]; then
+    echo "AI lookup is not configured. RETRONAS_SEARXNG_URL and RETRONAS_LLM_URL must be set in ${ENV_FILE}." >&2
+    maybe_pause
+    exit 2
+  fi
+}
+
+apply_env_perms() {
+  chmod 0640 "${ENV_FILE}" 2>/dev/null || true
+  if getent group "${GROUP_NAME}" >/dev/null 2>&1; then
+    chgrp "${GROUP_NAME}" "${ENV_FILE}" 2>/dev/null || true
+  fi
+}
+
+write_env() {
+  local enabled="$1" mode="$2" searx="$3" llm="$4" key="$5" model="$6"
+  local dir tmp
+  dir="$(dirname "${ENV_FILE}")"
+  mkdir -p "${dir}"
+  tmp="$(mktemp "${dir}/ai-lookup.env.XXXXXX")"
+  cat > "${tmp}" <<EOF
+# RetroNAS shared AI lookup contract.
+# Other modules should source this file or call:
+#   /opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<q>"] [--json]
+RETRONAS_AI_LOOKUP_ENABLED=${enabled}
+RETRONAS_AI_LOOKUP_MODE=${mode}
+RETRONAS_SEARXNG_URL=${searx}
+RETRONAS_LLM_URL=${llm}
+RETRONAS_LLM_API_KEY=${key}
+RETRONAS_LLM_MODEL=${model}
+EOF
+  mv "${tmp}" "${ENV_FILE}"
+  apply_env_perms
+}
+
+set_enabled_flag() {
+  local want="$1"
+  load_env || die "AI lookup is not configured. Missing ${ENV_FILE}."
+  write_env "${want}" "${RETRONAS_AI_LOOKUP_MODE}" "${RETRONAS_SEARXNG_URL}" \
+    "${RETRONAS_LLM_URL}" "${RETRONAS_LLM_API_KEY}" "${RETRONAS_LLM_MODEL}"
+}
+
+ensure_stack_dirs() {
+  mkdir -p "${STACK_DIR}/searxng" "${STACK_DIR}/litellm"
+}
+
+read_secret() {
+  local key="$1" file="${STACK_DIR}/secrets.env" line
+  [ -r "${file}" ] || return 1
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      "${key}="*)
+        printf '%s' "${line#*=}"
+        return 0
+        ;;
+    esac
+  done < "${file}"
+  return 1
+}
+
+ensure_secrets() {
+  local master searx upstream
+  ensure_stack_dirs
+  master="$(read_secret LITELLM_MASTER_KEY || true)"
+  searx="$(read_secret SEARXNG_SECRET || true)"
+  upstream="$(read_secret OPENAI_API_KEY || true)"
+  [ -n "${master}" ] || master="sk-retronas-$(rand_hex)"
+  [ -n "${searx}" ] || searx="$(rand_hex)"
+  if [ -n "${CONFIG_UPSTREAM_KEY}" ]; then
+    upstream="${CONFIG_UPSTREAM_KEY}"
+  fi
+  umask 077
+  cat > "${STACK_DIR}/secrets.env" <<EOF
+# Local Docker secrets for the RetroNAS AI lookup stack. Mode 0600.
+LITELLM_MASTER_KEY=${master}
+OPENAI_API_KEY=${upstream}
+SEARXNG_SECRET=${searx}
+EOF
+  chmod 0600 "${STACK_DIR}/secrets.env"
+  umask 022
+  GENERATED_MASTER_KEY="${master}"
+  GENERATED_SEARX_SECRET="${searx}"
+}
+
+write_stack_files() {
+  local model="$1"
+  ensure_secrets
+  cat > "${STACK_DIR}/compose.yml" <<EOF
+# RetroNAS local SearXNG + LiteLLM stack. Bound to localhost only.
+services:
+  searxng:
+    image: ${DEFAULT_SEARXNG_IMAGE}
+    container_name: retronas-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEFAULT_SEARXNG_PORT}:8080"
+    volumes:
+      - ${STACK_DIR}/searxng:/etc/searxng:rw
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:${DEFAULT_SEARXNG_PORT}/
+  litellm:
+    image: ${DEFAULT_LITELLM_IMAGE}
+    container_name: retronas-litellm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEFAULT_LLM_PORT}:4000"
+    volumes:
+      - ${STACK_DIR}/litellm/config.yaml:/app/config.yaml:ro
+    env_file:
+      - ${STACK_DIR}/secrets.env
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0"]
+    depends_on:
+      - searxng
+EOF
+  cat > "${STACK_DIR}/searxng/settings.yml" <<EOF
+# RetroNAS SearXNG settings. JSON format is required by retronas-ai-lookup.
+use_default_settings: true
+server:
+  secret_key: "${GENERATED_SEARX_SECRET}"
+  limiter: false
+  bind_address: "0.0.0.0"
+  port: 8080
+  public_instance: false
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+EOF
+  cat > "${STACK_DIR}/litellm/config.yaml" <<EOF
+# RetroNAS LiteLLM proxy. OpenAI-compatible /v1 on localhost:${DEFAULT_LLM_PORT}.
+model_list:
+  - model_name: ${model}
+    litellm_params:
+      model: openai/${model}
+      api_key: os.environ/OPENAI_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+EOF
+}
+
+docker_ok() {
+  [ "${SKIP_DOCKER}" = "1" ] && return 0
+  have_cmd docker || return 1
+  docker compose version >/dev/null 2>&1
+}
+
+compose() {
+  docker compose -f "${STACK_DIR}/compose.yml" "$@"
+}
+
+http_json() {
+  python3 - "$@" <<'PY'
+import json, sys, urllib.error, urllib.request
+
+method, url = sys.argv[1], sys.argv[2]
+headers = {"Accept": "application/json", "User-Agent": "retronas-ai-lookup/1.0"}
+data = None
+if len(sys.argv) > 3 and sys.argv[3]:
+    headers["Authorization"] = "Bearer " + sys.argv[3]
+if len(sys.argv) > 4 and sys.argv[4]:
+    data = sys.argv[4].encode("utf-8")
+    headers["Content-Type"] = "application/json"
+req = urllib.request.Request(url, data=data, headers=headers, method=method)
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        body = resp.read().decode("utf-8", "replace")
+        sys.stdout.write(body)
+except urllib.error.HTTPError as exc:
+    sys.stderr.write("HTTP %s from %s\n" % (exc.code, url))
+    sys.exit(1)
+except Exception as exc:
+    sys.stderr.write("%s\n" % exc)
+    sys.exit(1)
+PY
+}
+
+llm_root() {
+  local url="${RETRONAS_LLM_URL%/}"
+  case "${url}" in
+    */v1) printf '%s' "${url%/v1}" ;;
+    *) printf '%s' "${url}" ;;
+  esac
+}
+
+llm_v1() {
+  local url="${RETRONAS_LLM_URL%/}"
+  case "${url}" in
+    */v1) printf '%s' "${url}" ;;
+    *) printf '%s/v1' "${url}" ;;
+  esac
+}
+
+print_status() {
+  local rc=0
+  load_env || rc=$?
+  echo "=== RetroNAS AI lookup ==="
+  echo "Env file:        ${ENV_FILE}"
+  if [ "${rc}" -eq 1 ]; then
+    echo "Configured:      no (missing ${ENV_FILE})"
+  elif [ "${rc}" -eq 2 ]; then
+    echo "Configured:      no (unreadable ${ENV_FILE})"
+  else
+    echo "Configured:      yes"
+    echo "Enabled:         ${RETRONAS_AI_LOOKUP_ENABLED}"
+    echo "Mode:            ${RETRONAS_AI_LOOKUP_MODE}"
+    echo "SearXNG URL:     ${RETRONAS_SEARXNG_URL}"
+    echo "LLM URL:         ${RETRONAS_LLM_URL}"
+    echo "LLM model:       ${RETRONAS_LLM_MODEL}"
+    if [ -n "${RETRONAS_LLM_API_KEY}" ]; then
+      echo "LLM API key:     set"
+    else
+      echo "LLM API key:     empty"
+    fi
+  fi
+  echo "Stack dir:       ${STACK_DIR}"
+  if [ -f "${STACK_DIR}/compose.yml" ]; then
+    echo "Compose file:    ${STACK_DIR}/compose.yml"
+  else
+    echo "Compose file:    (not written; existing mode or not configured)"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    echo "Service:         $(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
+  else
+    echo "Service:         (systemd skipped)"
+  fi
+  if docker_ok; then
+    echo "Docker:          ok"
+  else
+    echo "Docker:          missing or skipped"
+  fi
+}
+
+cmd_configure() {
+  local mode="" searx="" llm="" key="" model="" interactive=0
+  local enabled="1"
+  CONFIG_UPSTREAM_KEY=""
+  load_env || true
+  mode="${RETRONAS_AI_LOOKUP_MODE:-${DEFAULT_MODE}}"
+  searx="${RETRONAS_SEARXNG_URL:-${DEFAULT_SEARXNG_URL}}"
+  llm="${RETRONAS_LLM_URL:-${DEFAULT_LLM_URL}}"
+  key="${RETRONAS_LLM_API_KEY:-}"
+  model="${RETRONAS_LLM_MODEL:-${DEFAULT_LLM_MODEL}}"
+  enabled="${RETRONAS_AI_LOOKUP_ENABLED:-1}"
+  [ "${enabled}" = "1" ] || enabled="0"
+
+  while [ "${#REST[@]}" -gt 0 ]; do
+    case "${REST[0]}" in
+      --mode)
+        mode="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --searxng-url)
+        searx="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --llm-url)
+        llm="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --llm-api-key)
+        key="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --llm-model)
+        model="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --upstream-api-key)
+        CONFIG_UPSTREAM_KEY="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --interactive)
+        interactive=1
+        REST=("${REST[@]:1}")
+        ;;
+      --enable)
+        enabled="1"
+        REST=("${REST[@]:1}")
+        ;;
+      --disable)
+        enabled="0"
+        REST=("${REST[@]:1}")
+        ;;
+      *)
+        die "unknown configure option: ${REST[0]}"
+        ;;
+    esac
+  done
+
+  if [ "${interactive}" -eq 1 ] || { [ "${#REST[@]}" -eq 0 ] && [ "${interactive}" -eq 0 ] && [ -t 0 ] && [ "${AI_LOOKUP_FORCE_INTERACTIVE:-0}" = "1" ]; }; then
+    if have_cmd dialog; then
+      mode="$(dialog --stdout --menu "AI lookup mode" 12 70 2 \
+        existing "Use an existing LAN SearXNG and/or LiteLLM endpoint" \
+        local-docker "Run SearXNG and LiteLLM locally with Docker")" || die "configure cancelled"
+      searx="$(dialog --stdout --inputbox "SearXNG URL" 8 70 "${searx}")" || die "configure cancelled"
+      llm="$(dialog --stdout --inputbox "LLM / LiteLLM URL" 8 70 "${llm}")" || die "configure cancelled"
+      model="$(dialog --stdout --inputbox "LLM model" 8 70 "${model}")" || die "configure cancelled"
+    else
+      printf 'Mode [existing|local-docker] (%s): ' "${mode}"
+      read -r reply || true
+      [ -n "${reply}" ] && mode="${reply}"
+      printf 'SearXNG URL (%s): ' "${searx}"
+      read -r reply || true
+      [ -n "${reply}" ] && searx="${reply}"
+      printf 'LLM URL (%s): ' "${llm}"
+      read -r reply || true
+      [ -n "${reply}" ] && llm="${reply}"
+      printf 'LLM model (%s): ' "${model}"
+      read -r reply || true
+      [ -n "${reply}" ] && model="${reply}"
+    fi
+  fi
+
+  case "${mode}" in
+    existing|local-docker) ;;
+    *) die "mode must be existing or local-docker" ;;
+  esac
+  [ -n "${searx}" ] || die "SearXNG URL is required"
+  [ -n "${llm}" ] || die "LLM URL is required"
+  [ -n "${model}" ] || die "LLM model is required"
+
+  if [ "${mode}" = "local-docker" ]; then
+    write_stack_files "${model}"
+    searx="http://127.0.0.1:${DEFAULT_SEARXNG_PORT}"
+    llm="http://127.0.0.1:${DEFAULT_LLM_PORT}/v1"
+    if [ -z "${key}" ]; then
+      key="${GENERATED_MASTER_KEY}"
+    fi
+  fi
+
+  write_env "${enabled}" "${mode}" "${searx}" "${llm}" "${key}" "${model}"
+  echo "Wrote ${ENV_FILE} (mode ${mode}, enabled ${enabled})"
+  echo "SearXNG: ${searx}"
+  echo "LLM:     ${llm}"
+  echo "Model:   ${model}"
+}
+
+cmd_test() {
+  local searx_url llm_models llm_health body
+  require_configured
+  searx_url="${RETRONAS_SEARXNG_URL%/}/search?q=retronas&format=json"
+  echo "Testing SearXNG JSON search: ${searx_url}"
+  body="$(http_json GET "${searx_url}")" || die "SearXNG JSON search failed at ${RETRONAS_SEARXNG_URL}"
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert "results" in d or "query" in d' "${body}" \
+    || die "SearXNG did not return JSON search results (enable format=json)"
+  echo "SearXNG JSON search: ok"
+
+  llm_models="$(llm_v1)/models"
+  llm_health="$(llm_root)/health"
+  echo "Testing LiteLLM models: ${llm_models}"
+  if body="$(http_json GET "${llm_models}" "${RETRONAS_LLM_API_KEY}")"; then
+    echo "LiteLLM /v1/models: ok"
+  elif body="$(http_json GET "${llm_health}" "${RETRONAS_LLM_API_KEY}")"; then
+    echo "LiteLLM /health: ok"
+  else
+    die "LiteLLM /v1/models and /health failed at ${RETRONAS_LLM_URL}"
+  fi
+  echo "AI lookup test passed."
+}
+
+cmd_enable() {
+  set_enabled_flag 1
+  echo "AI lookup enabled in ${ENV_FILE}"
+  load_env || true
+  if [ "${RETRONAS_AI_LOOKUP_MODE}" = "local-docker" ]; then
+    cmd_start
+  fi
+}
+
+cmd_disable() {
+  load_env || die "AI lookup is not configured. Missing ${ENV_FILE}."
+  set_enabled_flag 0
+  echo "AI lookup disabled in ${ENV_FILE}"
+  if [ "${RETRONAS_AI_LOOKUP_MODE}" = "local-docker" ]; then
+    cmd_stop || true
+  fi
+}
+
+cmd_start() {
+  load_env || die "AI lookup is not configured. Missing ${ENV_FILE}."
+  if [ "${RETRONAS_AI_LOOKUP_MODE}" != "local-docker" ]; then
+    echo "Mode is ${RETRONAS_AI_LOOKUP_MODE}; start is only needed for local-docker."
+    return 0
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl start "${SERVICE_NAME}" || die "systemctl start ${SERVICE_NAME} failed"
+    echo "Started ${SERVICE_NAME}"
+    return 0
+  fi
+  if [ "${SKIP_DOCKER}" = "1" ]; then
+    echo "Docker start skipped (AI_LOOKUP_SKIP_DOCKER=1)"
+    return 0
+  fi
+  docker_ok || die "Docker and docker compose are required for local-docker mode"
+  compose up -d --remove-orphans || die "docker compose up failed"
+  echo "Started local SearXNG + LiteLLM stack"
+}
+
+cmd_stop() {
+  load_env || true
+  if [ "${RETRONAS_AI_LOOKUP_MODE:-}" != "local-docker" ] && [ ! -f "${STACK_DIR}/compose.yml" ]; then
+    echo "Mode is ${RETRONAS_AI_LOOKUP_MODE:-existing}; no local stack to stop."
+    return 0
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl stop "${SERVICE_NAME}" || die "systemctl stop ${SERVICE_NAME} failed"
+    echo "Stopped ${SERVICE_NAME}"
+    return 0
+  fi
+  if [ "${SKIP_DOCKER}" = "1" ]; then
+    echo "Docker stop skipped (AI_LOOKUP_SKIP_DOCKER=1)"
+    return 0
+  fi
+  if docker_ok && [ -f "${STACK_DIR}/compose.yml" ]; then
+    compose down || die "docker compose down failed"
+    echo "Stopped local SearXNG + LiteLLM stack"
+  fi
+}
+
+cmd_query() {
+  local prompt="" search="" want_json=0
+  require_configured
+  while [ "${#REST[@]}" -gt 0 ]; do
+    case "${REST[0]}" in
+      --search)
+        search="${REST[1]:-}"
+        REST=("${REST[@]:2}")
+        ;;
+      --json)
+        want_json=1
+        REST=("${REST[@]:1}")
+        ;;
+      --)
+        REST=("${REST[@]:1}")
+        break
+        ;;
+      -*)
+        die "unknown query option: ${REST[0]}"
+        ;;
+      *)
+        if [ -z "${prompt}" ]; then
+          prompt="${REST[0]}"
+        else
+          prompt="${prompt} ${REST[0]}"
+        fi
+        REST=("${REST[@]:1}")
+        ;;
+    esac
+  done
+  [ -n "${prompt}" ] || die "query needs a prompt: retronas-ai-lookup query \"<prompt>\" [--search \"<q>\"] [--json]"
+
+  RETRONAS_SEARXNG_URL="${RETRONAS_SEARXNG_URL}" \
+  RETRONAS_LLM_URL="${RETRONAS_LLM_URL}" \
+  RETRONAS_LLM_API_KEY="${RETRONAS_LLM_API_KEY}" \
+  RETRONAS_LLM_MODEL="${RETRONAS_LLM_MODEL}" \
+  python3 - "${prompt}" "${search}" "${want_json}" <<'PY'
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+prompt, search_q, want_json = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+searx = os.environ["RETRONAS_SEARXNG_URL"].rstrip("/")
+llm = os.environ["RETRONAS_LLM_URL"].rstrip("/")
+if not llm.endswith("/v1"):
+    llm = llm + "/v1"
+key = os.environ.get("RETRONAS_LLM_API_KEY", "")
+model = os.environ.get("RETRONAS_LLM_MODEL", "gpt-4o-mini")
+
+def http(method, url, payload=None, auth=None):
+    headers = {"Accept": "application/json", "User-Agent": "retronas-ai-lookup/1.0"}
+    data = None
+    if auth:
+        headers["Authorization"] = "Bearer " + auth
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")
+        raise SystemExit("HTTP %s from %s: %s" % (exc.code, url, detail[:300]))
+    except Exception as exc:
+        raise SystemExit(str(exc))
+
+results = []
+if search_q:
+    qurl = searx + "/search?" + urllib.parse.urlencode({"q": search_q, "format": "json"})
+    data = http("GET", qurl)
+    for item in (data.get("results") or [])[:8]:
+        results.append({
+            "title": item.get("title") or "",
+            "url": item.get("url") or "",
+            "content": item.get("content") or item.get("snippet") or "",
+        })
+
+context = ""
+if results:
+    lines = []
+    for i, item in enumerate(results, 1):
+        lines.append("%d. %s\n%s\n%s" % (i, item["title"], item["url"], item["content"]))
+    context = "Web search results:\n" + "\n\n".join(lines) + "\n\n"
+
+messages = [
+    {"role": "system", "content": "You help RetroNAS tools look up retro hardware, installers, and compatibility. Answer concisely from the prompt and any search results."},
+    {"role": "user", "content": context + prompt},
+]
+payload = {"model": model, "messages": messages, "temperature": 0.2}
+resp = http("POST", llm + "/chat/completions", payload, key or None)
+try:
+    answer = resp["choices"][0]["message"]["content"]
+except Exception:
+    raise SystemExit("LLM response did not contain choices[0].message.content")
+
+if want_json:
+    json.dump({"ok": True, "answer": answer, "model": model, "search": results}, sys.stdout)
+    sys.stdout.write("\n")
+else:
+    sys.stdout.write(answer.rstrip() + "\n")
+PY
+}
+
+usage() {
+  sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  status)    print_status ;;
+  configure) cmd_configure ;;
+  test)      cmd_test ;;
+  enable)    cmd_enable ;;
+  disable)   cmd_disable ;;
+  start)     cmd_start ;;
+  stop)      cmd_stop ;;
+  query)     cmd_query || RC=$? ;;
+  help|-h|--help) usage ;;
+  *)         usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

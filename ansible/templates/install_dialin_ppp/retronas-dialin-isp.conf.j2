@@ -1,0 +1,3 @@
+# RetroNAS dial-in PPP: forward IPv4 between the PPP pool and the LAN.
+# Written by the dial-in PPP installer.
+net.ipv4.ip_forward = {{ 0 if dialin_nat in [false, 'false', 'False', 'no', '0', 0] else 1 }}
