@@ -1,0 +1,49 @@
+# RetroNAS LanDisc configuration. Re-run the installer after changing
+# retronas_landisc_* in retronas_vars.yml. Manual edits are overwritten.
+server:
+  name: {{ landisc_name }}
+  workgroup: {{ landisc_workgroup }}
+  data_dir: /var/lib/landisc
+  log_level: info
+  log_format: text
+
+library:
+  path: /library
+  rescan_interval: 5m
+
+slots:
+  count: {{ landisc_slots }}
+  names: []
+  restore_on_start: true
+  cache_max_bytes: 17179869184
+
+views:
+  pc_names: auto
+  symlinks: skip
+  mac_appledouble: true
+
+smb:
+  enabled: {{ 'true' if landisc_smb_enabled | bool else 'false' }}
+  layout: per-slot
+  guest_account: landisc
+  expose_images_share: true
+  expose_control_share: true
+  netbios: {{ 'true' if landisc_network_mode == 'host' else 'false' }}
+
+http:
+  enabled: true
+  listen: "{{ landisc_http_listen }}"
+  legacy_charset: iso-8859-1
+  raw_images: true
+
+telnet:
+  enabled: true
+  listen: "{{ landisc_telnet_listen }}"
+  password: ""
+
+control:
+  allow_get_actions: true
+  password: ""
+  share_watch: true
+  poll_interval: 2s
+  stable_for: 1s

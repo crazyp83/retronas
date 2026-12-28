@@ -1,0 +1,286 @@
+# LanDisc multi-slot network CD-ROM / ISO server for RetroNAS.
+#
+# LanDisc (https://github.com/CraZyP-industries/landisc, MIT) turns a folder of
+# ISO / BIN-CUE / UDF / HFS images into eight hot-swappable network CD-ROM slots
+# for MS-DOS, Windows, Classic Mac OS, and modern macOS.
+#
+# A RetroNAS VM usually already runs native Samba on TCP 445 and native
+# Netatalk 4 on TCP 548. The defaults therefore use Docker bridge networking
+# and remapped host ports:
+#   HTTP 8089, Telnet 2323, SMB 4455, AFP sidecar off (5480 when enabled).
+# Host networking is optional and documented as colliding with those services.
+#
+# Docker Engine and the Compose plugin are required. This playbook does not
+# install Docker. If they are missing, a real install fails with guidance;
+# --check / --syntax-check stay usable.
+#
+#   ansible-playbook ansible/install_landisc.yml
+#
+# After a change to retronas_landisc_* in retronas_vars.yml, run the installer
+# again so compose.yml, landisc.yaml, the firewall service, and the unit match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "landisc"
+    my_file: "install_landisc"
+    module_name: "landisc"
+    service_name: "retronas-landisc"
+
+    landisc_repo: "{{ retronas_landisc_repo | default('https://github.com/CraZyP-industries/landisc') }}"
+    landisc_version: "{{ retronas_landisc_version | default('main') }}"
+    landisc_dir: "{{ retronas_landisc_install_path | default(retronas_root + '/bin/landisc') }}"
+    landisc_library: "{{ retronas_landisc_library | default(retronas_path + '/isos') }}"
+    landisc_data_dir: "{{ retronas_landisc_data_dir | default('/var/lib/landisc') }}"
+    landisc_conf_dir: "{{ retronas_landisc_conf_dir | default('/etc/retronas/landisc') }}"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    landisc_network_mode: "{{ retronas_landisc_network_mode | default('bridge') }}"
+    landisc_http_port: "{{ retronas_landisc_http_port | default(8089) }}"
+    landisc_telnet_port: "{{ retronas_landisc_telnet_port | default(2323) }}"
+    landisc_smb_enabled: "{{ retronas_landisc_smb_enabled | default(true) }}"
+    landisc_smb_port: "{{ retronas_landisc_smb_port | default(4455) }}"
+    landisc_afp_enabled: "{{ retronas_landisc_afp_enabled | default(false) }}"
+    landisc_afp_port: "{{ retronas_landisc_afp_port | default(5480) }}"
+    landisc_name: "{{ retronas_landisc_name | default('LANDISC') }}"
+    landisc_workgroup: "{{ retronas_landisc_workgroup | default('WORKGROUP') }}"
+    landisc_slots: "{{ retronas_landisc_slots | default(8) }}"
+
+    # Inside a bridge container LanDisc still listens on its native ports.
+    # Host networking binds the configured host ports directly.
+    landisc_http_listen: "{{ (':' + (landisc_http_port | string)) if (landisc_network_mode == 'host') else ':8080' }}"
+    landisc_telnet_listen: "{{ (':' + (landisc_telnet_port | string)) if (landisc_network_mode == 'host') else ':2323' }}"
+    landisc_health_port: "{{ landisc_http_port if (landisc_network_mode == 'host') else 8080 }}"
+    landisc_afp_listen_port: "{{ landisc_afp_port if (landisc_network_mode == 'host') else 548 }}"
+
+    packages:
+      - git
+      - ca-certificates
+      - python3
+      - curl
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "isos", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "landisc.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "landisc.yaml", dest: "{{ landisc_conf_dir }}" }
+      - { name: "compose.yml", dest: "{{ landisc_conf_dir }}" }
+      - { name: "docker-compose.override.yml", dest: "{{ landisc_conf_dir }}" }
+      - { name: "afp.conf", dest: "{{ landisc_conf_dir }}" }
+      - { name: "retronas-landisc.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-landisc }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-landisc }
+      - { zone: modern, service: retronas-landisc }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create RetroNAS config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ landisc_conf_dir }}"
+
+    - name: "{{ my_name }} - Check ports, network mode, and names"
+      ansible.builtin.assert:
+        that:
+          - landisc_network_mode in ['bridge', 'host']
+          - landisc_http_port | int >= 1
+          - landisc_http_port | int <= 65535
+          - landisc_telnet_port | int >= 1
+          - landisc_telnet_port | int <= 65535
+          - landisc_smb_port | int >= 1
+          - landisc_smb_port | int <= 65535
+          - landisc_afp_port | int >= 1
+          - landisc_afp_port | int <= 65535
+          - landisc_slots | int >= 1
+          - landisc_slots | int <= 32
+          - landisc_name is match('^[A-Za-z0-9_-]{1,15}$')
+          - landisc_workgroup is match('^[A-Za-z0-9_-]{1,15}$')
+          - landisc_dir | length > 1
+          - landisc_library | length > 1
+          - landisc_data_dir | length > 1
+        fail_msg: >-
+          retronas_landisc_network_mode must be bridge or host, ports must be
+          1-65535, retronas_landisc_slots 1-32, and retronas_landisc_name /
+          retronas_landisc_workgroup 1-15 letters, digits, underscore or hyphen.
+
+    - name: "{{ my_name }} - Warn about RetroNAS port collisions"
+      ansible.builtin.debug:
+        msg: "{{ landisc_port_warnings }}"
+      vars:
+        landisc_port_warnings: >-
+          {{
+            (
+              (['HTTP port ' ~ landisc_http_port ~ ' is also used by EmulatorJS (8088). Pick another retronas_landisc_http_port.'] if (landisc_http_port | int) == 8088 else [])
+              + (['HTTP port ' ~ landisc_http_port ~ ' is also used by Cockpit (9090). Pick another retronas_landisc_http_port.'] if (landisc_http_port | int) == 9090 else [])
+              + (['SMB port 445 collides with native RetroNAS Samba. Keep retronas_landisc_smb_port at 4455, or set retronas_landisc_smb_enabled: false and share ' ~ landisc_data_dir ~ ' with host Samba.'] if (landisc_smb_enabled | bool) and (landisc_smb_port | int) == 445 else [])
+              + (['AFP port 548 collides with native RetroNAS Netatalk. Keep retronas_landisc_afp_port at 5480, or leave retronas_landisc_afp_enabled: false and use host Netatalk.'] if (landisc_afp_enabled | bool) and (landisc_afp_port | int) == 548 else [])
+              + (['Host networking makes LanDisc Samba bind TCP 445/139 on the VM, which collides with native RetroNAS Samba. Prefer bridge mode, or disable LanDisc SMB.'] if (landisc_network_mode == 'host') and (landisc_smb_enabled | bool) else [])
+              + (['Host networking makes the AFP sidecar bind TCP 548 unless retronas_landisc_afp_port is remapped in afp.conf. Native Netatalk already uses 548.'] if (landisc_network_mode == 'host') and (landisc_afp_enabled | bool) and (landisc_afp_port | int) == 548 else [])
+              + ['No RetroNAS port-collision warnings for the current LanDisc defaults.']
+            )
+          }}
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Library, cache, and install parent directories"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ landisc_library }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+        - { path: "{{ landisc_data_dir }}", owner: root, group: root, mode: "0755" }
+        - { path: "{{ landisc_dir | dirname }}", owner: root, group: root, mode: "0755" }
+
+    - name: "{{ my_name }} - Check whether Docker and docker compose are installed"
+      ansible.builtin.shell: |
+        set -e
+        command -v docker >/dev/null
+        docker compose version >/dev/null
+      args:
+        executable: /bin/bash
+      register: landisc_docker_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Docker is required"
+      ansible.builtin.fail:
+        msg: >-
+          LanDisc needs Docker Engine and the Compose plugin (`docker compose`).
+          Install Docker, then run this installer again. RetroNAS does not
+          install Docker as part of the LanDisc module. On Debian:
+          apt-get install docker.io docker-compose-v2
+          (or the official Docker Engine packages). Syntax and --check runs
+          can continue without Docker.
+      when:
+        - landisc_docker_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Docker missing during check mode"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Docker or docker compose is not installed. A real LanDisc
+          install will stop here until Docker Engine and `docker compose` are
+          available.
+      when:
+        - landisc_docker_check.rc | default(1) != 0
+        - ansible_check_mode
+
+    - name: "{{ my_name }} - Check whether the LanDisc source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ landisc_dir }} rev-parse --verify HEAD"
+      register: landisc_git_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Remove an incomplete LanDisc source folder"
+      ansible.builtin.file:
+        path: "{{ landisc_dir }}"
+        state: absent
+      when: landisc_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Clone or update LanDisc"
+      ansible.builtin.git:
+        repo: "{{ landisc_repo }}"
+        dest: "{{ landisc_dir }}"
+        version: "{{ landisc_version }}"
+        force: true
+        recursive: false
+        update: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Copy rendered Compose files into the LanDisc checkout"
+      ansible.builtin.copy:
+        src: "{{ landisc_conf_dir }}/{{ item }}"
+        dest: "{{ landisc_dir }}/{{ item }}"
+        remote_src: true
+        mode: "0644"
+      loop:
+        - landisc.yaml
+        - compose.yml
+        - docker-compose.override.yml
+        - afp.conf
+      when: not ansible_check_mode
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-landisc"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: landisc_start
+      failed_when: false
+      when: landisc_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: landisc_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: landisc_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 30 -u {{ service_name }}.service"
+      register: landisc_log
+      changed_when: false
+      failed_when: false
+      when:
+        - landisc_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - landisc_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['LanDisc is installed but retronas-landisc.service does not run:'] + (landisc_log.stdout_lines | default([])) }}"
+      when:
+        - landisc_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - landisc_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "LanDisc library: {{ landisc_library }}"
+          - "LanDisc cache: {{ landisc_data_dir }}"
+          - "Network mode: {{ landisc_network_mode }}"
+          - "HTTP UI: http://<retronas-ip>:{{ landisc_http_port }}/  (modern UI /app/ and /ui/)"
+          - "Telnet: telnet <retronas-ip> {{ landisc_telnet_port }}"
+          - "{{ ('SMB: \\\\<retronas-ip>\\disc1 on TCP ' ~ landisc_smb_port) if (landisc_smb_enabled | bool) else 'SMB: disabled (share ' ~ landisc_data_dir ~ ' with host Samba if you want slots on TCP 445)' }}"
+          - "{{ ('AFP sidecar: TCP ' ~ landisc_afp_port) if (landisc_afp_enabled | bool) else 'AFP sidecar: disabled (native Netatalk can keep TCP 548)' }}"
+          - "Helper: {{ retronas_root }}/scripts/landisc.sh status"
+          - "Source: {{ landisc_repo }} {{ landisc_version }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

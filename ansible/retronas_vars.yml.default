@@ -262,3 +262,24 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_switch_nut_roms_dir: "/data/retronas/roms/nintendo/switch"
 #retronas_switch_nut_user: ""
 #retronas_switch_nut_pass: ""
+
+# LanDisc multi-slot network CD-ROM / ISO server (optional, see the LanDisc section of README.md)
+# Defaults use Docker bridge networking and remapped ports so a RetroNAS VM can keep
+# native Samba on TCP 445, native Netatalk on TCP 548, EmulatorJS on TCP 8088, and
+# Cockpit on TCP 9090. Docker Engine and `docker compose` must already be installed.
+#retronas_landisc_repo: "https://github.com/CraZyP-industries/landisc"
+#retronas_landisc_version: "main"
+#retronas_landisc_install_path: "/opt/retronas/bin/landisc"
+#retronas_landisc_library: "/data/retronas/isos"
+#retronas_landisc_data_dir: "/var/lib/landisc"
+#retronas_landisc_conf_dir: "/etc/retronas/landisc"
+#retronas_landisc_network_mode: "bridge"     # bridge (safe defaults) or host
+#retronas_landisc_http_port: 8089            # 8080 if that port is free; avoid 8088 (EmulatorJS) and 9090 (Cockpit)
+#retronas_landisc_telnet_port: 2323
+#retronas_landisc_smb_enabled: true
+#retronas_landisc_smb_port: 4455             # not 445 while native Samba is running
+#retronas_landisc_afp_enabled: false         # optional Netatalk sidecar; native Netatalk already uses 548
+#retronas_landisc_afp_port: 5480
+#retronas_landisc_name: "LANDISC"
+#retronas_landisc_workgroup: "WORKGROUP"
+#retronas_landisc_slots: 8

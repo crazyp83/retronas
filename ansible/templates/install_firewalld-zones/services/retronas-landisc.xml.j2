@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS LanDisc</short>
+  <description>LanDisc multi-slot network CD-ROM server. Defaults avoid native Samba 445, Netatalk 548, EmulatorJS 8088, and Cockpit 9090.</description>
+  <port protocol="tcp" port="{{ retronas_landisc_http_port | default(8089) }}"/>
+  <port protocol="tcp" port="{{ retronas_landisc_telnet_port | default(2323) }}"/>
+{% if retronas_landisc_smb_enabled | default(true) | bool %}
+  <port protocol="tcp" port="{{ retronas_landisc_smb_port | default(4455) }}"/>
+{% endif %}
+{% if retronas_landisc_afp_enabled | default(false) | bool %}
+  <port protocol="tcp" port="{{ retronas_landisc_afp_port | default(5480) }}"/>
+{% endif %}
+</service>

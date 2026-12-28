@@ -1,0 +1,45 @@
+# RetroNAS override for the upstream LanDisc compose.yml.
+# Use with:
+#   docker compose -f compose.yml -f docker-compose.override.yml up -d
+# retronas-landisc.service uses the generated compose.yml instead, so a
+# Compose merge cannot leave host networking or port 445/548 in place.
+services:
+  landisc:
+    image: retronas-landisc:local
+    container_name: landisc
+{% if landisc_network_mode == 'host' %}
+    network_mode: host
+{% else %}
+    network_mode: bridge
+    ports:
+      - "{{ landisc_http_port }}:8080"
+      - "{{ landisc_telnet_port }}:2323"
+{% if landisc_smb_enabled | bool %}
+      - "{{ landisc_smb_port }}:445"
+      - "{{ landisc_smb_port }}:139"
+{% endif %}
+{% endif %}
+    volumes:
+      - {{ landisc_library }}:/library:ro
+      - {{ landisc_data_dir }}:/var/lib/landisc
+      - {{ landisc_conf_dir }}/landisc.yaml:/etc/landisc/landisc.yaml:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/landiscd", "healthcheck", "--url", "http://127.0.0.1:{{ landisc_health_port }}/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  landisc-afp:
+    profiles: ["afp"]
+    image: retronas-landisc-afp:local
+    container_name: landisc-afp
+{% if landisc_network_mode == 'host' %}
+    network_mode: host
+{% else %}
+    network_mode: bridge
+    ports:
+      - "{{ landisc_afp_port }}:548"
+{% endif %}
+    volumes:
+      - {{ landisc_data_dir }}:/var/lib/landisc:ro
+      - {{ landisc_conf_dir }}/afp.conf:/etc/netatalk/afp.conf:ro

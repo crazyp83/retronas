@@ -1423,4 +1423,74 @@ snippet is written to `/etc/nginx/retronas-ps3-pkg.conf` when `/etc/nginx` exist
 
 Tests: `scripts/maint/tests/test-ps3-pkg.sh`.
 
+## Optional: LanDisc (multi-slot network CD-ROM / ISO server)
+
+The *Install* menu entry *landisc* (index `122`) installs
+[LanDisc](https://github.com/CraZyP-industries/landisc) (MIT), a multi-slot
+network CD-ROM / ISO server for MS-DOS, Windows, Classic Mac OS, and macOS.
+LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and HFS/HFS+ images
+and presents each loaded disc as a normal network folder. RetroNAS does not
+include or download disc images.
+
+Install Docker Engine and the Compose plugin first. The LanDisc installer
+does not install Docker. On Debian you can use `docker.io` and
+`docker-compose-v2`, or the official Docker Engine packages. Then run
+*Install* > *landisc* > *Install* (or `ansible-playbook ansible/install_landisc.yml`).
+
+The installer clones LanDisc into `/opt/retronas/bin/landisc` (override with
+`retronas_landisc_install_path`), creates `<retronas_path>/isos` for images and
+`/var/lib/landisc` for slot views and cache, renders `landisc.yaml` plus a
+RetroNAS Compose file, and starts `retronas-landisc.service`.
+
+### Port-conflict safety
+
+A RetroNAS VM may already run native Samba on TCP 139/445 and native Netatalk 4
+on TCP 548. EmulatorJS uses TCP 8088 and Cockpit uses TCP 9090. LanDisc
+therefore defaults to Docker **bridge** networking and remapped host ports:
+
+| Setting | Default | Why |
+| --- | --- | --- |
+| `retronas_landisc_network_mode` | `bridge` | Host mode would bind container ports on the VM |
+| `retronas_landisc_http_port` | `8089` | Avoids EmulatorJS 8088 and Cockpit 9090; use 8080 if it is free |
+| `retronas_landisc_telnet_port` | `2323` | LanDisc Telnet menu |
+| `retronas_landisc_smb_enabled` | `true` | Set `false` to leave SMB to host Samba |
+| `retronas_landisc_smb_port` | `4455` | Avoids native Samba on 445 |
+| `retronas_landisc_afp_enabled` | `false` | Optional `--profile afp` sidecar |
+| `retronas_landisc_afp_port` | `5480` | Avoids native Netatalk on 548 |
+
+LanDisc Samba inside the container always listens on 445/139. Remapping the
+host SMB port only works in bridge mode. Host networking (`network_mode: host`)
+makes LanDisc Samba bind TCP 445 on the VM and collides with native Samba.
+Bridge mode does not carry NetBIOS broadcasts, so connect by IP address.
+
+If you want DOS / Win9x clients on TCP 445, set `retronas_landisc_smb_enabled: false`
+and share `/var/lib/landisc` (the slot views) with host Samba. Leave the AFP
+sidecar off while native Netatalk owns TCP 548, or enable it on port 5480.
+
+After changing `retronas_landisc_*` in `retronas_vars.yml`, run the installer
+again so Compose, the firewalld service `retronas-landisc`, and the unit match.
+
+### Using LanDisc
+
+Put ISO / CUE / IMG / TOAST files in `<retronas_path>/isos`. Then, with the
+defaults:
+
+* HTML 3.2 UI: `http://<retronas-ip>:8089/` or `/legacy`
+* Modern UI: `http://<retronas-ip>:8089/app/` and `/ui/`
+* Mac views: `http://<retronas-ip>:8089/mac/disc1/`
+* Telnet: `telnet <retronas-ip> 2323`
+* SMB: `\\<retronas-ip>\disc1` on TCP 4455
+* REST: `http://<retronas-ip>:8089/api/v1/slots`
+
+DOS clients can swap discs through the `_LANDISC` share (`COMMAND.TXT`) or
+`LANDISC.BAT`. Windows 9x can use the HTML 3.2 UI. Classic Mac OS can use
+HTTP, or AFP after you enable the sidecar. Modern macOS can use the UI, SMB,
+or `/mac/<slot>/`.
+
+Helper commands (`<retronas_root>/scripts/landisc.sh`): `status`, `check`,
+`slots`, `logs`, `update`, `restart`, `guide`. Add `pause` when calling from
+a terminal if you want the menu-style wait.
+
+Tests: `scripts/maint/tests/test-landisc.sh`.
+
 
