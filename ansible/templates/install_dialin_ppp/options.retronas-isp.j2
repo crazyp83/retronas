@@ -1,0 +1,16 @@
+# RetroNAS dial-in PPP options for classic clients (Dreamcast, Saturn, PS2, DOS, Win9x, Classic Mac).
+# Used as: pppd <device> <baud> file /etc/ppp/options.retronas-isp
+noauth
+local
+lock
+nocrtscts
+persist
+maxfail 0
+holdoff 2
+lcp-echo-interval 30
+lcp-echo-failure 4
+mtu {{ dialin_mtu }}
+mru {{ dialin_mru }}
+ms-dns {{ dialin_dns if not dialin_dreamcast_dns else dialin_dreamcast_dns }}
+{{ dialin_local_ip }}:{{ dialin_remote_ip }}
+proxyarp

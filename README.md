@@ -1223,3 +1223,31 @@ adds `uams_clrtxt.so` and `uams_randnum.so` if they are missing.
 
 Tests: `scripts/maint/tests/test-apple2-netboot.sh`.
 
+## Optional: Dial-in PPP (pi-isp / DreamPi-style)
+
+The *Install* menu entry *dialin-ppp* (index 118) lets a Dreamcast, Sega Saturn,
+PlayStation 2, MS-DOS / Windows 9x PC, or Classic Mac dial into RetroNAS and
+get PPP IPv4, DNS, and NAT. Use a USB analog/voice modem (Conexant, USRobotics,
+and similar) plus a DreamPi-style line voltage inducer for Dreamcast, or a
+null-modem serial cable for machines that speak PPP without a modem.
+
+This module is independent of *dreampi*. DreamPi still targets Dreamcast online
+play with Kazade's stack. Dial-in PPP is a general PPP server.
+
+The installer writes `/etc/ppp/options.retronas-isp` and merges a marked block
+into `/etc/ppp/pap-secrets` without dropping existing accounts. Default pool:
+`192.168.152.1` (RetroNAS) and `192.168.152.2` (client). NAT uses the same
+comment-tagged iptables pattern as MacIP (`retronas-dialin-isp`) so other
+forwarding rules stay in place.
+
+If the USB modem is unplugged, the installer warns and still enables
+`retronas-dialin-isp.service`. The daemon logs that the device is missing and
+waits. It does not crash-loop.
+
+Helper: `/opt/retronas/bin/retronas-isp` (`status`, `list-modems`, `configure`,
+`test-loopback`, `lookup`, `start`, `stop`, `logs`). Optional AI lookup reads
+`/etc/retronas/ai-lookup.env` when `RETRONAS_AI_LOOKUP_ENABLED=1`.
+
+Full notes: [doc/dialin_ppp.md](doc/dialin_ppp.md). Tests: `scripts/test-dialin-ppp.sh`.
+
+

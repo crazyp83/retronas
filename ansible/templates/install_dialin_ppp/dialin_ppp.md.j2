@@ -1,0 +1,17 @@
+# Dial-in PPP (pi-isp / DreamPi-style)
+
+RetroNAS can act as a small dial-up ISP. A retro console or computer with a
+modem dials in over a USB analog/voice modem or a null-modem serial cable and
+receives PPP IPv4, DNS, and NAT onto the LAN.
+
+Helper: `{{ retronas_root }}/bin/retronas-isp status`
+
+See the RetroNAS README section *Dial-in PPP* and `scripts/test-dialin-ppp.sh`.
+
+Defaults: mode `{{ dialin_mode }}`, device `{{ dialin_device }}`, baud `{{ dialin_baud }}`,
+pool `{{ dialin_local_ip }}` / `{{ dialin_remote_ip }}`, DNS `{{ dialin_dns }}`.
+
+If the USB modem is unplugged, `retronas-dialin-isp.service` waits and does not
+crash-loop.
+
+Optional AI lookup: `/etc/retronas/ai-lookup.env` with `RETRONAS_AI_LOOKUP_ENABLED=1`.

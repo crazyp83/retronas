@@ -1,0 +1,6 @@
+# RetroNAS dial-in PPP DNS. Optional; only installed when retronas_dialin_dnsmasq is true.
+# PPP clients receive this address through IPCP ms-dns.
+listen-address={{ dialin_local_ip }}
+bind-dynamic
+no-dhcp-interface=ppp0
+no-dhcp-interface=ppp1

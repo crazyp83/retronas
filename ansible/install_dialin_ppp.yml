@@ -1,0 +1,195 @@
+# Dial-in PPP (pi-isp / DreamPi-style) for retro consoles and computers.
+#
+# A Dreamcast, Saturn, PS2, MS-DOS / Win9x PC, or Classic Mac with a dial-up
+# modem can call RetroNAS over a USB analog modem (plus a line voltage inducer
+# for DreamPi-style setups) or a null-modem serial cable and get PPP IPv4,
+# DNS, and NAT onto the LAN.
+#
+# This is a RetroNAS-native ISP. It does not replace the existing dreampi
+# module, which still targets DreamPi's original Dreamcast online stack.
+#
+# Missing USB modem: the playbook warns and still enables the service. The
+# daemon waits for the device instead of crash-looping.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "dialin_ppp"
+    my_file: "install_dialin_ppp"
+    module_name: "dialin_ppp"
+    service_name: "retronas-dialin-isp"
+
+    dialin_mode: "{{ retronas_dialin_mode | default('modem') }}"
+    dialin_device: "{{ retronas_dialin_device | default('/dev/ttyACM0') }}"
+    dialin_baud: "{{ retronas_dialin_baud | default(57600) }}"
+    dialin_local_ip: "{{ retronas_dialin_local_ip | default('192.168.152.1') }}"
+    dialin_remote_ip: "{{ retronas_dialin_remote_ip | default('192.168.152.2') }}"
+    dialin_netmask: "{{ retronas_dialin_netmask | default('255.255.255.0') }}"
+    dialin_mtu: "{{ retronas_dialin_mtu | default(1500) }}"
+    dialin_mru: "{{ retronas_dialin_mru | default(1500) }}"
+    dialin_dns: "{{ retronas_dialin_dns | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+    dialin_dreamcast_dns: "{{ retronas_dialin_dreamcast_dns | default('') }}"
+    dialin_at_init: "{{ retronas_dialin_at_init | default('ATZ;ATE0') }}"
+    dialin_pap_user: "{{ retronas_dialin_pap_user | default('*') }}"
+    dialin_pap_secret: "{{ retronas_dialin_pap_secret | default('') }}"
+    dialin_nat: "{{ retronas_dialin_nat | default(true) }}"
+    dialin_dnsmasq: "{{ retronas_dialin_dnsmasq | default(false) }}"
+
+    packages:
+      - ppp
+      - python3-serial
+      - iptables
+      - nftables
+      - dnsmasq
+      - procps
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "doc", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "retronas-dialin-isp.py", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-isp", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-isp.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-dialin-isp.service", dest: "/etc/systemd/system" }
+      - { name: "dialin-isp.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "options.retronas-isp", dest: "/etc/ppp" }
+      - { name: "retronas-dialin-isp.conf", dest: "/etc/sysctl.d" }
+      - { name: "dialin_ppp.md", dest: "{{ retronas_root }}/doc" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create /etc/retronas and /etc/ppp"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - /etc/ppp
+
+    - name: "{{ my_name }} - validate PPP IPv4 settings"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import ipaddress, sys
+        local = "{{ dialin_local_ip }}"
+        remote = "{{ dialin_remote_ip }}"
+        mask = "{{ dialin_netmask }}"
+        dns = "{{ dialin_dns }}"
+        try:
+            lip = ipaddress.IPv4Address(local)
+            rip = ipaddress.IPv4Address(remote)
+            ipaddress.IPv4Address(dns)
+            network = ipaddress.IPv4Network("%s/%s" % (local, mask), strict=False)
+        except Exception as exc:
+            print(exc)
+            sys.exit(1)
+        if lip == rip:
+            print("local and remote PPP addresses must differ")
+            sys.exit(1)
+        if lip not in network or rip not in network:
+            print("PPP addresses must sit inside the configured netmask")
+            sys.exit(1)
+        print(network)
+        PY
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - optional dnsmasq drop-in for PPP DNS"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas-dialin-isp-dnsmasq.conf.j2"
+        dest: /etc/dnsmasq.d/retronas-dialin-isp.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: dialin_dnsmasq | bool
+
+    - name: "{{ my_name }} - merge PAP secrets without dropping existing entries"
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ retronas_root }}/bin/retronas-dialin-isp.py"
+          - --config
+          - /etc/retronas/dialin-isp.conf
+          - --merge-pap
+          - /etc/ppp/pap-secrets
+      register: dialin_pap
+
+    - name: "{{ my_name }} - persist IPv4 forwarding for PPP NAT"
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/retronas-dialin-isp.conf
+      when: dialin_nat | bool
+      failed_when: false
+
+    - name: "{{ my_name }} - look for firewalld RetroNAS zones"
+      ansible.builtin.stat:
+        path: /etc/firewalld/zones/retronas-retro.xml
+      register: dialin_firewalld
+
+    - name: "{{ my_name }} - enable firewalld masquerade for PPP NAT"
+      ansible.posix.firewalld:
+        zone: "retronas-{{ item }}"
+        masquerade: true
+        permanent: true
+        immediate: true
+        state: enabled
+      loop:
+        - retro
+        - modern
+      when:
+        - dialin_nat | bool
+        - dialin_firewalld.stat.exists
+      failed_when: false
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - probe serial device"
+      ansible.builtin.stat:
+        path: "{{ dialin_device }}"
+      register: dialin_device_stat
+
+    - name: "{{ my_name }} - warn when the USB modem is not plugged in"
+      ansible.builtin.debug:
+        msg: >-
+          Serial device {{ dialin_device }} is not present. The dial-in PPP
+          service is enabled and will wait for a USB analog modem or serial
+          adapter. It does not crash-loop. Plug the modem in, or set
+          retronas_dialin_device / DEVICE in /etc/retronas/dialin-isp.conf.
+      when: not dialin_device_stat.stat.exists
+
+    - name: "{{ my_name }} - enable and start retronas-dialin-isp"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: started
+      register: dialin_start
+      failed_when: false
+
+    - name: "{{ my_name }} - result"
+      ansible.builtin.debug:
+        msg:
+          - "Dial-in PPP mode {{ dialin_mode }} on {{ dialin_device }} @ {{ dialin_baud }}."
+          - "PPP pool {{ dialin_local_ip }} -> {{ dialin_remote_ip }}, DNS {{ dialin_dns }}."
+          - "Device present: {{ 'yes' if dialin_device_stat.stat.exists else 'no (daemon waits)' }}."
+          - "Status: {{ retronas_root }}/bin/retronas-isp status"
+          - "Docs: {{ retronas_root }}/doc/dialin_ppp.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
