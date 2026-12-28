@@ -1,0 +1,218 @@
+# In-VM DOS FAT loop-mount and storage permissions doctor.
+#
+# TrueNAS (and similar NAS) setups often mount a FAT image on the host and
+# re-export {{ retronas_path }}/dos over NFS. Inside the RetroNAS VM that hides
+# the FAT filesystem type from ethersrv-linux (EtherDFS) and leaves the share
+# owned by root:root 755, so the RetroNAS user cannot write to it. NFSv4-ACL
+# exports also cause root-ownership drift under {{ retronas_path }}.
+#
+# This playbook:
+#   - installs dosfstools (Debian / Ubuntu, including Debian 13 trixie)
+#   - creates a local sparse FAT image (never overwrites an existing image)
+#   - loop-mounts it *inside* the VM as vfat/msdos with uid/gid of the
+#     RetroNAS user so EtherDFS and NetMount see a real local FAT filesystem
+#   - installs retronas-dos-image and retronas-storage-doctor
+#
+# Default image: /var/lib/retronas/dos-fat.img (FAT16, 2047M) for MS-DOS 6.22
+# and the EtherDFS 2 GiB limit. Set retronas_dos_fat_type: fat32 for larger
+# Win9x / DOS 7.1 images. Set retronas_dos_use_vhd: true to store the image at
+# {{ retronas_path }}/vhd/etherdfs.img instead.
+#
+#   ansible-playbook ansible/install_dos_fat_image.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "dos_fat_image"
+    my_file: "install_dos_fat_image"
+    module_name: "dos_fat_image"
+    service_name: "retronas-dos-fat"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    dos_use_vhd: "{{ retronas_dos_use_vhd | default(false) }}"
+    dos_image_path: "{{ retronas_dos_image_path | default('/var/lib/retronas/dos-fat.img') }}"
+    dos_mount_path: "{{ retronas_dos_mount_path | default(retronas_path + '/dos') }}"
+    dos_fat_type: "{{ retronas_dos_fat_type | default('fat16') }}"
+    dos_fat_size: "{{ retronas_dos_fat_size | default('2047M') }}"
+    dos_fat_fstype: "{{ retronas_dos_fat_fstype | default('vfat') }}"
+    dos_fat_label: "{{ retronas_dos_fat_label | default('RETRONAS') }}"
+    dos_fat_conf: "/etc/retronas/dos-fat.conf"
+
+    packages:
+      - dosfstools
+      - util-linux
+      - mount
+      - attr
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "retronas", dest: "/var/lib", owner: "root", group: "root", mode: "0755" }
+
+    templates:
+      - { name: "retronas-dos-image", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-storage-doctor", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-dos-image.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-storage-doctor.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "dos-fat.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-dos-fat.service", dest: "/etc/systemd/system" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve image, mount, and FAT settings"
+      ansible.builtin.set_fact:
+        dos_use_vhd: "{{ retronas_dos_use_vhd | default(false) | bool }}"
+        dos_mount_path: "{{ retronas_dos_mount_path | default(retronas_path + '/dos') }}"
+        dos_fat_type: "{{ retronas_dos_fat_type | default('fat16') }}"
+        dos_fat_size: "{{ retronas_dos_fat_size | default('2047M') }}"
+        dos_fat_fstype: "{{ retronas_dos_fat_fstype | default('vfat') }}"
+        dos_fat_label: "{{ retronas_dos_fat_label | default('RETRONAS') }}"
+
+    - name: "{{ my_name }} - default image path on the VM disk"
+      ansible.builtin.set_fact:
+        dos_image_path: "{{ retronas_dos_image_path | default('/var/lib/retronas/dos-fat.img') }}"
+
+    - name: "{{ my_name }} - optional image path under the RetroNAS vhd folder"
+      ansible.builtin.set_fact:
+        dos_image_path: "{{ retronas_path }}/vhd/etherdfs.img"
+      when:
+        - dos_use_vhd | bool
+        - (retronas_dos_image_path | default('/var/lib/retronas/dos-fat.img')) == '/var/lib/retronas/dos-fat.img'
+
+    - name: "{{ my_name }} - image parent directory fact"
+      ansible.builtin.set_fact:
+        dos_image_dir: "{{ dos_image_path | dirname }}"
+
+    - name: "{{ my_name }} - Check FAT type, size, mount filesystem, and label"
+      ansible.builtin.assert:
+        that:
+          - dos_fat_type in ['fat16', 'fat32']
+          - dos_fat_fstype in ['vfat', 'msdos']
+          - dos_fat_size is match('^[0-9]+[KkMmGg]?$')
+          - dos_fat_label is match('^[A-Za-z0-9._ -]{1,11}$')
+          - dos_image_path | length > 1
+          - dos_mount_path | length > 1
+        fail_msg: >-
+          retronas_dos_fat_type must be fat16 or fat32, retronas_dos_fat_fstype
+          vfat or msdos, retronas_dos_fat_size a size such as 2047M,
+          retronas_dos_fat_label 1-11 characters, and the image / mount paths
+          must be set.
+
+    - name: "{{ my_name }} - FAT16 size must stay within the 2047M DOS / EtherDFS limit"
+      ansible.builtin.assert:
+        that:
+          - dos_fat_size is match('^([0-9]+)M$')
+          - (dos_fat_size | regex_replace('M$', '') | int) <= 2047
+          - (dos_fat_size | regex_replace('M$', '') | int) >= 16
+        fail_msg: >-
+          FAT16 images must be 16M-2047M (MS-DOS 6.22 / EtherDFS 2 GiB limit).
+          Use retronas_dos_fat_type: fat32 for larger Win9x / DOS 7.1 images.
+      when: dos_fat_type == 'fat16'
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - vhd directory when the image lives under retronas_path"
+      ansible.builtin.file:
+        path: "{{ retronas_path }}/vhd"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      when: "'/vhd/' in dos_image_path"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - image parent directory"
+      ansible.builtin.file:
+        path: "{{ dos_image_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - mount point"
+      ansible.builtin.file:
+        path: "{{ dos_mount_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - create the sparse FAT image if it does not exist"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-dos-image create"
+      register: dos_fat_create
+      changed_when: "'CREATED' in (dos_fat_create.stdout | default(''))"
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - inspect the DOS mount path"
+      ansible.builtin.command: "findmnt -n -o FSTYPE --target {{ dos_mount_path }}"
+      register: dos_fat_fstype_now
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - refuse to hide an NFS export of dos"
+      ansible.builtin.fail:
+        msg: >-
+          {{ dos_mount_path }} is currently {{ dos_fat_fstype_now.stdout | trim }}.
+          Unmount the NFS export of the DOS folder first, then re-run this
+          installer so the FAT image can be loop-mounted inside the VM.
+          See doc/dos_fat_image.md.
+      when:
+        - (dos_fat_fstype_now.stdout | default('') | trim) in ['nfs', 'nfs4']
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-dos-fat"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: started
+      register: dos_fat_start
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Check that the FAT image is mounted"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-dos-image check"
+      register: dos_fat_check
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Installed but the FAT image is not mounted"
+      ansible.builtin.fail:
+        msg: "{{ ['DOS FAT image helper is installed but the mount check failed:'] + (dos_fat_check.stdout_lines | default([])) + (dos_fat_check.stderr_lines | default([])) }}"
+      when:
+        - not ansible_check_mode
+        - dos_fat_check is not skipped
+        - (dos_fat_check.rc | default(1)) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "DOS FAT image: {{ dos_image_path }} ({{ dos_fat_type }}, {{ dos_fat_size }})."
+          - "Mounted at {{ dos_mount_path }} as {{ dos_fat_fstype }} with uid={{ retronas_user }},gid={{ retronas_group }},umask=0002."
+          - "Service: {{ service_name }}.service"
+          - "Helpers: {{ retronas_root }}/bin/retronas-dos-image and {{ retronas_root }}/bin/retronas-storage-doctor"
+          - "Storage doctor: {{ retronas_root }}/bin/retronas-storage-doctor check"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

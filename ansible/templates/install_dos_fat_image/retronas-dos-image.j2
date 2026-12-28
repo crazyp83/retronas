@@ -1,0 +1,373 @@
+#!/bin/bash
+#
+# RetroNAS in-VM DOS FAT image helper
+#
+#   retronas-dos-image status
+#   retronas-dos-image create [--type fat16|fat32] [--size 2047M] [--path FILE] [--dry-run]
+#   retronas-dos-image validate [--type fat16|fat32] [--size 2047M]
+#   retronas-dos-image mount [--migrate]
+#   retronas-dos-image unmount
+#   retronas-dos-image check
+#
+# Creates a sparse FAT image (never overwrites an existing file) and loop-mounts
+# it inside the RetroNAS VM so EtherDFS / NetMount see a real vfat/msdos
+# filesystem owned by the RetroNAS user.
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument.
+#
+DOS_FAT_CONF="${DOS_FAT_CONF:-/etc/retronas/dos-fat.conf}"
+{% raw %}
+set -u
+
+# Environment overrides win over the config file (used by the offline tests).
+_DOS_IMAGE_PATH_ENV="${DOS_IMAGE_PATH-}"
+_DOS_MOUNT_PATH_ENV="${DOS_MOUNT_PATH-}"
+_DOS_FAT_TYPE_ENV="${DOS_FAT_TYPE-}"
+_DOS_FAT_SIZE_ENV="${DOS_FAT_SIZE-}"
+_DOS_FAT_FSTYPE_ENV="${DOS_FAT_FSTYPE-}"
+_DOS_FAT_LABEL_ENV="${DOS_FAT_LABEL-}"
+_RN_USER_ENV="${RN_USER-}"
+_RN_GROUP_ENV="${RN_GROUP-}"
+_RN_PATH_ENV="${RN_PATH-}"
+_MOUNTS_FILE_ENV="${DOS_MOUNTS_FILE-}"
+
+# shellcheck disable=SC1090
+[ -r "${DOS_FAT_CONF}" ] && . "${DOS_FAT_CONF}"
+
+DOS_IMAGE_PATH="${_DOS_IMAGE_PATH_ENV:-${DOS_IMAGE_PATH:-/var/lib/retronas/dos-fat.img}}"
+DOS_MOUNT_PATH="${_DOS_MOUNT_PATH_ENV:-${DOS_MOUNT_PATH:-/data/retronas/dos}}"
+DOS_FAT_TYPE="${_DOS_FAT_TYPE_ENV:-${DOS_FAT_TYPE:-fat16}}"
+DOS_FAT_SIZE="${_DOS_FAT_SIZE_ENV:-${DOS_FAT_SIZE:-2047M}}"
+DOS_FAT_FSTYPE="${_DOS_FAT_FSTYPE_ENV:-${DOS_FAT_FSTYPE:-vfat}}"
+DOS_FAT_LABEL="${_DOS_FAT_LABEL_ENV:-${DOS_FAT_LABEL:-RETRONAS}}"
+DOS_FAT_UMASK="${DOS_FAT_UMASK:-0002}"
+RN_USER="${_RN_USER_ENV:-${RN_USER:-retronas}}"
+RN_GROUP="${_RN_GROUP_ENV:-${RN_GROUP:-retronas}}"
+RN_PATH="${_RN_PATH_ENV:-${RN_PATH:-/data/retronas}}"
+MOUNTS_FILE="${_MOUNTS_FILE_ENV:-${DOS_MOUNTS_FILE:-/proc/mounts}}"
+PAUSE=0
+DRY_RUN=0
+MIGRATE=0
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 is not installed (install the DOS FAT image module first)"
+}
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  exit 1
+}
+
+# Convert 2047M / 2G / 512K / bytes to bytes.
+size_to_bytes() {
+  local raw="$1" num unit
+  [[ "${raw}" =~ ^[0-9]+[KkMmGg]?$ ]] || return 1
+  num="${raw%[KkMmGg]}"
+  unit="${raw#"${num}"}"
+  case "${unit}" in
+    K|k) echo $((num * 1024)) ;;
+    M|m) echo $((num * 1024 * 1024)) ;;
+    G|g) echo $((num * 1024 * 1024 * 1024)) ;;
+    *)   echo "${num}" ;;
+  esac
+}
+
+fat_code() {
+  case "$1" in
+    fat16|16) echo 16 ;;
+    fat32|32) echo 32 ;;
+    *) return 1 ;;
+  esac
+}
+
+validate_opts() {
+  local type="$1" size="$2" bytes fat16_max fat16_min fat32_min
+  fat_code "${type}" >/dev/null || die "FAT type must be fat16 or fat32 (got ${type})"
+  bytes="$(size_to_bytes "${size}")" || die "size must look like 2047M, 2G, or a byte count (got ${size})"
+  fat16_min=$((16 * 1024 * 1024))
+  fat16_max=$((2047 * 1024 * 1024))
+  fat32_min=$((64 * 1024 * 1024))
+  case "${type}" in
+    fat16|16)
+      [ "${bytes}" -ge "${fat16_min}" ] || die "FAT16 size must be at least 16M"
+      [ "${bytes}" -le "${fat16_max}" ] || die "FAT16 size must be at most 2047M (MS-DOS 6.22 / EtherDFS 2 GiB limit); use fat32 for larger images"
+      ;;
+    fat32|32)
+      [ "${bytes}" -ge "${fat32_min}" ] || die "FAT32 size must be at least 64M"
+      ;;
+  esac
+  case "${DOS_FAT_FSTYPE}" in
+    vfat|msdos) ;;
+    *) die "mount filesystem must be vfat or msdos (got ${DOS_FAT_FSTYPE})" ;;
+  esac
+  [[ "${DOS_FAT_LABEL}" =~ ^[A-Za-z0-9._\ -]{1,11}$ ]] || die "FAT label must be 1-11 characters"
+  echo "${bytes}"
+}
+
+mount_line_for() {
+  local target="$1" best="" bestlen=0 src mp fstype opts rest
+  [ -r "${MOUNTS_FILE}" ] || return 1
+  while read -r src mp fstype opts rest
+  do
+    mp="${mp//\\040/ }"
+    if [ "${target}" = "${mp}" ] || [[ "${target}" == "${mp}"/* ]]
+    then
+      if [ "${#mp}" -ge "${bestlen}" ]
+      then
+        best="${src} ${mp} ${fstype} ${opts}"
+        bestlen="${#mp}"
+      fi
+    fi
+  done < "${MOUNTS_FILE}"
+  [ -n "${best}" ] || return 1
+  printf '%s\n' "${best}"
+}
+
+is_mounted() {
+  local line mp
+  line="$(mount_line_for "${DOS_MOUNT_PATH}")" || return 1
+  mp="$(printf '%s\n' "${line}" | awk '{ print $2 }')"
+  [ "${mp}" = "${DOS_MOUNT_PATH}" ]
+}
+
+mounted_fstype() {
+  local line
+  line="$(mount_line_for "${DOS_MOUNT_PATH}")" || { echo ""; return 1; }
+  printf '%s\n' "${line}" | awk '{ print $3 }'
+}
+
+mounted_source() {
+  local line
+  line="$(mount_line_for "${DOS_MOUNT_PATH}")" || { echo ""; return 1; }
+  printf '%s\n' "${line}" | awk '{ print $1 }'
+}
+
+cmd_validate() {
+  local type="${DOS_FAT_TYPE}" size="${DOS_FAT_SIZE}"
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --type) type="${2:-}"; shift 2 ;;
+      --type=*) type="${1#--type=}"; shift ;;
+      --size) size="${2:-}"; shift 2 ;;
+      --size=*) size="${1#--size=}"; shift ;;
+      *) die "unknown validate option: $1" ;;
+    esac
+  done
+  validate_opts "${type}" "${size}" >/dev/null
+  echo "OK type=${type} size=${size} fstype=${DOS_FAT_FSTYPE} label=${DOS_FAT_LABEL}"
+}
+
+cmd_create() {
+  local type="${DOS_FAT_TYPE}" size="${DOS_FAT_SIZE}" path="${DOS_IMAGE_PATH}" bytes parent
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --type) type="${2:-}"; shift 2 ;;
+      --type=*) type="${1#--type=}"; shift ;;
+      --size) size="${2:-}"; shift 2 ;;
+      --size=*) size="${1#--size=}"; shift ;;
+      --path) path="${2:-}"; shift 2 ;;
+      --path=*) path="${1#--path=}"; shift ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      *) die "unknown create option: $1" ;;
+    esac
+  done
+  bytes="$(validate_opts "${type}" "${size}")" || exit 1
+  if [ -e "${path}" ]
+  then
+    echo "EXISTS ${path} (left unchanged)"
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]
+  then
+    echo "DRY-RUN would create sparse ${type} image ${path} size ${size} (${bytes} bytes)"
+    return 0
+  fi
+  need_cmd truncate
+  need_cmd mkfs.fat
+  parent="$(dirname "${path}")"
+  mkdir -p "${parent}" || die "cannot create ${parent}"
+  truncate -s "${bytes}" "${path}" || die "cannot create sparse image ${path}"
+  if ! mkfs.fat -F "$(fat_code "${type}")" -n "${DOS_FAT_LABEL}" "${path}"
+  then
+    rm -f "${path}"
+    die "mkfs.fat failed for ${path}"
+  fi
+  echo "CREATED ${path} type=${type} size=${size}"
+}
+
+cmd_status() {
+  local fstype src
+  echo "RetroNAS DOS FAT image"
+  echo "  image:  ${DOS_IMAGE_PATH}"
+  echo "  mount:  ${DOS_MOUNT_PATH}"
+  echo "  type:   ${DOS_FAT_TYPE}  size: ${DOS_FAT_SIZE}  fs: ${DOS_FAT_FSTYPE}"
+  echo "  owner:  ${RN_USER}:${RN_GROUP}  umask=${DOS_FAT_UMASK}"
+  if [ -e "${DOS_IMAGE_PATH}" ]
+  then
+    echo "  file:   present ($(du -h "${DOS_IMAGE_PATH}" | awk '{ print $1 }') on disk)"
+  else
+    echo "  file:   missing"
+  fi
+  if is_mounted
+  then
+    fstype="$(mounted_fstype)"
+    src="$(mounted_source)"
+    echo "  state:  mounted (${fstype} from ${src})"
+  else
+    fstype="$(mounted_fstype || true)"
+    if [ -n "${fstype}" ]
+    then
+      echo "  state:  ${DOS_MOUNT_PATH} is on ${fstype}, not the FAT loop mount"
+    else
+      echo "  state:  not mounted"
+    fi
+  fi
+}
+
+cmd_mount() {
+  local fstype opts uid gid
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --migrate) MIGRATE=1; shift ;;
+      *) die "unknown mount option: $1" ;;
+    esac
+  done
+  need_cmd mount
+  [ -f "${DOS_IMAGE_PATH}" ] || die "image ${DOS_IMAGE_PATH} does not exist; run: retronas-dos-image create"
+  mkdir -p "${DOS_MOUNT_PATH}" || die "cannot create mount point ${DOS_MOUNT_PATH}"
+  if is_mounted
+  then
+    fstype="$(mounted_fstype)"
+    case "${fstype}" in
+      vfat|msdos|fat)
+        echo "ALREADY mounted ${DOS_MOUNT_PATH} as ${fstype}"
+        return 0
+        ;;
+    esac
+  fi
+  fstype="$(mounted_fstype || true)"
+  case "${fstype}" in
+    nfs|nfs4)
+      die "${DOS_MOUNT_PATH} is an NFS export (${fstype}). Unmount it before loop-mounting the FAT image inside the VM."
+      ;;
+  esac
+  if [ "${MIGRATE}" -eq 0 ] && [ -d "${DOS_MOUNT_PATH}" ] && [ -n "$(ls -A "${DOS_MOUNT_PATH}" 2>/dev/null || true)" ] && ! is_mounted
+  then
+    die "${DOS_MOUNT_PATH} is not empty. Move the files aside, or re-run with --migrate to copy them into the FAT image."
+  fi
+  uid="$(id -u "${RN_USER}" 2>/dev/null || echo "")"
+  gid="$(getent group "${RN_GROUP}" 2>/dev/null | awk -F: '{ print $3 }')"
+  [ -n "${uid}" ] || die "user ${RN_USER} does not exist"
+  [ -n "${gid}" ] || die "group ${RN_GROUP} does not exist"
+  opts="loop,uid=${uid},gid=${gid},umask=${DOS_FAT_UMASK},utf8"
+  if [ "${MIGRATE}" -eq 1 ] && [ -n "$(ls -A "${DOS_MOUNT_PATH}" 2>/dev/null || true)" ] && ! is_mounted
+  then
+    local stash
+    stash="$(mktemp -d /tmp/retronas-dos-migrate.XXXXXX)"
+    cp -a "${DOS_MOUNT_PATH}/." "${stash}/" || die "cannot stash existing DOS files"
+    find "${DOS_MOUNT_PATH}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    mount -t "${DOS_FAT_FSTYPE}" -o "${opts}" "${DOS_IMAGE_PATH}" "${DOS_MOUNT_PATH}" || die "mount failed"
+    cp -a "${stash}/." "${DOS_MOUNT_PATH}/" || die "mounted, but copying stashed files back failed"
+    rm -rf "${stash}"
+    echo "MOUNTED ${DOS_IMAGE_PATH} on ${DOS_MOUNT_PATH} (migrated existing files)"
+    return 0
+  fi
+  mount -t "${DOS_FAT_FSTYPE}" -o "${opts}" "${DOS_IMAGE_PATH}" "${DOS_MOUNT_PATH}" || die "mount failed"
+  echo "MOUNTED ${DOS_IMAGE_PATH} on ${DOS_MOUNT_PATH} as ${DOS_FAT_FSTYPE}"
+}
+
+cmd_unmount() {
+  need_cmd umount
+  if ! is_mounted
+  then
+    echo "NOT-MOUNTED ${DOS_MOUNT_PATH}"
+    return 0
+  fi
+  umount "${DOS_MOUNT_PATH}" || die "umount ${DOS_MOUNT_PATH} failed"
+  echo "UNMOUNTED ${DOS_MOUNT_PATH}"
+}
+
+cmd_check() {
+  local rc=0 fstype
+  if [ ! -f "${DOS_IMAGE_PATH}" ]
+  then
+    echo "FAIL image missing: ${DOS_IMAGE_PATH}"
+    rc=1
+  else
+    echo "OK   image ${DOS_IMAGE_PATH}"
+  fi
+  if is_mounted
+  then
+    fstype="$(mounted_fstype)"
+    case "${fstype}" in
+      vfat|msdos|fat)
+        echo "OK   ${DOS_MOUNT_PATH} is ${fstype}"
+        ;;
+      nfs|nfs4)
+        echo "FAIL ${DOS_MOUNT_PATH} is ${fstype}; EtherDFS needs a local FAT mount"
+        rc=1
+        ;;
+      *)
+        echo "FAIL ${DOS_MOUNT_PATH} is ${fstype}, expected vfat or msdos"
+        rc=1
+        ;;
+    esac
+  else
+    fstype="$(mounted_fstype || true)"
+    if [ "${fstype}" = "nfs" ] || [ "${fstype}" = "nfs4" ]
+    then
+      echo "FAIL ${DOS_MOUNT_PATH} is an NFS export (${fstype}), not a local FAT filesystem"
+    else
+      echo "FAIL ${DOS_MOUNT_PATH} is not mounted"
+    fi
+    rc=1
+  fi
+  if [ -d "${DOS_MOUNT_PATH}" ] && [ -w "${DOS_MOUNT_PATH}" ]
+  then
+    echo "OK   ${DOS_MOUNT_PATH} is writable by $(id -un)"
+  elif [ -d "${DOS_MOUNT_PATH}" ]
+  then
+    echo "WARN ${DOS_MOUNT_PATH} is not writable by $(id -un)"
+  fi
+  return "${rc}"
+}
+
+ARGS=()
+for arg in "$@"
+do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]
+then
+  shift
+fi
+
+if [ "${PAUSE}" -eq 1 ]
+then
+  trap 'echo; read -r -p "Press [Enter] to continue..."' EXIT
+fi
+
+case "${COMMAND}" in
+  status)   cmd_status ;;
+  create)   cmd_create "$@" ;;
+  validate) cmd_validate "$@" ;;
+  mount)    cmd_mount "$@" ;;
+  unmount|umount) cmd_unmount ;;
+  check)    cmd_check ;;
+  help|-h|--help) usage ;;
+  *)        usage ;;
+esac
+{% endraw %}
