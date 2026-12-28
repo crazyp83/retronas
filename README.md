@@ -1891,7 +1891,7 @@ More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
 ## Optional: ResFork (Classic Mac resource forks)
 
 The *Install* menu entry *resfork* (index 129) installs
-[ResFork](https://github.com/CraZyP-industries/resfork) v0.4.0. ResFork reads
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.5.0. ResFork reads
 and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
 codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
 a share, and serves a web UI. The installer also installs `unar` so
@@ -1902,10 +1902,16 @@ v0.4.0 adds `POST /api/upload` and a Web UI **Upload File** button, pure-Go
 Bonjour/mDNS advertising of `_resfork._tcp.local.`, and pure-Go UDIF `.dmg`
 and Disk Copy 6 NDIF decompression.
 
+v0.5.0 adds `POST /api/fetch` and `resfork fetch` (direct URL download into
+the share, with optional unpack and auto-fix), BlueSCSI / ZuluSCSI
+`.hda` / `.iso` image prep, Fix Icons on shares and inside HFS disk
+images, a Finder Labels & Flags editor, and `snd ` WAV audio and MacRoman
+`TEXT` resource previews in the Web UI.
+
 On amd64 and arm64 the installer downloads the static Linux tarball from the
-v0.4.0 release and checks its SHA-256. Other architectures, or
+v0.5.0 release and checks its SHA-256. Other architectures, or
 `retronas_resfork_build_from_source: true`, build the pinned commit
-`a7c66b5281a9a236b5cecc675bfb609d84275a63` with Go. The binary is installed at
+`956ba7346213ba98aeeba0e7d199d5c18a2d31c1` with Go. The binary is installed at
 `/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
 
 `resfork.service` runs as the RetroNAS user and listens on TCP **8480**
@@ -1922,6 +1928,7 @@ poll_interval: 5s
 mdns: true
 mdns_name: ResFork
 max_upload_mb: 512
+allow_private_fetch: false
 ```
 
 Existing v0.2.0 and v0.3.0 config files keep working. Optional v0.3.0 keys
@@ -1932,7 +1939,12 @@ open). `unar` defaults to the `unar` binary on `PATH`. Optional v0.4.0 keys
 `mdns` (`retronas_resfork_mdns`, default true), `mdns_name`
 (`retronas_resfork_mdns_name`, default `ResFork`), and `max_upload_mb`
 (`retronas_resfork_max_upload_mb`, default 512) are written with those
-defaults and may be omitted.
+defaults and may be omitted. The optional v0.5.0 key `allow_private_fetch`
+(`retronas_resfork_allow_private_fetch`, default false) is written with that
+default and may be omitted. While it is false, `POST /api/fetch` refuses
+loopback, private, link-local, unique-local, and CGNAT addresses, including
+across redirects. Set it to true only if you want ResFork to download from
+servers on your own LAN.
 
 The default backend `xattr` stores Finder info in `user.org.netatalk.Metadata`
 and the resource fork in `user.org.netatalk.ResourceFork`. That matches

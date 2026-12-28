@@ -181,6 +181,7 @@ update_config_literal "retronas_resfork_watch"
 update_config_literal "retronas_resfork_mdns"
 update_config_literal "retronas_resfork_mdns_name"
 update_config_literal "retronas_resfork_max_upload_mb"
+update_config_literal "retronas_resfork_allow_private_fetch"
 # mergerfs storage pool
 update_config_literal "retronas_mergerfs_branches"
 update_config_literal "retronas_mergerfs_mountpoint"
@@ -455,12 +456,16 @@ update_config_literal "retronas_romm_standalone_assets_path"
 update_config_literal "retronas_romm_standalone_config_path"
 update_config_literal "retronas_romm_standalone_enable"
 
-# The installer is pinned to 0.4.0. Existing 0.2.0 and 0.3.0 pins must move with it.
+# The installer is pinned to 0.5.0. Existing 0.2.0, 0.3.0, and 0.4.0 pins must move with it.
 if grep -q '^retronas_resfork_version: "0.2.0"' ${ANCFG}
 then
-  sed -i 's/^retronas_resfork_version: "0.2.0"/retronas_resfork_version: "0.4.0"/' ${ANCFG}
+  sed -i 's/^retronas_resfork_version: "0.2.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
 fi
 if grep -q '^retronas_resfork_version: "0.3.0"' ${ANCFG}
 then
-  sed -i 's/^retronas_resfork_version: "0.3.0"/retronas_resfork_version: "0.4.0"/' ${ANCFG}
+  sed -i 's/^retronas_resfork_version: "0.3.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
+fi
+if grep -q '^retronas_resfork_version: "0.4.0"' ${ANCFG}
+then
+  sed -i 's/^retronas_resfork_version: "0.4.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
 fi

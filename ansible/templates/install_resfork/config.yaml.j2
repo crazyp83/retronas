@@ -9,6 +9,8 @@
 #   mdns: true           # advertise _resfork._tcp.local. via pure-Go Bonjour/mDNS
 #   mdns_name: ResFork   # Bonjour/mDNS instance name
 #   max_upload_mb: 512   # POST /api/upload and Web UI Upload File size cap in MiB
+# Optional v0.5.0 key (omit it to keep the ResFork default below):
+#   allow_private_fetch: false  # let POST /api/fetch reach private, loopback, and link-local addresses
 listen: {{ resfork_listen }}
 watch: {{ resfork_watch }}
 root: {{ resfork_path }}
@@ -18,3 +20,4 @@ poll_interval: {{ resfork_poll_interval }}
 mdns: {{ 'true' if resfork_mdns | bool else 'false' }}
 mdns_name: "{{ resfork_mdns_name }}"
 max_upload_mb: {{ resfork_max_upload_mb }}
+allow_private_fetch: {{ 'true' if resfork_allow_private_fetch | bool else 'false' }}
