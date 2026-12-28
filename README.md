@@ -2654,4 +2654,29 @@ Helper: `/opt/retronas/bin/retronas-amiga-net status|list|client-script|client-i
 Full notes: `doc/amiga_net.md`. Tests: `scripts/test-amiga-net.sh`.
 
 
+## Optional: ROM Manager and RomM bridge
+
+The *Install* menu entry *rom-manager* adds a NAS-agnostic ROM Manager and
+external RomM bridge. RetroNAS `roms/` and `bios/` folders are mapped onto
+a RomM library (`roms/<platform>/`, `bios/<platform>/`) with hardlinks on
+the same filesystem, or symlink/bind/copy on a different dataset. Existing
+*romm* CIFS support and Hasheous DAT lookup are unchanged.
+
+Web UI default TCP **8126**. CLI: `/opt/retronas/bin/retronas-rom-manager`.
+Secrets stay in `/etc/retronas/rom-manager.conf` (mode 0600).
+
+Full notes: `doc/rom_manager.md`. Tests: `scripts/test-rom-manager.sh`.
+
+
+## Optional: Standalone RomM Docker stack
+
+The *Install* menu entry *romm-standalone* writes a Compose stack for
+non-NAS users: `ghcr.io/rommapp/romm:latest` (v5.5.2+), MariaDB, and
+Valkey/Redis, wired to the ROM Manager library path. Host-generated
+secrets go in `/etc/retronas/romm-standalone.env` (mode 0600).
+
+Full notes: `doc/romm_standalone.md`. Tests: `scripts/test-romm-standalone.sh`.
+
+
+
 

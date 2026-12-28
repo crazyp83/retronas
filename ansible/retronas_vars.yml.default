@@ -784,3 +784,35 @@ retronas_amiga_net_fizz_enable: true
 retronas_amiga_net_fizz_port: 8123
 retronas_amiga_net_fizz_readonly: false
 
+# ROM Manager and NAS-agnostic RomM bridge (optional), see doc/rom_manager.md
+# Web UI default TCP 8126. Library path is never a hardcoded NAS mount.
+# Secrets (ROMM token/password) belong in /etc/retronas/rom-manager.conf, not here.
+retronas_romm_library_path: ""                 # empty = {{ retronas_path }}/library
+retronas_rom_manager_roms_path: ""             # empty = {{ retronas_path }}/roms
+retronas_rom_manager_bios_path: ""             # empty = {{ retronas_path }}/bios
+retronas_rom_manager_saves_path: ""            # empty = {{ retronas_path }}/saves
+retronas_rom_manager_savestates_path: ""       # empty = {{ retronas_path }}/savestates
+retronas_rom_manager_link_strategy: "auto"     # auto | hardlink | symlink | bind | copy
+retronas_rom_manager_web_enable: true
+retronas_rom_manager_web_host: "0.0.0.0"
+retronas_rom_manager_web_port: 8126
+retronas_rom_manager_system_dat: ""
+retronas_rom_manager_romm_url: ""
+retronas_rom_manager_romm_token: ""
+retronas_rom_manager_romm_user: ""
+retronas_rom_manager_romm_password: ""
+
+# Optional standalone RomM Docker stack (optional), see doc/romm_standalone.md
+# Image ghcr.io/rommapp/romm:latest (v5.5.2+). Default host port TCP 8097.
+retronas_romm_standalone_image: "ghcr.io/rommapp/romm:latest"
+retronas_romm_standalone_min_version: "5.5.2"
+retronas_romm_standalone_db_image: "mariadb:latest"
+retronas_romm_standalone_valkey_image: "valkey/valkey:7-alpine"
+retronas_romm_standalone_external_valkey: false
+retronas_romm_standalone_port: 8097
+retronas_romm_standalone_dir: ""               # empty = {{ retronas_root }}/etc/romm-standalone
+retronas_romm_standalone_env: "/etc/retronas/romm-standalone.env"
+retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/romm/assets
+retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
+retronas_romm_standalone_enable: false
+

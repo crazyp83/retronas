@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS RomM</short>
+  <description>Standalone RomM web UI. Default TCP {{ retronas_romm_standalone_port | default(8097) }}.</description>
+  <port port="{{ retronas_romm_standalone_port | default(8097) }}" protocol="tcp"/>
+</service>

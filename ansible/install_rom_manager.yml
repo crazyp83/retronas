@@ -1,0 +1,166 @@
+# RetroNAS ROM Manager and NAS-agnostic external RomM bridge.
+#
+# Maps {{ retronas_path }}/roms/<system> and bios/<system> onto a RomM
+# library layout (roms/<platform>, bios/<platform>) without duplicating
+# files when both trees share a filesystem. Hardlinks are the default on
+# the same filesystem so Docker bind mounts still see the files. Cross
+# dataset mounts can use symlink, bind, or checksum-verified copy.
+#
+# Existing RomM CIFS support (install_romm_cifs.yml) and Hasheous lookup
+# (install_romimport_dat.yml) stay in place. This module does not replace
+# those installers.
+#
+# Web UI default TCP 8126. Secrets live in /etc/retronas/rom-manager.conf
+# (mode 0600) and are never committed.
+#
+#   ansible-playbook ansible/install_rom_manager.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "rom_manager"
+    my_file: "install_rom_manager"
+    module_name: "rom_manager"
+
+    rom_manager_library_path: "{{ retronas_romm_library_path | default(retronas_path + '/library', true) }}"
+    rom_manager_roms_path: "{{ retronas_rom_manager_roms_path | default(retronas_path + '/roms', true) }}"
+    rom_manager_bios_path: "{{ retronas_rom_manager_bios_path | default(retronas_path + '/bios', true) }}"
+    rom_manager_saves_path: "{{ retronas_rom_manager_saves_path | default(retronas_path + '/saves', true) }}"
+    rom_manager_savestates_path: "{{ retronas_rom_manager_savestates_path | default(retronas_path + '/savestates', true) }}"
+    rom_manager_link_strategy: "{{ retronas_rom_manager_link_strategy | default('auto') }}"
+    rom_manager_web_host: "{{ retronas_rom_manager_web_host | default('0.0.0.0') }}"
+    rom_manager_web_port: "{{ retronas_rom_manager_web_port | default(8126) }}"
+    rom_manager_web_enable: "{{ retronas_rom_manager_web_enable | default(true) }}"
+    rom_manager_system_dat: "{{ retronas_rom_manager_system_dat | default('', true) }}"
+    rom_manager_romm_url: "{{ retronas_rom_manager_romm_url | default('', true) }}"
+    rom_manager_romm_token: "{{ retronas_rom_manager_romm_token | default('', true) }}"
+    rom_manager_romm_user: "{{ retronas_rom_manager_romm_user | default('', true) }}"
+    rom_manager_romm_password: "{{ retronas_rom_manager_romm_password | default('', true) }}"
+
+    packages:
+      - python3
+      - coreutils
+      - util-linux
+
+    templates:
+      - { name: "retronas-rom-manager", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-rom-manager.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "rom-manager.conf", dest: "/etc/retronas", mode: "0600", force: "no" }
+      - { name: "retronas-rom-manager.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-rom-mgr }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-rom-mgr }
+      - { zone: modern, service: retronas-rom-mgr }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve paths"
+      ansible.builtin.set_fact:
+        rom_manager_library_path: "{{ retronas_romm_library_path | default(retronas_path + '/library', true) }}"
+        rom_manager_roms_path: "{{ retronas_rom_manager_roms_path | default(retronas_path + '/roms', true) }}"
+        rom_manager_bios_path: "{{ retronas_rom_manager_bios_path | default(retronas_path + '/bios', true) }}"
+        rom_manager_saves_path: "{{ retronas_rom_manager_saves_path | default(retronas_path + '/saves', true) }}"
+        rom_manager_savestates_path: "{{ retronas_rom_manager_savestates_path | default(retronas_path + '/savestates', true) }}"
+        rom_manager_link_strategy: "{{ retronas_rom_manager_link_strategy | default('auto') }}"
+        rom_manager_web_host: "{{ retronas_rom_manager_web_host | default('0.0.0.0') }}"
+        rom_manager_web_port: "{{ retronas_rom_manager_web_port | default(8126) }}"
+        rom_manager_web_enable: "{{ retronas_rom_manager_web_enable | default(true) | bool }}"
+        rom_manager_system_dat: "{{ retronas_rom_manager_system_dat | default('', true) }}"
+        rom_manager_romm_url: "{{ retronas_rom_manager_romm_url | default('', true) }}"
+        rom_manager_romm_token: "{{ retronas_rom_manager_romm_token | default('', true) }}"
+        rom_manager_romm_user: "{{ retronas_rom_manager_romm_user | default('', true) }}"
+        rom_manager_romm_password: "{{ retronas_rom_manager_romm_password | default('', true) }}"
+
+    - name: "{{ my_name }} - Check port and link strategy"
+      ansible.builtin.assert:
+        that:
+          - rom_manager_web_port | int >= 1
+          - rom_manager_web_port | int <= 65535
+          - rom_manager_link_strategy in ['auto', 'hardlink', 'symlink', 'bind', 'copy']
+          - rom_manager_library_path | length > 0
+        fail_msg: >-
+          retronas_rom_manager_web_port must be 1-65535 and
+          retronas_rom_manager_link_strategy must be auto, hardlink,
+          symlink, bind, or copy.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - library and helper directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ rom_manager_library_path }}"
+        - "{{ rom_manager_library_path }}/roms"
+        - "{{ rom_manager_library_path }}/bios"
+        - "{{ rom_manager_library_path }}/.rom-manager"
+        - "{{ rom_manager_library_path }}/.rom-manager/runs"
+        - "{{ rom_manager_saves_path }}"
+        - "{{ rom_manager_savestates_path }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - keep secrets readable only by root"
+      ansible.builtin.file:
+        path: /etc/retronas/rom-manager.conf
+        owner: root
+        group: root
+        mode: "0600"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+      when: rom_manager_web_enable | bool
+
+    - name: "{{ my_name }} - Enable and start retronas-rom-manager.service"
+      ansible.builtin.systemd:
+        name: retronas-rom-manager.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      when: rom_manager_web_enable | bool
+
+    - name: "{{ my_name }} - stop web UI when disabled"
+      ansible.builtin.systemd:
+        name: retronas-rom-manager.service
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      failed_when: false
+      when: not (rom_manager_web_enable | bool)
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "ROM Manager web UI: http://<retronas-ip>:{{ rom_manager_web_port }}/"
+          - "CLI: {{ retronas_root }}/bin/retronas-rom-manager status|sync|verify|bios-doctor|m3u"
+          - "Library: {{ rom_manager_library_path }}"
+          - "Config: /etc/retronas/rom-manager.conf (mode 0600)"
+          - "Existing RomM CIFS and Hasheous DAT import modules are unchanged."

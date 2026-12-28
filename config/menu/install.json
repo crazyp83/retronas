@@ -1789,6 +1789,28 @@
         "group": "",
         "command": "amiga_net",
         "args": ""
+      },
+      {
+        "index": "164",
+        "title": "rom-manager",
+        "description": "ROM Manager, DAT/BIOS doctor, format conversion, and NAS-agnostic RomM bridge (TCP 8126)",
+        "id": "rom_manager",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "rom_manager",
+        "args": ""
+      },
+      {
+        "index": "165",
+        "title": "romm-standalone",
+        "description": "Optional standalone RomM Docker stack for non-NAS users (ghcr.io/rommapp/romm, MariaDB, Valkey)",
+        "id": "romm_standalone",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "romm_standalone",
+        "args": ""
       }
     ]
   }

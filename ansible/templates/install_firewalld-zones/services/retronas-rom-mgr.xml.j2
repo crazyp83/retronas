@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS ROM Manager</short>
+  <description>ROM Manager and RomM bridge web UI. Default TCP {{ retronas_rom_manager_web_port | default(8126) }}.</description>
+  <port port="{{ retronas_rom_manager_web_port | default(8126) }}" protocol="tcp"/>
+</service>

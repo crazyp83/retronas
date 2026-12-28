@@ -1,0 +1,22 @@
+# RetroNAS ROM Manager
+# Mode 0600. Tokens and passwords stay in this file and are never printed.
+
+RETRONAS_PATH={{ retronas_path }}
+RETRONAS_ROMS_PATH={{ rom_manager_roms_path }}
+RETRONAS_BIOS_PATH={{ rom_manager_bios_path }}
+RETRONAS_SAVES_PATH={{ rom_manager_saves_path }}
+RETRONAS_SAVESTATES_PATH={{ rom_manager_savestates_path }}
+ROMM_LIBRARY_PATH={{ rom_manager_library_path }}
+SYSTEMS_MAP={{ retronas_root }}/ansible/retronas_systems.yml
+LINK_STRATEGY={{ rom_manager_link_strategy }}
+WEB_HOST={{ rom_manager_web_host }}
+WEB_PORT={{ rom_manager_web_port }}
+SYSTEM_DAT={{ rom_manager_system_dat }}
+AI_LOOKUP_BIN={{ retronas_root }}/bin/retronas-ai-lookup
+RUNS_DIR={{ rom_manager_library_path }}/.rom-manager/runs
+
+# Optional external RomM API. Leave empty to skip live scans.
+ROMM_URL={{ rom_manager_romm_url }}
+ROMM_TOKEN={{ rom_manager_romm_token }}
+ROMM_USER={{ rom_manager_romm_user }}
+ROMM_PASSWORD={{ rom_manager_romm_password }}
