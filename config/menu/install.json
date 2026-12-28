@@ -1239,6 +1239,17 @@
         "group": "",
         "command": "netmount",
         "args": ""
+      },
+      {
+        "index": "114",
+        "title": "switch-nut",
+        "description": "Nintendo Switch NUT / Tinfoil / DBI LAN game server",
+        "id": "switch_nut",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "switch_nut",
+        "args": ""
       }
     ]
   }

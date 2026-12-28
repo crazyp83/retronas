@@ -176,3 +176,12 @@ retronas_appletalk_aurp: false
 #retronas_netmount_label: "RETRONAS"
 #retronas_netmount_log_level: 3
 #retronas_netmount_readonly: 0
+
+# Nintendo Switch NUT / Tinfoil / DBI LAN game server (optional), see the README.
+# Serves YOUR OWN .nsp/.nsz/.xci/.xcz backups. RetroNAS does not include titles or keys.
+# Leave user/pass empty to disable HTTP Basic Auth. Do not commit real passwords.
+#retronas_switch_nut_host: "0.0.0.0"
+#retronas_switch_nut_port: 9000
+#retronas_switch_nut_roms_dir: "/data/retronas/roms/nintendo/switch"
+#retronas_switch_nut_user: ""
+#retronas_switch_nut_pass: ""
