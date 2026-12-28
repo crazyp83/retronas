@@ -1,0 +1,111 @@
+{
+    "menu":
+    {
+        "title": "Apple II NetBoot",
+        "description": "NetBoot ProDOS / GS/OS on Apple IIGS and Apple IIe Workstation Card machines (Netatalk a2boot + AFP).||Drop YOUR OWN boot blocks and GS/OS files into apple2/. RetroNAS does not include Apple files.||Needs Netatalk 4 built with AppleTalk, plus kernel AppleTalk (/proc/net/atalk). If AppleTalk is missing, a2boot stays stopped.||IIGS: Control Panel -> Slots -> AppleTalk, then Startup Slot.",
+        "id": "apple2_netboot",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install Apple II NetBoot folders, AFP volumes, and a2boot",
+                "id": "apple2_netboot",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "apple2_netboot",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Check",
+                "description": "Verify a2boot, atalkd, netatalk, boot files, and AFP volumes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "apple2-netboot",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Init folders",
+                "description": "Create apple2 drop folders without adding Apple files",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "apple2-netboot",
+                "args": "init-dirs pause"
+            },
+            {
+                "index": "05",
+                "title": "Preview",
+                "description": "Show directory layout, a2boot paths, and the AFP volume snippet",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "apple2-netboot",
+                "args": "preview pause"
+            },
+            {
+                "index": "06",
+                "title": "IIGS Guide",
+                "description": "Control Panel, Slots, AppleTalk, and Startup Slot setup",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "apple2-netboot",
+                "args": "guide pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start the a2boot Apple II NetBoot service",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "a2boot",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Status",
+                "description": "Query the a2boot service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "a2boot",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop the a2boot Apple II NetBoot service",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "a2boot",
+                "args": ""
+            }
+        ]
+    }
+}

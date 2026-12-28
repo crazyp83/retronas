@@ -310,7 +310,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "beigeboot"]
-assert len(e) == 1 and e[0]["index"] == "117" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "118" and e[0]["type"] == "dialog"
 play = yaml.safe_load(open(repo + "/ansible/install_beigeboot.yml"))[0]
 have = {f[:-3] for f in os.listdir(repo + "/ansible/templates/install_beigeboot")}
 need = {t["name"] for t in play["vars"]["templates"]}
@@ -321,7 +321,7 @@ for name in ("beigeboot", "installers", "floppies", "games", "saves", "templates
     assert name in paths, name
 print("menu+playbook ok")
 PY
-check "menu JSON, install index 117, templates, folders" '[ $? -eq 0 ]'
+check "menu JSON, install index 118, templates, folders" '[ $? -eq 0 ]'
 check "README documents BeigeBoot, manifest.json, and services.json" \
   'grep -q "BeigeBoot Share" "${REPO}/README.md" && grep -q "manifest.json" "${REPO}/README.md" && grep -q "services.json" "${REPO}/README.md"'
 check "defaults mention the new vars" \

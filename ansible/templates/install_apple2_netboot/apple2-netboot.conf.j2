@@ -1,0 +1,21 @@
+# RetroNAS Apple II / IIGS NetBoot settings.
+# Written once by install_apple2_netboot.yml and NOT overwritten when you run the installer again.
+#
+# RetroNAS does not include Apple ROMs, GS/OS, ProDOS, or AppleShare boot blocks.
+# Drop YOUR OWN files into APPLE2_DIR/a2boot and APPLE2_DIR/A2BOOT.
+
+# Storage root for Apple II volumes and the boot-block drop folder.
+APPLE2_DIR="{{ apple2_dir }}"
+
+# Directory a2boot actually opens (Netatalk prefix etc/a2boot).
+A2BOOT_CONFDIR="{{ apple2_a2boot_confdir }}"
+
+# AFP volume names (ProDOS-safe, no spaces).
+AFP_VOLUME="{{ apple2_afp_volume }}"
+AFP_BOOT_VOLUME="{{ apple2_afp_boot_volume }}"
+
+# Optional NBP object name for a2boot (-n). Empty = hostname.
+NBP_NAME="{{ apple2_nbp_name }}"
+
+# Netatalk 4 prefix built by Install > netatalk4.
+NETATALK_PREFIX="{{ apple2_netatalk_prefix }}"

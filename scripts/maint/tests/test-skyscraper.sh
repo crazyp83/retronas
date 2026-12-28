@@ -183,6 +183,53 @@ OUT="$(bash "${HELPER}" scrape snes screenscraper 2>&1)" || true
 check "scrape runs the stub binary" 'grep -q -- "-p" "${SKYSCRAPER_STUB_LOG}" && grep -q "snes" "${SKYSCRAPER_STUB_LOG}"'
 check "scrape stub log is not required to hide args from the stub itself" 'grep -q -- "-s" "${SKYSCRAPER_STUB_LOG}"'
 
+echo "== exit codes from Skyscraper propagate"
+cat > "${PREFIX}/Skyscraper" <<'EOF'
+#!/bin/bash
+echo "Skyscraper 3.21.2-stub"
+printf '%s\n' "$@" > "${SKYSCRAPER_STUB_LOG:-/tmp/skyscraper-stub.args}"
+exit "${SKYSCRAPER_STUB_RC:-0}"
+EOF
+chmod +x "${PREFIX}/Skyscraper"
+SKYSCRAPER_STUB_RC=3 bash "${HELPER}" generate snes emulationstation >/dev/null 2>&1; RC=$?
+check "generate returns the Skyscraper exit code (3)" '[ "${RC}" -eq 3 ]'
+SKYSCRAPER_STUB_RC=4 bash "${HELPER}" scrape snes screenscraper >/dev/null 2>&1; RC=$?
+check "scrape returns the Skyscraper exit code (4)" '[ "${RC}" -eq 4 ]'
+printf '\n' | SKYSCRAPER_STUB_RC=5 bash "${HELPER}" generate generate snes emulationstation pause >/dev/null 2>&1; RC=$?
+check "generate ... pause still returns the Skyscraper exit code (5)" '[ "${RC}" -eq 5 ]'
+SKYSCRAPER_STUB_RC=0 bash "${HELPER}" generate snes emulationstation >/dev/null 2>&1; RC=$?
+check "generate returns 0 when Skyscraper succeeds" '[ "${RC}" -eq 0 ]'
+bash "${HELPER}" generate no-such-platform >/dev/null 2>&1; RC=$?
+check "generate with an unknown platform returns non-zero" '[ "${RC}" -ne 0 ]'
+bash "${HELPER}" bogus-command >/dev/null 2>&1; RC=$?
+check "unknown subcommand returns non-zero" '[ "${RC}" -ne 0 ]'
+
+echo "== bundled Qt resources and data files"
+BUILD="${RN_ROOT}/scripts/install_skyscraper.sh"
+check "build runs qmake with BUNDLE_QRC=1" '[ "$(grep -c "BUNDLE_QRC=1" "${BUILD}")" -ge 2 ]'
+check "build stamp changes so old builds without resources are rebuilt" 'grep -q "BUILD_RECIPE=" "${BUILD}" && grep -q "BUILD_RECIPE}" "${BUILD}"'
+check "playbook looks for the bundled-resource build stamp" 'grep -q "skyscraper_commit }}-qrc1" "${PLAY}"'
+check "build installs peas.json and platforms_idmap.csv next to the binary" 'grep -q "peas.json platforms_idmap.csv" "${BUILD}" && grep -q "DATADIR=" "${BUILD}"'
+
+echo "== config.ini ownership"
+check "playbook sets config.ini owner and group to the RetroNAS user" \
+  'grep -A5 "config.ini readable by the RetroNAS user" "${PLAY}" | grep -q "owner: \"{{ retronas_user }}\"" && grep -A5 "config.ini readable by the RetroNAS user" "${PLAY}" | grep -q "group: \"{{ retronas_group }}\""'
+check "ownership task runs after write-config" \
+  'python3 -c "import sys; s=open(sys.argv[1]).read(); sys.exit(0 if s.index(\"Write config.ini platform folders\") < s.index(\"config.ini readable by the RetroNAS user\") else 1)" "${PLAY}"'
+check "write-config hands config.ini to the RetroNAS user when run as root" 'grep -q "chown \"\${SKYSCRAPER_USER}:\${SKYSCRAPER_GROUP}\" \"\${SKYSCRAPER_CONFIG}\"" "${HELPER}"'
+bash "${HELPER}" write-config >/dev/null 2>&1
+MODE="$(stat -c '%a' "${CONF_DIR}/config.ini")"
+check "write-config leaves config.ini mode 640" '[ "${MODE}" = "640" ]'
+if [ "$(id -u)" -eq 0 ] && id retronas >/dev/null 2>&1; then
+  chown root:root "${CONF_DIR}/config.ini"
+  bash "${HELPER}" write-config >/dev/null 2>&1
+  OWN="$(stat -c '%U:%G' "${CONF_DIR}/config.ini")"
+  check "write-config as root gives config.ini to retronas:retronas" '[ "${OWN}" = "retronas:retronas" ]'
+  check "retronas can read config.ini after write-config" 'sudo -u retronas test -r "${CONF_DIR}/config.ini" || runuser -u retronas -- test -r "${CONF_DIR}/config.ini"'
+else
+  skip "not root or no retronas user (ownership live check)"
+fi
+
 echo "== duplicated-arg pause handling"
 # script_runner.sh invokes: bash script <args> <args again>
 # so the helper sees "status status pause", "list-platforms list-platforms pause", ...
