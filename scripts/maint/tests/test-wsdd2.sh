@@ -160,7 +160,7 @@ assert "TCP 3702" in readme and "5357" in readme and "NetBIOS" in readme
 assert os.path.exists(repo + "/ansible/templates/install_wsdd2/retronas.conf.j2")
 menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in menu if i["command"] == "wsdd2"]
-assert len(entry) == 1 and entry[0]["index"] == "104" and entry[0]["type"] == "dialog"
+assert len(entry) == 1 and entry[0]["index"] == "108" and entry[0]["type"] == "dialog"
 index = [i["index"] for i in menu]
 assert len(index) == len(set(index))
 sub = json.load(open(repo + "/config/menu/wsdd2.json"))["menu"]

@@ -1,0 +1,132 @@
+{
+  "menu": {
+    "title": "USB CD-ROM",
+    "description": "Present .iso images as a read-only USB CD-ROM drive.||Needs a USB Device Controller (Raspberry Pi Zero OTG, Pi 4 USB-C device mode, or another SBC with /sys/class/udc). Standard USB-A ports and most PCs/VMs cannot do this.||Put ISO images in the cdrom folder, then Select ISO. Eject or Swap to change discs.",
+    "id": "usb_cdrom",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the USB CD-ROM gadget helper and service",
+        "id": "usb_cdrom",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "usb_cdrom",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Select ISO",
+        "description": "Choose an ISO from the cdrom folder and present it as a USB CD-ROM",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "select pause"
+      },
+      {
+        "index": "04",
+        "title": "Eject",
+        "description": "Eject the current ISO (the USB CD-ROM stays connected, with no disc)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "eject pause"
+      },
+      {
+        "index": "05",
+        "title": "Swap ISO",
+        "description": "Eject the current ISO and present another one",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "swap pause"
+      },
+      {
+        "index": "06",
+        "title": "List ISOs",
+        "description": "List ISO images in the cdrom folder",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "list pause"
+      },
+      {
+        "index": "07",
+        "title": "UDC Status",
+        "description": "Check USB Device Controller hardware and gadget state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "udc pause"
+      },
+      {
+        "index": "08",
+        "title": "Overview",
+        "description": "Show the selected ISO, UDC, gadget backend and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": "status pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the USB CD-ROM gadget",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the USB CD-ROM service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the USB CD-ROM gadget",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-usb-cdrom",
+        "args": ""
+      }
+    ]
+  }
+}
