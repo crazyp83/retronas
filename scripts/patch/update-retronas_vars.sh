@@ -128,3 +128,8 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# Local web-exploit host
+update_config_literal "retronas_web_exploits_host"
+update_config_literal "retronas_web_exploits_port"
+update_config_literal "retronas_web_exploits_path"

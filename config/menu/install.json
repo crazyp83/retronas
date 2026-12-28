@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "web-exploits",
+        "description": "LAN HTTP host for user-provided console browser exploit pages",
+        "id": "web_exploits",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "web_exploits",
+        "args": ""
       }
     ]
   }
