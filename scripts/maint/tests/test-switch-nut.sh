@@ -366,6 +366,29 @@ OUT="$(helper tinfoil-config 2>&1)" || true
 check "tinfoil-config mentions Basic Auth without printing the password" \
   'echo "${OUT}" | grep -q "Basic Auth is enabled" && echo "${OUT}" | grep -q "lanuser" && ! echo "${OUT}" | grep -q "lanpass"'
 
+# Blank Basic Auth must not be treated as enabled. An empty "SWITCH_NUT_USER="
+# assignment used to be read back as the literal key, which printed
+# SWITCH_NUT_USER=:PASSWORD in the example URL.
+blank_auth_clean() {
+  echo "${OUT}" | grep -q "Basic Auth is disabled" \
+    && ! echo "${OUT}" | grep -q "Basic Auth is enabled" \
+    && ! echo "${OUT}" | grep -q "SWITCH_NUT_USER" \
+    && ! echo "${OUT}" | grep -q ":PASSWORD@" \
+    && ! echo "${OUT}" | grep -Eq 'http://[^/[:space:]]+@'
+}
+printf 'SWITCH_NUT_USER=\nSWITCH_NUT_PASS=\n' > "${T}/switch-nut.env"
+OUT="$(helper tinfoil-config 2>&1)" || true
+check "tinfoil-config with blank Basic Auth prints a clean unauthenticated URL" blank_auth_clean
+printf 'SWITCH_NUT_USER=""\nSWITCH_NUT_PASS=""\n' > "${T}/switch-nut.env"
+OUT="$(helper tinfoil-config 2>&1)" || true
+check "tinfoil-config with quoted empty Basic Auth prints a clean unauthenticated URL" blank_auth_clean
+printf 'SWITCH_NUT_USER= \nSWITCH_NUT_PASS= \n' > "${T}/switch-nut.env"
+OUT="$(helper tinfoil-config 2>&1)" || true
+check "tinfoil-config with whitespace Basic Auth prints a clean unauthenticated URL" blank_auth_clean
+printf 'SWITCH_NUT_USER=lanuser\nSWITCH_NUT_PASS=\n' > "${T}/switch-nut.env"
+OUT="$(helper tinfoil-config 2>&1)" || true
+check "tinfoil-config with a user but blank password stays unauthenticated" blank_auth_clean
+
 echo
 echo "SWITCH NUT TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"
 [ "${FAIL}" -eq 0 ]

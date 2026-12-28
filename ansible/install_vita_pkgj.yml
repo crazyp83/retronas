@@ -19,7 +19,7 @@
     service_name: "retronas-vita-pkgj"
 
     vita_pkgj_host: "{{ retronas_vita_pkgj_host | default('0.0.0.0') }}"
-    vita_pkgj_port: "{{ retronas_vita_pkgj_port | default(8100) }}"
+    vita_pkgj_port: "{{ retronas_vita_pkgj_port | default(8101) }}"
     vita_pkgj_path: "{{ retronas_vita_pkgj_path | default(retronas_path + '/vita/pkgj') }}"
     vita_pkgj_advertise: "{{ retronas_vita_pkgj_advertise | default('') }}"
 

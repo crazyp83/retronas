@@ -1,7 +1,7 @@
 {
   "menu": {
     "title": "PS Vita PKGj",
-    "description": "Custom PKGj repo for PS Vita / PSTV.||Serves your own .pkg backups and generated TSV lists over LAN HTTP (TCP 8100 by default).||RetroNAS does not include game packages or zRIF licenses.",
+    "description": "Custom PKGj repo for PS Vita / PSTV.||Serves your own .pkg backups and generated TSV lists over LAN HTTP (TCP 8101 by default).||RetroNAS does not include game packages or zRIF licenses.",
     "id": "vita_pkgj",
     "prompt": "",
     "type": "menu",
