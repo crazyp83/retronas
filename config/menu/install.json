@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "econet-aun",
+        "description": "PiEconetBridge / AUN file server (BBC Micro, Master, Archimedes, RISC OS)",
+        "id": "econet_aun",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "econet_aun",
+        "args": ""
       }
     ]
   }

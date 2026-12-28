@@ -1807,4 +1807,27 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: PiEconetBridge / AUN file server
+
+The *Install* menu entry *econet-aun* (index 130) builds
+[PiEconetBridge](https://github.com/cr12925/PiEconetBridge) `econet-hpbridge`
+from tag `v2.1.1` and runs it as `retronas-econet-aun.service`. BBC Micro,
+BBC Master, Archimedes, and RISC OS clients use AUN over UDP (default
+**32768**). The file server station is **1.254**. The share is
+`<retronas_path>/acorn/econet/` and holds `.ssd`, `.dsd`, `.adf`, `.inf`,
+and RISC OS files.
+
+LAN AUN works with BeebEm, B-Em, RPCEmu, and Acorn Ethernet cards. If
+optional PiEconetBridge hardware is present (`/dev/econet-gpio`), the same
+file server is also reachable from a real Econet wire. BBC Master logon:
+
+    *I AM 254 SYST
+
+Settings and station maps live in `/etc/retronas/econet-aun.conf`. Helper:
+`/opt/retronas/bin/retronas-econet status|stations|add-station|list|client-info`.
+UDP 32768 is opened in the retro and modern firewalld zones.
+
+More detail: `doc/econet_aun.md`. Tests: `scripts/test-econet-aun.sh`.
+
+
 

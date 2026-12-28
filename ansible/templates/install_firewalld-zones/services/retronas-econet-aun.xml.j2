@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Econet AUN</short>
+  <description>PiEconetBridge / AUN file server for BBC Micro, Master, Archimedes, and RISC OS. Default UDP {{ retronas_econet_aun_port | default(32768) }}.</description>
+  <port protocol="udp" port="{{ retronas_econet_aun_port | default(32768) }}"/>
+</service>

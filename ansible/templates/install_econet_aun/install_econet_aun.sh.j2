@@ -1,0 +1,44 @@
+#!/bin/bash
+#
+# Build econet-hpbridge from the pinned PiEconetBridge source and install it.
+# Prints BUILT when it compiles. Userspace only: the Raspberry Pi kernel
+# module is not built here.
+#
+set -eu
+
+SRC="{{ econet_aun_src }}"
+PREFIX="{{ econet_aun_prefix }}"
+COMMIT="{{ econet_aun_commit }}"
+STAMP="${PREFIX}/.built-${COMMIT}"
+MAKEFILE="${SRC}/utilities/Makefile"
+BINARY="${SRC}/utilities/econet-hpbridge"
+
+mkdir -p "${PREFIX}"
+
+if [ -x "${PREFIX}/econet-hpbridge" ] && [ -f "${STAMP}" ]
+then
+  echo "econet-hpbridge already built for ${COMMIT}"
+  exit 0
+fi
+
+[ -f "${MAKEFILE}" ] || { echo "PiEconetBridge source not found: ${MAKEFILE}"; exit 1; }
+[ -f "${SRC}/utilities/econet-hpbridge.c" ] || { echo "econet-hpbridge.c missing"; exit 1; }
+[ -f "${SRC}/utilities/fs.c" ] || { echo "fs.c missing"; exit 1; }
+
+# Skip libexplain: it is optional and not packaged on every RetroNAS host.
+touch "${SRC}/utilities/.noexplain"
+
+make -C "${SRC}/utilities" clean
+make -C "${SRC}/utilities" econet-hpbridge
+
+[ -x "${BINARY}" ] || { echo "Build did not produce econet-hpbridge"; exit 1; }
+
+install -m 0755 "${BINARY}" "${PREFIX}/econet-hpbridge.new"
+mv -f "${PREFIX}/econet-hpbridge.new" "${PREFIX}/econet-hpbridge"
+if [ -f "${SRC}/BEEBMEM" ]
+then
+  install -m 0644 "${SRC}/BEEBMEM" "${PREFIX}/BEEBMEM"
+fi
+rm -f "${PREFIX}"/.built-*
+touch "${STAMP}"
+echo "BUILT econet-hpbridge ${COMMIT}"
