@@ -1,0 +1,7 @@
+# RetroNAS USB/SD auto-sync
+# Starts retronas-usbsync@<kernel>.service for USB and MMC partitions.
+# The service itself checks /etc/retronas/usbsync-devices.conf and exits
+# without mounting when the UUID/label is not registered.
+
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_BUS}=="usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="retronas-usbsync@%k.service"
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", KERNEL=="mmcblk[0-9]*p[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="retronas-usbsync@%k.service"
