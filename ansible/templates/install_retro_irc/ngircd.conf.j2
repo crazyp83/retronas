@@ -1,0 +1,73 @@
+# RetroNAS local IRC server (ngIRCd).
+# Rendered by ansible/install_retro_irc.yml. Edit retronas_vars.yml and
+# re-run the installer instead of editing this file by hand.
+#
+# Tuned for retro IRC clients: no DNS / Ident / PAM stalls, IPv4 listen,
+# RFC 2812 nickname length, LAN connection limits.
+
+[Global]
+	Name = {{ retro_irc_server_name }}
+	AdminInfo1 = RetroNAS local IRC
+	AdminInfo2 = LAN
+	AdminEMail = irc@{{ retro_irc_server_name }}
+	HelpFile = /usr/share/doc/ngircd/Commands.txt
+	Info = RetroNAS ngIRCd
+	Listen = {{ retro_irc_listen }}
+	MotdFile = {{ retro_irc_motd_file }}
+	Network = {{ retro_irc_network }}
+{% if retro_irc_password | length > 0 %}
+	Password = {{ retro_irc_password }}
+{% endif %}
+	PidFile = /run/ngircd/ngircd.pid
+	Ports = {{ retro_irc_port }}
+	ServerGID = irc
+	ServerUID = irc
+
+[Limits]
+	ConnectRetry = 60
+	IdleTimeout = 0
+	MaxConnections = {{ retro_irc_max_connections }}
+	MaxConnectionsIP = {{ retro_irc_max_connections_ip }}
+	MaxJoins = 10
+	MaxNickLength = 9
+	MaxListSize = 100
+	PingTimeout = 180
+	PongTimeout = 60
+
+[Options]
+	AllowedChannelTypes = #
+	AllowRemoteOper = no
+	ConnectIPv4 = yes
+	ConnectIPv6 = no
+	DNS = no
+	Ident = no
+	IncludeDir =
+	MorePrivacy = no
+	NoticeBeforeRegistration = no
+	OperCanUseMode = yes
+	OperChanPAutoOp = yes
+	OperServerMode = no
+	PAM = no
+	RequireAuthPing = no
+	ScrubCTCP = no
+	SyslogFacility = daemon
+
+{% if retro_irc_tls | bool %}
+[SSL]
+	CertFile = {{ retro_irc_tls_cert }}
+	KeyFile = {{ retro_irc_tls_key }}
+	CipherList = SECURE128:-VERS-SSL3.0
+	Ports = {{ retro_irc_tls_port }}
+{% endif %}
+
+[Channel]
+	Name = #retro
+	Topic = RetroNAS retro computing chat
+	Modes = +tn
+
+[Channel]
+	Name = #lobby
+	Topic = RetroNAS lobby - join #retro for topic chat
+	Modes = +tn
+
+# -eof-

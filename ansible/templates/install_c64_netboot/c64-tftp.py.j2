@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+# RetroNAS C64 NetBoot65 TFTP server.
+# Serves the boot catalog and answers the netboot65 "$/*.prg" directory listing.
+{% raw %}
+from __future__ import print_function
+
+import argparse
+import os
+import re
+import socket
+import struct
+import sys
+import threading
+import time
+
+TFTP_RRQ = 1
+TFTP_WRQ = 2
+TFTP_DATA = 3
+TFTP_ACK = 4
+TFTP_ERROR = 5
+TFTP_DIR = 0x65
+BLOCK = 512
+MAX_RESENDS = 10
+DIR_RE = re.compile(r"^\$/?(.*)\*(\..{1,3})$", re.IGNORECASE)
+SAFE_NAME = re.compile(r"^[A-Za-z0-9._$/*-]+$")
+EXTENSIONS = (".prg", ".pg2", ".d64", ".sid")
+
+
+def log(msg):
+    sys.stdout.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    sys.stdout.flush()
+
+
+def safe_join(root, name):
+    name = name.replace("\\", "/").lstrip("/")
+    if not name or name.startswith(".") or ".." in name.split("/"):
+        return None
+    if not SAFE_NAME.match(name.replace("/", "")) and "/" in name:
+        # allow a single subdirectory component used by netboot65 listings
+        parts = [p for p in name.split("/") if p]
+        if any((not p) or p.startswith(".") or p == ".." for p in parts):
+            return None
+    path = os.path.realpath(os.path.join(root, name))
+    root_real = os.path.realpath(root)
+    if path != root_real and not path.startswith(root_real + os.sep):
+        return None
+    return path
+
+
+def find_file(root, name):
+    direct = safe_join(root, name)
+    if direct and os.path.isfile(direct):
+        return direct
+    # Case-insensitive lookup so GAME.PRG and game.prg both work.
+    parent = os.path.dirname(name.replace("\\", "/"))
+    base = os.path.basename(name)
+    folder = safe_join(root, parent) if parent else os.path.realpath(root)
+    if not folder or not os.path.isdir(folder):
+        return None
+    want = base.lower()
+    try:
+        for entry in os.listdir(folder):
+            if entry.lower() == want:
+                path = os.path.join(folder, entry)
+                if os.path.isfile(path):
+                    return path
+    except OSError:
+        return None
+    return None
+
+
+def list_dir(root, mask):
+    match = DIR_RE.match(mask)
+    if not match:
+        return None
+    rel = match.group(1).strip("/")
+    ext = match.group(2).lower()
+    folder = safe_join(root, rel) if rel else os.path.realpath(root)
+    if not folder or not os.path.isdir(folder):
+        return b"\x00\x00"
+    names = []
+    dirs = []
+    try:
+        for entry in sorted(os.listdir(folder), key=lambda s: s.lower()):
+            path = os.path.join(folder, entry)
+            if os.path.isdir(path) and not entry.startswith("."):
+                prefix = "$/" + ((rel + "/") if rel else "") + entry
+                dirs.append(prefix)
+            elif os.path.isfile(path) and entry.lower().endswith(ext):
+                names.append(entry)
+    except OSError:
+        return b"\x00\x00"
+    payload = bytearray()
+    if rel:
+        payload.extend(b"$/\x00")
+    for item in dirs + names:
+        payload.extend(item.encode("ascii", "replace") + b"\x00")
+    if not payload:
+        payload.extend(b"\x00")
+    payload.extend(b"\x00")
+    return bytes(payload)
+
+
+def parse_request(data):
+    if len(data) < 4:
+        return None, None, None
+    opcode = struct.unpack("!H", data[:2])[0]
+    rest = data[2:]
+    parts = rest.split(b"\x00")
+    filename = parts[0].decode("ascii", "replace") if parts else ""
+    mode = parts[1].decode("ascii", "replace") if len(parts) > 1 else "octet"
+    return opcode, filename, mode
+
+
+def send_error(sock, addr, code, message):
+    packet = struct.pack("!HH", TFTP_ERROR, code) + message.encode("ascii", "replace") + b"\x00"
+    sock.sendto(packet, addr)
+
+
+def send_blocks(root_unused, client, payload, label):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(1.0)
+    try:
+        blocks = (len(payload) // BLOCK) + 1
+        for index in range(blocks):
+            chunk = payload[index * BLOCK:(index + 1) * BLOCK]
+            packet = struct.pack("!HH", TFTP_DATA, index + 1) + chunk
+            acked = False
+            for _attempt in range(MAX_RESENDS):
+                sock.sendto(packet, client)
+                try:
+                    data, addr = sock.recvfrom(516)
+                except socket.timeout:
+                    continue
+                if addr[0] != client[0]:
+                    continue
+                if len(data) >= 4:
+                    opcode, block = struct.unpack("!HH", data[:4])
+                    if opcode == TFTP_ACK and block == index + 1:
+                        acked = True
+                        break
+            if not acked:
+                log("TFTP timeout sending %s block %s to %s:%s" % (label, index + 1, client[0], client[1]))
+                return
+        log("TFTP sent %s (%s bytes) to %s:%s" % (label, len(payload), client[0], client[1]))
+    finally:
+        sock.close()
+
+
+def recv_blocks(path, client):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(1.0)
+    block = 0
+    try:
+        with open(path, "wb") as handle:
+            while True:
+                ack = struct.pack("!HH", TFTP_ACK, block)
+                got = False
+                last = False
+                for _attempt in range(MAX_RESENDS):
+                    sock.sendto(ack, client)
+                    if last:
+                        return
+                    try:
+                        data, addr = sock.recvfrom(516)
+                    except socket.timeout:
+                        continue
+                    if addr[0] != client[0] or len(data) < 4:
+                        continue
+                    opcode, recved = struct.unpack("!HH", data[:4])
+                    if opcode == TFTP_DATA and recved == block + 1:
+                        chunk = data[4:]
+                        handle.write(chunk)
+                        block += 1
+                        got = True
+                        last = len(chunk) < BLOCK
+                        break
+                if not got:
+                    log("TFTP timeout receiving %s" % path)
+                    return
+    finally:
+        sock.close()
+
+
+def handle(root, data, addr, allow_write):
+    opcode, filename, mode = parse_request(data)
+    if opcode is None:
+        return
+    log("TFTP %s from %s:%s file=%s mode=%s" % (opcode, addr[0], addr[1], filename, mode))
+    if opcode == TFTP_RRQ:
+        listing = list_dir(root, filename)
+        if listing is not None:
+            threading.Thread(target=send_blocks, args=(root, addr, listing, "DIR " + filename), daemon=True).start()
+            return
+        path = find_file(root, filename)
+        if not path:
+            err = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            send_error(err, addr, 1, "File not found")
+            err.close()
+            return
+        with open(path, "rb") as handle_file:
+            payload = handle_file.read()
+        threading.Thread(target=send_blocks, args=(root, addr, payload, filename), daemon=True).start()
+        return
+    if opcode == TFTP_DIR:
+        listing = list_dir(root, filename if filename.startswith("$") else "$/" + filename)
+        if listing is None:
+            listing = list_dir(root, "$/*" + os.path.splitext(filename)[1] if filename else "$/*.prg")
+        if listing is None:
+            listing = b"\x00\x00"
+        threading.Thread(target=send_blocks, args=(root, addr, listing, "DIR " + filename), daemon=True).start()
+        return
+    if opcode == TFTP_WRQ:
+        err = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if not allow_write:
+            send_error(err, addr, 2, "Access violation")
+            err.close()
+            return
+        path = safe_join(root, filename)
+        if not path:
+            send_error(err, addr, 2, "Access violation")
+            err.close()
+            return
+        err.close()
+        threading.Thread(target=recv_blocks, args=(path, addr), daemon=True).start()
+        return
+    err = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    send_error(err, addr, 4, "Illegal TFTP operation")
+    err.close()
+
+
+def serve(root, bind, port, allow_write):
+    os.makedirs(root, exist_ok=True)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.bind((bind, port))
+    log("C64 NetBoot65 TFTP serving %s on %s:%s" % (root, bind, port))
+    while True:
+        data, addr = sock.recvfrom(4096)
+        try:
+            handle(root, data, addr, allow_write)
+        except Exception as exc:
+            log("TFTP handler error: %s" % exc)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS C64 NetBoot65 TFTP server")
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=69)
+    parser.add_argument("--allow-write", action="store_true")
+    args = parser.parse_args()
+    serve(args.root, args.bind, args.port, args.allow_write)
+
+
+if __name__ == "__main__":
+    main()
+{% endraw %}

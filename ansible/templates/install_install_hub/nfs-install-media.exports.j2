@@ -1,0 +1,4 @@
+## RetroNAS Install Media NFS export
+## retronas_path is already exported by the NFS module; this line is optional
+## when a client wants the install-media tree by itself.
+{{ install_hub_path }}  *(rw,async,no_subtree_check,all_squash,anonuid={{ retronas_user_id | default(1000) }},anongid={{ retronas_group_id | default(1000) }})

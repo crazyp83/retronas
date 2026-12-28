@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Meatloaf HTTP</short>
+  <description>Meatloaf-compatible HTTP/1.0 Commodore disk and PRG server. Default TCP {{ retronas_meatloaf_port | default(8120) }}.</description>
+  <port protocol="tcp" port="{{ retronas_meatloaf_port | default(8120) }}"/>
+</service>

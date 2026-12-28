@@ -1,0 +1,4 @@
+#!/bin/bash
+# RetroNAS menu wrapper for the WFC-pi helper.
+# Menu type "script" looks in /opt/retronas/scripts/<command>.sh
+exec "{{ retronas_root }}/bin/retronas-wfc-pi" "$@"

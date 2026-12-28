@@ -1,0 +1,10 @@
+# RetroNAS Retro IRC helper settings.
+# Used by /opt/retronas/bin/retro-irc
+RETRO_IRC_PORT="{{ retro_irc_port }}"
+RETRO_IRC_TLS="{{ '1' if (retro_irc_tls | bool) else '0' }}"
+RETRO_IRC_TLS_PORT="{{ retro_irc_tls_port }}"
+RETRO_IRC_SERVER_NAME="{{ retro_irc_server_name }}"
+RETRO_IRC_NETWORK="{{ retro_irc_network }}"
+RETRO_IRC_CONF="/etc/ngircd/ngircd.conf"
+RETRO_IRC_MOTD="/etc/ngircd/ngircd.motd"
+RETRO_IRC_SERVICE="ngircd.service"

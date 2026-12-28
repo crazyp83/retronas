@@ -1,0 +1,324 @@
+#!/bin/bash
+#
+# RetroNAS helper for the local Retro IRC server (ngIRCd).
+#
+#   retro-irc status        service, ports, channels, password flag
+#   retro-irc channels      list persistent channels from ngircd.conf
+#   retro-irc motd          print the message of the day
+#   retro-irc test          connect to localhost and complete IRC registration
+#   retro-irc client-info   client setup notes for retro IRC programs
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# The menu may invoke: retro-irc status status pause
+#
+ROOT_BIN="{{ retronas_root }}/bin"
+CONF_FILE="${RETRO_IRC_CONF_FILE:-/etc/retronas/retro-irc.conf}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+SKIP_SYSTEMD="${RETRO_IRC_SKIP_SYSTEMD:-0}"
+HOST="${RETRO_IRC_HOST:-127.0.0.1}"
+PORT="${RETRO_IRC_PORT:-6667}"
+TLS="${RETRO_IRC_TLS:-0}"
+TLS_PORT="${RETRO_IRC_TLS_PORT:-6697}"
+SERVER_NAME="${RETRO_IRC_SERVER_NAME:-irc.retronas.local}"
+NETWORK="${RETRO_IRC_NETWORK:-RetroNAS}"
+NG_CONF="${RETRO_IRC_CONF:-/etc/ngircd/ngircd.conf}"
+MOTD_FILE="${RETRO_IRC_MOTD:-/etc/ngircd/ngircd.motd}"
+SERVICE_NAME="${RETRO_IRC_SERVICE:-ngircd.service}"
+PASSWORD_SET=0
+
+# Keep caller overrides; the conf file must not clobber them.
+_ENV_HOST="${RETRO_IRC_HOST:-}"
+_ENV_PORT="${RETRO_IRC_PORT:-}"
+_ENV_TLS="${RETRO_IRC_TLS:-}"
+_ENV_TLS_PORT="${RETRO_IRC_TLS_PORT:-}"
+_ENV_CONF="${RETRO_IRC_CONF:-}"
+_ENV_MOTD="${RETRO_IRC_MOTD:-}"
+
+if [ -r "${CONF_FILE}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF_FILE}"
+  PORT="${RETRO_IRC_PORT:-${PORT}}"
+  TLS="${RETRO_IRC_TLS:-${TLS}}"
+  TLS_PORT="${RETRO_IRC_TLS_PORT:-${TLS_PORT}}"
+  SERVER_NAME="${RETRO_IRC_SERVER_NAME:-${SERVER_NAME}}"
+  NETWORK="${RETRO_IRC_NETWORK:-${NETWORK}}"
+  NG_CONF="${RETRO_IRC_CONF:-${NG_CONF}}"
+  MOTD_FILE="${RETRO_IRC_MOTD:-${MOTD_FILE}}"
+  SERVICE_NAME="${RETRO_IRC_SERVICE:-${SERVICE_NAME}}"
+fi
+
+[ -n "${_ENV_HOST}" ] && HOST="${_ENV_HOST}"
+[ -n "${_ENV_PORT}" ] && PORT="${_ENV_PORT}"
+[ -n "${_ENV_TLS}" ] && TLS="${_ENV_TLS}"
+[ -n "${_ENV_TLS_PORT}" ] && TLS_PORT="${_ENV_TLS_PORT}"
+[ -n "${_ENV_CONF}" ] && NG_CONF="${_ENV_CONF}"
+[ -n "${_ENV_MOTD}" ] && MOTD_FILE="${_ENV_MOTD}"
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+host_ip() {
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+conf_value() {
+  local key="$1"
+  [ -r "${NG_CONF}" ] || return 0
+  awk -F= -v k="${key}" '
+    BEGIN { IGNORECASE=1 }
+    /^[[:space:]]*[;#]/ { next }
+    {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
+      if (tolower($1) == tolower(k)) {
+        val=$2
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+        print val
+        exit
+      }
+    }
+  ' "${NG_CONF}"
+}
+
+password_enabled() {
+  local pw
+  pw="$(conf_value Password)"
+  [ -n "${pw}" ]
+}
+
+list_channels() {
+  [ -r "${NG_CONF}" ] || return 0
+  awk '
+    BEGIN { IGNORECASE=1; inchan=0; name=""; topic="" }
+    /^[[:space:]]*[;#]/ { next }
+    /^[[:space:]]*\[/ {
+      if (inchan && name != "") print name (topic != "" ? "  " topic : "")
+      inchan = (tolower($0) ~ /^[[:space:]]*\[channel\]/)
+      name=""; topic=""
+      next
+    }
+    inchan && tolower($0) ~ /^[[:space:]]*name[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      name=$0
+    }
+    inchan && tolower($0) ~ /^[[:space:]]*topic[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      topic=$0
+    }
+    END {
+      if (inchan && name != "") print name (topic != "" ? "  " topic : "")
+    }
+  ' "${NG_CONF}"
+}
+
+print_status() {
+  local ip
+  ip="$(host_ip)"
+  echo "=== RetroNAS Retro IRC (ngIRCd) ==="
+  echo "Server:       ${SERVER_NAME}"
+  echo "Network:      ${NETWORK}"
+  echo "Plain IRC:    ${ip}:${PORT}"
+  if [ "${TLS}" = "1" ] || [ "${TLS}" = "true" ] || [ "${TLS}" = "yes" ]; then
+    echo "TLS IRC:      ${ip}:${TLS_PORT}"
+  else
+    echo "TLS IRC:      disabled"
+  fi
+  echo "Config:       ${NG_CONF}"
+  echo "MOTD:         ${MOTD_FILE}"
+  if password_enabled; then
+    echo "Password:     set (clients send PASS before NICK)"
+    PASSWORD_SET=1
+  else
+    echo "Password:     none"
+  fi
+  echo "DNS / Ident:  $(conf_value DNS) / $(conf_value Ident)"
+  echo "Channels:"
+  list_channels | sed 's/^/  /'
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    echo
+    systemctl status "${SERVICE_NAME}" --no-pager || true
+  fi
+}
+
+cmd_status() {
+  print_status
+}
+
+cmd_channels() {
+  echo "=== RetroNAS IRC channels ==="
+  if [ ! -r "${NG_CONF}" ]; then
+    die "config not readable: ${NG_CONF}"
+  fi
+  list_channels
+}
+
+cmd_motd() {
+  echo "=== RetroNAS IRC MOTD ==="
+  if [ ! -r "${MOTD_FILE}" ]; then
+    die "MOTD not readable: ${MOTD_FILE}"
+  fi
+  cat "${MOTD_FILE}"
+}
+
+irc_expect() {
+  local sock="$1" needle="$2" timeout="${3:-8}"
+  local line=""
+  local end=$((SECONDS + timeout))
+  while [ "${SECONDS}" -lt "${end}" ]; do
+    if IFS= read -r -t 1 line <&"${sock}"; then
+      line="${line%$'\r'}"
+      printf '%s\n' "${line}"
+      case "${line}" in
+        PING*)
+          printf 'PONG %s\r\n' "${line#PING }" >&"${sock}"
+          ;;
+      esac
+      case "${line}" in
+        *"${needle}"*) return 0 ;;
+      esac
+    fi
+  done
+  return 1
+}
+
+cmd_test() {
+  local nick="rntest$$"
+  nick="${nick:0:9}"
+  echo "=== RetroNAS IRC connection test ==="
+  echo "Target: ${HOST}:${PORT}"
+  if ! command -v bash >/dev/null 2>&1; then
+    die "bash is required"
+  fi
+
+  exec 3<>"/dev/tcp/${HOST}/${PORT}" || die "cannot connect to ${HOST}:${PORT}"
+
+  if password_enabled; then
+    local pw
+    pw="$(conf_value Password)"
+    printf 'PASS %s\r\n' "${pw}" >&3
+  fi
+  printf 'NICK %s\r\n' "${nick}" >&3
+  printf 'USER %s 0 * :RetroNAS test\r\n' "${nick}" >&3
+
+  if ! irc_expect 3 " 001 " 10; then
+    exec 3>&- || true
+    die "no IRC welcome (001) from ${HOST}:${PORT}"
+  fi
+  echo "ok       registered as ${nick}"
+
+  printf 'JOIN #retro\r\n' >&3
+  if ! irc_expect 3 "JOIN" 8; then
+    printf 'QUIT :test\r\n' >&3 || true
+    exec 3>&- || true
+    die "JOIN #retro failed"
+  fi
+  echo "ok       joined #retro"
+
+  printf 'PING :retronas\r\n' >&3
+  if ! irc_expect 3 "PONG" 8; then
+    printf 'QUIT :test\r\n' >&3 || true
+    exec 3>&- || true
+    die "PING failed"
+  fi
+  echo "ok       PING/PONG"
+
+  printf 'QUIT :retronas test\r\n' >&3 || true
+  exec 3>&- || true
+  echo "IRC test passed on ${HOST}:${PORT}"
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(host_ip)"
+  cat <<EOF
+=== RetroNAS Retro IRC client setup ===
+
+Server hostname or IP:  ${ip}
+Plain TCP port:         ${PORT}
+TLS TCP port:           ${TLS_PORT} $( [ "${TLS}" = "1" ] || [ "${TLS}" = "true" ] && echo "(enabled)" || echo "(disabled)" )
+Server name:            ${SERVER_NAME}
+Network:                ${NETWORK}
+Default channels:       #lobby  #retro
+Nickname length:        9 characters
+Ident / DNS:            disabled on the server (no identd needed)
+
+Windows 3.x / 9x mIRC:
+  File > Connect, or /server ${ip} ${PORT}
+  Use a 9-character nickname. Leave Identd off.
+  mIRC 5.x / 6.x on Windows 98: uncheck "Identd" under Connect > Options.
+  TLS is optional and needs a modern mIRC plus SSL libraries; Win9x
+  clients should use plain port ${PORT}.
+
+Classic Mac OS Ircle:
+  File > New Connection (or Open Connection)
+  Server: ${ip}    Port: ${PORT}
+  Nickname 9 characters or fewer. Disable Ident if the dialog offers it.
+  Ircle 3.x on System 7.5 / Mac OS 8-9 uses plain IRC, not TLS.
+
+DOS / Linux:
+  Linux:  irssi -c ${ip} -p ${PORT}
+          BitchX ${ip} ${PORT}
+  DOS:    mTCP or a DOS IRC client that speaks plain TCP ${PORT}.
+          Point the client at ${ip}, port ${PORT}, no Ident.
+
+Amiga AmIRC:
+  Settings > Server: ${ip}  Port: ${PORT}
+  Use AmiTCP, Miami, or Roadshow. Disable Ident lookups.
+  Join #lobby after connect.
+
+Optional server password:
+  If a password is configured, send /PASS <password> before registering,
+  or put it in the client server password field. The password is not
+  stored in this help text.
+
+Helper:
+  ${ROOT_BIN}/retro-irc status | channels | motd | test | client-info
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  channels) cmd_channels ;;
+  motd) cmd_motd ;;
+  test) cmd_test ;;
+  client-info|clientinfo|clients) cmd_client_info ;;
+  help|-h|--help)
+    echo "Usage: retro-irc {status|channels|motd|test|client-info} [pause]"
+    ;;
+  *)
+    echo "Usage: retro-irc {status|channels|motd|test|client-info} [pause]" >&2
+    RC=1
+    ;;
+esac
+maybe_pause
+exit "${RC}"
+{% endraw %}

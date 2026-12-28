@@ -1,0 +1,49 @@
+#!/bin/bash
+#
+# RetroNAS Classic Mac and legacy macOS Software Update helper.
+#
+#   retronas-mac-updates status
+#   retronas-mac-updates list
+#   retronas-mac-updates import <os> <path>
+#   retronas-mac-updates rebuild-catalog
+#   retronas-mac-updates verify
+#   retronas-mac-updates client-info
+#   retronas-mac-updates sync [--os NAME|all] [--dry-run] [--max-mb N]
+#   retronas-mac-updates path <version> [--arch 68k|ppc]
+#   retronas-mac-updates apps [os] [--lookup]
+#   retronas-mac-updates ai-discover [--os NAME]
+#   retronas-mac-updates storage
+#   retronas-mac-updates prune
+#   retronas-mac-updates pin <id>
+#   retronas-mac-updates evict <id>
+#   retronas-mac-updates serve
+#
+DEFAULT_PY="{{ retronas_root }}/bin/mac_updates/mac-updates.py"
+DEFAULT_CONF="/etc/retronas/mac-updates.conf"
+{% raw %}
+set -u
+
+PY="${MAC_UPDATES_PY:-$DEFAULT_PY}"
+CONF="${MAC_UPDATES_CONF:-$DEFAULT_CONF}"
+export MAC_UPDATES_CONF="${CONF}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+  export MAC_UPDATES_ROOT="${MAC_UPDATES_ROOT:-${ROOT:-}}"
+  export MAC_UPDATES_HOST="${MAC_UPDATES_HOST:-${HOST:-}}"
+  export MAC_UPDATES_PORT="${MAC_UPDATES_PORT:-${PORT:-}}"
+  export MAC_UPDATES_ADVERTISE="${MAC_UPDATES_ADVERTISE:-${ADVERTISE:-}}"
+  export MAC_UPDATES_SOURCES="${MAC_UPDATES_SOURCES:-${SOURCES:-}}"
+  export MAC_UPDATES_AI_BIN="${MAC_UPDATES_AI_BIN:-${AI_BIN:-}}"
+  export MAC_UPDATES_STORAGE_MODE="${MAC_UPDATES_STORAGE_MODE:-${STORAGE_MODE:-link}}"
+  export MAC_UPDATES_MAX_CACHE_MB="${MAC_UPDATES_MAX_CACHE_MB:-${MAX_CACHE_MB:-2048}}"
+fi
+
+if [ ! -f "${PY}" ]; then
+  echo "ERROR: missing ${PY}" >&2
+  exit 1
+fi
+
+exec /usr/bin/python3 "${PY}" "$@"
+{% endraw %}

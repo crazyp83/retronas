@@ -1,0 +1,20 @@
+# RetroNAS PLIP (IP over Parallel Port)
+# Written once by the installer (force: no). Edit, then:
+#   /opt/retronas/bin/retronas-plip down
+#   /opt/retronas/bin/retronas-plip up
+#
+# Point-to-point link. RetroNAS is LOCAL_IP, the laptop is PEER_IP.
+# Default /30 is 192.168.77.0/30 (hosts .1 and .2).
+
+LOCAL_IP="{{ plip_local_ip }}"
+PEER_IP="{{ plip_peer_ip }}"
+PREFIX="{{ plip_prefix }}"
+IFACE="{{ plip_iface }}"
+PARPORT="{{ plip_parport }}"
+IRQ="{{ plip_irq }}"
+IOADDR="{{ plip_ioaddr }}"
+PACKETINT="{{ plip_packetint }}"
+NAT="{{ 'no' if plip_nat in [false, 'false', 'False', 'no', '0', 0] else 'yes' }}"
+DNS="{{ plip_dns }}"
+MTU="{{ plip_mtu }}"
+WAN_IFACE="{{ plip_wan_iface }}"

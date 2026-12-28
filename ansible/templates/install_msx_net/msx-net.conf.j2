@@ -1,0 +1,33 @@
+# RetroNAS MSX GR8NET & MSXPi helper settings.
+# Written by install_msx_net.yml. The helper reads this file on every run.
+MSX_NET_PATH="{{ msx_net_path }}"
+{% if msx_net_http_enable %}
+MSX_NET_HTTP_ENABLE="1"
+{% else %}
+MSX_NET_HTTP_ENABLE="0"
+{% endif %}
+MSX_NET_HTTP_HOST="{{ msx_net_http_host }}"
+MSX_NET_HTTP_PORT="{{ msx_net_http_port }}"
+{% if msx_net_ftp_enable %}
+MSX_NET_FTP_ENABLE="1"
+{% else %}
+MSX_NET_FTP_ENABLE="0"
+{% endif %}
+MSX_NET_FTP_PORT="{{ msx_net_ftp_port }}"
+MSX_NET_FTP_PASV_MIN="{{ msx_net_ftp_pasv_min }}"
+MSX_NET_FTP_PASV_MAX="{{ msx_net_ftp_pasv_max }}"
+{% if msx_net_smb_enable %}
+MSX_NET_SMB_ENABLE="1"
+{% else %}
+MSX_NET_SMB_ENABLE="0"
+{% endif %}
+MSX_NET_SHARE="{{ msx_net_share }}"
+{% if msx_net_msxpi_enable %}
+MSX_NET_MSXPI_ENABLE="1"
+{% else %}
+MSX_NET_MSXPI_ENABLE="0"
+{% endif %}
+MSX_NET_MSXPI_BRIDGE="{{ msx_net_msxpi_bridge }}"
+MSX_NET_MSXPI_PORT="{{ msx_net_msxpi_port }}"
+MSX_NET_MSXPI_SERIAL="{{ msx_net_msxpi_serial }}"
+MSX_NET_MSXPI_HOME="{{ msx_net_path }}/msxpi"

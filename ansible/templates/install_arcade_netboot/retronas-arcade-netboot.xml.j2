@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Arcade NetBoot</short>
+  <description>Plain-HTML launcher that pushes NetDIMM images to Sega NAOMI / Chihiro / Triforce cabinets. Default TCP {{ arcade_netboot_port }}. Transfers leave RetroNAS toward the cabinet on TCP {{ arcade_netboot_netdimm_port }}.</description>
+  <port protocol="tcp" port="{{ arcade_netboot_port }}"/>
+</service>

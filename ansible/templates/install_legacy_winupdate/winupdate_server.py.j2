@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""HTTP/1.0 static server for the RetroNAS Legacy Windows Update Mirror."""
+from __future__ import print_function
+
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import ThreadingMixIn
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import winupdate as wu
+
+
+class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-WinUpdate/1.0"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _root(self):
+        return self.server.win_root
+
+    def _port(self):
+        return self.server.win_port
+
+    def send_body(self, code, body, content_type, extra=None):
+        if isinstance(body, str):
+            body = body.encode("latin-1", "replace")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-cache")
+        if extra:
+            for key, value in extra.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_file(self, path, content_type):
+        try:
+            size = os.path.getsize(path)
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(size))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            with open(path, "rb") as handle:
+                while True:
+                    chunk = handle.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except OSError:
+            self.send_body(404, "Not found\r\n", "text/plain")
+
+    def guess_type(self, path):
+        lower = path.lower()
+        if lower.endswith((".htm", ".html")):
+            return "text/html"
+        if lower.endswith(".txt") or lower.endswith(".log"):
+            return "text/plain"
+        if lower.endswith(".reg"):
+            return "application/octet-stream"
+        if lower.endswith(".pac"):
+            return "application/x-ns-proxy-autoconfig"
+        if lower.endswith(".bat") or lower.endswith(".vbs"):
+            return "application/octet-stream"
+        if lower.endswith(".json"):
+            return "application/json"
+        return "application/octet-stream"
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        soap = self.headers.get("SOAPAction") or path
+        if (
+            path.lower().endswith("client.asmx")
+            or path.lower().endswith("simpleauth.asmx")
+            or "clientwebservice" in path.lower()
+            or "simpleauthwebservice" in path.lower()
+        ):
+            body = wu.wsus_soap(soap, self._port())
+            self.send_body(200, body, "text/xml; charset=utf-8")
+            return
+        self.send_body(404, "Not found\r\n", "text/plain")
+
+    def do_GET(self):
+        root = self._root()
+        port = self._port()
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        path = self.path.split("?", 1)[0]
+        if path != "/" and path.endswith("/"):
+            path_noslash = path[:-1]
+        else:
+            path_noslash = path
+
+        wu_hosts = (
+            "windowsupdate.microsoft.com",
+            "v4.windowsupdate.microsoft.com",
+            "download.windowsupdate.com",
+            "windowsupdate.com",
+            "www.windowsupdate.com",
+        )
+        if host in wu_hosts and path in ("/", "/index.html", "/v4/", "/v4"):
+            self.send_body(200, wu.landing_page(root, port), "text/html")
+            return
+
+        if path in ("/", "/index.html"):
+            self.send_body(200, wu.landing_page(root, port), "text/html")
+            return
+        if path in ("/paths", "/paths/", "/paths/index.html"):
+            self.send_body(200, wu.paths_index_page(root), "text/html")
+            return
+        if path.startswith("/paths/"):
+            os_name = path.split("/", 2)[2].strip("/")
+            page = wu.paths_os_page(root, os_name)
+            if page is None:
+                self.send_body(404, "Unknown OS\r\n", "text/plain")
+            else:
+                self.send_body(200, page, "text/html")
+            return
+        if path in ("/apps", "/apps/", "/apps/index.html"):
+            self.send_body(200, wu.apps_index_page(root), "text/html")
+            return
+        if path.startswith("/apps/"):
+            os_name = path.split("/", 2)[2].strip("/")
+            page = wu.apps_os_page(root, os_name)
+            if page is None:
+                self.send_body(404, "Unknown OS\r\n", "text/plain")
+            else:
+                self.send_body(200, page, "text/html")
+            return
+        if path.startswith("/api/manifest/") and path.endswith(".txt"):
+            os_name = os.path.basename(path)[:-4]
+            if wu.canon_os(os_name) not in wu.PATH_OS:
+                self.send_body(404, "Unknown OS\r\n", "text/plain")
+                return
+            self.send_body(200, wu.manifest_text(root, os_name), "text/plain")
+            return
+
+        generated = {
+            "/clients/retronas-wu.reg": (wu.reg_file(port), "application/octet-stream"),
+            "/clients/hosts": (wu.hosts_snippet(port), "text/plain"),
+            "/clients/retronas-wu.pac": (wu.pac_file(port), "application/x-ns-proxy-autoconfig"),
+            "/clients/RNUPDATE.BAT": (wu.rnupdate_bat_dos(port), "application/octet-stream"),
+            "/clients/rnupdate.bat": (wu.rnupdate_bat_win(port), "application/octet-stream"),
+            "/clients/rnupdate.vbs": (wu.rnupdate_vbs(port), "application/octet-stream"),
+            "/clients/dos-steps.bat": (wu.dos_steps_bat(root, "dos", port), "application/octet-stream"),
+            "/clients/win3x-steps.bat": (wu.dos_steps_bat(root, "win3x", port), "application/octet-stream"),
+        }
+        if path in generated:
+            body, ctype = generated[path]
+            self.send_body(200, body, ctype)
+            return
+        if path in ("/clients/bootstrap.html", "/clients/bootstrap"):
+            page = wu.page_wrap(
+                "Legacy Update bootstrap",
+                "<P>1. Install <A HREF=\"/certs/\">root certificates</A>.</P>"
+                "<P>2. Install <A HREF=\"/legacyupdate/\">Legacy Update</A>.</P>"
+                "<P>3. Import <A HREF=\"/clients/retronas-wu.reg\">retronas-wu.reg</A>.</P>"
+                "<P>4. Reboot and run Windows Update.</P>",
+            )
+            self.send_body(200, page, "text/html")
+            return
+
+        if path.startswith("/proxy/"):
+            rest = path.split("/", 2)[2].strip("/")
+            if "/" in rest:
+                os_name, item_id = rest.split("/", 1)
+                self.send_proxy(root, item_id=item_id, os_name=os_name)
+            else:
+                self.send_proxy(root, item_id=rest)
+            return
+
+        rel = path.lstrip("/")
+        target = wu.safe_join(root, rel)
+        if target is None:
+            self.send_body(403, "Forbidden\r\n", "text/plain")
+            return
+        if os.path.isdir(target):
+            listing = wu.dir_listing(root, rel)
+            if listing is None:
+                self.send_body(404, "Not found\r\n", "text/plain")
+            else:
+                self.send_body(200, listing, "text/html")
+            return
+        if os.path.isfile(target):
+            rel_norm = rel.replace("\\", "/")
+            if rel_norm in (wu.load_state(root).get("lru") or {}):
+                wu.touch_lru(root, rel_norm, pinned=wu.is_pinned(root, "", rel_norm))
+            self.send_file(target, self.guess_type(target))
+            return
+        parts = rel.split("/", 1)
+        if len(parts) == 2:
+            self.send_proxy(root, os_name=parts[0], filename=parts[1])
+            return
+        self.send_body(404, "Not found\r\n", "text/plain")
+
+    def send_proxy(self, root, item_id=None, os_name=None, filename=None):
+        try:
+            result = wu.proxy_fetch(root, item_id=item_id, os_name=os_name, filename=filename)
+        except Exception:
+            result = None
+        if not result:
+            self.send_body(404, "Not found\r\n", "text/plain")
+            return
+        data = result["data"]
+        self.send_body(200, data, "application/octet-stream")
+
+
+def serve(root, host, port):
+    httpd = ThreadingHTTPServer((host, int(port)), Handler)
+    httpd.win_root = os.path.realpath(root)
+    httpd.win_port = int(port)
+    print("RetroNAS win-updates HTTP/1.0 on %s:%s root=%s" % (host, port, root))
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    root = sys.argv[1] if len(sys.argv) > 1 else wu.DEFAULT_ROOT
+    host = sys.argv[2] if len(sys.argv) > 2 else wu.DEFAULT_HOST
+    port = int(sys.argv[3]) if len(sys.argv) > 3 else wu.DEFAULT_PORT
+    serve(root, host, port)

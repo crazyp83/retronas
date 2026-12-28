@@ -1,0 +1,15 @@
+## Automatically created by RetroNAS
+## USB/SD auto-sync for one kernel device name (%I), for example sdb1.
+## The helper refuses any volume that is not registered in
+## /etc/retronas/usbsync-devices.conf.
+[Unit]
+Description=RetroNAS USB/SD auto-sync for %I
+After=local-fs.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=oneshot
+ExecStart={{ retronas_root }}/bin/retronas-mister-sync usbsync %I
+Nice=10
+IOSchedulingClass=best-effort
+TimeoutStartSec=15min

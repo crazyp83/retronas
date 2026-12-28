@@ -1,0 +1,22 @@
+; Mount-RetroNAS-smbfs
+; Mount the RetroNAS [{{ amiga_net_share }}] share with amiga-smbfs.
+; smbfs is a program, not a DOSDriver: do not use the Mount command.
+; Copy C:smbfs from Aminet / github.com/obarthel/amiga-smbfs
+;
+; Server name must be 16 characters or fewer. If name lookup fails, put the
+; RetroNAS IP in the TCP/IP hosts file as {{ amiga_net_smb_server }}.
+
+.KEY USER,PASSWORD
+.DEF USER "{{ retronas_user }}"
+.DEF PASSWORD "YOURPASSWORD"
+
+FailAt 21
+IF NOT EXISTS C:smbfs
+  Echo "C:smbfs is missing. Install amiga-smbfs first."
+  Quit 10
+EndIF
+
+; Run in the background so Workbench stays usable. Break the smbfs process to unmount.
+Run >NIL: C:smbfs DEVICE=RN0: VOLUME=RetroNAS WORKGROUP={{ amiga_net_workgroup }} USER=<USER> PASSWORD=<PASSWORD> SERVICE=//{{ amiga_net_smb_server }}/{{ amiga_net_share }}
+Wait 2
+Echo "Requested RetroNAS: via smbfs //[{{ amiga_net_smb_server }}]/{{ amiga_net_share }}"

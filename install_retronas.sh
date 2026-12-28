@@ -79,7 +79,17 @@ then
     if [ ! -f ${TARGET}/doc/.git/config ]
     then
       echo "Downloading RetroNAS documentation ...from https://github.com/retronas/retronas.wiki.git"
-      git clone https://github.com/retronas/retronas.wiki.git  ${TARGET}/doc
+      if [ -d "${TARGET}/doc" ] && [ -n "$(ls -A "${TARGET}/doc" 2>/dev/null)" ]
+      then
+        # Keep module docs already in the tree (for example doc/retro_irc.md).
+        WIKI_TMP=$(mktemp -d)
+        git clone https://github.com/retronas/retronas.wiki.git "${WIKI_TMP}/wiki"
+        mkdir -p "${TARGET}/doc"
+        cp -a "${WIKI_TMP}/wiki/." "${TARGET}/doc/"
+        rm -rf "${WIKI_TMP}"
+      else
+        git clone https://github.com/retronas/retronas.wiki.git  ${TARGET}/doc
+      fi
     fi
 
     #installing a simple starup script

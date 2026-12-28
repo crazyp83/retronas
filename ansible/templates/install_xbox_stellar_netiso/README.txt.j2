@@ -1,0 +1,20 @@
+RetroNAS Original Xbox Project Stellar NetISO
+===========================================
+
+Copy Xbox disc images you own into this folder:
+
+  *.iso        Redump / full DVD images
+  *.xiso.iso   trimmed XISO images (extract-xiso)
+  *.cso        optional compressed images (Stellar also supports CSO)
+
+Project Stellar firmware 1.6.0 or newer streams these files over SMB2.
+Enable "SMB Filesystem Driver - NetISO" in StellarOS, then add a share:
+
+  Network URL:  {{ retronas_user }}@<retronas-ip>/{{ stellar_netiso_share }}
+
+Validate images on the server:
+
+  /opt/retronas/bin/retronas-stellar-netiso validate
+
+RetroNAS does not download or include game images.
+See doc/xbox_stellar_netiso.md in the RetroNAS tree.

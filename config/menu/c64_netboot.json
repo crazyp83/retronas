@@ -1,0 +1,133 @@
+{
+    "menu":
+    {
+        "title": "C64 Network-Boot & Drive Servers",
+        "description": "NetBoot65 TFTP, UDPSlave/TNDP disk server, 64net/2 staging, and Chat64 PETSCII chat.||Drop your own .prg and .d64 files into commodore/netboot. RetroNAS does not include Commodore software.||RR-Net / 64NIC+ / ETH64 required for NetBoot65. Ultimate-II+ Ethernet is not RR-Net compatible.",
+        "id": "c64_netboot",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Configure",
+                "description": "Create commodore/netboot folders, TFTP, UDPSlave, Chat64, and the helper CLI",
+                "id": "c64_netboot",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "c64_netboot",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Services, ports, catalog counts, and default boot file",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "c64-netboot",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List",
+                "description": "List boot PRGs, disk images, and 64net/2 staging files",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "c64-netboot",
+                "args": "list pause"
+            },
+            {
+                "index": "05",
+                "title": "Client Info",
+                "description": "RR-Net, 64NIC+, ETH64, VICE, and Ultimate-II+ notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "c64-netboot",
+                "args": "client-info pause"
+            },
+            {
+                "index": "20",
+                "title": "Start UDPSlave",
+                "description": "Start the UDPSlave / TNDP disk image server",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-c64-udpslave",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "UDPSlave Status",
+                "description": "Query the retronas-c64-udpslave service",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-c64-udpslave",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop UDPSlave",
+                "description": "Stop the UDPSlave / TNDP disk image server",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-c64-udpslave",
+                "args": ""
+            },
+            {
+                "index": "23",
+                "title": "Start Chat64",
+                "description": "Start the Chat64 PETSCII LAN chat server",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-chat64",
+                "args": ""
+            },
+            {
+                "index": "24",
+                "title": "Chat64 Status",
+                "description": "Query the retronas-chat64 service",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-chat64",
+                "args": ""
+            },
+            {
+                "index": "25",
+                "title": "Stop Chat64",
+                "description": "Stop the Chat64 PETSCII LAN chat server",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-chat64",
+                "args": ""
+            }
+        ]
+    }
+}

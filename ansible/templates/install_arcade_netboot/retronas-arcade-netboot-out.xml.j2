@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policy target="ACCEPT">
+  <short>RetroNAS Arcade NetBoot outbound</short>
+  <description>Allow RetroNAS to open triforcetools TCP {{ arcade_netboot_netdimm_port }} sessions to NetDIMM cabinets. Multi-NIC retro and modern zones still reach HOST egress through this policy.</description>
+  <ingress-zone name="HOST"/>
+  <egress-zone name="ANY"/>
+  <port protocol="tcp" port="{{ arcade_netboot_netdimm_port }}"/>
+</policy>

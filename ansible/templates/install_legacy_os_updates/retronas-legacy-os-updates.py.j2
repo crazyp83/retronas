@@ -1,0 +1,1364 @@
+#!/usr/bin/env python3
+"""RetroNAS Universal Legacy OS Update and Package Hub.
+
+Plain HTTP/1.0 portal, manifests, client configs, and a lean storage layer:
+  link    default, proxy public archives, store nothing
+  cache   on-demand LRU cache with max_cache_mb
+  mirror  opt-in local copies via sync, import, or pin
+
+Python 3 standard library only. RetroNAS does not ship OS binaries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import os
+import posixpath
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DEFAULT_ROOT = "{{ legacy_os_updates_path }}"
+DEFAULT_CONF = "{{ legacy_os_updates_conf }}"
+DEFAULT_SOURCES = "{{ legacy_os_updates_sources }}"
+DEFAULT_CATALOG = "{{ legacy_os_updates_catalog }}"
+DEFAULT_HOST = "{{ legacy_os_updates_host }}"
+DEFAULT_PORT = {{ legacy_os_updates_port }}
+DEFAULT_MODE = "{{ legacy_os_updates_storage_mode }}"
+DEFAULT_CACHE_MB = {{ legacy_os_updates_max_cache_mb }}
+DEFAULT_AI_BIN = "{{ retronas_root }}/bin/retronas-ai-lookup"
+WIN_UPDATE_PORT = 8115
+MAC_UPDATE_PORT = 8116
+CHUNK = 64 * 1024
+MODES = ("link", "cache", "mirror")
+
+ALIASES = {
+    "debian": "linux-debian",
+    "ubuntu": "linux-ubuntu",
+    "redhat": "linux-redhat",
+    "rhel": "linux-redhat",
+    "centos": "linux-redhat",
+    "fedora": "linux-redhat",
+    "freebsd": "bsd-freebsd",
+    "netbsd": "bsd-netbsd",
+    "openbsd": "bsd-openbsd",
+    "os/2": "os2",
+    "amiga": "amigaos",
+    "beos": "beos-haiku",
+    "haiku": "beos-haiku",
+    "next": "nextstep",
+    "openstep": "nextstep",
+    "sgi": "irix",
+    "sun": "solaris",
+    "risc": "riscos",
+    "risc-os": "riscos",
+}
+
+UPSTREAMS = {
+    "linux-debian": "http://archive.debian.org/debian/",
+    "linux-ubuntu": "http://old-releases.ubuntu.com/ubuntu/",
+    "linux-redhat/centos-3": "http://vault.centos.org/3.9/",
+    "linux-redhat/centos-4": "http://vault.centos.org/4.9/",
+    "linux-redhat/centos-5": "http://vault.centos.org/5.11/",
+    "linux-redhat/centos-6": "http://vault.centos.org/6.10/",
+    "linux-redhat/centos-7": "http://vault.centos.org/7.9.2009/",
+    "bsd-freebsd": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/",
+    "bsd-netbsd": "http://archive.netbsd.org/pub/",
+    "bsd-openbsd": "http://ftp.usa.openbsd.org/pub/OpenBSD/",
+}
+
+DEBIAN_RELEASES = ["woody", "sarge", "etch", "lenny", "squeeze", "wheezy", "jessie", "stretch"]
+UBUNTU_RELEASES = [
+    "warty", "hoary", "breezy", "dapper", "edgy", "feisty", "gutsy", "hardy",
+    "intrepid", "jaunty", "karmic", "lucid", "maverick", "natty", "oneiric",
+    "precise", "quantal", "raring", "saucy", "trusty", "utopic", "vivid",
+    "wily", "xenial", "yakkety", "zesty", "artful", "bionic",
+]
+REDHAT_REPOS = [
+    ("redhat-6", "Red Hat Linux 6"),
+    ("redhat-7", "Red Hat Linux 7"),
+    ("redhat-8", "Red Hat Linux 8"),
+    ("redhat-9", "Red Hat Linux 9"),
+    ("fedora-core-1", "Fedora Core 1"),
+    ("fedora-core-2", "Fedora Core 2"),
+    ("fedora-core-3", "Fedora Core 3"),
+    ("fedora-core-4", "Fedora Core 4"),
+    ("fedora-core-5", "Fedora Core 5"),
+    ("fedora-core-6", "Fedora Core 6"),
+    ("fedora-core-7", "Fedora Core 7"),
+    ("fedora-core-8", "Fedora Core 8"),
+    ("fedora-core-9", "Fedora Core 9"),
+    ("fedora-core-10", "Fedora Core 10"),
+    ("centos-3", "CentOS 3"),
+    ("centos-4", "CentOS 4"),
+    ("centos-5", "CentOS 5"),
+    ("centos-6", "CentOS 6"),
+    ("centos-7", "CentOS 7"),
+]
+
+
+def env(name, default):
+    value = os.environ.get(name)
+    return default if value is None or value == "" else value
+
+
+class Hub:
+    def __init__(self, config_path=None):
+        self.config_path = config_path or env("LEGACY_OS_UPDATES_CONF", DEFAULT_CONF)
+        self.root = env("LEGACY_OS_UPDATES_ROOT", DEFAULT_ROOT)
+        self.sources_path = env("LEGACY_OS_UPDATES_SOURCES", DEFAULT_SOURCES)
+        self.catalog_path = env("LEGACY_OS_UPDATES_CATALOG", DEFAULT_CATALOG)
+        self.host = env("LEGACY_OS_UPDATES_HOST", DEFAULT_HOST)
+        self.port = int(env("LEGACY_OS_UPDATES_PORT", str(DEFAULT_PORT)))
+        self.storage_mode = env("LEGACY_OS_UPDATES_MODE", DEFAULT_MODE)
+        self.max_cache_mb = float(env("LEGACY_OS_UPDATES_CACHE_MB", str(DEFAULT_CACHE_MB)))
+        self.ai_bin = env("LEGACY_OS_UPDATES_AI_BIN", DEFAULT_AI_BIN)
+        self.os_modes = {}
+        self.upstreams = dict(UPSTREAMS)
+        self._load_config()
+        self.catalog = self._load_json(self.catalog_path, {"families": {}, "paths": {}})
+        self.sources = self._load_json(self.sources_path, {"items": []})
+        extra = self.sources.get("upstreams") or {}
+        if isinstance(extra, dict):
+            self.upstreams.update(extra)
+        self.state_path = os.path.join(self.root, ".storage-index.json")
+        self.state = self._load_json(self.state_path, {"files": {}})
+
+    def reload_state(self):
+        self.state_path = os.path.join(self.root, ".storage-index.json")
+        self.state = self._load_json(self.state_path, {"files": {}})
+
+    def _load_config(self):
+        path = self.config_path
+        if not path or not os.path.isfile(path):
+            return
+        section = ""
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or line.startswith(";"):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    section = line[1:-1].strip().lower()
+                    continue
+                if "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if section == "os_modes":
+                    if value in MODES:
+                        self.os_modes[self.canon_os(key)] = value
+                    continue
+                if key == "root" and not os.environ.get("LEGACY_OS_UPDATES_ROOT"):
+                    self.root = value
+                elif key == "host" and not os.environ.get("LEGACY_OS_UPDATES_HOST"):
+                    self.host = value
+                elif key == "port" and not os.environ.get("LEGACY_OS_UPDATES_PORT"):
+                    self.port = int(value)
+                elif key == "storage_mode" and not os.environ.get("LEGACY_OS_UPDATES_MODE"):
+                    if value in MODES:
+                        self.storage_mode = value
+                elif key == "max_cache_mb" and not os.environ.get("LEGACY_OS_UPDATES_CACHE_MB"):
+                    self.max_cache_mb = float(value)
+
+    def _load_json(self, path, default):
+        if not path or not os.path.isfile(path):
+            return default
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            return data if isinstance(data, dict) else default
+        except (OSError, ValueError):
+            return default
+
+    def save_state(self):
+        os.makedirs(self.root, exist_ok=True)
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(self.state, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(tmp, self.state_path)
+
+    def canon_os(self, name):
+        key = (name or "").strip().lower()
+        return ALIASES.get(key, key)
+
+    def families(self):
+        return self.catalog.get("families") or {}
+
+    def family(self, name):
+        return self.families().get(self.canon_os(name))
+
+    def mode_for(self, os_name):
+        key = self.canon_os(os_name)
+        return self.os_modes.get(key, self.storage_mode)
+
+    def os_dir(self, os_name):
+        fam = self.family(os_name)
+        if not fam:
+            return None
+        return os.path.join(self.root, fam.get("dir") or self.canon_os(os_name))
+
+    def source_items(self, os_name=None):
+        items = list(self.sources.get("items") or [])
+        if os_name and os_name != "all":
+            key = self.canon_os(os_name)
+            items = [item for item in items if self.canon_os(item.get("os", "")) == key]
+        return items
+
+    def path_steps(self, os_name):
+        key = self.canon_os(os_name)
+        steps = list((self.catalog.get("paths") or {}).get(key) or [])
+        steps.sort(key=lambda item: int(item.get("step") or 0))
+        for step in steps:
+            step.setdefault("tier", "required")
+        return steps
+
+    def app_entries(self, os_name):
+        key = self.canon_os(os_name)
+        apps = list((self.catalog.get("apps") or {}).get(key) or [])
+        for item in apps:
+            item.setdefault("tier", "recommended")
+        apps.sort(key=lambda item: (0 if item.get("tier") == "required" else 1, item.get("title") or ""))
+        return apps
+
+    def manifest_entries(self, os_name):
+        entries = []
+        for step in self.path_steps(os_name):
+            item = dict(step)
+            item.setdefault("tier", "required")
+            entries.append(item)
+        next_step = len(entries) + 1
+        for app in self.app_entries(os_name):
+            item = dict(app)
+            item["step"] = next_step
+            next_step += 1
+            entries.append(item)
+        return entries
+
+    def local_path_for_step(self, os_name, step):
+        fam = self.family(os_name) or {}
+        rel_dir = fam.get("dir") or self.canon_os(os_name)
+        filename = step.get("filename") or ""
+        return os.path.join(self.root, rel_dir, filename)
+
+    def rel_for_step(self, os_name, step):
+        fam = self.family(os_name) or {}
+        rel_dir = fam.get("dir") or self.canon_os(os_name)
+        return posixpath.join(rel_dir, step.get("filename") or "")
+
+    def find_item(self, ident):
+        ident = (ident or "").strip()
+        for item in self.source_items():
+            if item.get("id") == ident or item.get("filename") == ident or item.get("dest") == ident:
+                return item
+        for os_name in self.families():
+            for step in self.path_steps(os_name) + self.app_entries(os_name):
+                if step.get("id") == ident or step.get("filename") == ident:
+                    found = dict(step)
+                    found["os"] = os_name
+                    found["dest"] = self.rel_for_step(os_name, step)
+                    return found
+        return None
+
+    def file_record(self, rel):
+        self.reload_state()
+        return (self.state.get("files") or {}).get(rel) or {}
+
+    def set_record(self, rel, **fields):
+        self.reload_state()
+        files = self.state.setdefault("files", {})
+        rec = files.get(rel) or {}
+        rec.update(fields)
+        rec["rel"] = rel
+        files[rel] = rec
+        self.save_state()
+
+    def drop_record(self, rel):
+        self.reload_state()
+        files = self.state.setdefault("files", {})
+        if rel in files:
+            del files[rel]
+            self.save_state()
+
+    def abs_rel(self, rel):
+        rel = rel.replace("\\", "/").lstrip("/")
+        if ".." in rel.split("/"):
+            return None
+        return os.path.join(self.root, rel)
+
+    def local_exists(self, rel):
+        path = self.abs_rel(rel)
+        return bool(path and os.path.isfile(path))
+
+    def status_for(self, os_name, step):
+        rel = self.rel_for_step(os_name, step)
+        rec = self.file_record(rel)
+        if self.local_exists(rel):
+            if rec.get("pinned") or rec.get("kind") == "local":
+                return "LOCAL"
+            if rec.get("kind") == "cached" or self.mode_for(os_name) == "cache":
+                return "CACHED"
+            return "LOCAL"
+        url = self.upstream_url(rel, os_name, step)
+        if url:
+            return "ONLINE LINK"
+        return "MISSING"
+
+    def badge(self, status):
+        return "[%s]" % status
+
+    def upstream_url(self, rel, os_name=None, step=None):
+        rel = (rel or "").replace("\\", "/").lstrip("/")
+        for item in self.source_items(os_name):
+            dest = (item.get("dest") or "").replace("\\", "/")
+            filename = item.get("filename") or ""
+            if dest == rel or rel.endswith("/" + filename) or rel == filename:
+                url = (item.get("url") or "").strip()
+                if url:
+                    return url
+        if step:
+            url = (step.get("url") or "").strip()
+            if url:
+                return url
+        for prefix, base in sorted(self.upstreams.items(), key=lambda kv: -len(kv[0])):
+            if rel == prefix or rel.startswith(prefix.rstrip("/") + "/"):
+                rest = rel[len(prefix):].lstrip("/")
+                return urllib.parse.urljoin(base if base.endswith("/") else base + "/", rest)
+        return ""
+
+    def sha256_file(self, path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(CHUNK)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def cache_limit_bytes(self):
+        return int(float(self.max_cache_mb) * 1024 * 1024)
+
+    def cached_files(self):
+        self.reload_state()
+        out = []
+        for rel, rec in (self.state.get("files") or {}).items():
+            if rec.get("kind") == "cached" and not rec.get("pinned") and self.local_exists(rel):
+                out.append((rel, rec))
+        return out
+
+    def cache_usage_bytes(self):
+        total = 0
+        for rel, rec in self.cached_files():
+            path = self.abs_rel(rel)
+            try:
+                total += os.path.getsize(path)
+            except OSError:
+                total += int(rec.get("bytes") or 0)
+        return total
+
+    def local_usage_bytes(self):
+        total = 0
+        if not os.path.isdir(self.root):
+            return 0
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [name for name in dirnames if not name.startswith(".")]
+            for name in filenames:
+                if name.startswith("."):
+                    continue
+                try:
+                    total += os.path.getsize(os.path.join(dirpath, name))
+                except OSError:
+                    pass
+        return total
+
+    def touch_cache(self, rel):
+        rec = self.file_record(rel)
+        if rec.get("kind") == "cached":
+            rec["atime"] = time.time()
+            self.state.setdefault("files", {})[rel] = rec
+            self.save_state()
+
+    def evict_rel(self, rel, force=False):
+        rec = self.file_record(rel)
+        if rec.get("pinned") and not force:
+            return False
+        path = self.abs_rel(rel)
+        if path and os.path.isfile(path) and (rec.get("kind") in ("cached", "local") or force or rec.get("pinned")):
+            if rec.get("kind") == "cached" or force or rec.get("pinned") or rec.get("kind") == "local":
+                try:
+                    os.remove(path)
+                except OSError:
+                    return False
+        self.drop_record(rel)
+        return True
+
+    def prune_cache(self, needed=0):
+        limit = self.cache_limit_bytes()
+        evicted = []
+        while self.cache_usage_bytes() + needed > limit:
+            candidates = self.cached_files()
+            if not candidates:
+                break
+            candidates.sort(key=lambda item: float(item[1].get("atime") or 0))
+            rel = candidates[0][0]
+            if self.evict_rel(rel):
+                evicted.append(rel)
+            else:
+                break
+        return evicted
+
+    def prune(self):
+        return self.prune_cache(0)
+
+    def fetch_url(self, url, dest=None, resume=True):
+        if not url:
+            raise ValueError("empty URL")
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme == "file":
+            src = urllib.request.url2pathname(parsed.path)
+            if dest is None:
+                with open(src, "rb") as handle:
+                    return handle.read()
+            os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+            shutil.copyfile(src, dest)
+            return dest
+        headers = {"User-Agent": "RetroNAS-legacy-os-updates/1.0"}
+        existing = 0
+        if dest and resume and os.path.isfile(dest):
+            existing = os.path.getsize(dest)
+            if existing > 0:
+                headers["Range"] = "bytes=%d-" % existing
+        req = urllib.request.Request(url, headers=headers)
+        context = ssl._create_unverified_context() if parsed.scheme == "https" else None
+        try:
+            response = urllib.request.urlopen(req, timeout=60, context=context)
+        except TypeError:
+            response = urllib.request.urlopen(req, timeout=60)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 416 and dest:
+                return dest
+            raise
+        if dest is None:
+            try:
+                return response.read()
+            finally:
+                response.close()
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+        mode = "ab" if existing and getattr(response, "status", 200) == 206 else "wb"
+        if mode == "wb":
+            existing = 0
+        with open(dest, mode) as handle:
+            while True:
+                chunk = response.read(CHUNK)
+                if not chunk:
+                    break
+                handle.write(chunk)
+        response.close()
+        return dest
+
+    def curl_fetch(self, url, dest):
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+        curl = shutil.which("curl")
+        if not curl:
+            return self.fetch_url(url, dest, resume=True)
+        cmd = [curl, "-fL", "-C", "-", "--retry", "2", "-A", "RetroNAS-legacy-os-updates/1.0", "-o", dest, url]
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if result.returncode != 0:
+            if os.path.isfile(dest) and os.path.getsize(dest) == 0:
+                os.remove(dest)
+            raise RuntimeError(result.stderr.strip() or "curl failed")
+        return dest
+
+    def ai_lookup_url(self, item):
+        if not self.ai_bin or not os.path.isfile(self.ai_bin) or not os.access(self.ai_bin, os.X_OK):
+            return ""
+        title = item.get("title") or item.get("filename") or item.get("id") or "legacy OS update"
+        prompt = "Find a public archived download URL for: %s" % title
+        search = "%s archived download" % title
+        try:
+            result = subprocess.run(
+                [self.ai_bin, "query", prompt, "--search", search, "--json"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=45,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if result.returncode != 0:
+            return ""
+        text = result.stdout or ""
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        urls = []
+        if isinstance(data, dict):
+            for key in ("url", "answer", "text"):
+                if isinstance(data.get(key), str):
+                    urls.append(data[key])
+            for row in data.get("results") or []:
+                if isinstance(row, dict):
+                    urls.append(row.get("url") or "")
+                    urls.append(row.get("title") or "")
+        urls.append(text)
+        for blob in urls:
+            for token in str(blob).split():
+                if token.startswith("http://") or token.startswith("https://") or token.startswith("file://"):
+                    return token.rstrip(").,;\"'")
+        return ""
+
+    def store_file(self, rel, src_path, kind, pinned=False):
+        dest = self.abs_rel(rel)
+        if dest is None:
+            raise ValueError("bad path")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.abspath(src_path) != os.path.abspath(dest):
+            shutil.copyfile(src_path, dest)
+        size = os.path.getsize(dest)
+        digest = self.sha256_file(dest)
+        self.set_record(rel, kind=kind, pinned=bool(pinned), bytes=size, sha256=digest, atime=time.time())
+        if kind == "cached" and not pinned:
+            self.prune_cache(0)
+        return dest
+
+    def ensure_cached(self, rel, url):
+        dest = self.abs_rel(rel)
+        if dest and os.path.isfile(dest):
+            self.touch_cache(rel)
+            return dest
+        if not url:
+            return None
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        tmp = dest + ".part"
+        self.curl_fetch(url, tmp)
+        size = os.path.getsize(tmp)
+        self.prune_cache(size)
+        os.replace(tmp, dest)
+        self.set_record(
+            rel,
+            kind="cached",
+            pinned=False,
+            bytes=size,
+            sha256=self.sha256_file(dest),
+            atime=time.time(),
+        )
+        self.prune_cache(0)
+        return dest
+
+    def import_path(self, os_name, src):
+        fam = self.family(os_name)
+        if not fam:
+            raise ValueError("unknown OS: %s" % os_name)
+        dest_root = self.os_dir(os_name)
+        os.makedirs(dest_root, exist_ok=True)
+        copied = []
+        if os.path.isfile(src):
+            rel = posixpath.join(fam["dir"], os.path.basename(src))
+            self.store_file(rel, src, "local", pinned=True)
+            copied.append(rel)
+            return copied
+        if not os.path.isdir(src):
+            raise ValueError("import path not found: %s" % src)
+        for dirpath, dirnames, filenames in os.walk(src):
+            dirnames[:] = [name for name in dirnames if not name.startswith(".")]
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                sub = os.path.relpath(full, src).replace("\\", "/")
+                rel = posixpath.join(fam["dir"], sub)
+                self.store_file(rel, full, "local", pinned=True)
+                copied.append(rel)
+        return copied
+
+    def pin(self, ident):
+        item = self.find_item(ident)
+        if not item:
+            raise ValueError("unknown id: %s" % ident)
+        os_name = item.get("os")
+        rel = item.get("dest") or self.rel_for_step(os_name, item)
+        dest = self.abs_rel(rel)
+        if not dest or not os.path.isfile(dest):
+            url = (item.get("url") or "").strip() or self.upstream_url(rel, os_name, item)
+            if not url:
+                url = self.ai_lookup_url(item)
+            if not url:
+                raise ValueError("no local file or URL for %s" % ident)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            self.curl_fetch(url, dest)
+            expect = (item.get("sha256") or "").strip().lower()
+            if expect and self.sha256_file(dest) != expect:
+                os.remove(dest)
+                raise ValueError("SHA-256 mismatch for %s" % ident)
+        self.set_record(
+            rel,
+            kind="local",
+            pinned=True,
+            bytes=os.path.getsize(dest),
+            sha256=self.sha256_file(dest),
+            atime=time.time(),
+        )
+        return rel
+
+    def evict(self, ident):
+        item = self.find_item(ident)
+        if not item:
+            raise ValueError("unknown id: %s" % ident)
+        rel = item.get("dest") or self.rel_for_step(item.get("os"), item)
+        rec = self.file_record(rel)
+        rec["pinned"] = False
+        self.state.setdefault("files", {})[rel] = rec
+        return self.evict_rel(rel, force=True)
+
+    def sync(self, os_name="all", dry_run=False, max_mb=None):
+        items = self.source_items(os_name)
+        budget = None if max_mb is None else int(float(max_mb) * 1024 * 1024)
+        used = 0
+        report = []
+        for item in items:
+            rel = item.get("dest") or ""
+            url = (item.get("url") or "").strip()
+            title = item.get("title") or item.get("id")
+            if not url:
+                url = self.ai_lookup_url(item)
+            if not url:
+                report.append("SKIP %s (no URL)" % (item.get("id") or rel))
+                continue
+            dest = self.abs_rel(rel)
+            if dest and os.path.isfile(dest):
+                expect = (item.get("sha256") or "").strip().lower()
+                if not expect or self.sha256_file(dest) == expect:
+                    report.append("HAVE %s" % rel)
+                    continue
+            if dry_run:
+                report.append("GET %s <- %s" % (rel, url))
+                continue
+            if budget is not None and used >= budget:
+                report.append("STOP quota %s MB reached" % max_mb)
+                break
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            try:
+                self.curl_fetch(url, dest)
+            except Exception as exc:
+                report.append("FAIL %s (%s)" % (rel, exc))
+                continue
+            digest = self.sha256_file(dest)
+            expect = (item.get("sha256") or "").strip().lower()
+            if expect and digest != expect:
+                os.remove(dest)
+                report.append("BADHASH %s" % rel)
+                continue
+            size = os.path.getsize(dest)
+            used += size
+            self.set_record(rel, kind="local", pinned=True, bytes=size, sha256=digest, atime=time.time())
+            report.append("OK %s %s" % (rel, digest))
+        return report
+
+    def rebuild_index(self, hostname=None):
+        os.makedirs(self.root, exist_ok=True)
+        host = hostname or "retronas"
+        base = "http://%s:%s" % (host, self.port)
+        clients = os.path.join(self.root, "clients")
+        os.makedirs(clients, exist_ok=True)
+        for os_name, fam in self.families().items():
+            os.makedirs(os.path.join(self.root, fam.get("dir") or os_name), exist_ok=True)
+            for release in fam.get("releases") or []:
+                os.makedirs(os.path.join(self.root, fam.get("dir") or os_name, str(release)), exist_ok=True)
+            os.makedirs(os.path.join(self.root, fam.get("dir") or os_name, "apps"), exist_ok=True)
+        for release in DEBIAN_RELEASES:
+            os.makedirs(os.path.join(self.root, "linux-debian", "dists", release), exist_ok=True)
+            text = (
+                "# RetroNAS local/proxy Debian %s (plain HTTP)\n"
+                "deb %s/linux-debian %s main contrib non-free\n"
+                "deb-src %s/linux-debian %s main contrib non-free\n"
+                % (release, base, release, base, release)
+            )
+            self._write(os.path.join(clients, "sources.list.debian-%s" % release), text)
+            self._write(os.path.join(self.root, "linux-debian", "sources.list.%s" % release), text)
+        for release in UBUNTU_RELEASES:
+            os.makedirs(os.path.join(self.root, "linux-ubuntu", "dists", release), exist_ok=True)
+            text = (
+                "# RetroNAS local/proxy Ubuntu %s (plain HTTP)\n"
+                "deb %s/linux-ubuntu %s main restricted universe multiverse\n"
+                "deb-src %s/linux-ubuntu %s main restricted universe multiverse\n"
+                % (release, base, release, base, release)
+            )
+            self._write(os.path.join(clients, "sources.list.ubuntu-%s" % release), text)
+            self._write(os.path.join(self.root, "linux-ubuntu", "sources.list.%s" % release), text)
+        for rel, title in REDHAT_REPOS:
+            os.makedirs(os.path.join(self.root, "linux-redhat", rel), exist_ok=True)
+            text = (
+                "[retronas-%s]\n"
+                "name=%s via RetroNAS\n"
+                "baseurl=%s/linux-redhat/%s/\n"
+                "gpgcheck=0\n"
+                "enabled=1\n"
+                % (rel, title, base, rel)
+            )
+            self._write(os.path.join(clients, "%s.repo" % rel), text)
+            self._write(os.path.join(self.root, "linux-redhat", "%s.repo" % rel), text)
+        self._write_clients(clients, base)
+        self._write(os.path.join(self.root, "index.txt"), self.portal_text(base))
+        return clients
+
+    def _write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="ascii", errors="replace", newline="\n") as handle:
+            handle.write(text)
+
+    def _write_clients(self, clients, base):
+        linux = """#!/bin/sh
+# RetroNAS POSIX auto-updater for Debian, Ubuntu, and Red Hat family hosts.
+HUB="${RN_HUB:-%s}"
+OS="${1:-debian}"
+REL="${2:-woody}"
+echo "RetroNAS Linux update helper"
+echo "Hub: $HUB"
+if [ "$OS" = "redhat" ] || [ "$OS" = "centos" ] || [ "$OS" = "rhel" ]; then
+  echo "Install the matching .repo from $HUB/clients/ then run yum update or up2date -u"
+  exit 0
+fi
+if [ "$OS" = "ubuntu" ]; then
+  SRC="$HUB/clients/sources.list.ubuntu-$REL"
+else
+  SRC="$HUB/clients/sources.list.debian-$REL"
+fi
+echo "Fetch $SRC and copy it to /etc/apt/sources.list"
+if command -v wget >/dev/null 2>&1; then
+  wget -O /tmp/rn-sources.list "$SRC" && echo "Wrote /tmp/rn-sources.list"
+elif command -v curl >/dev/null 2>&1; then
+  curl -o /tmp/rn-sources.list "$SRC" && echo "Wrote /tmp/rn-sources.list"
+else
+  echo "Need wget or curl, or copy the file from a browser."
+fi
+echo "Then: apt-get update && apt-get upgrade"
+""" % base
+        bsd = """#!/bin/sh
+# RetroNAS POSIX auto-updater for legacy FreeBSD, NetBSD, and OpenBSD.
+HUB="${RN_HUB:-%s}"
+OS="${1:-freebsd}"
+REL="${2:-8.4}"
+echo "RetroNAS BSD update helper"
+echo "Hub: $HUB"
+echo "Packages: $HUB/bsd-$OS/$REL/"
+echo "FreeBSD: set PACKAGESITE or pkg.conf to the hub URL, then pkg_add -r or pkg upgrade"
+echo "NetBSD: PKG_PATH=$HUB/bsd-netbsd/$REL"
+echo "OpenBSD: pkg_add -D unsigned from $HUB/bsd-openbsd/$REL/packages/"
+if command -v ftp >/dev/null 2>&1; then
+  ftp -o /tmp/rn-bsd-index.txt "$HUB/api/manifest/bsd-$OS.txt" || true
+fi
+""" % base
+        unix = """#!/bin/sh
+# RetroNAS Bourne helper for IRIX, Solaris, NeXTSTEP, and BeOS.
+HUB="${RN_HUB:-%s}"
+OS="${1:-solaris}"
+echo "RetroNAS UNIX update helper"
+echo "Hub: $HUB"
+echo "Manifest: $HUB/api/manifest/$OS.txt"
+echo "IRIX: inst -f $HUB/irix/6.5/dist or mount the NFS export"
+echo "Solaris: download the Recommended cluster, unzip, run install_cluster"
+echo "NeXTSTEP/OPENSTEP: fetch the Y2K and network patches, then Installer.app"
+echo "BeOS: install the Pro/PE update, then BONE if needed. Haiku: pkgman add-repo $HUB/beos-haiku/haiku"
+""" % base
+        rexx = """/* RNUPDATE.CMD - RetroNAS OS/2 REXX auto-updater */
+hub = '%s'
+say 'RetroNAS OS/2 update helper'
+say 'Hub:' hub
+say 'Read' hub'/api/manifest/os2.txt'
+say 'Install FixPaks in the order shown on' hub'/paths'
+say 'Then refresh MPTS / TCP-IP from' hub'/os2/'
+exit 0
+""" % base
+        arexx = """/* RNUpdate.rexx - RetroNAS AmigaOS ARexx auto-updater */
+hub = '%s'
+say 'RetroNAS AmigaOS update helper'
+say 'Hub:' hub
+say 'Install Boing Bags in order from' hub'/amigaos/'
+say 'Then Roadshow or AmiTCP from' hub'/amigaos/net/'
+say 'Manifest:' hub'/api/manifest/amigaos.txt'
+exit 0
+""" % base
+        self._write(os.path.join(clients, "rn-linux-update.sh"), linux)
+        self._write(os.path.join(clients, "rn-bsd-update.sh"), bsd)
+        self._write(os.path.join(clients, "rn-unix-update.sh"), unix)
+        self._write(os.path.join(clients, "RNUPDATE.CMD"), rexx)
+        self._write(os.path.join(clients, "RNUpdate.rexx"), arexx)
+        os.chmod(os.path.join(clients, "rn-linux-update.sh"), 0o755)
+        os.chmod(os.path.join(clients, "rn-bsd-update.sh"), 0o755)
+        os.chmod(os.path.join(clients, "rn-unix-update.sh"), 0o755)
+
+    def portal_text(self, base):
+        lines = ["RetroNAS Legacy OS Update Hub", ""]
+        for os_name, fam in self.families().items():
+            lines.append("%s  %s/  mode=%s" % (os_name, fam.get("dir"), self.mode_for(os_name)))
+        lines.append("")
+        lines.append("Clients: %s/clients/" % base)
+        return "\n".join(lines) + "\n"
+
+    def html_page(self, title, body):
+        return (
+            "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n"
+            "<HTML>\n<HEAD>\n<TITLE>%s</TITLE>\n</HEAD>\n<BODY>\n%s\n</BODY>\n</HTML>\n"
+            % (html.escape(title), body)
+        )
+
+    def host_header_name(self, handler):
+        host = handler.headers.get("Host") or ("retronas:%s" % self.port)
+        return host.split(":")[0] or "retronas"
+
+    def sibling_links(self, hostname):
+        links = []
+        for port, label in ((WIN_UPDATE_PORT, "Windows Update Mirror"), (MAC_UPDATE_PORT, "Mac Software Update")):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(0.15)
+            try:
+                sock.connect(("127.0.0.1", port))
+                links.append('<LI><A HREF="http://%s:%s/">%s</A> (TCP %s)</LI>' % (html.escape(hostname), port, html.escape(label), port))
+            except OSError:
+                pass
+            finally:
+                sock.close()
+        return links
+
+    def render_portal(self, hostname):
+        rows = []
+        for os_name, fam in self.families().items():
+            steps = self.path_steps(os_name)
+            badges = []
+            for step in steps[:3]:
+                badges.append(self.badge(self.status_for(os_name, step)))
+            extra = " ".join(badges)
+            rows.append(
+                "<TR><TD><A HREF=\"/%s/\">%s</A></TD><TD>%s</TD><TD>%s</TD><TD><A HREF=\"/paths#%s\">paths</A></TD></TR>"
+                % (
+                    html.escape(fam.get("dir") or os_name),
+                    html.escape(fam.get("title") or os_name),
+                    html.escape(self.mode_for(os_name)),
+                    extra,
+                    html.escape(os_name),
+                )
+            )
+        siblings = self.sibling_links(hostname)
+        sibling_html = ""
+        if siblings:
+            sibling_html = "<H2>Same host</H2>\n<UL>\n%s\n</UL>\n" % "\n".join(siblings)
+        body = (
+            "<H1>RetroNAS Legacy OS Update Hub</H1>\n"
+            "<P>Plain HTTP/1.0 for Lynx, Netscape, Mosaic, IBrowse, and NetPositive. "
+            "Default storage is link: online archives are proxied and not stored. "
+            "Use cache or mirror when you want local copies.</P>\n"
+            "<P><A HREF=\"/paths\">Upgrade Path Planner</A> | "
+            "<A HREF=\"/apps\">Required and recommended apps</A> | "
+            "<A HREF=\"/clients/\">Client configs and scripts</A> | "
+            "<A HREF=\"/storage\">Storage</A></P>\n"
+            "%s"
+            "<TABLE BORDER=1>\n"
+            "<TR><TH>OS family</TH><TH>Mode</TH><TH>Status</TH><TH>Planner</TH></TR>\n"
+            "%s\n</TABLE>\n"
+            % (sibling_html, "\n".join(rows))
+        )
+        return self.html_page("RetroNAS Legacy OS Update Hub", body)
+
+    def render_paths(self, hostname):
+        parts = ["<H1>Ordered Upgrade Path Planner</H1>\n",
+                 "<P>Install each step in order. Status is LOCAL, CACHED, ONLINE LINK, or MISSING.</P>\n"]
+        base = "http://%s:%s" % (hostname, self.port)
+        for os_name, fam in self.families().items():
+            parts.append("<H2><A NAME=\"%s\"></A>%s</H2>\n" % (html.escape(os_name), html.escape(fam.get("title") or os_name)))
+            parts.append("<P>%s Mode: %s</P>\n" % (html.escape(fam.get("notes") or ""), html.escape(self.mode_for(os_name))))
+            parts.append("<TABLE BORDER=1>\n<TR><TH>Step</TH><TH>ID</TH><TH>Title</TH><TH>File</TH><TH>Status</TH><TH>Download</TH></TR>\n")
+            for step in self.path_steps(os_name):
+                status = self.status_for(os_name, step)
+                rel = self.rel_for_step(os_name, step)
+                href = "/%s" % rel
+                parts.append(
+                    "<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD><A HREF=\"%s\">%s</A></TD></TR>\n"
+                    % (
+                        html.escape(str(step.get("step"))),
+                        html.escape(step.get("id") or ""),
+                        html.escape(step.get("title") or ""),
+                        html.escape(step.get("filename") or ""),
+                        html.escape(self.badge(status)),
+                        html.escape(href),
+                        html.escape(base + href),
+                    )
+                )
+            parts.append("</TABLE>\n")
+            parts.append("<P><A HREF=\"/apps#%s\">Required and recommended apps</A></P>\n" % html.escape(os_name))
+        return self.html_page("Upgrade Path Planner", "".join(parts))
+
+    def app_description(self, item, use_ai=False):
+        text = (item.get("description") or item.get("title") or "").strip()
+        if text or not use_ai:
+            return text
+        looked = self.ai_lookup_url(item)
+        return looked or text
+
+    def render_apps(self, hostname, os_name=None):
+        parts = [
+            "<H1>Required Utilities and Recommended Apps</H1>\n",
+            "<P>Install required tools first, then the recommended everyday and maintenance apps. "
+            "Status follows the same link, cache, and mirror rules as updates. "
+            "ONLINE LINK files are proxied and not stored unless you pin or sync them.</P>\n",
+        ]
+        base = "http://%s:%s" % (hostname, self.port)
+        families = self.families()
+        names = [self.canon_os(os_name)] if os_name else list(families)
+        for key in names:
+            fam = families.get(key)
+            if not fam:
+                continue
+            parts.append("<H2><A NAME=\"%s\"></A>%s</H2>\n" % (html.escape(key), html.escape(fam.get("title") or key)))
+            parts.append("<P>Mode: %s</P>\n" % html.escape(self.mode_for(key)))
+            parts.append("<TABLE BORDER=1>\n<TR><TH>Tier</TH><TH>App</TH><TH>Description</TH><TH>Status</TH><TH>Download</TH></TR>\n")
+            for item in self.app_entries(key):
+                status = self.status_for(key, item)
+                rel = self.rel_for_step(key, item)
+                href = "/%s" % rel
+                parts.append(
+                    "<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD><A HREF=\"%s\">%s</A></TD></TR>\n"
+                    % (
+                        html.escape(item.get("tier") or "recommended"),
+                        html.escape(item.get("title") or item.get("id") or ""),
+                        html.escape(item.get("description") or ""),
+                        html.escape(self.badge(status)),
+                        html.escape(href),
+                        html.escape(base + href),
+                    )
+                )
+            parts.append("</TABLE>\n")
+        return self.html_page("Required and Recommended Apps", "".join(parts))
+
+    def apps_text(self, os_name, use_ai=False):
+        key = self.canon_os(os_name)
+        if key not in self.families():
+            return None
+        lines = ["%s required and recommended apps" % key]
+        for item in self.app_entries(key):
+            desc = self.app_description(item, use_ai=use_ai)
+            lines.append(
+                "%s %s %s %s"
+                % (
+                    item.get("tier") or "recommended",
+                    item.get("id") or "",
+                    self.badge(self.status_for(key, item)),
+                    item.get("title") or "",
+                )
+            )
+            if desc:
+                lines.append("  %s" % desc)
+        return "\n".join(lines) + "\n"
+
+    def render_storage(self):
+        cache_mb = self.cache_usage_bytes() / (1024.0 * 1024.0)
+        local_mb = self.local_usage_bytes() / (1024.0 * 1024.0)
+        body = (
+            "<H1>Storage</H1>\n"
+            "<P>Global mode: %s</P>\n"
+            "<P>Cache limit: %s MB</P>\n"
+            "<P>Cache used: %.2f MB</P>\n"
+            "<P>Local tree: %.2f MB</P>\n"
+            "<P>link stores nothing for files that are still online. "
+            "cache keeps an LRU set. mirror and pin keep local copies.</P>\n"
+            % (html.escape(self.storage_mode), html.escape(str(self.max_cache_mb)), cache_mb, local_mb)
+        )
+        return self.html_page("Storage", body)
+
+    def manifest_text(self, os_name):
+        key = self.canon_os(os_name)
+        if key not in self.families():
+            return None
+        lines = ["# STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER"]
+        for step in self.manifest_entries(key):
+            rel = self.rel_for_step(key, step)
+            path = self.abs_rel(rel)
+            size = 0
+            digest = ""
+            if path and os.path.isfile(path):
+                size = os.path.getsize(path)
+                digest = self.file_record(rel).get("sha256") or self.sha256_file(path)
+            lines.append(
+                "%s|%s|%s|%s|%s|%s|%s"
+                % (
+                    step.get("step"),
+                    step.get("id") or "",
+                    step.get("filename") or "",
+                    size,
+                    digest,
+                    step.get("title") or "",
+                    step.get("tier") or "required",
+                )
+            )
+        return "\n".join(lines) + "\n"
+
+    def safe_rel(self, url_path):
+        decoded = urllib.parse.unquote(url_path or "")
+        if "\x00" in decoded:
+            return None
+        decoded = decoded.replace("\\", "/")
+        parts = []
+        for segment in decoded.split("/"):
+            if segment in ("", "."):
+                continue
+            if segment == ".." or segment.startswith(".."):
+                return None
+            parts.append(segment)
+        return "/".join(parts)
+
+    def os_for_rel(self, rel):
+        top = (rel or "").split("/", 1)[0]
+        for os_name, fam in self.families().items():
+            if (fam.get("dir") or os_name) == top:
+                return os_name
+        return top
+
+
+HUB = None
+
+
+class HubHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-LegacyOSUpdates/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def do_HEAD(self):
+        self._handle(True)
+
+    def do_GET(self):
+        self._handle(False)
+
+    def _send(self, code, content_type, body, head_only, extra=None):
+        if isinstance(body, str):
+            body = body.encode("ascii", "replace")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        if extra:
+            for key, value in extra.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_file(self, path, head_only):
+        try:
+            size = os.path.getsize(path)
+            handle = open(path, "rb")
+        except OSError:
+            self._send(404, "text/plain", "Not found\n", head_only)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if not head_only:
+                remaining = size
+                while remaining > 0:
+                    chunk = handle.read(min(CHUNK, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        finally:
+            handle.close()
+
+    def _proxy(self, url, head_only):
+        try:
+            data = HUB.fetch_url(url, dest=None, resume=False)
+        except Exception:
+            self._send(502, "text/plain", "Upstream fetch failed\n", head_only)
+            return
+        if isinstance(data, str):
+            data = data.encode("utf-8", "replace")
+        self._send(200, "application/octet-stream", data, head_only)
+
+    def _handle(self, head_only):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        hostname = HUB.host_header_name(self)
+        HUB.reload_state()
+        if path == "/":
+            self._send(200, "text/html", HUB.render_portal(hostname), head_only)
+            return
+        if path == "/paths":
+            self._send(200, "text/html", HUB.render_paths(hostname), head_only)
+            return
+        if path == "/apps" or path == "/apps/":
+            self._send(200, "text/html", HUB.render_apps(hostname), head_only)
+            return
+        if path.startswith("/apps/"):
+            os_name = path[len("/apps/"):].strip("/")
+            if HUB.canon_os(os_name) not in HUB.families():
+                self._send(404, "text/plain", "Unknown OS\n", head_only)
+                return
+            self._send(200, "text/html", HUB.render_apps(hostname, os_name), head_only)
+            return
+        if path == "/storage":
+            self._send(200, "text/html", HUB.render_storage(), head_only)
+            return
+        if path.startswith("/api/manifest/") and path.endswith(".txt"):
+            os_name = path[len("/api/manifest/"):-4]
+            text = HUB.manifest_text(os_name)
+            if text is None:
+                self._send(404, "text/plain", "Unknown OS\n", head_only)
+                return
+            self._send(200, "text/plain", text, head_only)
+            return
+        rel = HUB.safe_rel(path)
+        if rel is None:
+            self._send(400, "text/plain", "Bad path\n", head_only)
+            return
+        local = HUB.abs_rel(rel) if rel else HUB.root
+        if local and os.path.isdir(local):
+            self._list_dir(path, local, head_only)
+            return
+        os_name = HUB.os_for_rel(rel)
+        mode = HUB.mode_for(os_name)
+        rec = HUB.file_record(rel)
+        if local and os.path.isfile(local):
+            if rec.get("kind") == "cached":
+                HUB.touch_cache(rel)
+            self._send_file(local, head_only)
+            return
+        url = HUB.upstream_url(rel, os_name)
+        if mode == "link" and url:
+            self._proxy(url, head_only)
+            return
+        if mode == "cache" and url:
+            try:
+                stored = HUB.ensure_cached(rel, url)
+            except Exception:
+                stored = None
+            if stored and os.path.isfile(stored):
+                self._send_file(stored, head_only)
+                return
+        if mode == "mirror" and url:
+            # Mirror mode still offers the online URL as a last resort link
+            # target, but the hub itself serves local files only.
+            self._send(404, "text/plain", "Not stored locally. Run sync, import, or pin.\n", head_only)
+            return
+        self._send(404, "text/plain", "Not found\n", head_only)
+
+    def _list_dir(self, url_path, target, head_only):
+        try:
+            names = sorted(os.listdir(target), key=lambda name: name.lower())
+        except OSError:
+            self._send(403, "text/plain", "Cannot list directory\n", head_only)
+            return
+        if not url_path.endswith("/"):
+            url_path += "/"
+        rows = []
+        if url_path != "/":
+            parent = posixpath.dirname(url_path.rstrip("/")) or "/"
+            if not parent.endswith("/"):
+                parent += "/"
+            rows.append('<LI><A HREF="%s">..</A></LI>' % html.escape(parent, quote=True))
+        for name in names:
+            if name.startswith("."):
+                continue
+            href = urllib.parse.quote(url_path + name)
+            label = html.escape(name)
+            full = os.path.join(target, name)
+            if os.path.isdir(full):
+                href += "/"
+                label += "/"
+            rows.append('<LI><A HREF="%s">%s</A></LI>' % (html.escape(href, quote=True), label))
+        body = HUB.html_page("Index of %s" % url_path, "<H1>Index of %s</H1>\n<UL>\n%s\n</UL>\n" % (html.escape(url_path), "\n".join(rows)))
+        self._send(200, "text/html", body, head_only)
+
+
+class ThreadingHTTPServerV4(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def cmd_serve(hub, args):
+    global HUB
+    HUB = hub
+    host = args.host or hub.host
+    port = int(args.port or hub.port)
+    if not os.path.isdir(hub.root):
+        os.makedirs(hub.root, exist_ok=True)
+    HubHandler.hub = hub
+    httpd = ThreadingHTTPServerV4((host, port), HubHandler)
+    sys.stderr.write("Serving %s on %s:%s mode=%s\n" % (hub.root, host, port, hub.storage_mode))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def print_status(hub):
+    print("RetroNAS Legacy OS Update Hub")
+    print("root: %s" % hub.root)
+    print("config: %s" % hub.config_path)
+    print("listen: %s:%s" % (hub.host, hub.port))
+    print("storage_mode: %s" % hub.storage_mode)
+    print("max_cache_mb: %s" % hub.max_cache_mb)
+    print("cache_used_mb: %.2f" % (hub.cache_usage_bytes() / (1024.0 * 1024.0)))
+    print("local_used_mb: %.2f" % (hub.local_usage_bytes() / (1024.0 * 1024.0)))
+    print("families: %s" % len(hub.families()))
+    for os_name in hub.families():
+        print("  %s mode=%s" % (os_name, hub.mode_for(os_name)))
+
+
+def print_storage(hub):
+    print("storage_mode: %s" % hub.storage_mode)
+    print("max_cache_mb: %s" % hub.max_cache_mb)
+    print("cache_used_bytes: %s" % hub.cache_usage_bytes())
+    print("local_used_bytes: %s" % hub.local_usage_bytes())
+    print("pinned:")
+    for rel, rec in sorted((hub.state.get("files") or {}).items()):
+        if rec.get("pinned") or rec.get("kind") == "local":
+            print("  LOCAL %s %s" % (rel, rec.get("bytes") or 0))
+    print("cached:")
+    for rel, rec in sorted(hub.cached_files()):
+        print("  CACHED %s %s" % (rel, rec.get("bytes") or 0))
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS Legacy OS Update Hub")
+    parser.add_argument("--config", default=None)
+    sub = parser.add_subparsers(dest="cmd")
+    serve = sub.add_parser("serve")
+    serve.add_argument("--host", default=None)
+    serve.add_argument("--port", type=int, default=None)
+    serve.add_argument("--config", default=None)
+    sub.add_parser("status")
+    sub.add_parser("list")
+    path = sub.add_parser("path")
+    path.add_argument("os")
+    apps = sub.add_parser("apps")
+    apps.add_argument("os")
+    apps.add_argument("--ai", action="store_true")
+    imp = sub.add_parser("import")
+    imp.add_argument("os")
+    imp.add_argument("path")
+    sync = sub.add_parser("sync")
+    sync.add_argument("--os", default="all")
+    sync.add_argument("--dry-run", action="store_true")
+    sync.add_argument("--max-mb", type=float, default=None)
+    sub.add_parser("rebuild-index")
+    sub.add_parser("client-info")
+    sub.add_parser("prune")
+    sub.add_parser("storage")
+    pin = sub.add_parser("pin")
+    pin.add_argument("id")
+    evict = sub.add_parser("evict")
+    evict.add_argument("id")
+    return parser
+
+
+def normalize_argv(argv):
+    args = list(argv)
+    cleaned = []
+    for arg in args:
+        if arg == "pause":
+            continue
+        cleaned.append(arg)
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[1]:
+        cleaned.pop(1)
+    return cleaned
+
+
+def main(argv=None):
+    argv = normalize_argv(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    config = getattr(args, "config", None)
+    hub = Hub(config)
+    cmd = args.cmd or "status"
+    if cmd == "serve":
+        return cmd_serve(hub, args)
+    if cmd == "status":
+        print_status(hub)
+        return 0
+    if cmd == "list":
+        for os_name, fam in hub.families().items():
+            print("%s\t%s\t%s" % (os_name, fam.get("title"), hub.mode_for(os_name)))
+        return 0
+    if cmd == "path":
+        os_name = hub.canon_os(args.os)
+        if os_name not in hub.families():
+            sys.stderr.write("unknown OS: %s\n" % args.os)
+            return 1
+        for step in hub.path_steps(os_name):
+            print("%s %s %s %s %s" % (step.get("step"), step.get("id"), step.get("tier") or "required", hub.badge(hub.status_for(os_name, step)), step.get("title")))
+        return 0
+    if cmd == "apps":
+        os_name = hub.canon_os(args.os)
+        text = hub.apps_text(os_name, use_ai=bool(getattr(args, "ai", False)))
+        if text is None:
+            sys.stderr.write("unknown OS: %s\n" % args.os)
+            return 1
+        sys.stdout.write(text)
+        return 0
+    if cmd == "import":
+        copied = hub.import_path(args.os, args.path)
+        print("imported %s files" % len(copied))
+        for rel in copied:
+            print("  LOCAL %s" % rel)
+        return 0
+    if cmd == "sync":
+        for line in hub.sync(args.os, dry_run=args.dry_run, max_mb=args.max_mb):
+            print(line)
+        return 0
+    if cmd == "rebuild-index":
+        clients = hub.rebuild_index()
+        print("rebuilt clients in %s" % clients)
+        return 0
+    if cmd == "client-info":
+        print("Portal: http://retronas:%s/" % hub.port)
+        print("Paths:  http://retronas:%s/paths" % hub.port)
+        print("Apps:   http://retronas:%s/apps" % hub.port)
+        print("Clients:")
+        print("  Debian/Ubuntu/Red Hat: clients/rn-linux-update.sh")
+        print("  BSD: clients/rn-bsd-update.sh")
+        print("  OS/2: clients/RNUPDATE.CMD")
+        print("  AmigaOS: clients/RNUpdate.rexx")
+        print("  IRIX/Solaris/NeXTSTEP/BeOS: clients/rn-unix-update.sh")
+        print("Storage mode default: link (no local update files)")
+        return 0
+    if cmd == "prune":
+        evicted = hub.prune()
+        print("pruned %s cached files" % len(evicted))
+        for rel in evicted:
+            print("  evicted %s" % rel)
+        return 0
+    if cmd == "storage":
+        print_storage(hub)
+        return 0
+    if cmd == "pin":
+        rel = hub.pin(args.id)
+        print("pinned LOCAL %s" % rel)
+        return 0
+    if cmd == "evict":
+        hub.evict(args.id)
+        print("evicted %s" % args.id)
+        return 0
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

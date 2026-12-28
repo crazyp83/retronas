@@ -126,10 +126,39 @@ retronas_macip_zone: ""                   # empty = retronas_appletalk_zone
 retronas_macip_nat: true                  # IPv4 forward + MASQUERADE
 retronas_macip_interface: ""              # empty = default-route interface
 
+# TashTalk & TashRouter LocalTalk Bridge (optional, see doc/tashtalk_router.md).
+# Serial LocalTalk (TashTalk HAT / USB) to EtherTalk and LToUDP (UDP 1954).
+# Empty retronas_tashtalk_zone uses retronas_appletalk_zone (default RetroNAS).
+# Keep this net range off the Netatalk atalkd range (default 1-1).
+# A missing TashTalk serial device is skipped; the installer still succeeds.
+retronas_tashtalk_install_path: "/opt/retronas/tashtalk-router"
+retronas_tashtalk_serial: ""                 # empty = auto (/dev/ttyUSB0, /dev/serial0, ...)
+retronas_tashtalk_zone: ""                   # empty = retronas_appletalk_zone
+retronas_tashtalk_interface: "eth0"
+retronas_tashtalk_enable_tashtalk: true
+retronas_tashtalk_enable_ltoudp: true
+retronas_tashtalk_enable_ethertalk: true
+retronas_tashtalk_ltoudp_port: 1954
+retronas_tashtalk_net_start: 10
+retronas_tashtalk_net_end: 14
+retronas_tashtalk_macvtap: "macvtap0"
+
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
 #retronas_nfsv2_readonly: false               # true: clients can only read
 #retronas_nfsv2_clients: ["192.168.1.0/24"]   # allowed networks, default: all private IPv4 networks
+
+# DOS XFS 1.91 NFSv2 client helper. Empty IP fields mean "detect". Run its installer again after a change.
+retronas_dos_xfs_path: "/data/retronas/dos/xfs-client"
+retronas_dos_xfs_export: "/data/retronas"
+retronas_dos_xfs_server_ip: ""
+retronas_dos_xfs_netmask: ""
+retronas_dos_xfs_gateway: ""
+retronas_dos_xfs_client_ip: ""
+retronas_dos_xfs_drive: "N"
+retronas_dos_xfs_server_name: "retronas"
+retronas_dos_xfs_client_name: "dosxfs"
+retronas_dos_xfs_packet_int: "0x60"
 
 # MARS_NWE (NetWare file server), all optional, see the MARS_NWE section of README.md.
 # The installer writes nwserv.conf once, delete {{ retronas_root }}/bin/mars_nwe/etc/mars_nwe/nwserv.conf and run it again after changing these.
@@ -173,6 +202,10 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_images_min_bytes: 512
 #retronas_images_reserve_bytes: 67108864    # keep 64 MiB free after create/grow
 
+# Per-console USB gadget + iSCSI storage presets (optional).
+# Images share the Disk Image Manager folder unless you override the path.
+#retronas_console_storage_path: "/data/retronas/images"
+
 # WS-Discovery (wsdd2) for Windows 10/11 Network browsing, all optional, see the README.
 # Empty values mean: Samba workgroup / NetBIOS name from testparm, and the system host name.
 #retronas_wsdd2_workgroup: ""
@@ -190,6 +223,12 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_munt_udp_port: 1999
 #retronas_munt_udp_bind: "0.0.0.0"
 #retronas_munt_udp_sysex_reassembly: true
+
+# Dedicated Munt UDP Network-MIDI bridge (optional), see doc/munt_netmidi.md.
+# Same raw MIDI protocol and default port as the Munt UDP helper above.
+#retronas_munt_netmidi_port: 1999
+#retronas_munt_netmidi_bind: "0.0.0.0"
+#retronas_munt_netmidi_sysex_reassembly: true
 
 # Mac OS 9 NetBoot (optional, see the Mac OS 9 NetBoot section of README.md)
 # Off until you choose Enable. Drop YOUR OWN Mac OS ROM and NetBoot HD.img into
@@ -383,3 +422,365 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+# mergerfs storage pool (optional), see doc/mergerfs.md
+# Combine existing directories into one mountpoint. Never mounts over
+# retronas_path unless retronas_mergerfs_allow_retronas_path is true.
+# Example branches: local disks, TrueNAS NFS mounts, virtiofs shares.
+retronas_mergerfs_branches: []
+#retronas_mergerfs_branches:
+#  - /mnt/disk1
+#  - /mnt/disk2
+retronas_mergerfs_mountpoint: "/mnt/retronas-pool"
+retronas_mergerfs_create_policy: "epmfs"
+retronas_mergerfs_minfreespace: "4G"
+retronas_mergerfs_ignorepponrename: true
+retronas_mergerfs_cache_files: "partial"
+retronas_mergerfs_dropcacheonclose: true
+retronas_mergerfs_allow_other: true
+retronas_mergerfs_persist: "systemd"          # systemd (.mount unit) or fstab
+retronas_mergerfs_allow_retronas_path: false
+retronas_mergerfs_fsname: "retronas-pool"
+# Flash-Cart Packs (optional), see doc/flashcart_packs.md
+# Pack folders live under {{ retronas_path }}/flashcarts. Original ROMs stay in
+# {{ retronas_path }}/roms and are never moved or deleted.
+retronas_flashcart_path: "/data/retronas/flashcarts"
+retronas_flashcart_roms: "/data/retronas/roms"
+# Local Retro IRC Server / ngIRCd (optional), see doc/retro_irc.md and the README.
+# Plain TCP 6667 for mIRC, Ircle, BitchX, irssi, AmIRC. TLS 6697 is optional.
+# Leave the password empty unless every client should send PASS. Do not commit a real password.
+#retronas_retro_irc_port: 6667
+#retronas_retro_irc_tls: false
+#retronas_retro_irc_tls_port: 6697
+#retronas_retro_irc_password: ""
+#retronas_retro_irc_server_name: "irc.retronas.local"
+#retronas_retro_irc_network: "RetroNAS"
+#retronas_retro_irc_listen: "0.0.0.0"
+#retronas_retro_irc_max_connections: 64
+#retronas_retro_irc_max_connections_ip: 8
+# AOL P3OL revival server (optional), see doc/aol_p3ol.md
+# Classic AOL 2.x-4.x TCP/IP clients. Default runtime is native Python.
+# Docker is optional and is not installed by this module.
+# TCP 5190 is also used by Open OSCAR Server and Retro Aim Server.
+#retronas_aol_p3ol_runtime: "native"
+#retronas_aol_p3ol_host: "0.0.0.0"
+#retronas_aol_p3ol_port: 5190
+#retronas_aol_p3ol_guest: true
+#retronas_aol_p3ol_data_dir: "/var/lib/retronas-aol"
+#retronas_aol_p3ol_conf_dir: "/etc/retronas/aol-p3ol"
+#retronas_aol_p3ol_image: ""
+#retronas_aol_p3ol_network_mode: "bridge"
+# Local web-exploit host (optional), see doc/web_exploits.md
+# Serves YOUR OWN console browser pages. RetroNAS does not include payloads.
+# Default TCP 8110 so it does not collide with 3DS (8100), Vita PKGj (8101),
+# PS3 PKG (8102), Switch (9000), FPKGi (8098), EmulatorJS (8088), LanDisc (8089),
+# or Cockpit (9090).
+retronas_web_exploits_host: "0.0.0.0"
+retronas_web_exploits_port: 8110
+retronas_web_exploits_path: "/data/retronas/web-exploits"
+# Local Usenet / NNTP server (WendzelNNTPd), see the Local Usenet section of README.md
+# Private LAN news spool for Outlook Express, Collabra, NewsWatcher, slrn and tin.
+# Not a public Usenet feed. Default port 119; use 1119 if 119 is already taken.
+retronas_retro_usenet_port: 119
+retronas_retro_usenet_bind: "0.0.0.0"
+retronas_retro_usenet_welcome: true
+retronas_retro_usenet_auth: false
+retronas_retro_usenet_groups:
+  - retro.general
+  - retro.pc
+  - retro.mac
+  - retro.consoles
+  - retro.binaries
+# In-VM DOS FAT loop-mount (optional), see doc/dos_fat_image.md
+# Keep the sparse FAT image on the VM disk and mount it inside the guest so
+# EtherDFS / NetMount see a real local FAT filesystem. Do not NFS-export a
+# host-mounted FAT image for the dos folder.
+#retronas_dos_image_path: "/var/lib/retronas/dos-fat.img"
+#retronas_dos_use_vhd: false                 # true = {{ retronas_path }}/vhd/etherdfs.img
+#retronas_dos_mount_path: "/data/retronas/dos"
+#retronas_dos_fat_type: "fat16"              # fat16 (MS-DOS 6.22 / EtherDFS) or fat32
+#retronas_dos_fat_size: "2047M"              # FAT16 max 2047M; use fat32 for larger images
+#retronas_dos_fat_fstype: "vfat"             # vfat or msdos
+#retronas_dos_fat_label: "RETRONAS"
+# Web Proxy Hub (optional), see the Web Proxy Hub section of README.md
+# HTML 3.2 setup page, PAC/WPAD, and helper CLI for vintage browsers.
+retronas_webproxy_hub_host: "0.0.0.0"
+retronas_webproxy_hub_port: 8085
+retronas_webproxy_hub_advertise: ""         # empty = detect a LAN address
+retronas_webproxy_hub_default: "auto"       # auto, macproxy, waybackproxy, webone
+retronas_webproxy_hub_switch: false         # true lets LAN clients change the PAC default at /switch
+retronas_webproxy_wpad_port80: false        # true serves /wpad.dat on TCP 80 when that is safe
+# Sega CD / Mega-CD Transfer Suite (optional), see doc/segacd_transfer.md.
+# Workspace, Samba share [segacd-transfer], BRAM backups, serial-bridge unit.
+retronas_segacd_transfer_path: "/data/retronas/sega/segacd-transfer"
+retronas_segacd_transfer_guest: true        # true = guest-friendly DOS/Win98 share
+retronas_segacd_transfer_serial_device: ""  # empty = auto-detect USB serial adapters
+retronas_segacd_transfer_baud: 115200
+# WFC-pi Nintendo DS / Wii / vWii revival access point (optional, see doc/wfc_pi.md).
+# Dedicated 2.4 GHz open/WEP AP. Leave the interface empty until you pick a USB
+# dongle. Never reuse the LAN / modern Wi-Fi NIC and never bridge this AP onto
+# the main LAN. Default DNS is Kaeru WFC; Wiimmfi is the secondary.
+retronas_wfc_wifi_iface: ""
+retronas_wfc_ssid: "WFC-pi"
+retronas_wfc_channel: 6
+retronas_wfc_country: "AU"
+retronas_wfc_hwmode: "g"
+retronas_wfc_security: "open"               # open or wep (DS cannot use WPA)
+retronas_wfc_wep_key: ""                    # only when security is wep; do not commit a real key
+retronas_wfc_ip: "10.99.3.1"
+retronas_wfc_prefix: 24
+retronas_wfc_dhcp_start: "10.99.3.50"
+retronas_wfc_dhcp_end: "10.99.3.150"
+retronas_wfc_dns_primary: "178.62.43.212"   # Kaeru WFC
+retronas_wfc_dns_secondary: "95.217.77.181" # Wiimmfi
+retronas_wfc_mac_filter: ""                 # optional space/comma separated console MACs
+retronas_wfc_isolate: true
+# Original Xbox Project Stellar NetISO (optional), see doc/xbox_stellar_netiso.md
+# Stellar firmware 1.6.0+ streams ISO/XISO over SMB2 TCP 445. HTTP catalog default 8103.
+#retronas_xbox_stellar_netiso_path: "/data/retronas/xbox/netiso"
+#retronas_xbox_stellar_netiso_host: "0.0.0.0"
+#retronas_xbox_stellar_netiso_http_port: 8103
+#retronas_xbox_stellar_netiso_share: "xbox-netiso"
+# Self-hosted 3DS / Wii U community servers (optional, ALPHA / niche).
+# fbf-3ds-servers and unofficial pretendo-docker. Docker Engine and
+# `docker compose` must already be installed. Defaults remap ports so
+# RetroNAS HTTP 80, HTTPS 443, and DNS 53 stay free. Secrets are generated
+# on the host and must never be committed.
+#retronas_nintendo_community_data_dir: "/data/retronas/nintendo-community"
+#retronas_nintendo_community_state_dir: "/var/lib/retronas/nintendo-community"
+#retronas_nintendo_community_conf_dir: "/etc/retronas/nintendo-community"
+#retronas_nintendo_community_3ds_enabled: true
+#retronas_nintendo_community_pretendo_enabled: true
+#retronas_nintendo_community_3ds_repo: "https://github.com/FreakyBigFoot/fbf-3ds-servers"
+#retronas_nintendo_community_3ds_version: "main"
+#retronas_nintendo_community_pretendo_repo: "https://github.com/MatthewL246/pretendo-docker"
+#retronas_nintendo_community_pretendo_version: "main"
+#retronas_nintendo_community_public_host: ""          # empty = detect LAN IPv4
+#retronas_nintendo_community_3ds_http_port: 8181      # not 80
+#retronas_nintendo_community_3ds_https_port: 8444     # not 443
+#retronas_nintendo_community_3ds_ffe_auth_port: 61001
+#retronas_nintendo_community_3ds_ffe_secure_port: 61002
+#retronas_nintendo_community_3ds_fl_auth_port: 61021
+#retronas_nintendo_community_3ds_fl_secure_port: 61022
+#retronas_nintendo_community_3ds_relay_range: true
+#retronas_nintendo_community_pretendo_proxy_port: 8180
+#retronas_nintendo_community_pretendo_http_port: 8183  # not 80
+#retronas_nintendo_community_pretendo_https_port: 8443 # not 443
+#retronas_nintendo_community_pretendo_dns_port: 5354   # not 53
+
+
+# RetroBridgeBBS Classic Mac serial / telnet file downloader (optional)
+# Serves YOUR OWN .sit/.hqx/.bin/.img/.dsk/.sea files. RetroNAS does not download software.
+# A missing serial port is OK on a VM; telnet stays available.
+# TCP 2323 is also the LanDisc telnet default. Change one port if both modules run.
+retronas_retrobridgebbs_path: "/data/retronas/apple/mac-bbs"
+retronas_retrobridgebbs_serial_enabled: true
+retronas_retrobridgebbs_serial_device: "/dev/ttyUSB0"
+retronas_retrobridgebbs_serial_baud: 9600          # 9600, 19200, 38400, or 57600
+retronas_retrobridgebbs_telnet_enabled: true
+retronas_retrobridgebbs_telnet_host: "0.0.0.0"
+retronas_retrobridgebbs_telnet_port: 2323
+retronas_retrobridgebbs_default_protocol: "zmodem"
+# Browservice vintage browser proxy (optional, see doc/browservice.md)
+# Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11.
+# RetroNAS provides this module as-is for vintage LAN browsing.
+# Default TCP 8088 avoids WebOne / WRP (8080). EmulatorJS also defaults to 8088.
+# Docker Engine and `docker compose` must already be installed.
+#retronas_browservice_image: "ghcr.io/alex-286/browservice:0.9.14.0"
+#retronas_browservice_port: 8088
+#retronas_browservice_bind: "0.0.0.0"
+#retronas_browservice_conf_dir: "/etc/retronas/browservice"
+#retronas_browservice_data_dir: "/var/lib/retronas/browservice"
+#retronas_browservice_shm_size: "2gb"
+#retronas_browservice_mem_limit: "4g"
+#retronas_browservice_window_limit: 4
+
+# PLIP (IP over Parallel Port) for DOS / Linux laptops without Ethernet.
+# See doc/plip.md. Needs a LapLink cable and a bidirectional parallel port.
+retronas_plip_local_ip: "192.168.77.1"
+retronas_plip_peer_ip: "192.168.77.2"
+retronas_plip_prefix: 30
+retronas_plip_iface: "plip0"
+retronas_plip_parport: "parport0"
+retronas_plip_irq: 7
+retronas_plip_ioaddr: "0x378"
+retronas_plip_packetint: "0x60"
+retronas_plip_nat: true
+retronas_plip_dns: "8.8.8.8"
+retronas_plip_mtu: 1500
+retronas_plip_wan_iface: ""
+
+# Universal Legacy OS Update & Package Hub (optional), see doc/legacy_os_updates.md
+# Plain HTTP/1.0 portal on TCP 8117. Default storage_mode is link so update
+# files that are still online are proxied and not stored. cache keeps an LRU
+# set under max_cache_mb. mirror / sync / pin host selected files locally.
+retronas_legacy_os_updates_path: "/data/retronas/legacy-os-updates"
+retronas_legacy_os_updates_host: "0.0.0.0"
+retronas_legacy_os_updates_port: 8117
+retronas_legacy_os_updates_storage_mode: "link"
+retronas_legacy_os_updates_max_cache_mb: 2048
+retronas_legacy_os_updates_conf: "/etc/retronas/legacy-os-updates.conf"
+retronas_legacy_os_updates_sources: "/etc/retronas/legacy-os-updates-sources.json"
+retronas_legacy_os_updates_catalog: "/etc/retronas/legacy-os-updates-catalog.json"
+
+# Install Media & Hardware/VM Optimizer Hub (optional), see doc/install_hub.md
+# HTTP/1.0 HTML 3.2 hub on TCP 8118. Default storage is link (symlinks).
+retronas_install_hub_path: "/data/retronas/install-media"
+retronas_install_hub_http_enable: true
+retronas_install_hub_http_host: "0.0.0.0"
+retronas_install_hub_http_port: 8118
+retronas_install_hub_mode: "link"            # link, cache, or mirror
+retronas_install_hub_max_cache_mb: 2048
+retronas_install_hub_guest: false
+retronas_install_hub_server_ip: ""
+retronas_install_hub_share: "install-media"
+retronas_install_hub_landisc_http_port: 8080
+retronas_install_hub_landisc_telnet_port: 2323
+retronas_install_hub_landisc_iscsi_port: 3260
+retronas_install_hub_landisc_netdrive_port: 2002
+
+# Classic Mac and legacy macOS Software Update server (optional, see doc/mac_updates.md)
+# Serves System 1 through macOS 10.15 updaters you provide. Apple files are not included.
+#retronas_mac_updates_host: "0.0.0.0"
+#retronas_mac_updates_port: 8116
+#retronas_mac_updates_path: "/data/retronas/apple/updates"
+#retronas_mac_updates_advertise: ""            # empty = detect LAN IP for CatalogURL helpers
+#retronas_mac_updates_afp_share: "Mac Updates"
+#retronas_mac_updates_port80: false            # optional TCP 80 for Mac OS 9 Software Update
+#retronas_mac_updates_storage_mode: "link"     # link (default, no local bloat), cache, or mirror
+#retronas_mac_updates_max_cache_mb: 2048       # LRU cache cap when storage mode is cache
+
+# Legacy Windows Update Mirror (optional), see doc/legacy_winupdate.md
+# Local HTTP/1.0 patch cache for DOS, Windows 3.x, 95-8.1. Default TCP 8115.
+retronas_win_updates_host: "0.0.0.0"
+retronas_win_updates_port: 8115
+retronas_win_updates_path: "/data/retronas/windows/updates"
+retronas_win_updates_advertise: ""
+retronas_win_updates_guest: true
+retronas_win_updates_sources: "/etc/retronas/win-updates-sources.json"
+retronas_win_updates_storage: "link"          # link | cache | mirror
+retronas_win_updates_max_cache_mb: 2048
+
+# Meatloaf HTTP Disk Server (optional, see doc/meatloaf.md)
+# Commodore 64 / 128 / VIC-20 / Plus/4 via Meatloaf ESP32 firmware.
+# HTTP/1.0 server default TCP 8120. Share: {{ retronas_path }}/commodore/meatloaf
+retronas_meatloaf_host: "0.0.0.0"
+retronas_meatloaf_port: 8120
+retronas_meatloaf_path: ""                    # empty = {{ retronas_path }}/commodore/meatloaf
+retronas_meatloaf_enable: true
+
+# C64/128 network-boot and drive servers (optional, see doc/c64_netboot.md)
+# NetBoot65 TFTP catalog, UDPSlave/TNDP disk server, 64net/2 staging, Chat64.
+retronas_c64_netboot_path: "/data/retronas/commodore/netboot"
+retronas_c64_tftp_port: 69
+retronas_c64_tftp_bind: "0.0.0.0"
+retronas_c64_udpslave_port: 6502
+retronas_c64_udpslave_bind: "0.0.0.0"
+retronas_c64_chat64_port: 6464
+retronas_c64_chat64_bind: "0.0.0.0"
+retronas_c64_default_boot: "BOOTC64.PRG"
+
+# CBM Tape Pi and cassette audio tools (optional, see doc/cbm_tape.md)
+# Commodore Datasette images live in commodore/tapes. Other 8-bit cassette
+# ports use cassette/. The HTTP/1.0 phone player defaults to TCP 8121.
+retronas_cbm_tape_commodore_path: "/data/retronas/commodore/tapes"
+retronas_cbm_tape_cassette_path: "/data/retronas/cassette"
+retronas_cbm_tape_web_enable: true
+retronas_cbm_tape_web_host: "0.0.0.0"
+retronas_cbm_tape_web_port: 8121
+retronas_cbm_tape_alsa_device: "default"
+retronas_cbm_tape_gpio_enable: false
+retronas_cbm_tape_gpio_read: 11
+retronas_cbm_tape_gpio_write: 10
+retronas_cbm_tape_gpio_sense: 9
+retronas_cbm_tape_gpio_motor: 25
+retronas_cbm_tape_motor_asserted: "0"
+retronas_cbm_tape_gpio_selected: ""
+
+# MSX GR8NET & MSXPi (optional), see doc/msx_net.md
+# HTTP/1.0 + FTP disk/ROM server. Default HTTP TCP 8122, FTP TCP 2122.
+# Folders: {{ retronas_path }}/msx/{dsk,rom,cas,msxpi,gr8net}
+retronas_msx_net_path: "/data/retronas/msx"
+retronas_msx_net_http_enable: true
+retronas_msx_net_http_host: "0.0.0.0"
+retronas_msx_net_http_port: 8122
+retronas_msx_net_ftp_enable: true
+retronas_msx_net_ftp_port: 2122
+retronas_msx_net_ftp_pasv_min: 21220
+retronas_msx_net_ftp_pasv_max: 21229
+retronas_msx_net_smb_enable: true
+retronas_msx_net_share: "msx"
+retronas_msx_net_msxpi_enable: false
+retronas_msx_net_msxpi_bridge: "network"
+retronas_msx_net_msxpi_port: 5000
+retronas_msx_net_msxpi_serial: "/dev/ttyAMA0"
+
+# DriveWire for Tandy CoCo 1/2/3 and Dragon 32/64 (optional, see doc/drivewire.md)
+# TCP 65504 is the DriveWire / BECKER port used by XRoar, VCC, CoCoSDC and FujiNet.
+# TCP 6809 is the optional Web UI / telnet management port.
+retronas_drivewire_path: ""                   # empty = {{ retronas_path }}/coco/drivewire
+retronas_drivewire_tcp_enable: true
+retronas_drivewire_tcp_host: "0.0.0.0"
+retronas_drivewire_tcp_port: 65504
+retronas_drivewire_serial_enable: "auto"
+retronas_drivewire_serial_port: "auto"
+retronas_drivewire_serial_baud: 115200
+retronas_drivewire_ui_enable: true
+retronas_drivewire_ui_host: "0.0.0.0"
+retronas_drivewire_ui_port: 6809
+retronas_drivewire_backend: "python"
+retronas_drivewire_build_rs: false
+
+# PiEconetBridge / AUN file server (optional, see doc/econet_aun.md)
+# Acorn AUN, BeebEm, B-Em, and RPCEmu use UDP 32768. File server station 1.254.
+# HARDWARE auto uses /dev/econet-gpio when the optional PiEconetBridge HAT is present.
+retronas_econet_aun_port: 32768
+retronas_econet_aun_network: 1
+retronas_econet_aun_station: 254
+retronas_econet_aun_path: ""                  # empty = {{ retronas_path }}/acorn/econet
+retronas_econet_aun_hardware: "auto"
+retronas_econet_aun_wire_device: "/dev/econet-gpio"
+retronas_econet_aun_wire_net: 1
+retronas_econet_aun_dynamic_net: 2
+retronas_econet_aun_dynamic_ack: "AUTOACK"
+
+# Unix Workstation NetBoot (optional, see doc/workstation_netboot.md)
+# SGI IRIX bootp/TFTP, Sun SPARC rarpd/bootparamd, DEC VAX mopd.
+# Empty path = {{ retronas_path }}/workstations
+retronas_workstation_netboot_path: ""
+retronas_workstation_netboot_server_ip: ""
+retronas_workstation_sun_arch: "SUN4M"
+
+# Arcade NetBoot (Sega NAOMI / Chihiro / Triforce), see doc/arcade_netboot.md
+# Web launcher default TCP 8124. NetDIMM transfers are outbound TCP 10703.
+retronas_arcade_netboot_root: ""              # empty = {{ retronas_path }}/arcade/netboot
+retronas_arcade_netboot_host: "0.0.0.0"
+retronas_arcade_netboot_port: 8124
+retronas_arcade_netboot_netdimm_port: 10703
+retronas_arcade_netboot_keepalive: true
+retronas_arcade_netboot_connect_timeout: 8
+
+# NeXT Legacy bootpd / NFSv2 NetBoot and PDP-11 TU58FS (optional, see doc/next_pdp11.md)
+# NeXT BOOTP stays off until Enable. TU58FS listens on TCP 8125 by default.
+#retronas_next_netboot_path: ""               # empty = {{ retronas_path }}/next/netboot
+#retronas_pdp11_tu58_path: ""                 # empty = {{ retronas_path }}/pdp11/tu58
+#retronas_next_server_ip: ""                  # empty = detect from a local IPv4 address
+#retronas_next_subnet: "255.255.255.0"
+#retronas_next_gateway: ""
+#retronas_next_bootfile: "mach"
+#retronas_tu58_port: 8125
+#retronas_tu58_bind: "0.0.0.0"
+#retronas_tu58_serial: ""                     # example: /dev/ttyUSB0
+#retronas_tu58_baud: 38400
+
+# Amiga Fizz / Fitz and amiga-smbfs (optional), see doc/amiga_net.md
+# Fizz (Fitz) default TCP 8123. Samba share [amiga] for SMBv1 smbfs; SMB2 stays available.
+retronas_amiga_net_path: "/data/retronas/amiga"
+retronas_amiga_net_roms: "/data/retronas/roms/commodore/amiga"
+retronas_amiga_net_share: "amiga"
+retronas_amiga_net_guest: false
+retronas_amiga_net_smb_server: "retrosmb"
+retronas_amiga_net_workgroup: "WORKGROUP"
+retronas_amiga_net_fizz_enable: true
+retronas_amiga_net_fizz_port: 8123
+retronas_amiga_net_fizz_readonly: false
+

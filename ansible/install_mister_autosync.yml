@@ -1,0 +1,121 @@
+---
+# MiSTer Cloud Saves & USB/SD Auto-Sync for RetroNAS
+#
+# Multi-device save sync that keeps timestamped history under
+# {{ retronas_path }}/saves/mister-sync/ so conflicting saves are never
+# silently overwritten. Works with the existing MiSTer CIFS layout
+# ({{ retronas_path }}/mister/{saves,savestates,games} and the generic
+# {{ retronas_path }}/saves/mister tree) and with bleach86/mister_cloud_saves
+# clients that already write those folders over CIFS.
+#
+# Plug-in USB/SD cards are auto-synced only when their UUID or label is
+# registered in /etc/retronas/usbsync-devices.conf. Unregistered volumes
+# are ignored. A udev rule starts retronas-usbsync@.service, which mounts
+# the registered volume read-write, rsyncs saves and curated ROMs with
+# --backup, flushes, and unmounts.
+#
+# Helper: {{ retronas_root }}/bin/retronas-mister-sync
+#   status | register-device | list-devices | sync-now | history | restore
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "mister_autosync"
+    my_file: "install_mister_autosync"
+    module_name: "mister_autosync"
+
+    mister_sync_path: "{{ retronas_mister_sync_path | default(retronas_path + '/saves/mister-sync') }}"
+    mister_saves_path: "{{ retronas_path }}/saves/mister"
+    mister_savestates_path: "{{ retronas_path }}/savestates/mister"
+    mister_games_path: "{{ retronas_path }}/mister/games"
+    mister_share_saves: "{{ retronas_path }}/mister/saves"
+    mister_share_savestates: "{{ retronas_path }}/mister/savestates"
+
+    packages:
+      - rsync
+      - util-linux
+      - mount
+      - coreutils
+      - udev
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}", owner: "root", group: "root", mode: "0755" }
+      - { name: "retronas", dest: "/etc", owner: "root", group: "root", mode: "0755" }
+      - { name: "saves", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mister", dest: "{{ retronas_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mister-sync", dest: "{{ retronas_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "history", dest: "{{ mister_sync_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "state", dest: "{{ mister_sync_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cloud", dest: "{{ mister_sync_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "devices", dest: "{{ mister_sync_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "savestates", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mister", dest: "{{ retronas_path }}/savestates", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mister", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "saves", dest: "{{ retronas_path }}/mister", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "savestates", dest: "{{ retronas_path }}/mister", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "games", dest: "{{ retronas_path }}/mister", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "usbsync", dest: "/run/retronas", owner: "root", group: "root", mode: "0755" }
+
+    templates:
+      - { name: "retronas-mister-sync", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-mister-sync.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-usbsync@.service", dest: "/etc/systemd/system" }
+      - { name: "99-retronas-usbsync.rules", dest: "/etc/udev/rules.d" }
+      - { name: "mister-autosync.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "usbsync-devices.conf", dest: "/etc/retronas", force: "no" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - refresh paths after config load"
+      ansible.builtin.set_fact:
+        mister_sync_path: "{{ retronas_mister_sync_path | default(retronas_path + '/saves/mister-sync') }}"
+        mister_saves_path: "{{ retronas_path }}/saves/mister"
+        mister_savestates_path: "{{ retronas_path }}/savestates/mister"
+        mister_games_path: "{{ retronas_path }}/mister/games"
+        mister_share_saves: "{{ retronas_path }}/mister/saves"
+        mister_share_savestates: "{{ retronas_path }}/mister/savestates"
+
+    - name: "{{ my_name }} - runtime mount root parent"
+      ansible.builtin.file:
+        path: /run/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - reload udev rules"
+      ansible.builtin.command: udevadm control --reload
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "MiSTer Cloud Saves & USB/SD Auto-Sync is installed."
+          - "History: {{ mister_sync_path }}/history"
+          - "Canonical MiSTer saves: {{ mister_saves_path }} (also {{ mister_share_saves }} on the mister share)"
+          - "Allowlist: /etc/retronas/usbsync-devices.conf (empty until you register a card)"
+          - "Helper: {{ retronas_root }}/bin/retronas-mister-sync status|register-device|list-devices|sync-now|history|restore"
+          - "Unregistered USB/SD volumes are never mounted or synced."
+          - "Install MiSTer CIFS first if this host should export the mister share."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

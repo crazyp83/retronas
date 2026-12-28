@@ -1,0 +1,202 @@
+# Local Usenet / NNTP server (WendzelNNTPd) for vintage newsreaders.
+#
+# Installs WendzelNNTPd (Debian package when available, otherwise a pinned
+# SQLite source build), listens on TCP 119 by default (override with
+# retronas_retro_usenet_port, for example 1119), seeds retro.* newsgroups,
+# and optionally posts a welcome article.
+#
+# This is a private LAN news spool. It does not peer with public Usenet
+# and RetroNAS does not download newsgroup feeds.
+#
+# Vintage clients: Outlook Express, Netscape Collabra, NewsWatcher,
+# slrn/tin on DOS or Linux.
+#
+#   ansible-playbook ansible/install_retro_usenet.yml
+#
+# After a change to retronas_retro_usenet_* in retronas_vars.yml, run the
+# installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "retro_usenet"
+    my_file: "install_retro_usenet"
+    module_name: "retro_usenet"
+    service_name: "retronas-retro-usenet"
+
+    retro_usenet_version: "{{ retronas_retro_usenet_version | default('2.1.3') }}"
+    retro_usenet_commit: "{{ retronas_retro_usenet_commit | default('17d557dd922565ffd4a637b2b0a501a3ee71849f') }}"
+    retro_usenet_sha256: "{{ retronas_retro_usenet_sha256 | default('d0b604399c210875abdb529069aaae0eb1783fc1eba44e9cb08af207df3c02f5') }}"
+    retro_usenet_tarball: "{{ retronas_retro_usenet_tarball | default('https://github.com/cdpxe/WendzelNNTPd/archive/refs/tags/v2.1.3.tar.gz') }}"
+
+    retro_usenet_prefix: "{{ retronas_root }}/bin/wendzelnntpd"
+    retro_usenet_src: "{{ retronas_root }}/src/wendzelnntpd"
+    retro_usenet_confdir: "/etc/retronas/wendzelnntpd"
+    retro_usenet_conf: "{{ retro_usenet_confdir }}/wendzelnntpd.conf"
+    retro_usenet_spool: "/var/spool/news/wendzelnntpd"
+    retro_usenet_daemon: "{{ retro_usenet_prefix }}/sbin/wendzelnntpd"
+    retro_usenet_adm: "{{ retro_usenet_prefix }}/sbin/wendzelnntpadm"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    retro_usenet_port: "{{ retronas_retro_usenet_port | default(119) }}"
+    retro_usenet_bind: "{{ retronas_retro_usenet_bind | default('0.0.0.0') }}"
+    retro_usenet_client_host: "{{ retronas_retro_usenet_client_host | default('') }}"
+    retro_usenet_auth: "{{ retronas_retro_usenet_auth | default(false) }}"
+    retro_usenet_welcome: "{{ retronas_retro_usenet_welcome | default(true) }}"
+    retro_usenet_max_post: "{{ retronas_retro_usenet_max_post | default(20971520) }}"
+    retro_usenet_groups: "{{ retronas_retro_usenet_groups | default(['retro.general', 'retro.pc', 'retro.mac', 'retro.consoles', 'retro.binaries']) }}"
+
+    packages:
+      - ca-certificates
+      - curl
+      - sqlite3
+      - python3
+      - build-essential
+      - flex
+      - bison
+      - libsqlite3-dev
+      - libmhash-dev
+      - libssl-dev
+      - binutils
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "doc", dest: "{{ retronas_root }}" }
+      - { name: "wendzelnntpd", dest: "{{ retronas_root }}/bin" }
+      - { name: "sbin", dest: "{{ retro_usenet_prefix }}" }
+      - { name: "wendzelnntpd", dest: "{{ retronas_root }}/src" }
+      - { name: "wendzelnntpd", dest: "/etc/retronas" }
+      - { name: "news", dest: "/var/spool" }
+      - { name: "wendzelnntpd", dest: "/var/spool/news", mode: "0700" }
+
+    templates:
+      - { name: "install_retro_usenet.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retro-usenet", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retro-usenet.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retro-usenet.conf", dest: "/etc/retronas" }
+      - { name: "wendzelnntpd.conf", dest: "{{ retro_usenet_confdir }}" }
+      - { name: "welcome.txt", dest: "{{ retro_usenet_confdir }}" }
+      - { name: "retronas-retro-usenet.service", dest: "/etc/systemd/system" }
+      - { name: "retro_usenet.md", dest: "{{ retronas_root }}/doc" }
+
+    firewalld_templates:
+      - { name: retronas-retro-usenet }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-retro-usenet }
+      - { zone: modern, service: retronas-retro-usenet }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve settings"
+      ansible.builtin.set_fact:
+        retro_usenet_port: "{{ retronas_retro_usenet_port | default(119) }}"
+        retro_usenet_bind: "{{ retronas_retro_usenet_bind | default('0.0.0.0') }}"
+        retro_usenet_client_host: "{{ retronas_retro_usenet_client_host | default('') }}"
+        retro_usenet_auth: "{{ retronas_retro_usenet_auth | default(false) | bool }}"
+        retro_usenet_welcome: "{{ retronas_retro_usenet_welcome | default(true) | bool }}"
+        retro_usenet_max_post: "{{ retronas_retro_usenet_max_post | default(20971520) }}"
+        retro_usenet_groups: "{{ retronas_retro_usenet_groups | default(['retro.general', 'retro.pc', 'retro.mac', 'retro.consoles', 'retro.binaries']) }}"
+
+    - name: "{{ my_name }} - Check port, bind address and newsgroups"
+      ansible.builtin.assert:
+        that:
+          - retro_usenet_port | int >= 1
+          - retro_usenet_port | int <= 65535
+          - retro_usenet_bind | length > 0
+          - retro_usenet_groups | length > 0
+          - retro_usenet_max_post | int > 0
+        fail_msg: >-
+          retronas_retro_usenet_port must be 1-65535, retronas_retro_usenet_bind
+          must be set, retronas_retro_usenet_groups must list at least one group,
+          and retronas_retro_usenet_max_post must be a positive byte count.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Install WendzelNNTPd (package or SQLite source build)"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_retro_usenet.sh"
+      register: retro_usenet_install
+      changed_when: "'INSTALLED' in retro_usenet_install.stdout | default('')"
+
+    - name: "{{ my_name }} - install result"
+      ansible.builtin.debug:
+        msg: "{{ retro_usenet_install.stdout_lines | default([]) }}"
+
+    - name: "{{ my_name }} - detect compiled config path"
+      ansible.builtin.shell: "strings '{{ retro_usenet_daemon }}' | grep -E 'wendzelnntpd\\.conf$' | head -n1"
+      register: retro_usenet_compiled_conf
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - ensure the daemon config directory exists"
+      ansible.builtin.file:
+        path: "{{ (retro_usenet_compiled_conf.stdout | trim) | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - retro_usenet_compiled_conf.stdout | default('') | trim | length > 0
+        - (retro_usenet_compiled_conf.stdout | trim) != retro_usenet_conf
+
+    - name: "{{ my_name }} - install config where the daemon expects it"
+      ansible.builtin.copy:
+        src: "{{ retro_usenet_conf }}"
+        dest: "{{ retro_usenet_compiled_conf.stdout | trim }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - retro_usenet_compiled_conf.stdout | default('') | trim | length > 0
+        - (retro_usenet_compiled_conf.stdout | trim) != retro_usenet_conf
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-retro-usenet.service"
+      ansible.builtin.systemd:
+        name: retronas-retro-usenet.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Seed starter newsgroups and optional welcome post"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retro-usenet seed"
+      register: retro_usenet_seed
+      changed_when: "'Creating new group' in retro_usenet_seed.stdout | default('') or 'posted welcome' in retro_usenet_seed.stdout | default('')"
+
+    - name: "{{ my_name }} - seed result"
+      ansible.builtin.debug:
+        msg: "{{ retro_usenet_seed.stdout_lines | default([]) }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Local Usenet is running on TCP {{ retro_usenet_port }}."
+          - "Newsreaders: server <retronas-ip>, port {{ retro_usenet_port }}, no SSL, no login by default."
+          - "Starter groups: {{ retro_usenet_groups | join(', ') }}"
+          - "Helper: {{ retronas_root }}/bin/retro-usenet status|list-groups|add-group|post|client-info"
+          - "Docs: {{ retronas_root }}/doc/retro_usenet.md"

@@ -1,0 +1,271 @@
+# MSX GR8NET & MSXPi network disk / ROM server for RetroNAS.
+#
+# Creates {{ retronas_path }}/msx/{dsk,rom,cas,msxpi,gr8net} and serves that
+# tree over HTTP/1.0 and FTP so a GR8NET cartridge, Nextor / MSX-DOS 2, and
+# MSXPi clients can list and download .dsk / .rom / .com files.
+#
+# Default listeners:
+#   HTTP/1.0  TCP 8122   retronas-msx-net.service
+#   FTP       TCP 2122   same process (PASV 21220-21229)
+#   MSXPi     TCP 5000   optional network bridge (openMSX / serial gateway)
+#
+# Helper config: /etc/retronas/msx-net.conf
+# Helper CLI:    {{ retronas_root }}/bin/retronas-msx status|list|client-info
+#
+# RetroNAS does not include MSX disk images, ROM files, GR8NET firmware, or
+# the upstream MSXPi server. Copy files you own into the folders above.
+#
+#   ansible-playbook ansible/install_msx_net.yml
+#
+# After a change to retronas_msx_net_* in retronas_vars.yml, run the installer
+# again so the unit, firewall service, and helper config match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "msx_net"
+    my_file: "install_msx_net"
+    module_name: "msx_net"
+    service_name: "retronas-msx-net"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    msx_net_path: "{{ retronas_msx_net_path | default(retronas_path + '/msx') }}"
+    msx_net_http_enable: "{{ retronas_msx_net_http_enable | default(true) }}"
+    msx_net_http_host: "{{ retronas_msx_net_http_host | default('0.0.0.0') }}"
+    msx_net_http_port: "{{ retronas_msx_net_http_port | default(8122) }}"
+    msx_net_ftp_enable: "{{ retronas_msx_net_ftp_enable | default(true) }}"
+    msx_net_ftp_port: "{{ retronas_msx_net_ftp_port | default(2122) }}"
+    msx_net_ftp_pasv_min: "{{ retronas_msx_net_ftp_pasv_min | default(21220) }}"
+    msx_net_ftp_pasv_max: "{{ retronas_msx_net_ftp_pasv_max | default(21229) }}"
+    msx_net_smb_enable: "{{ retronas_msx_net_smb_enable | default(true) }}"
+    msx_net_share: "{{ retronas_msx_net_share | default('msx') }}"
+    msx_net_msxpi_enable: "{{ retronas_msx_net_msxpi_enable | default(false) }}"
+    msx_net_msxpi_bridge: "{{ retronas_msx_net_msxpi_bridge | default('network') }}"
+    msx_net_msxpi_port: "{{ retronas_msx_net_msxpi_port | default(5000) }}"
+    msx_net_msxpi_serial: "{{ retronas_msx_net_msxpi_serial | default('/dev/ttyAMA0') }}"
+    msx_net_share_conf: "/etc/samba/retronas_msx.conf"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "msx_net", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "msx", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "dsk", dest: "{{ msx_net_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "rom", dest: "{{ msx_net_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "cas", dest: "{{ msx_net_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "msxpi", dest: "{{ msx_net_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "gr8net", dest: "{{ msx_net_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "msx-net-server.py", dest: "{{ retronas_root }}/bin/msx_net", mode: "0755" }
+      - { name: "retronas-msx.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "msx-net.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "msxpi.ini", dest: "{{ msx_net_path }}/msxpi", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644", force: "no" }
+      - { name: "msxpi-server", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-msx-net.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-msxpi.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ msx_net_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-msx-net }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-msx-net }
+      - { zone: modern, service: retronas-msx-net }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve MSX GR8NET / MSXPi settings"
+      ansible.builtin.set_fact:
+        msx_net_path: "{{ retronas_msx_net_path | default(retronas_path + '/msx') }}"
+        msx_net_http_enable: "{{ retronas_msx_net_http_enable | default(true) | bool }}"
+        msx_net_http_host: "{{ retronas_msx_net_http_host | default('0.0.0.0') }}"
+        msx_net_http_port: "{{ retronas_msx_net_http_port | default(8122) }}"
+        msx_net_ftp_enable: "{{ retronas_msx_net_ftp_enable | default(true) | bool }}"
+        msx_net_ftp_port: "{{ retronas_msx_net_ftp_port | default(2122) }}"
+        msx_net_ftp_pasv_min: "{{ retronas_msx_net_ftp_pasv_min | default(21220) }}"
+        msx_net_ftp_pasv_max: "{{ retronas_msx_net_ftp_pasv_max | default(21229) }}"
+        msx_net_smb_enable: "{{ retronas_msx_net_smb_enable | default(true) | bool }}"
+        msx_net_share: "{{ retronas_msx_net_share | default('msx') }}"
+        msx_net_msxpi_enable: "{{ retronas_msx_net_msxpi_enable | default(false) | bool }}"
+        msx_net_msxpi_bridge: "{{ retronas_msx_net_msxpi_bridge | default('network') }}"
+        msx_net_msxpi_port: "{{ retronas_msx_net_msxpi_port | default(5000) }}"
+        msx_net_msxpi_serial: "{{ retronas_msx_net_msxpi_serial | default('/dev/ttyAMA0') }}"
+
+    - name: "{{ my_name }} - Check ports, share name, bridge, and paths"
+      ansible.builtin.assert:
+        that:
+          - msx_net_http_port | int >= 1
+          - msx_net_http_port | int <= 65535
+          - msx_net_ftp_port | int >= 1
+          - msx_net_ftp_port | int <= 65535
+          - msx_net_ftp_pasv_min | int >= 1
+          - msx_net_ftp_pasv_max | int <= 65535
+          - msx_net_ftp_pasv_min | int <= msx_net_ftp_pasv_max | int
+          - msx_net_msxpi_port | int >= 1
+          - msx_net_msxpi_port | int <= 65535
+          - msx_net_http_host is match('^[0-9.]+$')
+          - msx_net_share is match('^[A-Za-z0-9._-]{1,32}$')
+          - msx_net_msxpi_bridge in ['gpio', 'serial', 'network']
+          - msx_net_msxpi_serial is match('^/dev/[A-Za-z0-9._/-]+$')
+          - msx_net_path | length > 0
+        fail_msg: >-
+          retronas_msx_net_http_port / ftp_port / msxpi_port must be 1-65535,
+          PASV range must be valid, retronas_msx_net_share a short share name,
+          retronas_msx_net_msxpi_bridge gpio, serial, or network, and the MSX
+          path must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - MSXPi staging folders"
+      ansible.builtin.file:
+        path: "{{ msx_net_path }}/msxpi/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - disks
+        - software
+        - serial
+
+    - name: "{{ my_name }} - GR8NET staging folders"
+      ansible.builtin.file:
+        path: "{{ msx_net_path }}/gr8net/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - disks
+        - roms
+
+    - name: "{{ my_name }} - install retronas-msx helper in bin"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/retronas-msx.sh"
+        dest: "{{ retronas_root }}/bin/retronas-msx"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - check whether Samba is configured"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: msx_net_smb_conf
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_msx.conf.j2"
+        dest: "{{ msx_net_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - msx_net_smb_enable | bool
+        - msx_net_smb_conf.stat.exists
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ msx_net_share }}"
+        option: include
+        value: "{{ msx_net_share_conf }}"
+      when:
+        - msx_net_smb_enable | bool
+        - msx_net_smb_conf.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: msx_net_smbd_load
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: msx_net_smbd_active
+      changed_when: false
+      failed_when: false
+      when: (msx_net_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - msx_net_smb_enable | bool
+        - msx_net_smb_conf.stat.exists
+        - (msx_net_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (msx_net_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - HTTP/FTP service"
+      ansible.builtin.systemd:
+        name: retronas-msx-net.service
+        state: "{{ 'started' if msx_net_http_enable else 'stopped' }}"
+        enabled: "{{ msx_net_http_enable }}"
+        daemon_reload: true
+
+    - name: "{{ my_name }} - look for a staged msxpi-server.py"
+      ansible.builtin.stat:
+        path: "{{ msx_net_path }}/msxpi/msxpi-server.py"
+      register: msx_net_msxpi_server
+
+    - name: "{{ my_name }} - MSXPi bridge service"
+      ansible.builtin.systemd:
+        name: retronas-msxpi.service
+        state: "{{ 'started' if (msx_net_msxpi_enable | bool and msx_net_msxpi_server.stat.exists) else 'stopped' }}"
+        enabled: "{{ msx_net_msxpi_enable | bool and msx_net_msxpi_server.stat.exists }}"
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - MSXPi requested but server is not staged"
+      ansible.builtin.debug:
+        msg: >-
+          MSXPi was requested (retronas_msx_net_msxpi_enable) but
+          {{ msx_net_path }}/msxpi/msxpi-server.py is missing. Copy the
+          matching MSXPi server files from https://github.com/costarc/MSXPi
+          into that folder. GPIO needs a Raspberry Pi wired to the MSXPi
+          interface; serial uses {{ msx_net_msxpi_serial }}; network /
+          openMSX uses TCP {{ msx_net_msxpi_port }}.
+      when:
+        - msx_net_msxpi_enable | bool
+        - not msx_net_msxpi_server.stat.exists
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+      when: msx_net_http_enable | bool
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "MSX library is ready at {{ msx_net_path }} (dsk/, rom/, cas/, msxpi/, gr8net/)."
+          - "HTTP/1.0 index: {{ 'TCP ' + (msx_net_http_port | string) if msx_net_http_enable else 'disabled' }}"
+          - "FTP disk/ROM server: {{ 'TCP ' + (msx_net_ftp_port | string) if msx_net_ftp_enable else 'disabled' }}"
+          - "Samba share: {{ msx_net_share if msx_net_smb_enable else 'disabled' }}"
+          - "MSXPi bridge: {{ msx_net_msxpi_bridge }} (TCP {{ msx_net_msxpi_port }}, serial {{ msx_net_msxpi_serial }})"
+          - "Helper: {{ retronas_root }}/bin/retronas-msx status|list|client-info"
+          - "Config: /etc/retronas/msx-net.conf"
+          - "Copy your own .dsk / .rom / .cas / .com files. RetroNAS does not include MSX software."

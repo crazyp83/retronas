@@ -1,0 +1,20 @@
+# RetroNAS USB/SD auto-sync allowlist
+# Only volumes listed here are mounted and synced.
+# Unregistered USB sticks, camera cards, and backup disks are ignored.
+#
+# One device per line. At least one of uuid= or label= is required.
+# If both uuid= and label= are set, both must match.
+#
+# Fields:
+#   uuid=<filesystem UUID>
+#   label=<filesystem label>
+#   name=<short device name>
+#   saves=<relative saves folder on the card, default saves>
+#   savestates=<relative savestates folder, default savestates>
+#   roms=<relative curated ROM folder, default games>
+#
+# Example:
+# uuid=A1B2-C3D4 label=MISTERSD name=living-room saves=saves savestates=savestates roms=games
+#
+# Register with:
+#   {{ retronas_root }}/bin/retronas-mister-sync register-device --uuid A1B2-C3D4 --label MISTERSD --name living-room

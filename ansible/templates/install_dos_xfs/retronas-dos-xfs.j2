@@ -1,0 +1,536 @@
+#!/bin/bash
+## Automatically created by RetroNAS
+## Changes will be lost
+#
+# DOS XFS 1.91 (NFSv2 client) helper.
+#
+#   retronas-dos-xfs status
+#   retronas-dos-xfs generate-config <client-ip> [drive]
+#   retronas-dos-xfs check-nfsv2
+#   retronas-dos-xfs client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-dos-xfs status status pause
+#
+DEFAULT_PATH="{{ dos_xfs_path }}"
+DEFAULT_EXPORT="{{ dos_xfs_export }}"
+DEFAULT_SERVER_NAME="{{ dos_xfs_server_name }}"
+DEFAULT_CLIENT_NAME="{{ dos_xfs_client_name }}"
+DEFAULT_DRIVE="{{ dos_xfs_drive | upper }}"
+DEFAULT_PACKET_INT="{{ dos_xfs_packet_int }}"
+DEFAULT_SERVER_IP="{{ dos_xfs_server_ip }}"
+DEFAULT_NETMASK="{{ dos_xfs_netmask }}"
+DEFAULT_PREFIX="{{ dos_xfs_prefix }}"
+DEFAULT_GATEWAY="{{ dos_xfs_gateway }}"
+DEFAULT_BROADCAST="{{ dos_xfs_broadcast }}"
+DEFAULT_CLIENT_IP="{{ dos_xfs_client_ip }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ] && [ "${#REST[@]}" -eq 0 ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+CONF="${DOS_XFS_CONF:-/etc/retronas/dos-xfs.conf}"
+RPCINFO_BIN="${DOS_XFS_RPCINFO:-rpcinfo}"
+SYSTEMCTL_BIN="${DOS_XFS_SYSTEMCTL:-systemctl}"
+SS_BIN="${DOS_XFS_SS:-ss}"
+
+DOS_XFS_PATH="${DOS_XFS_PATH:-${DEFAULT_PATH}}"
+DOS_XFS_EXPORT="${DOS_XFS_EXPORT:-${DEFAULT_EXPORT}}"
+DOS_XFS_SERVER_NAME="${DOS_XFS_SERVER_NAME:-${DEFAULT_SERVER_NAME}}"
+DOS_XFS_CLIENT_NAME="${DOS_XFS_CLIENT_NAME:-${DEFAULT_CLIENT_NAME}}"
+DOS_XFS_DRIVE="${DOS_XFS_DRIVE:-${DEFAULT_DRIVE}}"
+DOS_XFS_PACKET_INT="${DOS_XFS_PACKET_INT:-${DEFAULT_PACKET_INT}}"
+DOS_XFS_SERVER_IP="${DOS_XFS_SERVER_IP:-${DEFAULT_SERVER_IP}}"
+DOS_XFS_NETMASK="${DOS_XFS_NETMASK:-${DEFAULT_NETMASK}}"
+DOS_XFS_PREFIX="${DOS_XFS_PREFIX:-${DEFAULT_PREFIX}}"
+DOS_XFS_GATEWAY="${DOS_XFS_GATEWAY:-${DEFAULT_GATEWAY}}"
+DOS_XFS_BROADCAST="${DOS_XFS_BROADCAST:-${DEFAULT_BROADCAST}}"
+DOS_XFS_CLIENT_IP="${DOS_XFS_CLIENT_IP:-${DEFAULT_CLIENT_IP}}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    echo "Press Enter to continue..."
+    read -r _ || true
+  fi
+}
+
+die() {
+  echo "retronas-dos-xfs: $*" >&2
+  maybe_pause
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+usage: retronas-dos-xfs status
+       retronas-dos-xfs generate-config <client-ip> [drive]
+       retronas-dos-xfs check-nfsv2
+       retronas-dos-xfs client-info
+EOF
+}
+
+load_conf() {
+  local line key val
+  [ -f "${CONF}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "${key}" in
+      DOS_XFS_PATH) DOS_XFS_PATH="${val}" ;;
+      DOS_XFS_EXPORT) DOS_XFS_EXPORT="${val}" ;;
+      DOS_XFS_SERVER_NAME) DOS_XFS_SERVER_NAME="${val}" ;;
+      DOS_XFS_CLIENT_NAME) DOS_XFS_CLIENT_NAME="${val}" ;;
+      DOS_XFS_DRIVE) DOS_XFS_DRIVE="${val}" ;;
+      DOS_XFS_PACKET_INT) DOS_XFS_PACKET_INT="${val}" ;;
+      DOS_XFS_SERVER_IP) DOS_XFS_SERVER_IP="${val}" ;;
+      DOS_XFS_NETMASK) DOS_XFS_NETMASK="${val}" ;;
+      DOS_XFS_PREFIX) DOS_XFS_PREFIX="${val}" ;;
+      DOS_XFS_GATEWAY) DOS_XFS_GATEWAY="${val}" ;;
+      DOS_XFS_BROADCAST) DOS_XFS_BROADCAST="${val}" ;;
+      DOS_XFS_CLIENT_IP) DOS_XFS_CLIENT_IP="${val}" ;;
+    esac
+  done < "${CONF}"
+}
+
+is_ipv4() {
+  local ip="$1" o
+  [[ "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  IFS=. read -r -a o <<< "${ip}"
+  for o in "${o[@]}"; do
+    [ "${o}" -ge 0 ] && [ "${o}" -le 255 ] || return 1
+  done
+  return 0
+}
+
+ip_to_int() {
+  local a b c d
+  IFS=. read -r a b c d <<< "$1"
+  echo $(( (a << 24) + (b << 16) + (c << 8) + d ))
+}
+
+int_to_ip() {
+  local n="$1"
+  echo "$(( (n >> 24) & 255 )).$(( (n >> 16) & 255 )).$(( (n >> 8) & 255 )).$(( n & 255 ))"
+}
+
+mask_to_prefix() {
+  local mask="$1" n bits=0
+  n="$(ip_to_int "${mask}")"
+  while [ "${n}" -ne 0 ]; do
+    bits=$(( bits + (n & 1) ))
+    n=$(( n >> 1 ))
+  done
+  echo "${bits}"
+}
+
+broadcast_of() {
+  local ip="$1" mask="$2" ipn maskn
+  ipn="$(ip_to_int "${ip}")"
+  maskn="$(ip_to_int "${mask}")"
+  int_to_ip $(( (ipn & maskn) | (0xFFFFFFFF ^ maskn) ))
+}
+
+same_subnet() {
+  local a="$1" b="$2" mask="$3"
+  [ $(( $(ip_to_int "${a}") & $(ip_to_int "${mask}") )) -eq $(( $(ip_to_int "${b}") & $(ip_to_int "${mask}") )) ]
+}
+
+normalize_drive() {
+  local d
+  d="$(printf '%s' "$1" | tr 'a-z' 'A-Z')"
+  d="${d%:}"
+  [[ "${d}" =~ ^[C-Z]$ ]] || return 1
+  printf '%s' "${d}"
+}
+
+write_crlf() {
+  local dest="$1"
+  # stdin is Unix text; DOS XFS wants CR/LF.
+  sed 's/$/\r/' > "${dest}"
+}
+
+write_client_files() {
+  local dest="$1" client_ip="$2" drive="$3"
+  mkdir -p "${dest}"
+
+  write_crlf "${dest}/HOSTS" <<EOF
+#
+# XFS Version 1.91
+# hosts
+#
+# Note: Please keep this file in LF/CR (DOS) format!
+#
+
+${DOS_XFS_GATEWAY}	gateway
+${DOS_XFS_BROADCAST}	broadcast
+${DOS_XFS_NETMASK}	netmask
+
+${DOS_XFS_SERVER_IP}	${DOS_XFS_SERVER_NAME}	nfs-server
+${client_ip}	${DOS_XFS_CLIENT_NAME}
+EOF
+
+  write_crlf "${dest}/XFSINIT" <<EOF
+#
+# XFS Version 1.91
+# Command Script for RetroNAS NFSv2
+#
+# see  \`xfstool help <command>'  for more
+#
+# ${DOS_XFS_CLIENT_NAME} is the DOS PC (${client_ip})
+# ${DOS_XFS_SERVER_NAME} is the RetroNAS NFSv2 server (${DOS_XFS_SERVER_IP})
+#
+
+init ${DOS_XFS_CLIENT_NAME} sm=${DOS_XFS_NETMASK} gw=${DOS_XFS_GATEWAY} csum=off
+
+# RetroNAS NFSv2 maps every client to the retronas user.
+# pcnfsd is not running on RetroNAS, so login is left commented out.
+# pcnfsd ${DOS_XFS_SERVER_NAME}
+# login
+
+mount    $(printf '%s' "${drive}" | tr 'A-Z' 'a-z'): ${DOS_XFS_SERVER_NAME}:${DOS_XFS_EXPORT}
+show
+EOF
+
+  write_crlf "${dest}/INIT" <<EOF
+#
+# XFS Version 1.91
+# Command Script for RetroNAS NFSv2
+#
+# Same content as XFSINIT. The original XFS.BAT runs \`xfstool @init\`.
+#
+
+init ${DOS_XFS_CLIENT_NAME} sm=${DOS_XFS_NETMASK} gw=${DOS_XFS_GATEWAY} csum=off
+
+# pcnfsd ${DOS_XFS_SERVER_NAME}
+# login
+
+mount    $(printf '%s' "${drive}" | tr 'A-Z' 'a-z'): ${DOS_XFS_SERVER_NAME}:${DOS_XFS_EXPORT}
+show
+EOF
+
+  write_crlf "${dest}/XFS.BAT" <<EOF
+@echo off
+rem XFS Version 1.91 for RetroNAS NFSv2
+rem Load YOUR packet driver at ${DOS_XFS_PACKET_INT} first if AUTOEXEC.BAT did not.
+rem Examples:  NE2000 ${DOS_XFS_PACKET_INT}
+rem            RTSPKT ${DOS_XFS_PACKET_INT}
+if exist WINPKT.COM loadhigh winpkt ${DOS_XFS_PACKET_INT}
+loadhigh xfskrnl ${DOS_XFS_PACKET_INT}
+xfstool @XFSINIT
+EOF
+
+  write_crlf "${dest}/INIT.BAT" <<EOF
+@echo off
+rem RetroNAS XFS 1.91 starter for ${client_ip}
+rem 1. Load the packet driver for your NIC at ${DOS_XFS_PACKET_INT}
+rem 2. Keep HOSTS, XFSINIT, XFSKRNL.EXE and XFSTOOL.EXE in this folder
+call XFS.BAT
+EOF
+}
+
+rpc_line() {
+  # rpcinfo -p columns: program vers proto port service
+  local prog="$1" vers="$2" proto="$3"
+  "${RPCINFO_BIN}" -p 2>/dev/null | awk -v p="${prog}" -v v="${vers}" -v t="${proto}" \
+    '$1 == p && $2 == v && $3 == t { print $4; exit }'
+}
+
+have_listen() {
+  local proto="$1" port="$2"
+  if ! command -v "${SS_BIN}" >/dev/null 2>&1; then
+    return 0
+  fi
+  case "${proto}" in
+    udp) "${SS_BIN}" -uln 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]" ;;
+    tcp) "${SS_BIN}" -tln 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]" ;;
+    *) return 1 ;;
+  esac
+}
+
+unit_state() {
+  local unit="$1"
+  if ! command -v "${SYSTEMCTL_BIN}" >/dev/null 2>&1; then
+    echo "unknown"
+    return 0
+  fi
+  "${SYSTEMCTL_BIN}" is-active "${unit}" 2>/dev/null || true
+}
+
+cmd_check_nfsv2() {
+  local rc=0
+  local rpcbind_state nfsv2_state kernel_state
+  local nfs_udp nfs_tcp mount_udp mount_tcp portmap_udp portmap_tcp
+
+  echo "=== NFSv2 readiness for DOS XFS 1.91 ==="
+  echo "XFS talks NFS version 2 over UDP and finds the server through rpcbind / MOUNT."
+  echo "The kernel NFS server (NFS 3 and 4) cannot serve this client."
+  echo
+
+  rpcbind_state="$(unit_state rpcbind.service)"
+  nfsv2_state="$(unit_state retronas-nfsv2.service)"
+  kernel_state="$(unit_state nfs-server.service)"
+  echo "rpcbind:            ${rpcbind_state}"
+  echo "retronas-nfsv2:     ${nfsv2_state}"
+  echo "kernel nfs-server:  ${kernel_state}"
+  echo
+
+  if ! command -v "${RPCINFO_BIN}" >/dev/null 2>&1; then
+    echo "FAIL: rpcinfo is missing. Install the rpcbind package."
+    return 1
+  fi
+
+  if ! "${RPCINFO_BIN}" -p >/dev/null 2>&1; then
+    echo "FAIL: rpcbind is not answering on port 111."
+    rc=1
+  else
+    echo "rpcbind answered rpcinfo -p"
+  fi
+
+  portmap_udp="$(rpc_line 100000 2 udp)"
+  portmap_tcp="$(rpc_line 100000 2 tcp)"
+  nfs_udp="$(rpc_line 100003 2 udp)"
+  nfs_tcp="$(rpc_line 100003 2 tcp)"
+  mount_udp="$(rpc_line 100005 1 udp)"
+  mount_tcp="$(rpc_line 100005 1 tcp)"
+
+  echo "portmapper UDP/TCP: ${portmap_udp:-missing} / ${portmap_tcp:-missing}"
+  echo "NFS v2 UDP/TCP:     ${nfs_udp:-missing} / ${nfs_tcp:-missing}"
+  echo "MOUNT v1 UDP/TCP:   ${mount_udp:-missing} / ${mount_tcp:-missing}"
+  echo
+
+  if [ -z "${portmap_udp}" ] || [ -z "${portmap_tcp}" ]; then
+    echo "FAIL: rpcbind is not registered for UDP and TCP."
+    rc=1
+  fi
+  if [ -z "${nfs_udp}" ]; then
+    echo "FAIL: NFS version 2 is not registered for UDP. XFS needs this."
+    rc=1
+  else
+    echo "NFS v2 UDP is on port ${nfs_udp}"
+  fi
+  if [ -z "${nfs_tcp}" ]; then
+    echo "WARN: NFS version 2 is not registered for TCP. XFS uses UDP, other clients may want TCP."
+  fi
+  if [ -z "${mount_udp}" ]; then
+    echo "FAIL: MOUNT version 1 is not registered for UDP. XFS cannot mount without mountd."
+    rc=1
+  else
+    echo "MOUNT v1 UDP (mountd) is on port ${mount_udp}"
+  fi
+  if [ -z "${mount_tcp}" ]; then
+    echo "WARN: MOUNT version 1 is not registered for TCP."
+  fi
+
+  if [ -n "${nfs_udp}" ] && [ "${nfs_udp}" != "2049" ]; then
+    echo "WARN: NFS v2 UDP is on port ${nfs_udp}, old clients expect 2049."
+  fi
+  if [ -n "${mount_udp}" ] && [ "${mount_udp}" != "2049" ]; then
+    echo "NOTE: RetroNAS NFSv2 serves MOUNT on 2049. This host registered MOUNT on ${mount_udp}."
+  fi
+
+  if have_listen udp 111; then
+    echo "UDP 111 (rpcbind) is listening"
+  else
+    echo "FAIL: UDP 111 (rpcbind) is not listening"
+    rc=1
+  fi
+  if have_listen udp 2049; then
+    echo "UDP 2049 (NFS/MOUNT) is listening"
+  else
+    echo "FAIL: UDP 2049 is not listening. XFS uses UDP."
+    rc=1
+  fi
+  if have_listen tcp 2049; then
+    echo "TCP 2049 is listening"
+  else
+    echo "WARN: TCP 2049 is not listening"
+  fi
+
+  if "${RPCINFO_BIN}" -u 127.0.0.1 100003 2 >/dev/null 2>&1; then
+    echo "rpcinfo -u NFS v2 UDP: ready"
+  else
+    echo "FAIL: rpcinfo -u 127.0.0.1 100003 2 failed"
+    rc=1
+  fi
+  if "${RPCINFO_BIN}" -u 127.0.0.1 100005 1 >/dev/null 2>&1; then
+    echo "rpcinfo -u MOUNT v1 UDP: ready"
+  else
+    echo "FAIL: rpcinfo -u 127.0.0.1 100005 1 failed"
+    rc=1
+  fi
+
+  if [ "${kernel_state}" = "active" ] && [ "${nfsv2_state}" != "active" ]; then
+    echo
+    echo "FAIL: the kernel NFS server is running. Switch to NFSv2 before using XFS:"
+    echo "  /opt/retronas/scripts/nfsv2-switch.sh nfsv2"
+    rc=1
+  fi
+  if [ "${nfsv2_state}" != "active" ] && [ "${nfsv2_state}" != "unknown" ]; then
+    echo
+    echo "FAIL: retronas-nfsv2.service is ${nfsv2_state}. Install NFSv2 and switch to it."
+    rc=1
+  fi
+
+  echo
+  if [ "${rc}" -eq 0 ]; then
+    echo "NFSv2 is ready for DOS XFS. Export path: ${DOS_XFS_EXPORT}"
+  else
+    echo "NFSv2 is not ready for DOS XFS."
+  fi
+  return "${rc}"
+}
+
+print_autoexec() {
+  local drive="$1"
+  cat <<EOF
+CONFIG.SYS
+  LASTDRIVE=Z
+
+AUTOEXEC.BAT
+  rem Packet driver for your NIC, interrupt ${DOS_XFS_PACKET_INT}
+  NE2000 ${DOS_XFS_PACKET_INT}
+  rem or: RTSPKT ${DOS_XFS_PACKET_INT}
+  cd \\XFS
+  INIT.BAT
+
+Packet driver + XFS mount commands
+  NE2000 ${DOS_XFS_PACKET_INT}
+  WINPKT ${DOS_XFS_PACKET_INT}
+  XFSKRNL ${DOS_XFS_PACKET_INT}
+  XFSTOOL init ${DOS_XFS_CLIENT_NAME} sm=${DOS_XFS_NETMASK} gw=${DOS_XFS_GATEWAY} csum=off
+  XFSTOOL mount ${drive}: ${DOS_XFS_SERVER_NAME}:${DOS_XFS_EXPORT}
+  XFSTOOL mount ${drive}: ${DOS_XFS_SERVER_IP}:${DOS_XFS_EXPORT} nfsp=2049 mountp=2049
+EOF
+}
+
+cmd_client_info() {
+  local drive
+  drive="$(normalize_drive "${DOS_XFS_DRIVE}")" || die "drive must be C-Z"
+  echo "=== DOS XFS 1.91 client notes ==="
+  echo "Server:     ${DOS_XFS_SERVER_NAME} (${DOS_XFS_SERVER_IP})"
+  echo "Export:     ${DOS_XFS_EXPORT}"
+  echo "Netmask:    ${DOS_XFS_NETMASK}"
+  echo "Gateway:    ${DOS_XFS_GATEWAY}"
+  echo "Broadcast:  ${DOS_XFS_BROADCAST}"
+  echo "Staging:    ${DOS_XFS_PATH}"
+  echo "Drive:      ${drive}:"
+  echo
+  echo "Copy HOSTS, INIT.BAT, XFS.BAT and XFSINIT from the staging folder."
+  echo "Add your own XFSKRNL.EXE, XFSTOOL.EXE, WINPKT.COM and packet driver."
+  echo "RetroNAS does not download XFS."
+  echo
+  print_autoexec "${drive}"
+  echo
+  echo "XFS maps long or illegal Unix names to 8.3 names. Keep DOS files in 8.3 form."
+  echo "Use LS.EXE and MV.EXE from the XFS package to see or rename the original names."
+  echo "On a fast CPU, unpatched XFSKRNL.EXE / XFSTOOL.EXE can stop with Runtime error 200."
+}
+
+cmd_generate() {
+  local client_ip="${REST[0]:-}"
+  local drive_arg="${REST[1]:-${DOS_XFS_DRIVE}}"
+  local drive client_dir
+
+  [ -n "${client_ip}" ] || die "generate-config needs a client IPv4 address"
+  is_ipv4 "${client_ip}" || die "not an IPv4 address: ${client_ip}"
+  is_ipv4 "${DOS_XFS_SERVER_IP}" || die "server IP is not set: ${DOS_XFS_SERVER_IP}"
+  is_ipv4 "${DOS_XFS_NETMASK}" || die "netmask is not set: ${DOS_XFS_NETMASK}"
+  drive="$(normalize_drive "${drive_arg}")" || die "drive must be C-Z"
+
+  if [ "${client_ip}" = "${DOS_XFS_SERVER_IP}" ]; then
+    die "client IP ${client_ip} is the RetroNAS address"
+  fi
+  if ! same_subnet "${client_ip}" "${DOS_XFS_SERVER_IP}" "${DOS_XFS_NETMASK}"; then
+    echo "WARN: ${client_ip} is not on the same subnet as ${DOS_XFS_SERVER_IP}/${DOS_XFS_NETMASK}."
+    echo "      XFS can still work if the gateway routes NFS, but keep csum=on across a router."
+  fi
+
+  DOS_XFS_BROADCAST="$(broadcast_of "${DOS_XFS_SERVER_IP}" "${DOS_XFS_NETMASK}")"
+  DOS_XFS_CLIENT_IP="${client_ip}"
+  DOS_XFS_DRIVE="${drive}"
+
+  mkdir -p "${DOS_XFS_PATH}"
+  write_client_files "${DOS_XFS_PATH}" "${client_ip}" "${drive}"
+  client_dir="${DOS_XFS_PATH}/clients/${client_ip}"
+  write_client_files "${client_dir}" "${client_ip}" "${drive}"
+
+  echo "Wrote DOS XFS files for ${client_ip} as drive ${drive}:"
+  echo "  ${DOS_XFS_PATH}/HOSTS"
+  echo "  ${DOS_XFS_PATH}/INIT.BAT"
+  echo "  ${DOS_XFS_PATH}/XFS.BAT"
+  echo "  ${DOS_XFS_PATH}/XFSINIT"
+  echo "  ${client_dir}/"
+  echo
+  echo "HOSTS maps ${DOS_XFS_SERVER_IP} to ${DOS_XFS_SERVER_NAME} and ${client_ip} to ${DOS_XFS_CLIENT_NAME}."
+  echo "Mount: XFSTOOL mount ${drive}: ${DOS_XFS_SERVER_NAME}:${DOS_XFS_EXPORT}"
+  echo
+  print_autoexec "${drive}"
+}
+
+cmd_status() {
+  local f
+  echo "=== DOS XFS 1.91 helper ==="
+  echo "Staging folder: ${DOS_XFS_PATH}"
+  echo "NFSv2 export:   ${DOS_XFS_EXPORT}"
+  echo "Server:         ${DOS_XFS_SERVER_NAME} ${DOS_XFS_SERVER_IP}"
+  echo "Netmask:        ${DOS_XFS_NETMASK}"
+  echo "Gateway:        ${DOS_XFS_GATEWAY}"
+  echo "Broadcast:      ${DOS_XFS_BROADCAST}"
+  echo "Sample client:  ${DOS_XFS_CLIENT_NAME} ${DOS_XFS_CLIENT_IP}"
+  echo "Drive:          ${DOS_XFS_DRIVE}:"
+  echo "Packet int:     ${DOS_XFS_PACKET_INT}"
+  echo "Config:         ${CONF}"
+  echo
+  if [ -d "${DOS_XFS_PATH}" ]; then
+    echo "Staging folder is present."
+    for f in HOSTS INIT.BAT XFS.BAT XFSINIT; do
+      if [ -f "${DOS_XFS_PATH}/${f}" ]; then
+        echo "  ${f}: present"
+      else
+        echo "  ${f}: missing"
+      fi
+    done
+  else
+    echo "Staging folder is missing. Run the DOS XFS installer."
+  fi
+  echo
+  cmd_check_nfsv2 || true
+}
+
+load_conf
+
+RC=0
+case "${CMD}" in
+  status) cmd_status || RC=$? ;;
+  generate-config) cmd_generate || RC=$? ;;
+  check-nfsv2) cmd_check_nfsv2 || RC=$? ;;
+  client-info) cmd_client_info || RC=$? ;;
+  help|-h|--help) usage ;;
+  *) usage; RC=2 ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

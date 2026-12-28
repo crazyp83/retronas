@@ -1,0 +1,236 @@
+#!/bin/bash
+#
+# RetroNAS helper for the Commodore 64/128 network-boot and drive suite.
+#
+#   c64-netboot.sh status              services, ports, catalog counts
+#   c64-netboot.sh list                boot .prg files and disk images
+#   c64-netboot.sh set-boot <prg>      copy a catalog PRG to BOOTC64.PRG
+#   c64-netboot.sh client-info         RR-Net / VICE / Ultimate notes
+#   c64-netboot.sh run-tftp            foreground TFTP (systemd)
+#   c64-netboot.sh run-udpslave        foreground UDPSlave / TNDP (systemd)
+#   c64-netboot.sh run-chat64          foreground Chat64 (systemd)
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   c64-netboot.sh status status pause
+#
+CONF="${C64_NETBOOT_CONF:-/etc/retronas/c64-netboot.conf}"
+SKIP_SYSTEMD="${C64_NETBOOT_SKIP_SYSTEMD:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+load_conf() {
+  C64_NETBOOT_ROOT="${C64_NETBOOT_ROOT:-/data/retronas/commodore/netboot}"
+  C64_TFTP_ROOT="${C64_TFTP_ROOT:-${C64_NETBOOT_ROOT}/boot}"
+  C64_TFTP_BIND="${C64_TFTP_BIND:-0.0.0.0}"
+  C64_TFTP_PORT="${C64_TFTP_PORT:-69}"
+  C64_UDPSLAVE_ROOT="${C64_UDPSLAVE_ROOT:-${C64_NETBOOT_ROOT}/images}"
+  C64_UDPSLAVE_BIND="${C64_UDPSLAVE_BIND:-0.0.0.0}"
+  C64_UDPSLAVE_PORT="${C64_UDPSLAVE_PORT:-6502}"
+  C64_CHAT64_BIND="${C64_CHAT64_BIND:-0.0.0.0}"
+  C64_CHAT64_PORT="${C64_CHAT64_PORT:-6464}"
+  C64_64NET2_ROOT="${C64_64NET2_ROOT:-${C64_NETBOOT_ROOT}/64net2}"
+  C64_DEFAULT_BOOT="${C64_DEFAULT_BOOT:-BOOTC64.PRG}"
+  C64_TFTP_PY="${C64_TFTP_PY:-/opt/retronas/bin/c64_netboot/c64-tftp.py}"
+  C64_UDPSLAVE_PY="${C64_UDPSLAVE_PY:-/opt/retronas/bin/c64_netboot/c64-udpslave.py}"
+  C64_CHAT64_PY="${C64_CHAT64_PY:-/opt/retronas/bin/c64_netboot/chat64.py}"
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+}
+
+svc_state() {
+  local unit="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped"
+    return
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl is-active "${unit}" 2>/dev/null || echo "inactive"
+  else
+    echo "unknown"
+  fi
+}
+
+count_ext() {
+  local dir="$1"
+  shift
+  local n=0
+  local f
+  [ -d "${dir}" ] || { echo 0; return; }
+  shopt -s nullglob nocaseglob
+  for f in "${dir}"/*; do
+    [ -f "${f}" ] || continue
+    local base ext
+    base="$(basename "${f}")"
+    ext="${base##*.}"
+    for want in "$@"; do
+      if [ "${ext}" = "${want}" ] || [ "${ext}" = "${want^^}" ]; then
+        n=$((n + 1))
+        break
+      fi
+    done
+  done
+  shopt -u nullglob nocaseglob
+  echo "${n}"
+}
+
+cmd_status() {
+  load_conf
+  echo "C64 network-boot suite"
+  echo "root:        ${C64_NETBOOT_ROOT} $([ -d "${C64_NETBOOT_ROOT}" ] && echo '(present)' || echo '(missing)')"
+  echo "tftp root:   ${C64_TFTP_ROOT} $([ -d "${C64_TFTP_ROOT}" ] && echo '(present)' || echo '(missing)')"
+  echo "tftp:        UDP ${C64_TFTP_PORT}  service $(svc_state retronas-c64-tftp.service)"
+  echo "udpslave:    UDP ${C64_UDPSLAVE_PORT}  service $(svc_state retronas-c64-udpslave.service)"
+  echo "chat64:      TCP ${C64_CHAT64_PORT}  service $(svc_state retronas-chat64.service)"
+  echo "64net/2:     ${C64_64NET2_ROOT} $([ -d "${C64_64NET2_ROOT}" ] && echo '(present)' || echo '(missing)')"
+  echo "boot prgs:   $(count_ext "${C64_TFTP_ROOT}" prg)"
+  echo "disk images: $(count_ext "${C64_UDPSLAVE_ROOT}" d64 d71 d81 dnp)"
+  if [ -f "${C64_TFTP_ROOT}/${C64_DEFAULT_BOOT}" ]; then
+    echo "default boot: ${C64_DEFAULT_BOOT} (present)"
+  else
+    echo "default boot: ${C64_DEFAULT_BOOT} (missing)"
+  fi
+}
+
+cmd_list() {
+  load_conf
+  echo "NetBoot65 catalog (${C64_TFTP_ROOT}):"
+  if [ -d "${C64_TFTP_ROOT}" ]; then
+    find "${C64_TFTP_ROOT}" -maxdepth 1 -type f \( -iname '*.prg' -o -iname '*.d64' -o -iname '*.sid' \) | sort
+  fi
+  echo
+  echo "UDPSlave / TNDP images (${C64_UDPSLAVE_ROOT}):"
+  if [ -d "${C64_UDPSLAVE_ROOT}" ]; then
+    find "${C64_UDPSLAVE_ROOT}" -maxdepth 1 -type f \( -iname '*.d64' -o -iname '*.d71' -o -iname '*.d81' -o -iname '*.dnp' \) | sort
+  fi
+  echo
+  echo "64net/2 staging (${C64_64NET2_ROOT}):"
+  if [ -d "${C64_64NET2_ROOT}" ]; then
+    find "${C64_64NET2_ROOT}" -maxdepth 2 -type f | sort
+  fi
+}
+
+cmd_set_boot() {
+  load_conf
+  local src="${REST[0]:-}"
+  [ -n "${src}" ] || die "usage: set-boot <prg>"
+  local path="${src}"
+  if [ ! -f "${path}" ]; then
+    path="${C64_TFTP_ROOT}/${src}"
+  fi
+  [ -f "${path}" ] || die "PRG not found: ${src}"
+  case "${path}" in
+    *.prg|*.PRG) ;;
+    *) die "set-boot needs a .prg file" ;;
+  esac
+  mkdir -p "${C64_TFTP_ROOT}"
+  cp -f "${path}" "${C64_TFTP_ROOT}/${C64_DEFAULT_BOOT}"
+  echo "Default boot file is now ${C64_TFTP_ROOT}/${C64_DEFAULT_BOOT}"
+  echo "Copied from ${path}"
+}
+
+cmd_client_info() {
+  load_conf
+  cat <<EOF
+C64 / C128 client notes
+
+RR-Net / 64NIC+ / ETH64
+  These CS8900A cards speak the RR-Net register map that NetBoot65, IP65,
+  and 64net/2-rrnet expect. Enable the cartridge, get an address from DHCP
+  (Install > dnsmasq or your LAN DHCP), then boot the NetBoot65 cart or PRG.
+  The cart broadcasts a TFTP request for \$/*.prg on UDP ${C64_TFTP_PORT}.
+
+VICE
+  Settings > Peripheral devices > Ethernet: enable.
+  Cartridge > Ethernet cartridge: RR-Net (or 64NIC+ in RR-Net mode).
+  Use a TAP/pcap host interface on the same LAN as RetroNAS.
+
+Ultimate-II+ / Ultimate 64
+  The built-in Ethernet port is not RR-Net compatible. NetBoot65, UDPSlave,
+  and 64net/2-rrnet need an RR-Net compatible cartridge (RR-Net, 64NIC+,
+  ETH64). Ultimate FTP/Telnet can still copy files to a USB stick or SD.
+
+TFTP / NetBoot65
+  Catalog: ${C64_TFTP_ROOT}
+  Fallback file if the menu listing fails: ${C64_DEFAULT_BOOT}
+  Files must be single-load PRG with a two-byte load address.
+
+UDPSlave / TNDP
+  Disk images: ${C64_UDPSLAVE_ROOT}
+  UDP port ${C64_UDPSLAVE_PORT} (TNDP). Classic MagerValp UDPSlave is a
+  C64-side receiver; this RetroNAS service is the host disk server.
+
+64net/2
+  Staging: ${C64_64NET2_ROOT}
+  Original 64net/2 uses a user-port parallel cable or the RR-Net build.
+  Copy images into 64net2/images and point a 64net/2 server at that folder.
+
+Chat64
+  Raw TCP ${C64_CHAT64_PORT}, PETSCII, 40 columns.
+  KipperTerm PETSCII mode, CCGMS, or SyncTerm C64 mode.
+EOF
+}
+
+cmd_run_tftp() {
+  load_conf
+  exec python3 "${C64_TFTP_PY}" --root "${C64_TFTP_ROOT}" --bind "${C64_TFTP_BIND}" --port "${C64_TFTP_PORT}"
+}
+
+cmd_run_udpslave() {
+  load_conf
+  exec python3 "${C64_UDPSLAVE_PY}" --root "${C64_UDPSLAVE_ROOT}" --bind "${C64_UDPSLAVE_BIND}" --port "${C64_UDPSLAVE_PORT}"
+}
+
+cmd_run_chat64() {
+  load_conf
+  exec python3 "${C64_CHAT64_PY}" --bind "${C64_CHAT64_BIND}" --port "${C64_CHAT64_PORT}"
+}
+
+load_conf
+case "${CMD}" in
+  status) cmd_status ;;
+  list) cmd_list ;;
+  set-boot) cmd_set_boot ;;
+  client-info|client) cmd_client_info ;;
+  run-tftp) cmd_run_tftp ;;
+  run-udpslave) cmd_run_udpslave ;;
+  run-chat64) cmd_run_chat64 ;;
+  help|-h|--help)
+    sed -n '2,16p' "$0"
+    ;;
+  *) die "unknown command: ${CMD}" ;;
+esac
+maybe_pause
+{% endraw %}

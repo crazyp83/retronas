@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "Browservice",
+    "description": "Server-side rendering proxy for Win9x and classic browsers.||Open http://<retronas-ip>:8088/ in the vintage browser. This is not an HTTP CONNECT proxy.||Upstream Browservice was marked unmaintained in September 2026; RetroNAS provides it as-is for vintage LAN browsing.||Requires Docker Engine and docker compose.",
+    "id": "browservice",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Pull the Browservice image, render Compose, open TCP 8088, start retronas-browservice",
+        "id": "browservice",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "browservice",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the Browservice URL, Docker state, and unmaintained notice",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "browservice",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Client info",
+        "description": "IE 3-6, Netscape 4, Classilla setup and PAC integration note",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "browservice",
+        "args": "client-info pause"
+      },
+      {
+        "index": "05",
+        "title": "Logs",
+        "description": "Show recent retronas-browservice and Compose logs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "browservice",
+        "args": "logs pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-browservice service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-browservice",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-browservice service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-browservice",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-browservice service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-browservice",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-browservice service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-browservice",
+        "args": ""
+      }
+    ]
+  }
+}

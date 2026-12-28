@@ -1,0 +1,252 @@
+#!/bin/bash
+#
+# MSX GR8NET & MSXPi helper.
+#
+#   retronas-msx status        service, ports, folders, MSXPi staging
+#   retronas-msx list          list dsk/, rom/, cas/, msxpi/, gr8net/
+#   retronas-msx client-info   exact MSX-DOS / GR8NET / MSXPi commands
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-msx.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_PATH="{{ msx_net_path }}"
+DEFAULT_HTTP_PORT="{{ msx_net_http_port }}"
+DEFAULT_FTP_PORT="{{ msx_net_ftp_port }}"
+DEFAULT_SHARE="{{ msx_net_share }}"
+DEFAULT_MSXPI_PORT="{{ msx_net_msxpi_port }}"
+DEFAULT_MSXPI_BRIDGE="{{ msx_net_msxpi_bridge }}"
+DEFAULT_MSXPI_SERIAL="{{ msx_net_msxpi_serial }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+CONF="${MSX_NET_CONF:-/etc/retronas/msx-net.conf}"
+MSX_NET_PATH="${MSX_NET_PATH:-${DEFAULT_PATH}}"
+MSX_NET_HTTP_ENABLE="${MSX_NET_HTTP_ENABLE:-1}"
+MSX_NET_HTTP_HOST="${MSX_NET_HTTP_HOST:-0.0.0.0}"
+MSX_NET_HTTP_PORT="${MSX_NET_HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+MSX_NET_FTP_ENABLE="${MSX_NET_FTP_ENABLE:-1}"
+MSX_NET_FTP_PORT="${MSX_NET_FTP_PORT:-${DEFAULT_FTP_PORT}}"
+MSX_NET_FTP_PASV_MIN="${MSX_NET_FTP_PASV_MIN:-21220}"
+MSX_NET_FTP_PASV_MAX="${MSX_NET_FTP_PASV_MAX:-21229}"
+MSX_NET_SMB_ENABLE="${MSX_NET_SMB_ENABLE:-1}"
+MSX_NET_SHARE="${MSX_NET_SHARE:-${DEFAULT_SHARE}}"
+MSX_NET_MSXPI_ENABLE="${MSX_NET_MSXPI_ENABLE:-0}"
+MSX_NET_MSXPI_BRIDGE="${MSX_NET_MSXPI_BRIDGE:-${DEFAULT_MSXPI_BRIDGE}}"
+MSX_NET_MSXPI_PORT="${MSX_NET_MSXPI_PORT:-${DEFAULT_MSXPI_PORT}}"
+MSX_NET_MSXPI_SERIAL="${MSX_NET_MSXPI_SERIAL:-${DEFAULT_MSXPI_SERIAL}}"
+MSX_NET_MSXPI_HOME="${MSX_NET_MSXPI_HOME:-}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+
+if [ -z "${MSX_NET_MSXPI_HOME}" ]; then
+  MSX_NET_MSXPI_HOME="${MSX_NET_PATH}/msxpi"
+fi
+
+SYSTEMCTL_BIN="${MSX_NET_SYSTEMCTL:-systemctl}"
+SKIP_SYSTEMD="${MSX_NET_SKIP_SYSTEMD:-0}"
+HTTP_UNIT="retronas-msx-net"
+MSXPI_UNIT="retronas-msxpi"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ip() {
+  if [ -n "${MSX_NET_IP:-}" ]; then
+    printf '%s\n' "${MSX_NET_IP}"
+    return 0
+  fi
+  local ip=""
+  if have_cmd ip; then
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+  fi
+  if [ -z "${ip}" ] && have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s\n' "${ip:-127.0.0.1}"
+}
+
+service_state() {
+  local unit="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ] || ! have_cmd "${SYSTEMCTL_BIN}"; then
+    printf 'unknown\n'
+    return 0
+  fi
+  if "${SYSTEMCTL_BIN}" is-active --quiet "${unit}" 2>/dev/null; then
+    printf 'active\n'
+  elif "${SYSTEMCTL_BIN}" list-unit-files "${unit}.service" >/dev/null 2>&1; then
+    printf 'inactive\n'
+  else
+    printf 'missing\n'
+  fi
+}
+
+count_files() {
+  local dir="$1"
+  local n=0
+  if [ -d "${dir}" ]; then
+    n="$(find "${dir}" -type f ! -name '.*' 2>/dev/null | wc -l | tr -d ' ')"
+  fi
+  printf '%s\n' "${n}"
+}
+
+folder_state() {
+  local dir="$1"
+  if [ -d "${dir}" ]; then
+    printf 'present\n'
+  else
+    printf 'missing\n'
+  fi
+}
+
+cmd_status() {
+  local ip http_state msxpi_state
+  ip="$(detect_ip)"
+  http_state="$(service_state "${HTTP_UNIT}")"
+  msxpi_state="$(service_state "${MSXPI_UNIT}")"
+  echo "RetroNAS MSX GR8NET & MSXPi"
+  echo "path:        ${MSX_NET_PATH} ($(folder_state "${MSX_NET_PATH}"))"
+  echo "dsk:         ${MSX_NET_PATH}/dsk ($(folder_state "${MSX_NET_PATH}/dsk"), $(count_files "${MSX_NET_PATH}/dsk") files)"
+  echo "rom:         ${MSX_NET_PATH}/rom ($(folder_state "${MSX_NET_PATH}/rom"), $(count_files "${MSX_NET_PATH}/rom") files)"
+  echo "cas:         ${MSX_NET_PATH}/cas ($(folder_state "${MSX_NET_PATH}/cas"), $(count_files "${MSX_NET_PATH}/cas") files)"
+  echo "msxpi:       ${MSX_NET_MSXPI_HOME} ($(folder_state "${MSX_NET_MSXPI_HOME}"), $(count_files "${MSX_NET_MSXPI_HOME}") files)"
+  echo "gr8net:      ${MSX_NET_PATH}/gr8net ($(folder_state "${MSX_NET_PATH}/gr8net"), $(count_files "${MSX_NET_PATH}/gr8net") files)"
+  echo "http enable: ${MSX_NET_HTTP_ENABLE}"
+  echo "http:        ${MSX_NET_HTTP_HOST}:${MSX_NET_HTTP_PORT} (${http_state})"
+  echo "http url:    http://${ip}:${MSX_NET_HTTP_PORT}/"
+  echo "ftp enable:  ${MSX_NET_FTP_ENABLE}"
+  echo "ftp:         TCP ${MSX_NET_FTP_PORT} PASV ${MSX_NET_FTP_PASV_MIN}-${MSX_NET_FTP_PASV_MAX}"
+  echo "smb enable:  ${MSX_NET_SMB_ENABLE}"
+  echo "smb share:   ${MSX_NET_SHARE}"
+  echo "msxpi enable:${MSX_NET_MSXPI_ENABLE}"
+  echo "msxpi bridge:${MSX_NET_MSXPI_BRIDGE}"
+  echo "msxpi port:  TCP ${MSX_NET_MSXPI_PORT} (${msxpi_state})"
+  echo "msxpi serial:${MSX_NET_MSXPI_SERIAL}"
+  if [ -f "${MSX_NET_MSXPI_HOME}/msxpi-server.py" ]; then
+    echo "msxpi server:staged"
+  else
+    echo "msxpi server:not staged (copy msxpi-server.py into ${MSX_NET_MSXPI_HOME})"
+  fi
+  echo "config:      ${CONF}"
+  echo "helper:      ${RN_ROOT}/bin/retronas-msx"
+}
+
+cmd_list() {
+  local sub dir
+  echo "RetroNAS MSX library ${MSX_NET_PATH}"
+  for sub in dsk rom cas msxpi gr8net; do
+    dir="${MSX_NET_PATH}/${sub}"
+    echo
+    echo "[${sub}] ${dir}"
+    if [ ! -d "${dir}" ]; then
+      echo "  (missing)"
+      continue
+    fi
+    if ! find "${dir}" -mindepth 1 ! -name '.*' 2>/dev/null | grep -q .; then
+      echo "  (empty)"
+      continue
+    fi
+    find "${dir}" -mindepth 1 ! -name '.*' | sed "s|^${dir}/|  |" | sort
+  done
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(detect_ip)"
+  cat <<EOF
+RetroNAS MSX client commands
+Server IP: ${ip}
+
+GR8NET HTTP/1.0 (TCP ${MSX_NET_HTTP_PORT})
+  CALL NETBROWSE("http://${ip}:${MSX_NET_HTTP_PORT}/")
+  CALL NETSETHOST("${ip}")
+  CALL NETSETPORT(${MSX_NET_HTTP_PORT})
+  CALL NETSETPATH("/rom")
+  CALL NETSETNAME("GAME.ROM")
+  CALL NETBLOAD(,2)
+  CALL DSKSETIMG("http://${ip}:${MSX_NET_HTTP_PORT}/dsk/GAME.DSK")
+  CALL DSKLDIMG
+  OPEN "HTTP:http://${ip}:${MSX_NET_HTTP_PORT}/dsk/GAME.DSK" AS #1
+  HTGET / HGET: HGET http://${ip}:${MSX_NET_HTTP_PORT}/rom/GAME.ROM GAME.ROM
+  Plain text index: http://${ip}:${MSX_NET_HTTP_PORT}/index.txt
+  HTML 3.2 index:   http://${ip}:${MSX_NET_HTTP_PORT}/
+
+GR8NET FTP (TCP ${MSX_NET_FTP_PORT}, PASV)
+  CALL NETSETHOST("${ip}")
+  CALL NETSETPORT(${MSX_NET_FTP_PORT})
+  Then use the GR8NET FTP BASIC client: USER anonymous, PASV, LIST, RETR dsk/GAME.DSK
+
+GR8NET / Nextor SMB
+  Map the RetroNAS share \\\\${ip}\\${MSX_NET_SHARE}
+  Nextor / MSX-DOS2 can also copy files after HGET or FTP RETR.
+
+MSX-DOS / Nextor HTTP
+  HGET http://${ip}:${MSX_NET_HTTP_PORT}/dsk/GAME.DSK GAME.DSK
+  HGET http://${ip}:${MSX_NET_HTTP_PORT}/rom/GAME.ROM GAME.ROM
+  HGET http://${ip}:${MSX_NET_HTTP_PORT}/cas/GAME.CAS GAME.CAS
+
+MSXPi
+  Bridge: ${MSX_NET_MSXPI_BRIDGE}
+  GPIO: Raspberry Pi + MSXPi interface, ports \$56 \$57 \$5A
+  Serial: ${MSX_NET_MSXPI_SERIAL}
+  Network / openMSX: TCP ${MSX_NET_MSXPI_PORT}
+  Staging: ${MSX_NET_MSXPI_HOME}
+  MSX-DOS: p ver
+  MSX-DOS: p dir
+  MSX-DOS: pcopy ${MSX_NET_MSXPI_HOME}/disks/msxpiboot.dsk
+  BASIC:   CALL MSXPIVER
+  BASIC:   CALL MSXPI("1,C000,dir ${MSX_NET_MSXPI_HOME}")
+  openMSX: start msxpi-server, device MSXPi, msxpiserver_port ${MSX_NET_MSXPI_PORT}
+
+Emulators
+  openMSX: set a directory share or HTTP disk to http://${ip}:${MSX_NET_HTTP_PORT}/dsk/
+  WebMSX:  load a .dsk / .rom from http://${ip}:${MSX_NET_HTTP_PORT}/
+EOF
+}
+
+usage() {
+  echo "Usage: retronas-msx status|list|client-info [pause]"
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  list) cmd_list ;;
+  client-info|client_info|info) cmd_client_info ;;
+  -h|--help|help) usage ;;
+  *)
+    usage
+    maybe_pause
+    exit 2
+    ;;
+esac
+
+maybe_pause
+exit 0
+{% endraw %}

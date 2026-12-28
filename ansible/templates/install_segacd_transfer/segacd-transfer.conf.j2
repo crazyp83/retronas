@@ -1,0 +1,31 @@
+# RetroNAS Sega CD / Mega-CD Transfer Suite settings.
+# Written once by install_segacd_transfer.yml and NOT overwritten when you run the installer again.
+# Plain KEY="value" lines, no spaces around the = sign.
+#
+# Restart the serial bridge after a change:
+#   systemctl restart retronas-segacd-serial-bridge
+# The unit stays disabled until you configure a serial device and enable it.
+
+# Workspace root. Default is {{ retronas_path }}/sega/segacd-transfer
+TRANSFER_PATH="{{ segacd_transfer_path }}"
+
+# Samba share name exported for Windows / DOS Transfer Suite PCs.
+SHARE_NAME="segacd-transfer"
+
+# Serial device for USB-to-serial adapters and modern Genesis dumpers.
+# Empty = auto-detect USB serial adapters (/dev/ttyUSB*, /dev/ttyACM*,
+# /dev/serial/by-id). Phantom /dev/ttyS* ports on a VM are ignored unless
+# you set this explicitly. Prefer a stable name such as
+# /dev/serial/by-id/usb-...
+SERIAL_DEVICE="{{ segacd_transfer_serial_device | default('') }}"
+
+# Modern Arduino / Pro Micro dumpers and XMODEM RAM-cart tools use 115200 8N1.
+# Original Sega CD Transfer is a parallel cable and does not use this baud.
+BAUD="{{ segacd_transfer_baud | default(115200) }}"
+
+# Seconds of silence that finish a raw (non-XMODEM) serial capture.
+IDLE_SECONDS="3"
+
+# yes = keep listening after each dump (systemd serial-bridge).
+# no  = capture one dump and exit.
+DAEMON="no"

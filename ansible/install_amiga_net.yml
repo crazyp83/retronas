@@ -1,0 +1,363 @@
+# Amiga Fizz / Fitz file server and amiga-smbfs Samba preset.
+#
+# Prepares {{ retronas_path }}/amiga/{adf,whdload,lha,hdf,clients} for real
+# Amigas and emulators. Two access methods:
+#
+#   Fizz (current upstream name: Fitz)  TCP {{ retronas_amiga_net_fizz_port | default(8123) }}
+#     Lightweight protocol for 68000 machines with little RAM. The Unix
+#     server is built from the pinned Fitz 2.3 source (MIT) and run as
+#     retronas-amiga-fizz.service. The wire hello is still "FIZZ".
+#
+#   amiga-smbfs  Samba share [amiga]
+#     Olaf Barthel's smbfs speaks SMBv1/CIFS. Global RetroNAS Samba already
+#     keeps min protocol = CORE. This preset does not raise that minimum, so
+#     SMB2 clients can still negotiate SMB2.
+#
+# Existing Install > amiga samba (smbmounter) may have left
+# {{ retronas_path }}/amiga as a symlink to roms/commodore/amiga. This
+# installer converts that symlink into a real directory and points adf/ at
+# the old ROM folder.
+#
+# RetroNAS does not ship AmigaOS, Kickstart ROMs, or copyrighted disk images.
+# Copy the Amiga fitz / smbfs binaries from Aminet yourself.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "amiga_net"
+    my_file: "install_amiga_net"
+    module_name: "amiga_net"
+
+    amiga_net_path: "{{ retronas_amiga_net_path | default(retronas_path + '/amiga') }}"
+    amiga_net_roms: "{{ retronas_amiga_net_roms | default(retronas_path + '/roms/commodore/amiga') }}"
+    amiga_net_share: "{{ retronas_amiga_net_share | default('amiga') }}"
+    amiga_net_guest: "{{ retronas_amiga_net_guest | default(false) }}"
+    amiga_net_smb_server: "{{ retronas_amiga_net_smb_server | default('retrosmb') }}"
+    amiga_net_workgroup: "{{ retronas_amiga_net_workgroup | default('WORKGROUP') }}"
+    amiga_net_fizz_enable: "{{ retronas_amiga_net_fizz_enable | default(true) }}"
+    amiga_net_fizz_port: "{{ retronas_amiga_net_fizz_port | default(8123) }}"
+    amiga_net_fizz_readonly: "{{ retronas_amiga_net_fizz_readonly | default(false) }}"
+    amiga_net_share_conf: "/etc/samba/retronas_amiga.conf"
+
+    amiga_net_fitz_version: "2.3"
+    amiga_net_fitz_url: "https://home.sm41.de/projects/fitz/Fitz.zip"
+    amiga_net_fitz_sha256: "12b92296384dcfcf48455f52cefb806c5a434c1f4cc8187c3500e322af1a05cc"
+    amiga_net_fitz_src: "{{ retronas_root }}/src/fitz"
+    amiga_net_fitz_bin: "{{ retronas_root }}/bin/amiga_net/fitz-serve"
+
+    packages:
+      - ca-certificates
+      - curl
+      - gcc
+      - libc6-dev
+      - make
+      - python3
+      - unzip
+
+    templates:
+      - { name: "retronas-amiga-net.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "amiga-net.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-amiga-fizz.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ amiga_net_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "Mount-RetroNAS", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "Mount-RetroNAS-smbfs", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "Mount-RetroNAS-Roadshow", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "Mount-RetroNAS-AmiTCP", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "Mount-RetroNAS-MiamiDX", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "Mount-RetroNAS-fizz", dest: "{{ amiga_net_path }}/clients", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+
+    # Keep these off the play-level firewalld_* names. Including
+    # retronas.role.samba clears my_file and would otherwise try to
+    # render this service template from templates//.
+    amiga_net_firewalld_templates:
+      - { name: retronas-amiga-fizz }
+
+    amiga_net_firewalld_rules:
+      - { zone: retro, service: retronas-amiga-fizz }
+      - { zone: modern, service: retronas-amiga-fizz }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve share settings"
+      ansible.builtin.set_fact:
+        amiga_net_path: "{{ retronas_amiga_net_path | default(retronas_path + '/amiga') }}"
+        amiga_net_roms: "{{ retronas_amiga_net_roms | default(retronas_path + '/roms/commodore/amiga') }}"
+        amiga_net_share: "{{ retronas_amiga_net_share | default('amiga') }}"
+        amiga_net_guest: "{{ retronas_amiga_net_guest | default(false) | bool }}"
+        amiga_net_smb_server: "{{ retronas_amiga_net_smb_server | default('retrosmb') }}"
+        amiga_net_workgroup: "{{ retronas_amiga_net_workgroup | default('WORKGROUP') }}"
+        amiga_net_fizz_enable: "{{ retronas_amiga_net_fizz_enable | default(true) | bool }}"
+        amiga_net_fizz_port: "{{ retronas_amiga_net_fizz_port | default(8123) }}"
+        amiga_net_fizz_readonly: "{{ retronas_amiga_net_fizz_readonly | default(false) | bool }}"
+
+    - name: "{{ my_name }} - Check share name, Fizz port and paths"
+      ansible.builtin.assert:
+        that:
+          - amiga_net_share is match('^[A-Za-z0-9._-]{1,32}$')
+          - amiga_net_smb_server is match('^[A-Za-z0-9._-]{1,16}$')
+          - amiga_net_fizz_port | int >= 1
+          - amiga_net_fizz_port | int <= 65535
+          - amiga_net_path | length > 0
+          - amiga_net_roms | length > 0
+        fail_msg: >-
+          retronas_amiga_net_share must be a short share name,
+          retronas_amiga_net_smb_server must be 1-16 characters (smbfs limit),
+          retronas_amiga_net_fizz_port must be 1-65535, and the share paths
+          must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - source and binary directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ retronas_root }}/src"
+        - "{{ amiga_net_fitz_src }}"
+        - "{{ retronas_root }}/bin"
+        - "{{ retronas_root }}/bin/amiga_net"
+        - "{{ retronas_root }}/scripts"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.samba
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - restore playbook template directory after the Samba role"
+      ansible.builtin.set_fact:
+        my_file: "install_amiga_net"
+
+    - name: "{{ my_name }} - inspect existing amiga path"
+      ansible.builtin.stat:
+        path: "{{ amiga_net_path }}"
+      register: amiga_net_stat
+
+    - name: "{{ my_name }} - remember smbmounter symlink target"
+      ansible.builtin.set_fact:
+        amiga_net_old_link: "{{ amiga_net_stat.stat.lnk_target }}"
+      when: amiga_net_stat.stat.islnk | default(false)
+
+    - name: "{{ my_name }} - convert smbmounter amiga symlink into a directory"
+      ansible.builtin.file:
+        path: "{{ amiga_net_path }}"
+        state: absent
+      when: amiga_net_stat.stat.islnk | default(false)
+
+    - name: "{{ my_name }} - Amiga share directory"
+      ansible.builtin.file:
+        path: "{{ amiga_net_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - Amiga share folders"
+      ansible.builtin.file:
+        path: "{{ amiga_net_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - adf
+        - whdload
+        - lha
+        - hdf
+        - clients
+
+    - name: "{{ my_name }} - inspect adf folder"
+      ansible.builtin.stat:
+        path: "{{ amiga_net_path }}/adf"
+      register: amiga_net_adf_stat
+
+    - name: "{{ my_name }} - list files already stored in adf"
+      ansible.builtin.find:
+        paths: "{{ amiga_net_path }}/adf"
+        recurse: false
+      register: amiga_net_adf_files
+      when: amiga_net_adf_stat.stat.isdir | default(false)
+
+    - name: "{{ my_name }} - keep previous ROM folder as adf"
+      ansible.builtin.file:
+        src: "{{ amiga_net_old_link }}"
+        dest: "{{ amiga_net_path }}/adf"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        state: link
+        force: true
+      when:
+        - amiga_net_old_link is defined
+        - amiga_net_old_link | length > 0
+
+    - name: "{{ my_name }} - ensure Amiga ROM folder exists"
+      ansible.builtin.file:
+        path: "{{ amiga_net_roms }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - link empty adf folder to the RetroNAS Amiga ROM path"
+      ansible.builtin.file:
+        src: "{{ amiga_net_roms }}"
+        dest: "{{ amiga_net_path }}/adf"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        state: link
+        force: true
+      when:
+        - amiga_net_old_link is not defined
+        - not (amiga_net_adf_stat.stat.islnk | default(false))
+        - (amiga_net_adf_stat.stat.isdir | default(false))
+        - (amiga_net_adf_files.matched | default(0) | int) == 0
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - install helper in bin"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/retronas-amiga-net.sh"
+        dest: "{{ retronas_root }}/bin/retronas-amiga-net"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - download Fitz {{ amiga_net_fitz_version }} source"
+      ansible.builtin.get_url:
+        url: "{{ amiga_net_fitz_url }}"
+        dest: "{{ retronas_root }}/src/Fitz-{{ amiga_net_fitz_version }}.zip"
+        checksum: "sha256:{{ amiga_net_fitz_sha256 }}"
+        mode: "0644"
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - unpack Fitz source"
+      ansible.builtin.unarchive:
+        src: "{{ retronas_root }}/src/Fitz-{{ amiga_net_fitz_version }}.zip"
+        dest: "{{ amiga_net_fitz_src }}"
+        remote_src: true
+        creates: "{{ amiga_net_fitz_src }}/Fitz/src/unix-server.c"
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - build fitz-serve"
+      ansible.builtin.command:
+        cmd: make fitz-serve
+        chdir: "{{ amiga_net_fitz_src }}/Fitz/src"
+      register: amiga_net_fitz_build
+      changed_when: true
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - install fitz-serve"
+      ansible.builtin.copy:
+        src: "{{ amiga_net_fitz_src }}/Fitz/src/fitz-serve"
+        dest: "{{ amiga_net_fitz_bin }}"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - check fitz-serve version"
+      ansible.builtin.command: "{{ amiga_net_fitz_bin }} VERSION"
+      register: amiga_net_fitz_ver
+      changed_when: false
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - require Fitz {{ amiga_net_fitz_version }}"
+      ansible.builtin.assert:
+        that:
+          - amiga_net_fitz_version in amiga_net_fitz_ver.stdout
+        fail_msg: "fitz-serve did not report {{ amiga_net_fitz_version }}: {{ amiga_net_fitz_ver.stdout }}"
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_amiga.conf.j2"
+        dest: "{{ amiga_net_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ amiga_net_share }}"
+        option: include
+        value: "{{ amiga_net_share_conf }}"
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: amiga_net_smbd_load
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: amiga_net_smbd_active
+      changed_when: false
+      failed_when: false
+      when: (amiga_net_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - (amiga_net_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (amiga_net_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - Fizz systemd unit"
+      ansible.builtin.systemd:
+        name: retronas-amiga-fizz.service
+        state: "{{ 'started' if amiga_net_fizz_enable else 'stopped' }}"
+        enabled: "{{ amiga_net_fizz_enable }}"
+        daemon_reload: true
+      when: amiga_net_fizz_enable | bool
+
+    - name: "{{ my_name }} - stop Fizz when disabled"
+      ansible.builtin.systemd:
+        name: retronas-amiga-fizz.service
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      failed_when: false
+      when: not (amiga_net_fizz_enable | bool)
+
+    - name: "{{ my_name }} - restore template directory after the Samba role"
+      ansible.builtin.set_fact:
+        my_file: "install_amiga_net"
+        firewalld_templates: "{{ amiga_net_firewalld_templates }}"
+        firewalld_rules: "{{ amiga_net_firewalld_rules }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+      when: amiga_net_fizz_enable | bool
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Amiga share is ready at {{ amiga_net_path }}."
+          - "Samba share: {{ amiga_net_share }} (SMBv1 for amiga-smbfs, SMB2 still available)."
+          - "Fizz/Fitz: {{ 'TCP ' + (amiga_net_fizz_port | string) if amiga_net_fizz_enable else 'disabled' }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-amiga-net status|list|client-script|client-info"
+          - "Client scripts: {{ amiga_net_path }}/clients/"
+          - "Copy your own ADF, WHDLoad, LHA and HDF files. RetroNAS does not include disk images."

@@ -1,0 +1,155 @@
+---
+# mergerfs storage pooling for RetroNAS.
+#
+# Combines two or more existing directories (local disks, TrueNAS NFS
+# mounts, virtiofs shares) into one mountpoint. Default mountpoint is
+# /mnt/retronas-pool so the installer never mounts over retronas_path.
+#
+#   ansible-playbook ansible/install_mergerfs.yml
+#
+# Set retronas_mergerfs_branches in retronas_vars.yml, then run the
+# installer again. The helper is {{ retronas_root }}/bin/retronas-mergerfs.
+#
+# This playbook never formats a disk and never deletes files on a branch.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "mergerfs"
+    my_file: "install_mergerfs"
+    module_name: "mergerfs"
+
+    mergerfs_branches: "{{ retronas_mergerfs_branches | default([]) }}"
+    mergerfs_mountpoint: "{{ retronas_mergerfs_mountpoint | default('/mnt/retronas-pool') }}"
+    mergerfs_create_policy: "{{ retronas_mergerfs_create_policy | default('epmfs') }}"
+    mergerfs_minfreespace: "{{ retronas_mergerfs_minfreespace | default('4G') }}"
+    mergerfs_ignorepponrename: "{{ retronas_mergerfs_ignorepponrename | default(true) }}"
+    mergerfs_cache_files: "{{ retronas_mergerfs_cache_files | default('partial') }}"
+    mergerfs_dropcacheonclose: "{{ retronas_mergerfs_dropcacheonclose | default(true) }}"
+    mergerfs_allow_other: "{{ retronas_mergerfs_allow_other | default(true) }}"
+    mergerfs_persist: "{{ retronas_mergerfs_persist | default('systemd') }}"
+    mergerfs_allow_retronas_path: "{{ retronas_mergerfs_allow_retronas_path | default(false) }}"
+    mergerfs_fsname: "{{ retronas_mergerfs_fsname | default('retronas-pool') }}"
+    mergerfs_branches_joined: ""
+
+    packages:
+      - mergerfs
+      - fuse3
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}", state: "directory", mode: "0755", owner: "root", group: "root" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755", owner: "root", group: "root" }
+
+    templates:
+      - { name: "retronas-mergerfs", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-mergerfs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "mergerfs.conf", dest: "/etc/retronas" }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve pool settings"
+      ansible.builtin.set_fact:
+        mergerfs_branches: "{{ retronas_mergerfs_branches | default([]) }}"
+        mergerfs_mountpoint: "{{ retronas_mergerfs_mountpoint | default('/mnt/retronas-pool') }}"
+        mergerfs_create_policy: "{{ retronas_mergerfs_create_policy | default('epmfs') }}"
+        mergerfs_minfreespace: "{{ retronas_mergerfs_minfreespace | default('4G') }}"
+        mergerfs_ignorepponrename: "{{ retronas_mergerfs_ignorepponrename | default(true) | bool | ternary('true', 'false') }}"
+        mergerfs_cache_files: "{{ retronas_mergerfs_cache_files | default('partial') }}"
+        mergerfs_dropcacheonclose: "{{ retronas_mergerfs_dropcacheonclose | default(true) | bool | ternary('true', 'false') }}"
+        mergerfs_allow_other: "{{ retronas_mergerfs_allow_other | default(true) | bool | ternary('true', 'false') }}"
+        mergerfs_persist: "{{ (retronas_mergerfs_persist | default('systemd') | string | trim | lower) }}"
+        mergerfs_allow_retronas_path: "{{ retronas_mergerfs_allow_retronas_path | default(false) | bool | ternary('true', 'false') }}"
+        mergerfs_fsname: "{{ retronas_mergerfs_fsname | default('retronas-pool') }}"
+
+    - name: "{{ my_name }} - join branch list"
+      ansible.builtin.set_fact:
+        mergerfs_branches_joined: "{{ mergerfs_branches | join(':') }}"
+
+    - name: "{{ my_name }} - persist must be systemd or fstab"
+      ansible.builtin.fail:
+        msg: "retronas_mergerfs_persist must be systemd or fstab, not {{ mergerfs_persist }}"
+      when: mergerfs_persist not in ['systemd', 'fstab']
+
+    - name: "{{ my_name }} - refuse a branch path that contains a colon"
+      ansible.builtin.fail:
+        msg: "mergerfs branch paths cannot contain ':' ({{ item }})"
+      loop: "{{ mergerfs_branches }}"
+      when: "':' in item"
+
+    - name: "{{ my_name }} - Debian and Ubuntu only"
+      ansible.builtin.fail:
+        msg: "The mergerfs module installs the Debian/Ubuntu mergerfs package. This host is {{ ansible_distribution }}."
+      when: ansible_os_family != 'Debian'
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - create the pool mountpoint"
+      ansible.builtin.file:
+        path: "{{ mergerfs_mountpoint }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - ensure /etc/fuse.conf exists"
+      ansible.builtin.copy:
+        dest: /etc/fuse.conf
+        content: "# created by RetroNAS mergerfs\n"
+        force: false
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - uncomment user_allow_other when it is disabled"
+      ansible.builtin.replace:
+        path: /etc/fuse.conf
+        regexp: '^[[:space:]]*#[[:space:]]*user_allow_other[[:space:]]*$'
+        replace: "user_allow_other"
+
+    - name: "{{ my_name }} - add user_allow_other when the line is missing"
+      ansible.builtin.lineinfile:
+        path: /etc/fuse.conf
+        line: "user_allow_other"
+        regexp: '^[[:space:]]*user_allow_other[[:space:]]*$'
+        insertafter: EOF
+
+    - name: "{{ my_name }} - install module documentation"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/doc/mergerfs.md"
+        dest: /etc/retronas/mergerfs.md
+        owner: root
+        group: root
+        mode: "0644"
+      failed_when: false
+
+    - name: "{{ my_name }} - validate branches and apply the pool"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-mergerfs apply"
+      register: mergerfs_apply
+      changed_when: "'wrote' in mergerfs_apply.stdout or 'updated' in mergerfs_apply.stdout or 'created' in mergerfs_apply.stdout"
+
+    - name: "{{ my_name }} - apply output"
+      ansible.builtin.debug:
+        var: mergerfs_apply.stdout_lines
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "mergerfs is installed. Pool mountpoint: {{ mergerfs_mountpoint }}"
+          - "Branches: {{ mergerfs_branches_joined | default('(none yet)', true) }}"
+          - "Create policy category.create={{ mergerfs_create_policy }}, minfreespace={{ mergerfs_minfreespace }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-mergerfs status"
+          - "Docs: {{ retronas_root }}/doc/mergerfs.md"
+          - "retronas_path ({{ retronas_path }}) is left unchanged unless you point the pool at it on purpose."

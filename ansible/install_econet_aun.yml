@@ -1,0 +1,227 @@
+# PiEconetBridge / AUN file server for BBC Micro, BBC Master, Archimedes, RISC OS.
+#
+# AUN (Acorn Universal Networking) is Econet carried over UDP. Acorn machines
+# and Ethernet cards use port 32768. BeebEm, B-Em, and RPCEmu speak the same
+# protocol on a LAN. PiEconetBridge (econet-hpbridge) also bridges a real
+# Econet wire when the optional HAT and /dev/econet-gpio are present.
+#
+# This playbook builds econet-hpbridge from a pinned PiEconetBridge release.
+# It does not build the Raspberry Pi kernel module. Hardware mode is used
+# only when HARDWARE is on/auto and the device node already exists.
+#
+# Upstream: https://github.com/cr12925/PiEconetBridge (GPL-3.0)
+# Pinned tag v2.1.1: e2c22529902008bfc2b7bfbacf65412a4787a147
+#
+# Verified CLI flags on that tag:
+#   -c <path>   alternative config file
+#   -l          IP-only operation (do not open Econet devices)
+#   -s          dump configuration at startup
+#   -z          debug level
+# There is no --port flag. The listen port is EXPOSE HOST ... ON PORT *:NNNN
+# in the generated bridge config.
+#
+# Default file server: station 1.254, share {{ retronas_path }}/acorn/econet/
+# Settings: /etc/retronas/econet-aun.conf
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "econet_aun"
+    my_file: "install_econet_aun"
+    module_name: "econet_aun"
+    service_name: "retronas-econet-aun"
+
+    econet_aun_repo: "https://github.com/cr12925/PiEconetBridge"
+    econet_aun_commit: "e2c22529902008bfc2b7bfbacf65412a4787a147"
+    econet_aun_tag: "v2.1.1"
+
+    econet_aun_src: "{{ retronas_root }}/src/PiEconetBridge"
+    econet_aun_prefix: "{{ retronas_root }}/bin/econet-aun"
+    econet_aun_conf: "/etc/retronas/econet-aun.conf"
+    econet_aun_bridge_conf: "/etc/retronas/econet-hpbridge.cfg"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    econet_aun_port: "{{ retronas_econet_aun_port | default(32768) }}"
+    econet_aun_network: "{{ retronas_econet_aun_network | default(1) }}"
+    econet_aun_station: "{{ retronas_econet_aun_station | default(254) }}"
+    econet_aun_path: "{{ retronas_econet_aun_path | default(retronas_path + '/acorn/econet', true) }}"
+    econet_aun_hardware: "{{ retronas_econet_aun_hardware | default('auto') }}"
+    econet_aun_wire_device: "{{ retronas_econet_aun_wire_device | default('/dev/econet-gpio') }}"
+    econet_aun_wire_net: "{{ retronas_econet_aun_wire_net | default(1) }}"
+    econet_aun_dynamic_net: "{{ retronas_econet_aun_dynamic_net | default(2) }}"
+    econet_aun_dynamic_ack: "{{ retronas_econet_aun_dynamic_ack | default('AUTOACK') }}"
+
+    packages:
+      - build-essential
+      - ca-certificates
+      - git
+      - libattr1-dev
+      - libssl-dev
+      - make
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "econet-aun", dest: "{{ retronas_root }}/bin" }
+      - { name: "acorn", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "econet", dest: "{{ retronas_path }}/acorn", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "install_econet_aun.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "econet_aun.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-econet", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "econet-aun.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-econet-aun.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-econet-aun }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-econet-aun }
+      - { zone: modern, service: retronas-econet-aun }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Check port, station, network, hardware mode, and share path"
+      ansible.builtin.assert:
+        that:
+          - econet_aun_port | int >= 1
+          - econet_aun_port | int <= 65535
+          - econet_aun_network | int >= 1
+          - econet_aun_network | int <= 254
+          - econet_aun_station | int >= 1
+          - econet_aun_station | int <= 254
+          - econet_aun_wire_net | int >= 1
+          - econet_aun_wire_net | int <= 254
+          - econet_aun_dynamic_net | int >= 1
+          - econet_aun_dynamic_net | int <= 254
+          - econet_aun_hardware in ['auto', 'on', 'off']
+          - econet_aun_dynamic_ack in ['AUTOACK', 'NONE']
+          - econet_aun_wire_device is match('^/dev/[A-Za-z0-9._/-]+$')
+          - econet_aun_path | length > 0
+        fail_msg: >-
+          retronas_econet_aun_port must be 1-65535, network/station/wire/dynamic
+          numbers 1-254 (PiEconetBridge rejects network 0), hardware auto/on/off,
+          dynamic ack AUTOACK or NONE, wire device a /dev path, and the share
+          path must not be empty.
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - File server share and drop folders"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ econet_aun_path }}"
+        - "{{ econet_aun_path }}/0LIBRARY"
+        - "{{ econet_aun_path }}/1STORAGE"
+        - "{{ econet_aun_path }}/2IMAGES"
+        - "{{ econet_aun_path }}/3RISCOS"
+
+    - name: "{{ my_name }} - Store load/exec attributes in .inf files"
+      ansible.builtin.file:
+        path: "{{ econet_aun_path }}/auto_inf"
+        state: touch
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0664"
+        modification_time: preserve
+        access_time: preserve
+
+    - name: "{{ my_name }} - Check whether the PiEconetBridge source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ econet_aun_src }} rev-parse --verify HEAD"
+      register: econet_aun_git_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Remove an incomplete PiEconetBridge source folder"
+      ansible.builtin.file:
+        path: "{{ econet_aun_src }}"
+        state: absent
+      when: econet_aun_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the PiEconetBridge source (pinned v2.1.1)"
+      ansible.builtin.git:
+        repo: "{{ econet_aun_repo }}"
+        dest: "{{ econet_aun_src }}"
+        version: "{{ econet_aun_commit }}"
+        force: true
+        recursive: false
+
+    - name: "{{ my_name }} - Build econet-hpbridge from source"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_econet_aun.sh"
+      register: econet_aun_build
+      changed_when: "'BUILT' in econet_aun_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Generate the PiEconetBridge config from econet-aun.conf"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-econet write-bridge-config"
+      register: econet_aun_cfg
+      changed_when: "'UPDATED' in econet_aun_cfg.stdout | default('')"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-econet-aun"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: econet_aun_start
+      failed_when: false
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: econet_aun_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 20 -u {{ service_name }}.service"
+      register: econet_aun_log
+      changed_when: false
+      failed_when: false
+      when: econet_aun_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['PiEconetBridge / AUN is installed but retronas-econet-aun.service does not run:'] + (econet_aun_log.stdout_lines | default([])) }}"
+      when: econet_aun_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "AUN file server is running on UDP {{ econet_aun_port }} as station {{ econet_aun_network }}.{{ econet_aun_station }}."
+          - "Share: {{ econet_aun_path }}"
+          - "BBC Master: *I AM {{ econet_aun_station }} SYST"
+          - "Config: {{ econet_aun_conf }}"
+          - "Status and client notes: {{ retronas_root }}/bin/retronas-econet status"
+          - "Pinned source: {{ econet_aun_repo }} {{ econet_aun_tag }} {{ econet_aun_commit }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

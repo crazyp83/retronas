@@ -1,0 +1,25 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/drivewire.conf
+[Unit]
+Description=RetroNAS DriveWire for Tandy CoCo and Dragon
+Documentation=https://github.com/n6il/pyDriveWire
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+SupplementaryGroups=dialout
+WorkingDirectory={{ drivewire_path }}
+RuntimeDirectory=retronas-drivewire
+StateDirectory=retronas-drivewire
+ExecStart={{ drivewire_venv }}/bin/python {{ drivewire_server }} --config {{ drivewire_conf }}
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=20
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

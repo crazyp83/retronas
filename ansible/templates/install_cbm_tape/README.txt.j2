@@ -1,0 +1,19 @@
+RetroNAS cassette tapes
+=======================
+
+Drop tape images here. RetroNAS does not include commercial tape dumps.
+
+Commodore Datasette images (.tap, .t64, .wav, .mp3):
+  {{ cbm_tape_commodore_path }}
+
+Other 8-bit cassette ports (.tzx, .cas, .tap, .wav, .mp3):
+  {{ cbm_tape_cassette_path }}
+  zxspectrum/  msx/  atari/  bbc/  apple2/  wav/
+
+Convert and play:
+  retronas-cassette list
+  retronas-cassette to-wav FILE
+  retronas-cassette play FILE --device default
+
+Phone / browser trigger (HTTP/1.0, TCP {{ cbm_tape_web_port }}):
+  retronas-cassette web-info

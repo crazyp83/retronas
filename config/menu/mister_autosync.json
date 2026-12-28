@@ -1,0 +1,88 @@
+{
+  "menu": {
+    "title": "MiSTer Cloud Saves & USB/SD Auto-Sync",
+    "description": "Multi-device MiSTer save sync with timestamped history, plus plug-in USB/SD auto-sync.||Only cards registered by UUID or label in /etc/retronas/usbsync-devices.conf are mounted.||Install MiSTer CIFS first if this host should export the mister share. Conflicting saves are kept under saves/mister-sync/history.",
+    "id": "mister_autosync",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the save-sync helper, udev rule, and retronas-usbsync@.service",
+        "id": "mister_autosync",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "mister_autosync",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show save paths, allowlist, and history count",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mister-sync",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Devices",
+        "description": "Show USB/SD volumes registered for auto-sync",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mister-sync",
+        "args": "list-devices pause"
+      },
+      {
+        "index": "05",
+        "title": "Sync Now",
+        "description": "Snapshot NAS/cloud saves and sync any mounted registered cards",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mister-sync",
+        "args": "sync-now pause"
+      },
+      {
+        "index": "06",
+        "title": "History",
+        "description": "List timestamped backup history",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mister-sync",
+        "args": "history pause"
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the service documentation",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "mister_autosync.md",
+        "args": ""
+      }
+    ]
+  }
+}

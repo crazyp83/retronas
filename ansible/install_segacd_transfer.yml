@@ -1,0 +1,190 @@
+# Sega CD / Mega-CD Transfer Suite staging and save-backup workspace.
+#
+# Creates {{ retronas_path }}/sega/segacd-transfer for:
+#   - internal BRAM dumps (.brm, 8 KB)
+#   - Backup RAM cartridge dumps (.crm / .brm, 128 KB official, up to 512 KB)
+#   - Mega Drive cartridge SRAM extracted from Transfer Suite dumps (.srm)
+#   - CHD / CUE+BIN / ISO staging
+#   - Transfer Suite PC client tools the user copies in (dump.exe, transfer.exe)
+#
+# Installs /opt/retronas/bin/retronas-segacd-transfer with:
+#   status, list-saves, backup-bram, serial-bridge, stage-iso, client-info
+#
+# USB-to-serial adapters and modern Genesis Link Cable / Arduino dumpers
+# talk at 115200 8N1. The original Sega CD Transfer cable is parallel
+# (PC DB-25 to Mega Drive player-2). This module stages files and BRAM
+# for both workflows. The serial-bridge systemd unit is installed
+# disabled; enable it only after a serial device is configured.
+#
+# RetroNAS does not download Transfer Suite binaries, BIOS images, or
+# game discs. Copy your own files into the share.
+#
+#   ansible-playbook ansible/install_segacd_transfer.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "segacd_transfer"
+    my_file: "install_segacd_transfer"
+    module_name: "segacd_transfer"
+    service_name: "retronas-segacd-serial-bridge"
+
+    segacd_transfer_path: "{{ retronas_segacd_transfer_path | default(retronas_path + '/sega/segacd-transfer') }}"
+    segacd_transfer_guest: "{{ retronas_segacd_transfer_guest | default(true) }}"
+    segacd_transfer_serial_device: "{{ retronas_segacd_transfer_serial_device | default('') }}"
+    segacd_transfer_baud: "{{ retronas_segacd_transfer_baud | default(115200) }}"
+    segacd_transfer_share_conf: "/etc/samba/retronas_segacd_transfer.conf"
+    segacd_transfer_cli: "{{ retronas_root }}/bin/retronas-segacd-transfer"
+
+    packages:
+      - python3
+      - coreutils
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "sega", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "segacd-transfer", dest: "{{ retronas_path }}/sega", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "saves", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bram", dest: "{{ segacd_transfer_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "ramcart", dest: "{{ segacd_transfer_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "srm", dest: "{{ segacd_transfer_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "archive", dest: "{{ segacd_transfer_path }}/saves", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "staging", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "chd", dest: "{{ segacd_transfer_path }}/staging", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cue", dest: "{{ segacd_transfer_path }}/staging", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bin", dest: "{{ segacd_transfer_path }}/staging", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "iso", dest: "{{ segacd_transfer_path }}/staging", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "clients", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "incoming", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "outgoing", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "logs", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-segacd-transfer", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-segacd-transfer.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "segacd-transfer.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-segacd-serial-bridge.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ segacd_transfer_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve workspace path and guest setting"
+      ansible.builtin.set_fact:
+        segacd_transfer_path: "{{ retronas_segacd_transfer_path | default(retronas_path + '/sega/segacd-transfer') }}"
+        segacd_transfer_guest: "{{ retronas_segacd_transfer_guest | default(true) | bool }}"
+        segacd_transfer_serial_device: "{{ retronas_segacd_transfer_serial_device | default('') }}"
+        segacd_transfer_baud: "{{ retronas_segacd_transfer_baud | default(115200) }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Add the RetroNAS user to dialout"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - dialout
+        append: true
+
+    - name: "{{ my_name }} - check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: segacd_transfer_smb
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_segacd_transfer.conf.j2"
+        dest: "{{ segacd_transfer_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: segacd_transfer_smb.stat.exists
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: segacd-transfer
+        option: include
+        value: "{{ segacd_transfer_share_conf }}"
+      when: segacd_transfer_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: segacd_transfer_smbd_load
+      changed_when: false
+      failed_when: false
+      when: segacd_transfer_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: segacd_transfer_smbd_active
+      changed_when: false
+      failed_when: false
+      when:
+        - segacd_transfer_smb.stat.exists
+        - (segacd_transfer_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - segacd_transfer_smb.stat.exists
+        - (segacd_transfer_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (segacd_transfer_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed. Install Samba (Install > samba) to export the segacd-transfer share. The folder layout is still created at {{ segacd_transfer_path }}."
+      when: not segacd_transfer_smb.stat.exists
+
+    - name: "{{ my_name }} - Install the serial-bridge unit disabled until a serial device is configured"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: false
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - Probe serial hardware"
+      ansible.builtin.command: "{{ segacd_transfer_cli }} serial-check"
+      register: segacd_transfer_serial
+      changed_when: false
+      failed_when: false
+      environment:
+        SEGACD_TRANSFER_CONF: /etc/retronas/segacd-transfer.conf
+        SEGACD_TRANSFER_PATH: "{{ segacd_transfer_path }}"
+
+    - name: "{{ my_name }} - Serial hardware status"
+      ansible.builtin.debug:
+        msg: "{{ segacd_transfer_serial.stdout_lines | default([]) + segacd_transfer_serial.stderr_lines | default([]) }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Sega CD Transfer Suite workspace is ready at {{ segacd_transfer_path }}."
+          - "Samba share: segacd-transfer (\\\\retrosmb\\segacd-transfer) when Samba is installed."
+          - "Helper: {{ segacd_transfer_cli }} status|list-saves|backup-bram|serial-bridge|stage-iso|client-info"
+          - "Serial bridge unit {{ service_name }}.service is installed and left disabled. Set SERIAL_DEVICE in /etc/retronas/segacd-transfer.conf, then enable it."
+          - "Copy your own Transfer Suite client tools, BRAM dumps, and disc images. RetroNAS does not download them."
+          - "Documentation: doc/segacd_transfer.md"

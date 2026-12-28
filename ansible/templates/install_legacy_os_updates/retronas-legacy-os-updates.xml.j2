@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Legacy OS Updates</short>
+  <description>Plain HTTP/1.0 update and package hub for vintage network-aware operating systems. Default TCP {{ legacy_os_updates_port }}.</description>
+  <port port="{{ legacy_os_updates_port }}" protocol="tcp"/>
+</service>

@@ -1,0 +1,138 @@
+# Flash-Cart Packs for RetroNAS.
+#
+# Creates curated folder and pack-builder layouts for popular flash
+# cartridges and optical-drive emulators under {{ retronas_path }}/flashcarts.
+# Original ROM and disc-image files stay in {{ retronas_path }}/roms and are
+# never moved or deleted.
+# Pack folders use symbolic links. Export copies files unless asked to
+# recreate the symlink tree.
+#
+# RetroNAS does not download or include ROM, BIOS, firmware, or disc images.
+#
+# Helper: {{ retronas_root }}/bin/retronas-flashcart
+#   list-profiles
+#   build <profile>
+#   export <profile> <dest>
+#   verify <profile>
+#   ai-curate <profile>
+#
+# Optional AI lookup (RET-78) is read from /etc/retronas/ai-lookup.env or
+# {{ retronas_root }}/bin/retronas-ai-lookup when those are present.
+# ai-curate degrades to a local filename list when lookup is unavailable.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "flashcart_packs"
+    my_file: "install_flashcart_packs"
+    module_name: "flashcart_packs"
+
+    flashcart_path: "{{ retronas_flashcart_path | default(retronas_path + '/flashcarts') }}"
+    flashcart_roms: "{{ retronas_flashcart_roms | default(retronas_path + '/roms') }}"
+
+    flashcart_profiles:
+      - { id: "everdrive-n8", name: "EverDrive N8", description: "NES / Famicom / Famicom Disk System pack for Krikzz EverDrive N8" }
+      - { id: "fxpak", name: "FXPAK Pro / SD2SNES", description: "SNES / Super Famicom pack for FXPAK Pro and SD2SNES" }
+      - { id: "mega-everdrive", name: "Mega EverDrive", description: "Mega Drive / Genesis / 32X / Master System / Game Gear pack for Mega EverDrive" }
+      - { id: "everdrive-64", name: "EverDrive-64", description: "Nintendo 64 pack for Krikzz EverDrive-64" }
+      - { id: "everdrive-gba", name: "EverDrive GBA", description: "Game Boy Advance pack for Krikzz EverDrive GBA" }
+      - { id: "everdrive-gb", name: "EverDrive GB", description: "Game Boy / Game Boy Color pack for Krikzz EverDrive GB" }
+      - { id: "ez-flash", name: "EZ-Flash", description: "GBA / GB / GBC pack for EZ-Flash Omega, EZ-Flash Jr, and related carts" }
+      - { id: "r4-twilight", name: "R4 / TwilightMenu++", description: "Nintendo DS / DSi pack for R4 flashcarts and TwilightMenu++" }
+      - { id: "saroo", name: "Saroo", description: "Sega Saturn disc-image pack for Saroo. Firmware stays user-supplied." }
+      - { id: "mode", name: "Terraonion MODE", description: "Saturn / Dreamcast / PlayStation disc-image pack for Terraonion MODE" }
+      - { id: "fenrir", name: "Fenrir", description: "Sega Saturn disc-image pack for Fenrir ODE" }
+      - { id: "gdemu", name: "GDEMU", description: "Dreamcast disc-image pack for GDEMU, one numbered folder per game" }
+
+    packages:
+      - python3
+      - coreutils
+      - findutils
+      - curl
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "roms", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "flashcarts", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-flashcart", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "flashcart-packs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "flashcart-packs.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "profiles.json", dest: "{{ flashcart_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "README.txt", dest: "{{ flashcart_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve pack and ROM paths"
+      ansible.builtin.set_fact:
+        flashcart_path: "{{ retronas_flashcart_path | default(retronas_path + '/flashcarts') }}"
+        flashcart_roms: "{{ retronas_flashcart_roms | default(retronas_path + '/roms') }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - profile folders"
+      ansible.builtin.file:
+        path: "{{ flashcart_path }}/{{ item.id }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop: "{{ flashcart_profiles }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: "{{ my_name }} - profile pack and curated folders"
+      ansible.builtin.file:
+        path: "{{ flashcart_path }}/{{ item.0.id }}/{{ item.1 }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop: "{{ flashcart_profiles | product(['pack', 'curated']) | list }}"
+      loop_control:
+        label: "{{ item.0.id }}/{{ item.1 }}"
+
+    - name: "{{ my_name }} - profile README files"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/profile-README.txt.j2"
+        dest: "{{ flashcart_path }}/{{ item.id }}/README.txt"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+      loop: "{{ flashcart_profiles }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Flash-Cart Packs layout is ready at {{ flashcart_path }}."
+          - "ROM library stays in place: {{ flashcart_roms }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-flashcart list-profiles|build|export|verify|ai-curate"
+          - "Copy your own ROM and disc-image dumps into the ROM folders. RetroNAS does not download games."
+          - "Optional AI lookup: /etc/retronas/ai-lookup.env or {{ retronas_root }}/bin/retronas-ai-lookup"

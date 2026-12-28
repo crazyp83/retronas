@@ -1,0 +1,216 @@
+# Original Xbox Project Stellar NetISO share and catalog for RetroNAS.
+#
+# Project Stellar firmware 1.6.0+ streams Xbox disc images over SMB2. This
+# playbook creates {{ retronas_path }}/xbox/netiso, exports Samba share
+# [xbox-netiso] when Samba is installed, and starts a systemd HTTP catalog
+# plus ISO / XISO validator on TCP 8103.
+#
+# RetroNAS does not download or include game images.
+#
+#   ansible-playbook ansible/install_xbox_stellar_netiso.yml
+#
+# After a change to retronas_xbox_stellar_netiso_* in retronas_vars.yml, run
+# the installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "xbox_stellar_netiso"
+    my_file: "install_xbox_stellar_netiso"
+    module_name: "xbox_stellar_netiso"
+    service_name: "retronas-stellar-netiso"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    stellar_netiso_path: "{{ retronas_xbox_stellar_netiso_path | default(retronas_path + '/xbox/netiso') }}"
+    stellar_netiso_host: "{{ retronas_xbox_stellar_netiso_host | default('0.0.0.0') }}"
+    stellar_netiso_http_port: "{{ retronas_xbox_stellar_netiso_http_port | default(8103) }}"
+    stellar_netiso_share: "{{ retronas_xbox_stellar_netiso_share | default('xbox-netiso') }}"
+    stellar_netiso_share_conf: "/etc/samba/retronas_xbox_stellar_netiso.conf"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "xbox_stellar_netiso", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755" }
+      - { name: "xbox", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "netiso", dest: "{{ retronas_path }}/xbox", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "stellar-netiso-server.py", dest: "{{ retronas_root }}/bin/xbox_stellar_netiso", mode: "0755" }
+      - { name: "retronas-stellar-netiso", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-stellar-netiso.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-stellar-netiso.service", dest: "/etc/systemd/system" }
+      - { name: "stellar-netiso.env", dest: "/etc/retronas", mode: "0644" }
+      - { name: "README.txt", dest: "{{ stellar_netiso_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-xbox-stellar-netiso }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-xbox-stellar-netiso }
+      - { zone: modern, service: retronas-xbox-stellar-netiso }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve library, bind, port, and share"
+      ansible.builtin.set_fact:
+        stellar_netiso_path: "{{ retronas_xbox_stellar_netiso_path | default(retronas_path + '/xbox/netiso') }}"
+        stellar_netiso_host: "{{ retronas_xbox_stellar_netiso_host | default('0.0.0.0') }}"
+        stellar_netiso_http_port: "{{ retronas_xbox_stellar_netiso_http_port | default(8103) }}"
+        stellar_netiso_share: "{{ retronas_xbox_stellar_netiso_share | default('xbox-netiso') }}"
+
+    - name: "{{ my_name }} - Check port, bind address, share name, and library"
+      ansible.builtin.assert:
+        that:
+          - stellar_netiso_http_port | int >= 1
+          - stellar_netiso_http_port | int <= 65535
+          - stellar_netiso_host | length > 0
+          - stellar_netiso_path | length > 1
+          - stellar_netiso_share is match('^[A-Za-z0-9_-]{1,15}$')
+        fail_msg: >-
+          retronas_xbox_stellar_netiso_http_port must be 1-65535,
+          retronas_xbox_stellar_netiso_host and path must be set, and
+          retronas_xbox_stellar_netiso_share must be 1-15 letters, digits,
+          underscore or hyphen.
+
+    - name: "{{ my_name }} - Warn about RetroNAS HTTP port collisions"
+      ansible.builtin.debug:
+        msg: "{{ stellar_port_warnings }}"
+      vars:
+        stellar_port_warnings: >-
+          {{
+            (
+              (['HTTP port 8100 is used by 3DS CIAServer. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 8100 else [])
+              + (['HTTP port 8101 is used by Vita PKGj. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 8101 else [])
+              + (['HTTP port 8102 is used by PS3 PKG. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 8102 else [])
+              + (['HTTP port 8088 is used by EmulatorJS. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 8088 else [])
+              + (['HTTP port 8089 is used by LanDisc. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 8089 else [])
+              + (['HTTP port 9000 is used by Switch NUT. Pick another retronas_xbox_stellar_netiso_http_port.'] if (stellar_netiso_http_port | int) == 9000 else [])
+              + ['No RetroNAS HTTP port-collision warnings for the current Stellar NetISO defaults.']
+            )
+          }}
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure the NetISO library exists"
+      ansible.builtin.file:
+        path: "{{ stellar_netiso_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - optional symlink to the Xbox ISO ROM folder"
+      ansible.builtin.file:
+        src: "../../roms/microsoft/xbox/iso"
+        dest: "{{ stellar_netiso_path }}/roms-iso"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        state: link
+      failed_when: false
+
+    - name: "{{ my_name }} - check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: stellar_smb
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_xbox_stellar_netiso.conf.j2"
+        dest: "{{ stellar_netiso_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: stellar_smb.stat.exists
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ stellar_netiso_share }}"
+        option: include
+        value: "{{ stellar_netiso_share_conf }}"
+      when: stellar_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: stellar_smbd_load
+      changed_when: false
+      failed_when: false
+      when: stellar_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: stellar_smbd_active
+      changed_when: false
+      failed_when: false
+      when:
+        - stellar_smb.stat.exists
+        - (stellar_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - stellar_smb.stat.exists
+        - (stellar_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (stellar_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed. Install Samba (Install > samba) so Project Stellar can mount the NetISO share over SMB2 TCP 445. The HTTP catalog still runs."
+      when: not stellar_smb.stat.exists
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - write catalog.json"
+      ansible.builtin.command: >-
+        /usr/bin/python3 {{ retronas_root }}/bin/xbox_stellar_netiso/stellar-netiso-server.py
+        --scan --library {{ stellar_netiso_path }}
+        --share-name {{ stellar_netiso_share }}
+        --smb-user {{ retronas_user }}
+      register: stellar_scan
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Enable and start retronas-stellar-netiso.service"
+      ansible.builtin.systemd:
+        name: retronas-stellar-netiso.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Stellar NetISO library: {{ stellar_netiso_path }}"
+          - "Samba share: {{ stellar_netiso_share }}  (SMB2 TCP 445) when Samba is installed"
+          - "StellarOS Network URL: {{ retronas_user }}@<retronas-ip>/{{ stellar_netiso_share }}"
+          - "HTTP catalog: http://<retronas-ip>:{{ stellar_netiso_http_port }}/"
+          - "Helper: {{ retronas_root }}/bin/retronas-stellar-netiso status|list|validate|client-info"
+          - "Copy your own .iso / .xiso.iso images into the library. RetroNAS does not include game images."

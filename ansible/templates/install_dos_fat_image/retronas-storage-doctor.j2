@@ -1,0 +1,433 @@
+#!/bin/bash
+#
+# RetroNAS storage permissions doctor
+#
+#   retronas-storage-doctor check
+#   retronas-storage-doctor mount-guide
+#   retronas-storage-doctor fix-ownership [--dry-run|--apply]
+#
+# Inspects {{ retronas_path }} and the DOS mount, detects NFS / NFSv4 ACL
+# exports, warns when dos is NFS instead of local vfat/msdos, counts root-owned
+# files that cause permission drift, checks Netatalk xattr support, and prints
+# TrueNAS recommendations (VirtIO zvol vs POSIX-ACL dataset with NFS mapall).
+#
+# fix-ownership defaults to --dry-run and only changes ownership when --apply
+# is passed. It skips dos, s3, and read-only mounts.
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument.
+#
+DOS_FAT_CONF="${DOS_FAT_CONF:-/etc/retronas/dos-fat.conf}"
+{% raw %}
+set -u
+
+# Environment overrides win over the config file (used by the offline tests).
+_DOS_IMAGE_PATH_ENV="${DOS_IMAGE_PATH-}"
+_DOS_MOUNT_PATH_ENV="${DOS_MOUNT_PATH-}"
+_RN_USER_ENV="${RN_USER-}"
+_RN_GROUP_ENV="${RN_GROUP-}"
+_RN_PATH_ENV="${RN_PATH-}"
+_MOUNTS_FILE_ENV="${DOS_DOCTOR_MOUNTS-${DOS_MOUNTS_FILE-}}"
+
+# shellcheck disable=SC1090
+[ -r "${DOS_FAT_CONF}" ] && . "${DOS_FAT_CONF}"
+
+DOS_IMAGE_PATH="${_DOS_IMAGE_PATH_ENV:-${DOS_IMAGE_PATH:-/var/lib/retronas/dos-fat.img}}"
+RN_PATH="${_RN_PATH_ENV:-${RN_PATH:-/data/retronas}}"
+DOS_MOUNT_PATH="${_DOS_MOUNT_PATH_ENV:-${DOS_MOUNT_PATH:-${RN_PATH}/dos}}"
+RN_USER="${_RN_USER_ENV:-${RN_USER:-retronas}}"
+RN_GROUP="${_RN_GROUP_ENV:-${RN_GROUP:-retronas}}"
+MOUNTS_FILE="${_MOUNTS_FILE_ENV:-${DOS_DOCTOR_MOUNTS:-${DOS_MOUNTS_FILE:-/proc/mounts}}}"
+PAUSE=0
+APPLY=0
+DRY_RUN=1
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  exit 1
+}
+
+# Longest-prefix mount lookup. Prints: source mountpoint fstype options
+mount_line_for() {
+  local target="$1" best="" bestlen=0 src mp fstype opts rest
+  [ -r "${MOUNTS_FILE}" ] || return 1
+  while read -r src mp fstype opts rest
+  do
+    mp="${mp//\\040/ }"
+    if [ "${target}" = "${mp}" ] || [[ "${target}" == "${mp}"/* ]]
+    then
+      if [ "${#mp}" -ge "${bestlen}" ]
+      then
+        best="${src} ${mp} ${fstype} ${opts}"
+        bestlen="${#mp}"
+      fi
+    fi
+  done < "${MOUNTS_FILE}"
+  [ -n "${best}" ] || return 1
+  printf '%s\n' "${best}"
+}
+
+field() {
+  printf '%s\n' "$1" | awk -v n="$2" '{ print $n }'
+}
+
+is_nfs() {
+  case "$1" in
+    nfs|nfs4) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_fat() {
+  case "$1" in
+    vfat|msdos|fat) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+opts_have() {
+  local opts="$1" needle="$2"
+  case ",${opts}," in
+    *",${needle},"*|*",${needle}="*) return 0 ;;
+  esac
+  return 1
+}
+
+owner_names() {
+  local root="$1"
+  if [ ! -d "${root}" ]
+  then
+    return 0
+  fi
+  # Skip dos (FAT uid/gid come from mount options) and s3 (object store).
+  # %u works even when the RetroNAS account does not exist on this machine.
+  find "${root}" -xdev \
+    \( -path "${root}/dos" -o -path "${root}/dos/*" -o -path "${root}/s3" -o -path "${root}/s3/*" \) -prune \
+    -o -printf '%u\n' 2>/dev/null
+}
+
+count_root_owned() {
+  owner_names "$1" | grep -c '^root$' || true
+}
+
+count_not_retronas() {
+  owner_names "$1" | grep -vc "^${RN_USER}$" || true
+}
+
+check_xattr() {
+  local probe rc=1
+  if [ ! -d "${RN_PATH}" ]
+  then
+    echo "SKIP Netatalk xattr probe (${RN_PATH} is missing)"
+    return 0
+  fi
+  if [ ! -w "${RN_PATH}" ]
+  then
+    echo "WARN ${RN_PATH} is not writable; cannot probe extended attributes"
+    return 0
+  fi
+  probe="${RN_PATH}/.retronas-xattr-probe.$$"
+  if ! touch "${probe}" 2>/dev/null
+  then
+    echo "WARN cannot create ${probe} for the xattr probe"
+    return 0
+  fi
+  if command -v setfattr >/dev/null 2>&1 && command -v getfattr >/dev/null 2>&1
+  then
+    if setfattr -n user.retronas.doctor -v 1 "${probe}" 2>/dev/null \
+      && getfattr -n user.retronas.doctor "${probe}" >/dev/null 2>&1
+    then
+      echo "OK   user xattrs work on ${RN_PATH} (Netatalk ea / resource forks)"
+      rc=0
+    fi
+  elif command -v python3 >/dev/null 2>&1
+  then
+    if python3 - "${probe}" <<'PY'
+import os, sys
+path = sys.argv[1]
+try:
+    os.setxattr(path, "user.retronas.doctor", b"1")
+    val = os.getxattr(path, "user.retronas.doctor")
+except OSError:
+    sys.exit(1)
+sys.exit(0 if val == b"1" else 1)
+PY
+    then
+      echo "OK   user xattrs work on ${RN_PATH} (Netatalk ea / resource forks)"
+      rc=0
+    fi
+  else
+    echo "SKIP xattr tools missing (install attr)"
+    rm -f "${probe}"
+    return 0
+  fi
+  rm -f "${probe}"
+  if [ "${rc}" -ne 0 ]
+  then
+    echo "WARN user xattrs failed on ${RN_PATH}; Netatalk Finder metadata / resource forks will not persist"
+    echo "     NFS exports often need a local filesystem or a dataset that supports xattrs."
+  fi
+}
+
+print_recommendations() {
+  local path_fs="$1" dos_fs="$2" acl="$3"
+  echo
+  echo "Recommendations"
+  if is_nfs "${path_fs}" || is_nfs "${dos_fs}"
+  then
+    echo "  - Prefer a VirtIO zvol / virtio disk attached to the RetroNAS VM and"
+    echo "    formatted inside the guest (ext4 or XFS). POSIX ownership then stays"
+    echo "    native and Netatalk xattrs work."
+    echo "  - If you must keep an NFS dataset, use POSIX ACLs (not NFSv4 ACL mode)"
+    echo "    and set the TrueNAS NFS share mapall user and mapall group to"
+    echo "    ${RN_USER} / ${RN_GROUP}."
+  fi
+  if [ "${acl}" = "yes" ]
+  then
+    echo "  - This mount looks like NFSv4 ACL mode. That commonly rewrites files"
+    echo "    to root under ${RN_PATH}. Switch the dataset to POSIX ACLs or move"
+    echo "    the share onto a VirtIO zvol."
+  fi
+  if is_nfs "${dos_fs}" || ! is_fat "${dos_fs}"
+  then
+    echo "  - Do not re-export a host-mounted FAT image over NFS for EtherDFS."
+    echo "    Keep the sparse FAT image on the VM disk and loop-mount it inside"
+    echo "    the guest at ${DOS_MOUNT_PATH} (retronas-dos-fat.service)."
+  fi
+  echo "  - After changing the export, run: retronas-storage-doctor fix-ownership"
+  echo "    (dry-run by default) and retronas-storage-doctor fix-ownership --apply"
+  echo "    only after you have reviewed the list."
+}
+
+cmd_check() {
+  local path_line dos_line path_fs dos_fs path_opts dos_opts path_src dos_src
+  local acl="no" root_count other_count
+  echo "RetroNAS storage doctor"
+  echo "  retronas_path: ${RN_PATH}"
+  echo "  dos mount:     ${DOS_MOUNT_PATH}"
+  echo "  fat image:     ${DOS_IMAGE_PATH}"
+  echo "  retronas user: ${RN_USER}:${RN_GROUP}"
+  echo
+
+  if [ ! -e "${RN_PATH}" ]
+  then
+    echo "FAIL ${RN_PATH} does not exist"
+  else
+    echo "OK   ${RN_PATH} exists"
+  fi
+
+  path_line="$(mount_line_for "${RN_PATH}" || true)"
+  dos_line="$(mount_line_for "${DOS_MOUNT_PATH}" || true)"
+  path_fs="$(field "${path_line}" 3)"
+  dos_fs="$(field "${dos_line}" 3)"
+  path_opts="$(field "${path_line}" 4)"
+  dos_opts="$(field "${dos_line}" 4)"
+  path_src="$(field "${path_line}" 1)"
+  dos_src="$(field "${dos_line}" 1)"
+
+  if [ -n "${path_line}" ]
+  then
+    echo "INFO ${RN_PATH} is ${path_fs} from ${path_src} (${path_opts})"
+  else
+    echo "WARN could not resolve the mount for ${RN_PATH}"
+  fi
+  if [ -n "${dos_line}" ]
+  then
+    echo "INFO ${DOS_MOUNT_PATH} is ${dos_fs} from ${dos_src} (${dos_opts})"
+  else
+    echo "WARN could not resolve the mount for ${DOS_MOUNT_PATH}"
+  fi
+
+  if is_nfs "${path_fs}"
+  then
+    echo "WARN ${RN_PATH} is an NFS mount"
+  fi
+  if is_nfs "${dos_fs}"
+  then
+    echo "WARN ${DOS_MOUNT_PATH} is an NFS export, not a local vfat/msdos filesystem"
+    echo "     ethersrv-linux (EtherDFS) cannot see the FAT type through NFS"
+  elif is_fat "${dos_fs}"
+  then
+    echo "OK   ${DOS_MOUNT_PATH} is local ${dos_fs}"
+  elif [ -n "${dos_fs}" ]
+  then
+    echo "WARN ${DOS_MOUNT_PATH} is ${dos_fs}, expected vfat or msdos for EtherDFS / NetMount"
+  fi
+
+  if is_nfs "${path_fs}" || is_nfs "${dos_fs}"
+  then
+    if opts_have "${path_opts}" "acl" || opts_have "${dos_opts}" "acl" \
+      || opts_have "${path_opts}" "nfsv4acls" || [ "${path_fs}" = "nfs4" ]
+    then
+      acl="yes"
+      echo "WARN NFSv4 ACL mode detected; ownership under ${RN_PATH} often drifts to root"
+    fi
+    if command -v nfs4_getfacl >/dev/null 2>&1 && [ -d "${RN_PATH}" ]
+    then
+      if nfs4_getfacl "${RN_PATH}" >/dev/null 2>&1
+      then
+        acl="yes"
+        echo "WARN nfs4_getfacl succeeded on ${RN_PATH} (NFSv4 ACLs are active)"
+      fi
+    fi
+  fi
+
+  root_count="$(count_root_owned "${RN_PATH}")"
+  other_count="$(count_not_retronas "${RN_PATH}")"
+  echo "INFO root-owned files under ${RN_PATH} (excluding dos/ and s3/): ${root_count}"
+  echo "INFO files not owned by ${RN_USER} (excluding dos/ and s3/): ${other_count}"
+  if [ "${root_count}" -gt 0 ]
+  then
+    echo "WARN ${root_count} root-owned path(s) will block writes by ${RN_USER}"
+  else
+    echo "OK   no root-owned permission drift outside dos/ and s3/"
+  fi
+
+  if [ -d "${DOS_MOUNT_PATH}" ]
+  then
+    local dos_owner
+    dos_owner="$(stat -c '%U:%G %a' "${DOS_MOUNT_PATH}" 2>/dev/null || echo unknown)"
+    echo "INFO ${DOS_MOUNT_PATH} ownership ${dos_owner}"
+    if [ "${dos_owner}" = "root:root 755" ] || [ "${dos_owner}" = "root:root 0755" ]
+    then
+      echo "WARN ${DOS_MOUNT_PATH} is root:root 755; the RetroNAS user cannot write DOS files"
+    fi
+  fi
+
+  check_xattr
+  print_recommendations "${path_fs}" "${dos_fs}" "${acl}"
+}
+
+cmd_mount_guide() {
+  cat <<EOF
+RetroNAS storage mount guide
+============================
+
+Goal
+  EtherDFS (ethersrv-linux) and NetMount need ${DOS_MOUNT_PATH} to be a real
+  local FAT filesystem, writable by ${RN_USER}. Re-exporting a TrueNAS
+  host-mounted FAT image over NFS hides the FAT type and leaves the folder
+  root:root 755.
+
+Option A - VirtIO zvol (preferred)
+  1. On TrueNAS create a zvol large enough for RetroNAS data.
+  2. Attach it to the RetroNAS VM as a VirtIO disk.
+  3. Inside the VM, partition and format it ext4 or XFS, mount it at
+     ${RN_PATH}, and keep POSIX ownership ${RN_USER}:${RN_GROUP}.
+  4. Install this module so the DOS FAT image is loop-mounted inside the VM.
+
+Option B - POSIX-ACL dataset with NFS mapall
+  1. Create a TrueNAS dataset with ACL type POSIX (not NFSv4).
+  2. Share it over NFS with mapall user=${RN_USER} and mapall group=${RN_GROUP}.
+  3. Mount that export at ${RN_PATH} inside the VM.
+  4. Still keep the DOS FAT image on local VM storage and loop-mount it at
+     ${DOS_MOUNT_PATH}. Do not NFS-export a host FAT mount for EtherDFS.
+
+DOS FAT image (this module)
+  Default image: ${DOS_IMAGE_PATH}
+  Default type:  FAT16 2047M (MS-DOS 6.22 / EtherDFS 2 GiB limit)
+  Optional:      FAT32 for larger Win9x / DOS 7.1 images
+  Mount:         ${DOS_MOUNT_PATH} as vfat/msdos with
+                 uid=${RN_USER},gid=${RN_GROUP},umask=0002
+  Service:       retronas-dos-fat.service
+
+Helpers
+  retronas-dos-image status|create|mount|unmount|check
+  retronas-storage-doctor check|mount-guide|fix-ownership [--dry-run|--apply]
+
+See doc/dos_fat_image.md for the full TrueNAS walkthrough and troubleshooting.
+EOF
+}
+
+list_fix_candidates() {
+  local root="$1"
+  find "${root}" -xdev \
+    \( -path "${root}/dos" -o -path "${root}/dos/*" -o -path "${root}/s3" -o -path "${root}/s3/*" \) -prune \
+    -o -user root -print 2>/dev/null
+}
+
+cmd_fix_ownership() {
+  local path_line path_opts path_mp count
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --apply) APPLY=1; DRY_RUN=0; shift ;;
+      --dry-run) DRY_RUN=1; APPLY=0; shift ;;
+      *) die "unknown fix-ownership option: $1" ;;
+    esac
+  done
+
+  [ -d "${RN_PATH}" ] || die "${RN_PATH} does not exist"
+
+  path_line="$(mount_line_for "${RN_PATH}" || true)"
+  path_opts="$(field "${path_line}" 4)"
+  path_mp="$(field "${path_line}" 2)"
+  if opts_have "${path_opts}" "ro"
+  then
+    echo "SKIP ${RN_PATH} is on a read-only mount (${path_mp}); ownership not changed"
+    return 0
+  fi
+
+  echo "Skipping ${RN_PATH}/dos (FAT uid/gid come from the loop-mount options)"
+  echo "Skipping ${RN_PATH}/s3 (object-store data)"
+  if [ "${APPLY}" -eq 1 ]
+  then
+    echo "MODE apply: changing root-owned paths to ${RN_USER}:${RN_GROUP}"
+  else
+    echo "MODE dry-run: no ownership will be changed (pass --apply to modify)"
+  fi
+
+  count=0
+  while IFS= read -r item
+  do
+    [ -n "${item}" ] || continue
+    count=$((count + 1))
+    if [ "${APPLY}" -eq 1 ]
+    then
+      chown "${RN_USER}:${RN_GROUP}" "${item}" || echo "WARN failed to chown ${item}"
+      echo "CHOWN ${item}"
+    else
+      echo "WOULD chown ${RN_USER}:${RN_GROUP} ${item}"
+    fi
+  done < <(list_fix_candidates "${RN_PATH}")
+
+  echo "Candidates: ${count}"
+  if [ "${APPLY}" -eq 0 ]
+  then
+    echo "Dry-run complete. Re-run with --apply to change ownership."
+  fi
+}
+
+ARGS=()
+for arg in "$@"
+do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    --apply|--dry-run) ARGS+=("${arg}") ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-check}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]
+then
+  shift
+fi
+
+if [ "${PAUSE}" -eq 1 ]
+then
+  trap 'echo; read -r -p "Press [Enter] to continue..."' EXIT
+fi
+
+case "${COMMAND}" in
+  check)          cmd_check ;;
+  mount-guide)    cmd_mount_guide ;;
+  fix-ownership)  cmd_fix_ownership "$@" ;;
+  help|-h|--help) usage ;;
+  *)              usage ;;
+esac
+{% endraw %}

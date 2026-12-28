@@ -1,0 +1,111 @@
+{
+    "menu":
+    {
+        "title": "DriveWire",
+        "description": "DriveWire 3/4 for Tandy CoCo 1/2/3 and Dragon 32/64.||TCP/Becker port 65504 for XRoar, VCC, CoCoSDC and FujiNet. Optional serial /dev/ttyUSB* and Web UI/telnet on 6809.||Copy your own .dsk .os9 .cas .rom files. RetroNAS does not include disk images or HDB-DOS.",
+        "id": "drivewire",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Configure",
+                "description": "Install the DriveWire Python venv, open TCP 65504/6809, start the service",
+                "id": "drivewire",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "drivewire",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Service, ports, serial, backend, and mounted drives",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "drivewire",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List Images",
+                "description": "List .dsk .os9 .cas .rom images in coco/drivewire",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "drivewire",
+                "args": "list pause"
+            },
+            {
+                "index": "05",
+                "title": "Config",
+                "description": "Show /etc/retronas/drivewire.conf and live server settings",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "drivewire",
+                "args": "config pause"
+            },
+            {
+                "index": "06",
+                "title": "Client Info",
+                "description": "XRoar, VCC, CoCoSDC, FujiNet, and real CoCo serial notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "drivewire",
+                "args": "client-info pause"
+            },
+            {
+                "index": "20",
+                "title": "Start Service",
+                "description": "Start retronas-drivewire",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-drivewire",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Service Status",
+                "description": "Query retronas-drivewire",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-drivewire",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop Service",
+                "description": "Stop retronas-drivewire",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-drivewire",
+                "args": ""
+            }
+        ]
+    }
+}

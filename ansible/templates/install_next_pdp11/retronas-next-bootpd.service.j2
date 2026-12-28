@@ -1,0 +1,15 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/next-pdp11.conf
+[Unit]
+Description=RetroNAS NeXT RFC-951 BOOTP responder
+After=network.target
+ConditionPathExists=/var/lib/retronas/next-pdp11/bootpd-enabled
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 {{ retronas_root }}/scripts/next-bootpd.py --config /etc/retronas/next-pdp11.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

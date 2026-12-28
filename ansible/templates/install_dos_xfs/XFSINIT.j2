@@ -1,0 +1,19 @@
+#
+# XFS Version 1.91
+# Command Script for RetroNAS NFSv2
+#
+# see  `xfstool help <command>'  for more
+#
+# {{ dos_xfs_client_name }} is the DOS PC
+# {{ dos_xfs_server_name }} is the RetroNAS NFSv2 server
+#
+
+init {{ dos_xfs_client_name }} sm={{ dos_xfs_netmask }} gw={{ dos_xfs_gateway }} csum=off
+
+# RetroNAS NFSv2 maps every client to the retronas user.
+# pcnfsd is not running on RetroNAS, so login is left commented out.
+# pcnfsd {{ dos_xfs_server_name }}
+# login
+
+mount    {{ dos_xfs_drive | lower }}: {{ dos_xfs_server_name }}:{{ dos_xfs_export }}
+show

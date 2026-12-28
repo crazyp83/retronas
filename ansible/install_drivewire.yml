@@ -1,0 +1,190 @@
+# DriveWire for Tandy CoCo 1/2/3 and Dragon 32/64.
+#
+# Installs a Python venv, the pinned pyDriveWire v0.6 source tree, and a
+# Python 3 DriveWire 3/4 server. Upstream pyDriveWire still requires Python 2,
+# so the systemd unit runs the Python 3 server that speaks the same Becker
+# port (TCP 65504), serial devices (/dev/ttyUSB*), and disk images.
+# drivewire-rs can be built when cargo is present and
+# retronas_drivewire_build_rs is true.
+#
+# Default layout:
+#   images   {{ retronas_path }}/coco/drivewire/  (.dsk .os9 .cas .rom)
+#   venv     {{ retronas_root }}/bin/drivewire/venv
+#   server   {{ retronas_root }}/bin/drivewire/drivewire-server.py
+#   helper   {{ retronas_root }}/bin/retronas-drivewire
+#   service  retronas-drivewire.service
+#   TCP      65504 DriveWire / BECKER, optional 6809 Web UI / telnet
+#
+# pyDriveWire: https://github.com/n6il/pyDriveWire (v0.6)
+# drivewire-rs: https://github.com/justindthomas/drivewire-rs
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "drivewire"
+    my_file: "install_drivewire"
+    module_name: "drivewire"
+    service_name: "retronas-drivewire"
+
+    drivewire_pydw_repo: "https://github.com/n6il/pyDriveWire"
+    drivewire_pydw_commit: "9c85a9fe43234c7ee3f57efaa49e05902884ae36"
+    drivewire_rs_repo: "https://github.com/justindthomas/drivewire-rs"
+    drivewire_rs_commit: "f6c90c055ab49431fcc749d79a423c804576831c"
+
+    drivewire_prefix: "{{ retronas_root }}/bin/drivewire"
+    drivewire_venv: "{{ retronas_root }}/bin/drivewire/venv"
+    drivewire_server: "{{ retronas_root }}/bin/drivewire/drivewire-server.py"
+    drivewire_pydw_src: "{{ retronas_root }}/src/pyDriveWire"
+    drivewire_rs_src: "{{ retronas_root }}/src/drivewire-rs"
+    drivewire_rs_bin: "{{ retronas_root }}/bin/drivewire/dw"
+    drivewire_conf: "/etc/retronas/drivewire.conf"
+    drivewire_ctl_socket: "/run/retronas-drivewire/ctl.sock"
+    drivewire_mounts: "/var/lib/retronas-drivewire/mounts.json"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    drivewire_path: "{{ retronas_drivewire_path | default(retronas_path + '/coco/drivewire', true) }}"
+    drivewire_tcp_enable: "{{ retronas_drivewire_tcp_enable | default(true) }}"
+    drivewire_tcp_host: "{{ retronas_drivewire_tcp_host | default('0.0.0.0') }}"
+    drivewire_tcp_port: "{{ retronas_drivewire_tcp_port | default(65504) }}"
+    drivewire_serial_enable: "{{ retronas_drivewire_serial_enable | default('auto') }}"
+    drivewire_serial_port: "{{ retronas_drivewire_serial_port | default('auto') }}"
+    drivewire_serial_baud: "{{ retronas_drivewire_serial_baud | default(115200) }}"
+    drivewire_ui_enable: "{{ retronas_drivewire_ui_enable | default(true) }}"
+    drivewire_ui_host: "{{ retronas_drivewire_ui_host | default('0.0.0.0') }}"
+    drivewire_ui_port: "{{ retronas_drivewire_ui_port | default(6809) }}"
+    drivewire_backend: "{{ retronas_drivewire_backend | default('python') }}"
+    drivewire_build_rs: "{{ retronas_drivewire_build_rs | default(false) }}"
+
+    packages:
+      - ca-certificates
+      - git
+      - python3
+      - python3-pip
+      - python3-venv
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "drivewire", dest: "{{ retronas_root }}/bin", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "coco", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "drivewire", dest: "{{ retronas_path }}/coco", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "dsk", dest: "{{ drivewire_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "os9", dest: "{{ drivewire_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cas", dest: "{{ drivewire_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "rom", dest: "{{ drivewire_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "retronas-drivewire", dest: "/var/lib", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+
+    templates:
+      - { name: "install_drivewire.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "drivewire.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-drivewire", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "drivewire-server.py", dest: "{{ drivewire_prefix }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "drivewire.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-drivewire.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ drivewire_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-drivewire }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-drivewire }
+      - { zone: modern, service: retronas-drivewire }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        drivewire_path: "{{ retronas_drivewire_path | default(retronas_path + '/coco/drivewire', true) }}"
+        drivewire_tcp_enable: "{{ retronas_drivewire_tcp_enable | default(true) | bool }}"
+        drivewire_tcp_host: "{{ retronas_drivewire_tcp_host | default('0.0.0.0') }}"
+        drivewire_tcp_port: "{{ retronas_drivewire_tcp_port | default(65504) }}"
+        drivewire_serial_enable: "{{ retronas_drivewire_serial_enable | default('auto') }}"
+        drivewire_serial_port: "{{ retronas_drivewire_serial_port | default('auto') }}"
+        drivewire_serial_baud: "{{ retronas_drivewire_serial_baud | default(115200) }}"
+        drivewire_ui_enable: "{{ retronas_drivewire_ui_enable | default(true) | bool }}"
+        drivewire_ui_host: "{{ retronas_drivewire_ui_host | default('0.0.0.0') }}"
+        drivewire_ui_port: "{{ retronas_drivewire_ui_port | default(6809) }}"
+        drivewire_backend: "{{ retronas_drivewire_backend | default('python') }}"
+        drivewire_build_rs: "{{ retronas_drivewire_build_rs | default(false) | bool }}"
+
+    - name: "{{ my_name }} - Check ports, baud, backend, and path"
+      ansible.builtin.assert:
+        that:
+          - drivewire_tcp_port | int >= 1
+          - drivewire_tcp_port | int <= 65535
+          - drivewire_ui_port | int >= 1
+          - drivewire_ui_port | int <= 65535
+          - drivewire_serial_baud | int in [38400, 57600, 115200, 230400, 460800, 921600]
+          - drivewire_backend in ['python', 'pydrivewire', 'drivewire-rs']
+          - drivewire_path | length > 1
+        fail_msg: >-
+          retronas_drivewire_tcp_port and retronas_drivewire_ui_port must be
+          1-65535, retronas_drivewire_serial_baud must be a DriveWire rate,
+          retronas_drivewire_backend must be python, pydrivewire, or drivewire-rs,
+          and retronas_drivewire_path must be set.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Add the RetroNAS user to dialout for serial adapters"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - dialout
+        append: true
+
+    - name: "{{ my_name }} - Create the Python venv and fetch pyDriveWire"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_drivewire.sh"
+      register: drivewire_install
+      changed_when: "'READY' in drivewire_install.stdout | default('')"
+
+    - name: "{{ my_name }} - Check the Python 3 server compiles"
+      ansible.builtin.command: "{{ drivewire_venv }}/bin/python -m py_compile {{ drivewire_server }}"
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start DriveWire"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "DriveWire is running for Tandy CoCo and Dragon."
+          - "Images: {{ drivewire_path }} (.dsk .os9 .cas .rom)"
+          - "TCP DriveWire / BECKER: {{ drivewire_tcp_port }}"
+          - "Web UI / telnet: {{ 'TCP ' + (drivewire_ui_port | string) if drivewire_ui_enable else 'disabled' }}"
+          - "Serial: {{ drivewire_serial_enable }} {{ drivewire_serial_port }} {{ drivewire_serial_baud }} baud"
+          - "Helper: {{ retronas_root }}/bin/retronas-drivewire status|list|mount|unmount|config|client-info"
+          - "pyDriveWire source: {{ drivewire_pydw_src }} ({{ drivewire_pydw_commit }})"
+          - "Copy your own disk images and HDB-DOS ROMs. RetroNAS does not include them."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

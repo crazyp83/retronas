@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Nintendo community servers</short>
+  <description>Self-hosted 3DS fbf-3ds-servers and local Pretendo. Defaults avoid RetroNAS HTTP 80, HTTPS 443, and DNS 53.</description>
+{% if retronas_nintendo_community_3ds_enabled | default(true) | bool %}
+  <port protocol="tcp" port="{{ retronas_nintendo_community_3ds_http_port | default(8181) }}"/>
+  <port protocol="tcp" port="{{ retronas_nintendo_community_3ds_https_port | default(8444) }}"/>
+  <port protocol="udp" port="{{ retronas_nintendo_community_3ds_ffe_auth_port | default(61001) }}"/>
+  <port protocol="udp" port="{{ retronas_nintendo_community_3ds_ffe_secure_port | default(61002) }}"/>
+  <port protocol="udp" port="{{ retronas_nintendo_community_3ds_fl_auth_port | default(61021) }}"/>
+  <port protocol="udp" port="{{ retronas_nintendo_community_3ds_fl_secure_port | default(61022) }}"/>
+{% if retronas_nintendo_community_3ds_relay_range | default(true) | bool %}
+  <port protocol="udp" port="{{ retronas_nintendo_community_3ds_relay_start | default(49152) }}-{{ retronas_nintendo_community_3ds_relay_end | default(60999) }}"/>
+{% endif %}
+{% endif %}
+{% if retronas_nintendo_community_pretendo_enabled | default(true) | bool %}
+  <port protocol="tcp" port="{{ retronas_nintendo_community_pretendo_proxy_port | default(8180) }}"/>
+  <port protocol="tcp" port="{{ retronas_nintendo_community_pretendo_http_port | default(8183) }}"/>
+  <port protocol="tcp" port="{{ retronas_nintendo_community_pretendo_https_port | default(8443) }}"/>
+  <port protocol="udp" port="{{ retronas_nintendo_community_pretendo_dns_port | default(5354) }}"/>
+  <port protocol="tcp" port="{{ retronas_nintendo_community_pretendo_dns_port | default(5354) }}"/>
+  <port protocol="udp" port="6000-6011"/>
+{% endif %}
+</service>

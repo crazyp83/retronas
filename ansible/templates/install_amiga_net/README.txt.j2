@@ -1,0 +1,20 @@
+RetroNAS Amiga share
+====================
+
+This folder is exported two ways:
+
+  Samba   [{{ amiga_net_share }}]   SMBv1 for amiga-smbfs, SMB2 still available
+  Fizz    TCP {{ amiga_net_fizz_port }}         Fitz/Fizz for low-RAM 68000 machines
+
+Layout
+  adf/      floppy images (often linked to roms/commodore/amiga)
+  whdload/  WHDLoad games
+  lha/      archives
+  hdf/      hardfiles
+  clients/  Amiga mount scripts (Mount-RetroNAS*)
+
+Copy your own disk images. RetroNAS does not include Kickstart ROMs or
+copyrighted games.
+
+On the Amiga, copy a script from clients/ and edit the password. See
+retronas-amiga-net client-info on the server.

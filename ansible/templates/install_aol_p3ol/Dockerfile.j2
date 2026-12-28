@@ -1,0 +1,8 @@
+# Local image for the RetroNAS AOL P3OL revival server.
+FROM python:3.11-slim
+WORKDIR /opt/aol-p3ol
+COPY aol-p3ol-server.py /opt/aol-p3ol/aol-p3ol-server.py
+COPY aol-p3ol.conf /etc/retronas/aol-p3ol.conf
+EXPOSE {{ aol_p3ol_port }}
+VOLUME ["{{ aol_p3ol_data_dir }}"]
+CMD ["python3", "/opt/aol-p3ol/aol-p3ol-server.py", "--config", "/etc/retronas/aol-p3ol.conf"]

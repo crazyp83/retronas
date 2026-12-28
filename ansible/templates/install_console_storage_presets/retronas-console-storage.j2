@@ -1,0 +1,1078 @@
+#!/bin/bash
+# {{ ansible_managed | default("Managed by RetroNAS") }}
+#
+# retronas-console-storage
+#
+# Curated per-console disk images for USB Mass Storage gadgets and iSCSI LUNs.
+#
+#   retronas-console-storage [-n] <command> [options] [pause]
+#
+#   list-presets                 show the curated console presets
+#   create-image PRESET [SIZE]   create a sparse image with the preset layout
+#   export-usb IMAGE             present an image as a USB mass-storage gadget
+#   export-iscsi IMAGE           map an image as an iSCSI LUN (targetcli / LIO)
+#   status                       images, UDC, USB gadget and iSCSI overview
+#   unexport [IMAGE]             stop USB and/or iSCSI export (the file is kept)
+#   inspect IMAGE                partition, filesystem and folder layout
+#   udc                          USB Device Controller hardware status
+#   help
+#
+#   -n / --dry-run   print the planned actions, change nothing
+#   --fs fat32|exfat|ntfs   override the preset filesystem when allowed
+#   --force          replace an existing image of the same name
+#   pause            wait for Enter (RetroNAS menu)
+#
+# SAFETY: never deletes an image. Never exports the same file over USB and
+# iSCSI at the same time. USB export is skipped cleanly when no UDC is present
+# (normal on x86_64 PCs and virtual machines). g_mass_storage is loaded only
+# as a fallback when a UDC exists and configfs setup failed.
+#
+# Environment overrides (tests): CONSOLE_STORAGE_CONF IMAGE_DIR UDC_CLASS
+# CONFIGFS_ROOT GADGET_ROOT STATE_DIR ISCSI_TARGET_SH TARGETCLI_BIN
+# CONSOLE_STORAGE_NO_ROOT_CHECK CONSOLE_STORAGE_MODPROBE CONSOLE_STORAGE_RMMOD
+
+CONSOLE_STORAGE_CONF="${CONSOLE_STORAGE_CONF:-/etc/retronas/retronas-console-storage.conf}"
+CONSOLE_STORAGE_DEFAULT_IMAGE_DIR="{{ console_storage_images_path }}"
+CONSOLE_STORAGE_DEFAULT_ISCSI_SH="{{ retronas_root }}/scripts/iscsi-target.sh"
+{% raw %}
+set -u
+
+IMAGE_DIR="${IMAGE_DIR:-${CONSOLE_STORAGE_DEFAULT_IMAGE_DIR}}"
+IMAGE_OWNER="${IMAGE_OWNER:-}"
+IMAGE_GROUP="${IMAGE_GROUP:-}"
+UDC_NAME="${UDC:-}"
+MANUFACTURER="${MANUFACTURER:-RetroNAS}"
+PRODUCT="${PRODUCT:-Console Storage}"
+SERIAL="${SERIAL:-retronas-console-storage}"
+ISCSI_TARGET_SH="${ISCSI_TARGET_SH:-${CONSOLE_STORAGE_DEFAULT_ISCSI_SH}}"
+
+load_conf() {
+  local key val line
+  [ -f "${CONSOLE_STORAGE_CONF}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    val="${val%\"}"
+    val="${val#\"}"
+    case "${key}" in
+      IMAGE_DIR|IMAGE_OWNER|IMAGE_GROUP|UDC|MANUFACTURER|PRODUCT|SERIAL|ISCSI_TARGET_SH)
+        printf -v "${key}" '%s' "${val}"
+        ;;
+    esac
+  done < "${CONSOLE_STORAGE_CONF}"
+  UDC_NAME="${UDC:-${UDC_NAME}}"
+}
+
+# Caller environment wins over the config file.
+IMAGE_DIR_ENV="${IMAGE_DIR:-}"
+ISCSI_TARGET_SH_ENV="${ISCSI_TARGET_SH:-}"
+load_conf
+[ -n "${IMAGE_DIR_ENV}" ] && [ "${IMAGE_DIR_ENV}" != "${CONSOLE_STORAGE_DEFAULT_IMAGE_DIR}" ] && IMAGE_DIR="${IMAGE_DIR_ENV}"
+[ -n "${ISCSI_TARGET_SH_ENV}" ] && [ "${ISCSI_TARGET_SH_ENV}" != "${CONSOLE_STORAGE_DEFAULT_ISCSI_SH}" ] && ISCSI_TARGET_SH="${ISCSI_TARGET_SH_ENV}"
+IMAGE_DIR="${IMAGE_DIR:-/data/retronas/images}"
+
+UDC_CLASS="${UDC_CLASS:-/sys/class/udc}"
+CONFIGFS_ROOT="${CONFIGFS_ROOT:-/sys/kernel/config}"
+GADGET_ROOT="${GADGET_ROOT:-${CONFIGFS_ROOT}/usb_gadget}"
+STATE_DIR="${STATE_DIR:-/var/lib/retronas/console-storage}"
+STATE_FILE="${STATE_DIR}/usb.image"
+BACKEND_FILE="${STATE_DIR}/usb.backend"
+ISCSI_STATE_FILE="${STATE_DIR}/iscsi.image"
+TARGETCLI_BIN="${TARGETCLI_BIN:-targetcli}"
+MODPROBE_BIN="${CONSOLE_STORAGE_MODPROBE:-modprobe}"
+RMMOD_BIN="${CONSOLE_STORAGE_RMMOD:-rmmod}"
+MOUNT_BIN="${CONSOLE_STORAGE_MOUNT:-mount}"
+GADGET_NAME="retronas_console"
+LEGACY_MODULE="g_mass_storage"
+PART_START=2048
+SECTOR=512
+
+DRYRUN=0
+FORCE=0
+PAUSE_AT_END=0
+FS_OVERRIDE=""
+CMD=""
+ARGS=()
+ORIG_ARGS=("$@")
+
+say()  { printf '%s\n' "$*"; }
+info() { printf '%s\n' "console-storage: $*"; }
+warn() { printf '%s\n' "console-storage: WARNING: $*" >&2; }
+err()  { printf '%s\n' "console-storage: ERROR: $*" >&2; }
+
+NO_UDC_MSG="No USB Device Controller found. This host cannot act as a USB gadget.
+Raspberry Pi Zero boards need the OTG data port and the dwc2 overlay.
+Raspberry Pi 4 boards need the USB-C port in device mode.
+Standard USB-A ports, most PCs and x86_64 virtual machines have no UDC.
+The image was not exported over USB. iSCSI export is still available."
+
+PRESET_IDS="wii ps2 ps3 xbox360 psclassic snesclassic nesclassic genesmini win9x winxp"
+
+preset_known() {
+  local id="$1" p
+  for p in ${PRESET_IDS}; do
+    [ "${p}" = "${id}" ] && return 0
+  done
+  return 1
+}
+
+# Fields: title fs alt_fs cluster part default_size label layout exports ptype
+preset_get() {
+  local id="$1" field="$2"
+  case "${id}:${field}" in
+    wii:title) echo "Wii / vWii" ;;
+    wii:fs) echo "fat32" ;;
+    wii:alt_fs) echo "" ;;
+    wii:cluster) echo "32768" ;;
+    wii:part) echo "mbr" ;;
+    wii:default_size) echo "32G" ;;
+    wii:label) echo "WIIUSB" ;;
+    wii:layout) echo "/wbfs /games" ;;
+    wii:exports) echo "usb iscsi" ;;
+    wii:ptype) echo "c" ;;
+
+    ps2:title) echo "PlayStation 2 OPL" ;;
+    ps2:fs) echo "fat32" ;;
+    ps2:alt_fs) echo "exfat" ;;
+    ps2:cluster) echo "0" ;;
+    ps2:part) echo "mbr" ;;
+    ps2:default_size) echo "64G" ;;
+    ps2:label) echo "OPL" ;;
+    ps2:layout) echo "/DVD /CD /ART /VMC /CFG" ;;
+    ps2:exports) echo "usb iscsi" ;;
+    ps2:ptype) echo "c" ;;
+
+    ps3:title) echo "PlayStation 3" ;;
+    ps3:fs) echo "fat32" ;;
+    ps3:alt_fs) echo "" ;;
+    ps3:cluster) echo "0" ;;
+    ps3:part) echo "mbr" ;;
+    ps3:default_size) echo "32G" ;;
+    ps3:label) echo "PS3USB" ;;
+    ps3:layout) echo "/PS3ISO /GAMES /packages" ;;
+    ps3:exports) echo "usb iscsi" ;;
+    ps3:ptype) echo "c" ;;
+
+    xbox360:title) echo "Xbox 360" ;;
+    xbox360:fs) echo "fat32" ;;
+    xbox360:alt_fs) echo "" ;;
+    xbox360:cluster) echo "0" ;;
+    xbox360:part) echo "mbr" ;;
+    xbox360:default_size) echo "32G" ;;
+    xbox360:label) echo "XBOX360" ;;
+    xbox360:layout) echo "/Content/0000000000000000" ;;
+    xbox360:exports) echo "usb iscsi" ;;
+    xbox360:ptype) echo "c" ;;
+
+    psclassic:title) echo "PlayStation Classic" ;;
+    psclassic:fs) echo "fat32" ;;
+    psclassic:alt_fs) echo "" ;;
+    psclassic:cluster) echo "0" ;;
+    psclassic:part) echo "mbr" ;;
+    psclassic:default_size) echo "16G" ;;
+    psclassic:label) echo "PSCLASSIC" ;;
+    psclassic:layout) echo "/games" ;;
+    psclassic:exports) echo "usb iscsi" ;;
+    psclassic:ptype) echo "c" ;;
+
+    snesclassic:title) echo "SNES Classic" ;;
+    snesclassic:fs) echo "fat32" ;;
+    snesclassic:alt_fs) echo "" ;;
+    snesclassic:cluster) echo "0" ;;
+    snesclassic:part) echo "mbr" ;;
+    snesclassic:default_size) echo "8G" ;;
+    snesclassic:label) echo "SNESMINI" ;;
+    snesclassic:layout) echo "/games /hakchi" ;;
+    snesclassic:exports) echo "usb iscsi" ;;
+    snesclassic:ptype) echo "c" ;;
+
+    nesclassic:title) echo "NES Classic" ;;
+    nesclassic:fs) echo "fat32" ;;
+    nesclassic:alt_fs) echo "" ;;
+    nesclassic:cluster) echo "0" ;;
+    nesclassic:part) echo "mbr" ;;
+    nesclassic:default_size) echo "8G" ;;
+    nesclassic:label) echo "NESMINI" ;;
+    nesclassic:layout) echo "/games /hakchi" ;;
+    nesclassic:exports) echo "usb iscsi" ;;
+    nesclassic:ptype) echo "c" ;;
+
+    genesmini:title) echo "Genesis / Mega Drive Mini" ;;
+    genesmini:fs) echo "fat32" ;;
+    genesmini:alt_fs) echo "" ;;
+    genesmini:cluster) echo "0" ;;
+    genesmini:part) echo "mbr" ;;
+    genesmini:default_size) echo "8G" ;;
+    genesmini:label) echo "GENMINI" ;;
+    genesmini:layout) echo "/games" ;;
+    genesmini:exports) echo "usb iscsi" ;;
+    genesmini:ptype) echo "c" ;;
+
+    win9x:title) echo "Windows 9x iSCSI LUN" ;;
+    win9x:fs) echo "fat32" ;;
+    win9x:alt_fs) echo "" ;;
+    win9x:cluster) echo "0" ;;
+    win9x:part) echo "mbr" ;;
+    win9x:default_size) echo "2G" ;;
+    win9x:label) echo "WIN9X" ;;
+    win9x:layout) echo "" ;;
+    win9x:exports) echo "iscsi" ;;
+    win9x:ptype) echo "c" ;;
+
+    winxp:title) echo "Windows XP iSCSI LUN" ;;
+    winxp:fs) echo "ntfs" ;;
+    winxp:alt_fs) echo "fat32" ;;
+    winxp:cluster) echo "0" ;;
+    winxp:part) echo "mbr" ;;
+    winxp:default_size) echo "8G" ;;
+    winxp:label) echo "WINXP" ;;
+    winxp:layout) echo "" ;;
+    winxp:exports) echo "iscsi" ;;
+    winxp:ptype) echo "7" ;;
+
+    *) return 1 ;;
+  esac
+}
+
+need_preset() {
+  local id="$1"
+  if [ -z "${id}" ]; then
+    err "usage: create-image PRESET [SIZE]"
+    return 2
+  fi
+  if ! preset_known "${id}"; then
+    err "unknown preset '${id}' (see list-presets)"
+    return 1
+  fi
+  return 0
+}
+
+parse_size() {
+  local raw="$1" num unit mul
+  raw="$(printf '%s' "${raw}" | tr '[:upper:]' '[:lower:]')"
+  if printf '%s' "${raw}" | grep -Eq '^[0-9]+$'; then
+    echo "${raw}"
+    return 0
+  fi
+  if printf '%s' "${raw}" | grep -Eq '^[0-9]+(\.[0-9]+)?[kmgt]i?b?$'; then
+    num="$(printf '%s' "${raw}" | sed -E 's/^([0-9]+(\.[0-9]+)?).*/\1/')"
+    unit="$(printf '%s' "${raw}" | sed -E 's/^[0-9]+(\.[0-9]+)?//')"
+    case "${unit}" in
+      k|kb) mul=1000 ;;
+      ki|kib) mul=1024 ;;
+      m|mb) mul=1000000 ;;
+      mi|mib) mul=1048576 ;;
+      g|gb) mul=1000000000 ;;
+      gi|gib) mul=1073741824 ;;
+      t|tb) mul=1000000000000 ;;
+      ti|tib) mul=1099511627776 ;;
+      *) err "unknown size unit ${unit}"; return 1 ;;
+    esac
+    awk -v n="${num}" -v m="${mul}" 'BEGIN { printf "%.0f\n", n * m }'
+    return 0
+  fi
+  err "cannot parse size '${1}' (use bytes, 64M, 2G, 32G)"
+  return 1
+}
+
+size_tag() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g'
+}
+
+human() {
+  local b="$1"
+  awk -v b="${b}" 'BEGIN {
+    if (b >= 1099511627776) printf "%.2f TiB", b/1099511627776
+    else if (b >= 1073741824) printf "%.2f GiB", b/1073741824
+    else if (b >= 1048576) printf "%.2f MiB", b/1048576
+    else if (b >= 1024) printf "%.2f KiB", b/1024
+    else printf "%d B", b
+  }'
+}
+
+safe_image() {
+  local raw="$1" base candidate real_dir real_file
+  if [ -z "${raw}" ]; then
+    err "no image given"
+    return 1
+  fi
+  case "${raw}" in
+    *..*) err "image names cannot contain '..' (${raw})"; return 1 ;;
+  esac
+  if [ ! -d "${IMAGE_DIR}" ]; then
+    mkdir -p "${IMAGE_DIR}" 2>/dev/null || { err "images folder ${IMAGE_DIR} is missing"; return 1; }
+  fi
+  real_dir="$(realpath -m "${IMAGE_DIR}" 2>/dev/null || echo "${IMAGE_DIR}")"
+  case "${raw}" in
+    /*) candidate="${raw}" ;;
+    *)  candidate="${IMAGE_DIR}/${raw}" ;;
+  esac
+  case "${candidate}" in
+    *.img|*.ima) ;;
+    *) candidate="${candidate}.img" ;;
+  esac
+  base="$(basename -- "${candidate}")"
+  if ! printf '%s' "${base}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*\.(img|ima)$'; then
+    err "image names may only use letters, numbers, '.', '_' and '-' (${base})"
+    return 1
+  fi
+  real_file="$(realpath -m "${candidate}" 2>/dev/null || echo "${candidate}")"
+  case "${real_file}" in
+    "${real_dir}"/*) ;;
+    *)
+      err "image must be inside ${IMAGE_DIR}"
+      return 1
+      ;;
+  esac
+  printf '%s\n' "${real_file}"
+}
+
+image_basename() {
+  basename -- "$1"
+}
+
+ensure_state_dir() {
+  mkdir -p "${STATE_DIR}" 2>/dev/null || true
+}
+
+read_state() {
+  local file="$1"
+  if [ -f "${file}" ]; then
+    tr -d '\n' < "${file}"
+  fi
+}
+
+write_state() {
+  ensure_state_dir
+  printf '%s\n' "$2" > "$1"
+}
+
+clear_state() {
+  rm -f "$1"
+}
+
+list_udcs() {
+  if [ ! -d "${UDC_CLASS}" ]; then
+    return 0
+  fi
+  find "${UDC_CLASS}" -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | LC_ALL=C sort
+}
+
+have_udc() {
+  local found
+  found="$(list_udcs)"
+  [ -n "${found}" ]
+}
+
+pick_udc() {
+  local found name
+  found="$(list_udcs)"
+  if [ -z "${found}" ]; then
+    return 1
+  fi
+  if [ -n "${UDC_NAME}" ]; then
+    while IFS= read -r name; do
+      if [ "${name}" = "${UDC_NAME}" ]; then
+        printf '%s\n' "${name}"
+        return 0
+      fi
+    done <<< "${found}"
+    err "Configured UDC '${UDC_NAME}' is not present. Available: $(echo "${found}" | tr '\n' ' ')"
+    return 1
+  fi
+  printf '%s\n' "${found}" | head -n 1
+}
+
+report_no_udc() {
+  say "${NO_UDC_MSG}"
+  if [ ! -d "${UDC_CLASS}" ]; then
+    say "UDC class path is missing: ${UDC_CLASS}"
+  else
+    say "UDC class path is empty: ${UDC_CLASS}"
+  fi
+}
+
+choose_fs() {
+  local preset="$1" fs alt
+  fs="$(preset_get "${preset}" fs)"
+  alt="$(preset_get "${preset}" alt_fs)"
+  if [ -n "${FS_OVERRIDE}" ]; then
+    case "${FS_OVERRIDE}" in
+      fat32|exfat|ntfs) ;;
+      *) err "unsupported filesystem ${FS_OVERRIDE}"; return 1 ;;
+    esac
+    if [ "${FS_OVERRIDE}" != "${fs}" ] && [ "${FS_OVERRIDE}" != "${alt}" ]; then
+      err "preset ${preset} does not allow filesystem ${FS_OVERRIDE}"
+      return 1
+    fi
+    fs="${FS_OVERRIDE}"
+  fi
+  if [ "${fs}" = "ntfs" ]; then
+    preset_get winxp ptype >/dev/null
+  fi
+  printf '%s\n' "${fs}"
+}
+
+ptype_for_fs() {
+  case "$1" in
+    fat32) echo "c" ;;
+    exfat|ntfs) echo "7" ;;
+    *) echo "c" ;;
+  esac
+}
+
+cluster_sectors() {
+  local cluster="$1"
+  if [ "${cluster}" -gt 0 ] 2>/dev/null; then
+    echo $((cluster / SECTOR))
+  else
+    echo 0
+  fi
+}
+
+run_cmd() {
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] %s\n' "$*"
+    return 0
+  fi
+  "$@"
+}
+
+need_bin() {
+  local b="$1" pkg="$2"
+  if command -v "${b}" >/dev/null 2>&1 || [ -x "${b}" ]; then
+    return 0
+  fi
+  err "${b} is not installed (${pkg})"
+  return 1
+}
+
+format_partition() {
+  local img="$1" fs="$2" label="$3" cluster="$4" spc start_bytes part_bytes tmp
+  start_bytes=$((PART_START * SECTOR))
+  case "${fs}" in
+    fat32)
+      need_bin mkfs.vfat dosfstools || return 1
+      spc="$(cluster_sectors "${cluster}")"
+      if [ "${spc}" -gt 0 ]; then
+        run_cmd mkfs.vfat -F 32 -s "${spc}" -n "${label}" --offset "${PART_START}" "${img}"
+      else
+        run_cmd mkfs.vfat -F 32 -n "${label}" --offset "${PART_START}" "${img}"
+      fi
+      ;;
+    exfat)
+      need_bin mkfs.exfat exfatprogs || return 1
+      if [ "${DRYRUN}" -eq 1 ]; then
+        printf '[dry-run] mkfs.exfat -n %s <partition slice of %s>\n' "${label}" "${img}"
+        return 0
+      fi
+      part_bytes=$(( $(stat -c '%s' "${img}") - start_bytes ))
+      tmp="$(mktemp)"
+      truncate -s "${part_bytes}" "${tmp}"
+      mkfs.exfat -n "${label}" "${tmp}" || { rm -f "${tmp}"; return 1; }
+      dd if="${tmp}" of="${img}" bs="${SECTOR}" seek="${PART_START}" conv=notrunc status=none
+      rm -f "${tmp}"
+      ;;
+    ntfs)
+      need_bin mkfs.ntfs ntfs-3g || return 1
+      if [ "${DRYRUN}" -eq 1 ]; then
+        printf '[dry-run] mkfs.ntfs -F -Q -L %s -p %s <partition slice of %s>\n' "${label}" "${PART_START}" "${img}"
+        return 0
+      fi
+      # mkfs.ntfs writes at the start of the given file. Format a slice so the
+      # MBR stays intact, then copy the volume into the partition.
+      part_bytes=$(( $(stat -c '%s' "${img}") - start_bytes ))
+      tmp="$(mktemp)"
+      truncate -s "${part_bytes}" "${tmp}"
+      mkfs.ntfs -F -Q -q -L "${label}" -p "${PART_START}" "${tmp}" || { rm -f "${tmp}"; return 1; }
+      dd if="${tmp}" of="${img}" bs="${SECTOR}" seek="${PART_START}" conv=notrunc status=none
+      rm -f "${tmp}"
+      ;;
+    *)
+      err "unsupported filesystem ${fs}"
+      return 1
+      ;;
+  esac
+}
+
+mtools_image() {
+  printf '%s@@%s\n' "$1" "$((PART_START * SECTOR))"
+}
+
+mmd_p() {
+  local mimg="$1" dir="$2" path="" part
+  local IFS=/
+  for part in ${dir}; do
+    [ -n "${part}" ] || continue
+    path="${path}/${part}"
+    mmd -i "${mimg}" "::${path}" 2>/dev/null || true
+    mdir -i "${mimg}" "::${path}" >/dev/null 2>&1 || return 1
+  done
+}
+
+make_layout_fat() {
+  local img="$1" layout="$2" dir mimg
+  [ -n "${layout}" ] || return 0
+  mimg="$(mtools_image "${img}")"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    for dir in ${layout}; do
+      printf '[dry-run] mmd -i %s ::%s\n' "${mimg}" "${dir}"
+    done
+    return 0
+  fi
+  need_bin mmd mtools || return 1
+  export MTOOLS_SKIP_CHECK=1
+  for dir in ${layout}; do
+    mmd_p "${mimg}" "${dir}" || return 1
+  done
+}
+
+make_layout_mount() {
+  local img="$1" fs="$2" layout="$3" dir mnt loop="" rc=0
+  [ -n "${layout}" ] || return 0
+  if [ "${DRYRUN}" -eq 1 ]; then
+    for dir in ${layout}; do
+      printf '[dry-run] mkdir -p <mount>%s\n' "${dir}"
+    done
+    return 0
+  fi
+  if [ "$(id -u)" -ne 0 ]; then
+    warn "creating ${fs} folders needs root to mount the image; layout was skipped"
+    return 0
+  fi
+  mnt="$(mktemp -d)"
+  loop="$(losetup -f --show -o "$((PART_START * SECTOR))" "${img}")" || { rmdir "${mnt}"; return 1; }
+  case "${fs}" in
+    ntfs) ntfs-3g "${loop}" "${mnt}" || rc=1 ;;
+    *) mount "${loop}" "${mnt}" || rc=1 ;;
+  esac
+  if [ "${rc}" -eq 0 ]; then
+    for dir in ${layout}; do
+      mkdir -p "${mnt}${dir}" || rc=1
+    done
+    umount "${mnt}" || rc=1
+  fi
+  losetup -d "${loop}" >/dev/null 2>&1 || true
+  rmdir "${mnt}" 2>/dev/null || true
+  return "${rc}"
+}
+
+apply_layout() {
+  local img="$1" fs="$2" layout="$3"
+  case "${fs}" in
+    fat32) make_layout_fat "${img}" "${layout}" ;;
+    *)     make_layout_mount "${img}" "${fs}" "${layout}" ;;
+  esac
+}
+
+chown_image() {
+  local img="$1"
+  [ "${DRYRUN}" -eq 1 ] && return 0
+  if [ -n "${IMAGE_OWNER}" ] && [ "$(id -u)" -eq 0 ]; then
+    chown "${IMAGE_OWNER}:${IMAGE_GROUP:-${IMAGE_OWNER}}" "${img}" 2>/dev/null || true
+    chmod 0664 "${img}" 2>/dev/null || true
+  fi
+}
+
+cmd_list_presets() {
+  local id layout
+  printf '%-12s %-28s %-6s %-8s %-8s %s\n' "PRESET" "TITLE" "FS" "CLUSTER" "SIZE" "LAYOUT"
+  for id in ${PRESET_IDS}; do
+    layout="$(preset_get "${id}" layout)"
+    [ -n "${layout}" ] || layout="(raw LUN)"
+    printf '%-12s %-28s %-6s %-8s %-8s %s\n' \
+      "${id}" \
+      "$(preset_get "${id}" title)" \
+      "$(preset_get "${id}" fs)" \
+      "$(preset_get "${id}" cluster)" \
+      "$(preset_get "${id}" default_size)" \
+      "${layout}"
+  done
+  echo
+  echo "Mini / Classic aliases: psclassic, snesclassic, nesclassic, genesmini"
+  echo "PS2 also accepts --fs exfat. WinXP also accepts --fs fat32."
+  echo "Images are written to ${IMAGE_DIR}"
+}
+
+cmd_create_image() {
+  local preset="${1:-}" size_raw="${2:-}" bytes fs label cluster layout ptype img tag
+  need_preset "${preset}" || return $?
+  [ -n "${size_raw}" ] || size_raw="$(preset_get "${preset}" default_size)"
+  bytes="$(parse_size "${size_raw}")" || return 1
+  if [ "${bytes}" -lt 33554432 ]; then
+    err "image size must be at least 32 MiB for a FAT32/NTFS preset"
+    return 1
+  fi
+  fs="$(choose_fs "${preset}")" || return 1
+  label="$(preset_get "${preset}" label)"
+  cluster="$(preset_get "${preset}" cluster)"
+  layout="$(preset_get "${preset}" layout)"
+  ptype="$(ptype_for_fs "${fs}")"
+  tag="$(size_tag "${size_raw}")"
+  img="$(safe_image "${preset}-${tag}")" || return 1
+
+  say "preset:    ${preset} ($(preset_get "${preset}" title))"
+  say "image:     ${img}"
+  say "size:      ${bytes} bytes ($(human "${bytes}"))"
+  say "fs:        ${fs}  partition: MBR  label: ${label}"
+  [ "${cluster}" != "0" ] && say "cluster:   ${cluster} bytes"
+  say "layout:    ${layout:-(raw LUN)}"
+
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] mkdir -p %s\n' "${IMAGE_DIR}"
+    printf '[dry-run] truncate -s %s %s\n' "${bytes}" "${img}"
+    printf '[dry-run] sfdisk %s  (MBR, start=%s, type=%s)\n' "${img}" "${PART_START}" "${ptype}"
+    format_partition "${img}" "${fs}" "${label}" "${cluster}" || return 1
+    apply_layout "${img}" "${fs}" "${layout}" || return 1
+    say "[dry-run] no image was written"
+    return 0
+  fi
+
+  mkdir -p "${IMAGE_DIR}" || { err "cannot create ${IMAGE_DIR}"; return 1; }
+  if [ -e "${img}" ] && [ "${FORCE}" -ne 1 ]; then
+    err "${img} already exists (pass --force to replace it)"
+    return 1
+  fi
+  need_bin truncate coreutils || return 1
+  need_bin sfdisk fdisk || return 1
+  rm -f -- "${img}"
+  truncate -s "${bytes}" "${img}" || { err "could not create ${img}"; return 1; }
+  printf 'label: dos\nunit: sectors\n\nstart=%s, type=%s, bootable\n' "${PART_START}" "${ptype}" \
+    | sfdisk --quiet "${img}" >/dev/null || { err "could not write the MBR"; return 1; }
+  format_partition "${img}" "${fs}" "${label}" "${cluster}" || { err "could not format ${img}"; return 1; }
+  apply_layout "${img}" "${fs}" "${layout}" || { err "could not create the folder layout"; return 1; }
+  chown_image "${img}"
+  say "created ${img}"
+}
+
+fat_cluster_bytes() {
+  local img="$1"
+  python3 - "${img}" "${PART_START}" <<'PY'
+import struct, sys
+path, start = sys.argv[1], int(sys.argv[2])
+with open(path, "rb") as fh:
+    fh.seek(start * 512)
+    bs = fh.read(512)
+if len(bs) < 90:
+    raise SystemExit(1)
+bps = struct.unpack_from("<H", bs, 11)[0]
+spc = bs[13]
+print(bps * spc)
+PY
+}
+
+list_fat_layout() {
+  local img="$1" mimg
+  mimg="$(mtools_image "${img}")"
+  command -v mdir >/dev/null 2>&1 || return 1
+  MTOOLS_SKIP_CHECK=1 mdir -i "${mimg}" -/ :: 2>/dev/null
+}
+
+cmd_inspect() {
+  local raw="${1:-}" img cluster
+  [ -n "${raw}" ] || { err "usage: inspect IMAGE"; return 2; }
+  img="$(safe_image "${raw}")" || return 1
+  [ -f "${img}" ] || { err "$(image_basename "${img}") does not exist"; return 1; }
+  say "path:      ${img}"
+  say "size:      $(stat -c '%s' "${img}") bytes"
+  if command -v sfdisk >/dev/null 2>&1; then
+    say "partition:"
+    sfdisk -d "${img}" 2>/dev/null | sed 's/^/  /' || true
+  fi
+  if cluster="$(fat_cluster_bytes "${img}" 2>/dev/null)"; then
+    say "cluster:   ${cluster} bytes"
+  fi
+  say "layout:"
+  list_fat_layout "${img}" | sed 's/^/  /' || say "  (folder listing needs mtools on a FAT image)"
+}
+
+gadget_dir() {
+  printf '%s\n' "${GADGET_ROOT}/${GADGET_NAME}"
+}
+
+configfs_lun() {
+  printf '%s\n' "$(gadget_dir)/functions/mass_storage.0/lun.0"
+}
+
+write_attr() {
+  printf '%s' "$2" > "$1"
+}
+
+write_attr_optional() {
+  if [ -e "$1" ] || [ "${GADGET_ROOT}" != "/sys/kernel/config/usb_gadget" ]; then
+    printf '%s' "$2" > "$1" 2>/dev/null || true
+  fi
+}
+
+configfs_available() {
+  [ "${CONSOLE_STORAGE_USE_CONFIGFS:-1}" = "0" ] && return 1
+  [ -d "${GADGET_ROOT}" ] && return 0
+  [ -d "${CONFIGFS_ROOT}" ] && return 0
+  return 1
+}
+
+ensure_configfs() {
+  if [ -d "${GADGET_ROOT}" ]; then
+    return 0
+  fi
+  if [ ! -d "${CONFIGFS_ROOT}" ]; then
+    mkdir -p "${CONFIGFS_ROOT}" 2>/dev/null || true
+  fi
+  if [ ! -d "${GADGET_ROOT}" ] && [ "${CONFIGFS_ROOT}" = "/sys/kernel/config" ]; then
+    "${MOUNT_BIN}" -t configfs none "${CONFIGFS_ROOT}" 2>/dev/null || true
+  fi
+  mkdir -p "${GADGET_ROOT}" 2>/dev/null || true
+  [ -d "${GADGET_ROOT}" ]
+}
+
+load_gadget_modules() {
+  "${MODPROBE_BIN}" libcomposite >/dev/null 2>&1 || true
+  "${MODPROBE_BIN}" usb_f_mass_storage >/dev/null 2>&1 || true
+}
+
+owns_legacy() {
+  [ "$(read_state "${BACKEND_FILE}")" = "g_mass_storage" ]
+}
+
+legacy_loaded() {
+  if [ -n "${CONSOLE_STORAGE_MODULE_DIR:-}" ]; then
+    [ -d "${CONSOLE_STORAGE_MODULE_DIR}/${LEGACY_MODULE}" ]
+    return
+  fi
+  [ -d "/sys/module/${LEGACY_MODULE}" ]
+}
+
+configfs_bound() {
+  local udc_file
+  udc_file="$(gadget_dir)/UDC"
+  [ -f "${udc_file}" ] && [ -n "$(tr -d '\n' < "${udc_file}" 2>/dev/null || true)" ]
+}
+
+configfs_teardown() {
+  local g lun
+  g="$(gadget_dir)"
+  [ -d "${g}" ] || return 0
+  if [ -f "${g}/UDC" ]; then
+    write_attr "${g}/UDC" "" || true
+  fi
+  lun="$(configfs_lun)"
+  if [ -f "${lun}/file" ]; then
+    write_attr "${lun}/file" "" || true
+  fi
+  rm -f "${g}/configs/c.1/mass_storage.0"
+  rmdir "${g}/configs/c.1/strings/0x409" 2>/dev/null || true
+  rmdir "${g}/configs/c.1" 2>/dev/null || true
+  rmdir "${g}/functions/mass_storage.0/lun.0" 2>/dev/null || true
+  rmdir "${g}/functions/mass_storage.0" 2>/dev/null || true
+  rmdir "${g}/strings/0x409" 2>/dev/null || true
+  rmdir "${g}" 2>/dev/null || true
+  if [ -d "${g}" ] && [ "${GADGET_ROOT}" != "/sys/kernel/config/usb_gadget" ]; then
+    rm -rf "${g}"
+  fi
+}
+
+configfs_setup() {
+  local img="$1" udc g
+  g="$(gadget_dir)"
+  load_gadget_modules
+  ensure_configfs || return 1
+  if [ -d "${g}" ]; then
+    configfs_teardown
+  fi
+  mkdir -p "${g}/strings/0x409" \
+    "${g}/configs/c.1/strings/0x409" \
+    "${g}/functions/mass_storage.0/lun.0"
+  write_attr "${g}/idVendor" "0x0525"
+  write_attr "${g}/idProduct" "0xa4a5"
+  write_attr_optional "${g}/bcdDevice" "0x0100"
+  write_attr_optional "${g}/bcdUSB" "0x0200"
+  write_attr "${g}/strings/0x409/manufacturer" "${MANUFACTURER}"
+  write_attr "${g}/strings/0x409/product" "${PRODUCT}"
+  write_attr "${g}/strings/0x409/serialnumber" "${SERIAL}"
+  write_attr "${g}/configs/c.1/strings/0x409/configuration" "Mass Storage"
+  write_attr_optional "${g}/configs/c.1/MaxPower" "250"
+  write_attr_optional "${g}/functions/mass_storage.0/stall" "0"
+  write_attr "${g}/functions/mass_storage.0/lun.0/removable" "1"
+  write_attr "${g}/functions/mass_storage.0/lun.0/cdrom" "0"
+  write_attr "${g}/functions/mass_storage.0/lun.0/ro" "0"
+  write_attr "${g}/functions/mass_storage.0/lun.0/file" "${img}"
+  if [ ! -e "${g}/configs/c.1/mass_storage.0" ]; then
+    ln -s "${g}/functions/mass_storage.0" "${g}/configs/c.1/mass_storage.0"
+  fi
+  udc="$(pick_udc)" || return 1
+  write_attr "${g}/UDC" "${udc}"
+  write_state "${BACKEND_FILE}" "configfs"
+  say "USB mass-storage gadget bound to ${udc} (configfs)."
+}
+
+legacy_start() {
+  local img="$1"
+  load_gadget_modules
+  if owns_legacy && legacy_loaded; then
+    "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+  fi
+  if ! "${MODPROBE_BIN}" "${LEGACY_MODULE}" "file=${img}" stall=0 ro=0 removable=1; then
+    err "Failed to load ${LEGACY_MODULE}"
+    return 1
+  fi
+  write_state "${BACKEND_FILE}" "g_mass_storage"
+  say "USB mass-storage gadget started with ${LEGACY_MODULE}."
+}
+
+legacy_stop() {
+  if owns_legacy; then
+    "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+  fi
+}
+
+usb_active_image() {
+  read_state "${STATE_FILE}"
+}
+
+iscsi_active_image() {
+  read_state "${ISCSI_STATE_FILE}"
+}
+
+same_image() {
+  local a="$1" b="$2"
+  [ -n "${a}" ] && [ -n "${b}" ] && [ "$(realpath -m "${a}")" = "$(realpath -m "${b}")" ]
+}
+
+cmd_export_usb() {
+  local raw="${1:-}" img current_iscsi
+  [ -n "${raw}" ] || { err "usage: export-usb IMAGE"; return 2; }
+  img="$(safe_image "${raw}")" || return 1
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] export-usb %s\n' "${img}"
+    if ! have_udc; then
+      report_no_udc
+      printf '[dry-run] USB export skipped because no UDC is present\n'
+      return 0
+    fi
+    printf '[dry-run] bind configfs gadget %s to the UDC with lun.0/file=%s\n' "${GADGET_NAME}" "${img}"
+    return 0
+  fi
+  [ -f "${img}" ] || { err "$(image_basename "${img}") does not exist"; return 1; }
+  current_iscsi="$(iscsi_active_image)"
+  if same_image "${img}" "${current_iscsi}"; then
+    err "$(image_basename "${img}") is exported over iSCSI; unexport it first"
+    return 1
+  fi
+  if ! have_udc; then
+    report_no_udc
+    return 0
+  fi
+  if configfs_available && ensure_configfs; then
+    if configfs_setup "${img}"; then
+      write_state "${STATE_FILE}" "${img}"
+      say "exporting ${img} over USB"
+      return 0
+    fi
+    say "configfs gadget setup failed, falling back to ${LEGACY_MODULE}."
+    configfs_teardown
+  fi
+  legacy_start "${img}" || return 1
+  write_state "${STATE_FILE}" "${img}"
+  say "exporting ${img} over USB"
+}
+
+backstore_name() {
+  printf '%s\n' "$1" | sed 's/[^A-Za-z0-9]/_/g'
+}
+
+run_targetcli() {
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] %s %s\n' "${TARGETCLI_BIN}" "$*"
+    return 0
+  fi
+  if ! command -v "${TARGETCLI_BIN}" >/dev/null 2>&1 && [ ! -x "${TARGETCLI_BIN}" ]; then
+    err "targetcli is not installed (package targetcli-fb)"
+    return 1
+  fi
+  "${TARGETCLI_BIN}" "$@"
+}
+
+cmd_export_iscsi() {
+  local raw="${1:-}" img base current_usb
+  [ -n "${raw}" ] || { err "usage: export-iscsi IMAGE"; return 2; }
+  img="$(safe_image "${raw}")" || return 1
+  base="$(image_basename "${img}")"
+  current_usb="$(usb_active_image)"
+  if same_image "${img}" "${current_usb}"; then
+    err "${base} is exported over USB; unexport it first"
+    return 1
+  fi
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] export-iscsi %s\n' "${img}"
+    if [ -x "${ISCSI_TARGET_SH}" ]; then
+      printf '[dry-run] %s -n map %s\n' "${ISCSI_TARGET_SH}" "${base}"
+    else
+      run_targetcli /backstores/fileio create "$(backstore_name "${base}")" "${img}"
+    fi
+    return 0
+  fi
+  [ -f "${img}" ] || { err "${base} does not exist"; return 1; }
+  if [ -x "${ISCSI_TARGET_SH}" ]; then
+    IMAGE_DIR="${IMAGE_DIR}" bash "${ISCSI_TARGET_SH}" map "${base}" || return 1
+  else
+    run_targetcli /backstores/fileio create "$(backstore_name "${base}")" "${img}" || return 1
+    run_targetcli /iscsi create || true
+    run_targetcli /iscsi/*/tpg1/luns create "/backstores/fileio/$(backstore_name "${base}")" || true
+  fi
+  write_state "${ISCSI_STATE_FILE}" "${img}"
+  say "exporting ${img} over iSCSI"
+}
+
+cmd_unexport() {
+  local raw="${1:-}" img="" usb iscsi
+  usb="$(usb_active_image)"
+  iscsi="$(iscsi_active_image)"
+  if [ -n "${raw}" ]; then
+    img="$(safe_image "${raw}")" || return 1
+  fi
+  if [ "${DRYRUN}" -eq 1 ]; then
+    printf '[dry-run] unexport %s\n' "${img:-all}"
+    return 0
+  fi
+  if [ -z "${img}" ] || same_image "${img}" "${usb}"; then
+    if [ -d "$(gadget_dir)" ]; then
+      configfs_teardown
+    fi
+    legacy_stop
+    clear_state "${STATE_FILE}"
+    clear_state "${BACKEND_FILE}"
+    [ -n "${usb}" ] && say "stopped USB export of ${usb}"
+  fi
+  if [ -z "${img}" ] || same_image "${img}" "${iscsi}"; then
+    if [ -n "${iscsi}" ]; then
+      if [ -x "${ISCSI_TARGET_SH}" ]; then
+        IMAGE_DIR="${IMAGE_DIR}" bash "${ISCSI_TARGET_SH}" unmap "$(image_basename "${iscsi}")" || true
+      else
+        run_targetcli /backstores/fileio delete "$(backstore_name "$(image_basename "${iscsi}")")" || true
+      fi
+      clear_state "${ISCSI_STATE_FILE}"
+      say "stopped iSCSI export of ${iscsi}"
+    fi
+  fi
+  if [ -z "${usb}" ] && [ -z "${iscsi}" ]; then
+    say "nothing is exported"
+  fi
+  say "image files are unchanged"
+}
+
+cmd_udc() {
+  local name state
+  say "USB Device Controller status"
+  say "UDC class: ${UDC_CLASS}"
+  if [ ! -d "${UDC_CLASS}" ]; then
+    report_no_udc
+    return 1
+  fi
+  if ! have_udc; then
+    report_no_udc
+    return 1
+  fi
+  say "Available controllers:"
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    state="unknown"
+    if [ -f "${UDC_CLASS}/${name}/state" ]; then
+      state="$(tr -d '\n' < "${UDC_CLASS}/${name}/state")"
+    fi
+    say "  ${name}  state=${state}"
+  done < <(list_udcs)
+  return 0
+}
+
+cmd_status() {
+  local usb iscsi
+  usb="$(usb_active_image)"
+  iscsi="$(iscsi_active_image)"
+  say "RetroNAS console storage presets"
+  say "Images: ${IMAGE_DIR}"
+  say "USB export: ${usb:-(none)}"
+  say "iSCSI export: ${iscsi:-(none)}"
+  if have_udc; then
+    say "UDC: $(list_udcs | tr '\n' ' ')"
+  else
+    report_no_udc
+  fi
+  if [ -x "${ISCSI_TARGET_SH}" ]; then
+    say "iSCSI helper: ${ISCSI_TARGET_SH}"
+  elif command -v "${TARGETCLI_BIN}" >/dev/null 2>&1; then
+    say "iSCSI helper: ${TARGETCLI_BIN}"
+  else
+    say "iSCSI helper: not installed"
+  fi
+}
+
+usage() {
+  sed -n '/^# retronas-console-storage$/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+need_root() {
+  case "${CMD}" in
+    help|list-presets|status|udc|inspect|"") return 0 ;;
+  esac
+  [ "${DRYRUN}" -eq 1 ] && return 0
+  [ "${CONSOLE_STORAGE_NO_ROOT_CHECK:-0}" = "1" ] && return 0
+  # Image creation uses userspace tools and does not need root.
+  [ "${CMD}" = "create-image" ] && return 0
+  if [ "$(id -u)" -ne 0 ]; then
+    exec sudo -E "$0" "${ORIG_ARGS[@]}"
+  fi
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n|--dry-run) DRYRUN=1 ;;
+    --force) FORCE=1 ;;
+    --fs)
+      shift
+      FS_OVERRIDE="${1:-}"
+      ;;
+    pause) PAUSE_AT_END=1 ;;
+    -h|--help|help) CMD="${CMD:-help}" ;;
+    -*) err "unknown option $1"; exit 2 ;;
+    *)
+      if [ -z "${CMD}" ]; then
+        CMD="$1"
+      elif [ "$1" != "${CMD}" ]; then
+        ARGS+=("$1")
+      fi
+      ;;
+  esac
+  shift
+done
+
+need_root
+
+RC=0
+case "${CMD}" in
+  list-presets)  cmd_list_presets ;;
+  create-image)  cmd_create_image "${ARGS[0]:-}" "${ARGS[1]:-}" ;;
+  export-usb)    cmd_export_usb "${ARGS[0]:-}" ;;
+  export-iscsi)  cmd_export_iscsi "${ARGS[0]:-}" ;;
+  status)        cmd_status ;;
+  unexport)      cmd_unexport "${ARGS[0]:-}" ;;
+  inspect)       cmd_inspect "${ARGS[0]:-}" ;;
+  udc)           cmd_udc ;;
+  help|"")       usage ;;
+  *)             err "unknown command ${CMD}"; usage; RC=2 ;;
+esac
+CMD_RC=$?
+if [ "${RC}" -eq 0 ]; then
+  RC="${CMD_RC}"
+fi
+
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  echo
+  printf 'Press Enter to continue '
+  read -r -s _ || true
+  echo
+fi
+exit "${RC}"
+{% endraw %}

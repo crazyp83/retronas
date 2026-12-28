@@ -1,0 +1,27 @@
+RetroNAS Legacy Windows Update Mirror
+=====================================
+
+This folder is a local patch cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME,
+NT 4.0, 2000, XP, Vista, 7 and 8.1.
+
+RetroNAS does not download or include Microsoft binaries unless you opt in
+with: retronas-win-updates sync
+and fill URLs in /etc/retronas/win-updates-sources.json.
+
+Folders
+  dos/           MS-DOS 6.22 Step-Up, Y2K, HIMEMX, JEMM, mTCP, EtherDFS, packet drivers, CuteMouse
+  win3x/         Windows 3.1 -> 3.11, TCP/IP-32b, Win32s 1.30c, VfW 1.1e, Y2K File Manager
+  win95/ win98/ winme/ winnt4/
+  win2000/ winxp/ winvista/ win7/ win81/
+  wsusoffline/   WSUS Offline CE repository
+  legacyupdate/  Legacy Update installers
+  wur/           Windows Update Restored helpers
+  certs/         rootsupd / root certificate updates
+  clients/       .reg, hosts, PAC, RNUPDATE.BAT, rnupdate.bat/vbs
+
+Keep 8.3 filenames for DOS and Windows 3.x (example: MTCP.ZIP, WIN32S.EXE).
+HTTP/1.0: http://retronas:8115/
+Apps:     http://retronas:8115/apps
+CLI:      retronas-win-updates apps winxp
+Samba:    \\retronas\win-updates
+FTP:      ftp://retronas/windows/updates/

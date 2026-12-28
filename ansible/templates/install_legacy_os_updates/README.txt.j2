@@ -1,0 +1,15 @@
+RetroNAS Universal Legacy OS Update & Package Hub
+================================================
+
+This folder holds optional local copies of vintage OS updates and packages.
+The default storage mode is "link": files that are still online are fetched
+through the hub over plain HTTP and are not stored here.
+
+Open http://retronas:{{ legacy_os_updates_port }}/ from a vintage browser.
+
+To keep a local copy:
+  retronas-legacy-os-updates sync --os <os>
+  retronas-legacy-os-updates pin <id>
+  retronas-legacy-os-updates import <os> <path>
+
+RetroNAS does not include copyrighted OS binaries. Import media you own.

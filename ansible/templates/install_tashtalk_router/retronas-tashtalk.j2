@@ -1,0 +1,347 @@
+#!/bin/bash
+#
+# RetroNAS helper for the TashTalk & TashRouter LocalTalk Bridge.
+#
+#   retronas-tashtalk status        serial, LToUDP, EtherTalk, service, config
+#   retronas-tashtalk list-serial   candidate TashTalk serial devices
+#   retronas-tashtalk check-config  validate tashrouter.yaml
+#   retronas-tashtalk start         start retronas-tashrouter
+#   retronas-tashtalk stop          stop retronas-tashrouter
+#   retronas-tashtalk client-info   LocalTalk Mac, LaserWriter, Apple II notes
+#   retronas-tashtalk prepare       create EtherTalk macvtap when possible
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-tashtalk.sh status status pause
+#
+ROOT_BIN="{{ retronas_root }}/bin"
+TASH_DIR="${TASH_DIR:-{{ tashtalk_dir }}}"
+TASH_CONF="${TASH_CONF:-{{ tashtalk_conf }}}"
+TASH_PY="${TASH_PY:-{{ tashtalk_dir }}/retronas-tashrouter.py}"
+SERVICE_NAME="retronas-tashrouter.service"
+ZONE_DEFAULT="{{ tashtalk_zone }}"
+IFACE_DEFAULT="{{ tashtalk_iface }}"
+MACVTAP_DEFAULT="{{ tashtalk_macvtap }}"
+LTOUDP_PORT_DEFAULT="{{ tashtalk_ltoudp_port }}"
+SKIP_SYSTEMD="${TASH_SKIP_SYSTEMD:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+yaml_get() {
+  local key="$1"
+  python3 - "$TASH_CONF" "$key" <<'PY'
+import sys
+path, key = sys.argv[1], sys.argv[2]
+try:
+    import yaml
+    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+except Exception:
+    data = {}
+cur = data
+for part in key.split("."):
+    if isinstance(cur, dict) and part in cur:
+        cur = cur[part]
+    else:
+        cur = ""
+        break
+if isinstance(cur, list):
+    print(",".join(str(x) for x in cur))
+else:
+    print("" if cur is None else cur)
+PY
+}
+
+list_serial_paths() {
+  local cand
+  for cand in /dev/ttyUSB0 /dev/serial0 /dev/ttyAMA0 /dev/ttyACM0; do
+    [ -e "${cand}" ] && echo "${cand}"
+  done
+  for cand in /dev/ttyUSB* /dev/ttyACM*; do
+    [ -e "${cand}" ] || continue
+    echo "${cand}"
+  done
+  if [ -d /dev/serial/by-id ]; then
+    for cand in /dev/serial/by-id/*; do
+      [ -e "${cand}" ] && echo "${cand}"
+    done
+  fi
+}
+
+unique_serial() {
+  list_serial_paths | awk 'NF && !seen[$0]++'
+}
+
+service_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped"
+    return 0
+  fi
+  if have_cmd systemctl; then
+    systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true
+  else
+    echo "unknown"
+  fi
+}
+
+cmd_list_serial() {
+  echo "TashTalk serial candidates:"
+  local found=0
+  local line
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    found=1
+    if [ -e "${line}" ]; then
+      echo "  ${line}  present"
+    else
+      echo "  ${line}  missing"
+    fi
+  done <<EOF
+$(unique_serial)
+EOF
+  if [ "${found}" -eq 0 ]; then
+    echo "  (none attached)"
+    echo "Looked for /dev/ttyUSB0, /dev/serial0, /dev/ttyAMA0, /dev/ttyACM0."
+    echo "A VM without a TashTalk HAT or USB adapter is expected to show none."
+  fi
+}
+
+cmd_check_config() {
+  local rc=0
+  if [ ! -f "${TASH_CONF}" ]; then
+    echo "ERROR: missing ${TASH_CONF}"
+    return 1
+  fi
+  if [ ! -f "${TASH_PY}" ]; then
+    echo "WARNING: launcher ${TASH_PY} is missing"
+  fi
+  if [ -f "${TASH_PY}" ]; then
+    python3 "${TASH_PY}" --config "${TASH_CONF}" --check || rc=$?
+  else
+    python3 - "${TASH_CONF}" <<'PY' || rc=$?
+import sys
+path = sys.argv[1]
+try:
+    import yaml
+    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+except Exception as exc:
+    print("ERROR: cannot parse %s: %s" % (path, exc))
+    sys.exit(1)
+zone = str(data.get("zone") or "")
+if not zone:
+    print("ERROR: zone is required")
+    sys.exit(1)
+print("config: %s" % path)
+print("zone: %s" % zone)
+print("check-config: ok")
+PY
+  fi
+  if python3 -c "import serial" >/dev/null 2>&1; then
+    echo "pyserial: available"
+  else
+    echo "WARNING: pyserial (python3-serial) is not importable"
+  fi
+  if [ -d "${TASH_DIR}/tashrouter" ]; then
+    echo "tashrouter: ${TASH_DIR}/tashrouter"
+  else
+    echo "WARNING: TashRouter package missing under ${TASH_DIR}"
+  fi
+  return "${rc}"
+}
+
+cmd_status() {
+  echo "TashTalk / TashRouter LocalTalk Bridge"
+  echo "config: ${TASH_CONF}"
+  echo "install: ${TASH_DIR}"
+  echo "service: $(service_state)"
+  if [ -f "${TASH_CONF}" ]; then
+    echo "zone: $(yaml_get zone)"
+    echo "network: $(yaml_get network.start)-$(yaml_get network.end)"
+    echo "tashtalk.enabled: $(yaml_get tashtalk.enabled)"
+    echo "tashtalk.serial_port: $(yaml_get tashtalk.serial_port)"
+    echo "ltoudp.enabled: $(yaml_get ltoudp.enabled)"
+    echo "ltoudp.port: $(yaml_get ltoudp.port)"
+    echo "ethertalk.enabled: $(yaml_get ethertalk.enabled)"
+    echo "ethertalk.interface: $(yaml_get ethertalk.interface)"
+    echo "ethertalk.macvtap: $(yaml_get ethertalk.macvtap)"
+  else
+    echo "config: missing"
+  fi
+  echo
+  cmd_list_serial
+  echo
+  local macvtap iface
+  macvtap="$(yaml_get ethertalk.macvtap)"
+  iface="$(yaml_get ethertalk.interface)"
+  macvtap="${macvtap:-$MACVTAP_DEFAULT}"
+  iface="${iface:-$IFACE_DEFAULT}"
+  if [ -d "/sys/class/net/${iface}" ]; then
+    echo "ethertalk parent ${iface}: present"
+  else
+    echo "ethertalk parent ${iface}: missing"
+  fi
+  if [ -d "/sys/class/net/${macvtap}" ]; then
+    echo "macvtap ${macvtap}: present"
+  else
+    echo "macvtap ${macvtap}: missing (EtherTalk skipped until it exists)"
+  fi
+  local port
+  port="$(yaml_get ltoudp.port)"
+  port="${port:-$LTOUDP_PORT_DEFAULT}"
+  if have_cmd ss && ss -lun 2>/dev/null | grep -q ":${port} "; then
+    echo "ltoudp UDP ${port}: listening"
+  else
+    echo "ltoudp UDP ${port}: not listening"
+  fi
+}
+
+cmd_start() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl start "${SERVICE_NAME}"
+}
+
+cmd_stop() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl stop "${SERVICE_NAME}"
+}
+
+cmd_prepare() {
+  local iface macvtap enabled
+  enabled="$(yaml_get ethertalk.enabled)"
+  iface="$(yaml_get ethertalk.interface)"
+  macvtap="$(yaml_get ethertalk.macvtap)"
+  iface="${iface:-$IFACE_DEFAULT}"
+  macvtap="${macvtap:-$MACVTAP_DEFAULT}"
+  if [ "${enabled}" = "false" ] || [ "${enabled}" = "False" ]; then
+    echo "ethertalk disabled"
+    return 0
+  fi
+  if [ ! -d "/sys/class/net/${iface}" ]; then
+    echo "prepare: parent interface ${iface} missing; EtherTalk skipped"
+    return 0
+  fi
+  if ! have_cmd ip; then
+    echo "prepare: iproute2 missing; EtherTalk skipped"
+    return 0
+  fi
+  if [ ! -d "/sys/class/net/${macvtap}" ]; then
+    ip link add link "${iface}" name "${macvtap}" type macvtap 2>/dev/null || {
+      echo "prepare: could not create ${macvtap} on ${iface}"
+      return 0
+    }
+  fi
+  ip link set dev "${macvtap}" promisc on 2>/dev/null || true
+  ip link set dev "${macvtap}" up 2>/dev/null || true
+  echo "prepare: ${macvtap} on ${iface}"
+  return 0
+}
+
+cmd_client_info() {
+  local zone port
+  zone="$(yaml_get zone)"
+  zone="${zone:-$ZONE_DEFAULT}"
+  port="$(yaml_get ltoudp.port)"
+  port="${port:-$LTOUDP_PORT_DEFAULT}"
+  cat <<EOF
+TashRouter client notes
+=======================
+
+Zone: ${zone}
+LToUDP: UDP ${port}, multicast 239.192.76.84
+
+LocalTalk Macs (Macintosh 512K, Plus, SE, Classic, LC without Ethernet):
+  1. Fit a LocalTalk / PhoneNet dongle on the printer serial port.
+  2. Cable that LocalTalk network to a TashTalk HAT (Pi GPIO UART) or
+     TashTalk USB adapter on this RetroNAS host.
+  3. In the Mac AppleTalk control panel, choose the serial / LocalTalk port.
+  4. Open the Chooser, turn AppleTalk On, pick zone ${zone}.
+  5. AFP shares from Netatalk and LaserWriter names from papd appear there.
+
+LaserWriter / LocalTalk printers:
+  Keep the printer on the same LocalTalk daisy-chain as the TashTalk adapter.
+  papd on RetroNAS can also advertise CUPS queues as LaserWriter names in
+  zone ${zone} after Install > appletalk-print.
+
+Apple II / IIGS:
+  Use an Apple II workstation card or IIGS AppleTalk, then LocalTalk cabling
+  into the same TashTalk network. GS/OS AppleTalk and a2boot still need
+  Netatalk. See Install > apple2-netboot.
+
+LToUDP clients (Mini vMac, AirTalk, other TashRouter nodes):
+  Join multicast 239.192.76.84 UDP ${port} on the same LAN or VLAN.
+
+EtherTalk Macs:
+  Stay on Ethernet. TashRouter seeds EtherTalk through macvtap on the
+  configured interface so LocalTalk and EtherTalk Chooser names meet.
+
+Pairing:
+  Install Netatalk 4 first for AFP. Keep TashRouter nets
+  ($(yaml_get network.start)-$(yaml_get network.end)) off the Netatalk
+  atalkd range (default 1-1). UniFi: trunk the retro VLAN to RetroNAS;
+  LToUDP is UDP and can be firewalled per zone. Do not run jrouter and
+  TashRouter as two EtherTalk seeds on the same host without a plan.
+EOF
+}
+
+usage() {
+  cat <<EOF
+Usage: retronas-tashtalk {status|list-serial|check-config|start|stop|client-info|prepare} [pause]
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status || RC=$? ;;
+  list-serial) cmd_list_serial || RC=$? ;;
+  check-config) cmd_check_config || RC=$? ;;
+  start) cmd_start || RC=$? ;;
+  stop) cmd_stop || RC=$? ;;
+  client-info) cmd_client_info || RC=$? ;;
+  prepare) cmd_prepare || RC=$? ;;
+  help|-h|--help) usage ;;
+  *) usage; RC=1 ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

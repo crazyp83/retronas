@@ -1,0 +1,8 @@
+/* RNUPDATE.CMD - RetroNAS OS/2 REXX auto-updater */
+hub = 'http://retronas:{{ legacy_os_updates_port }}'
+say 'RetroNAS OS/2 update helper'
+say 'Hub:' hub
+say 'Read' hub'/api/manifest/os2.txt'
+say 'Install FixPaks in the order shown on' hub'/paths'
+say 'Then refresh MPTS / TCP-IP from' hub'/os2/'
+exit 0

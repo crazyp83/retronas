@@ -1,0 +1,230 @@
+# Browservice vintage browser proxy for RetroNAS.
+#
+# Browservice renders the modern web on the server and sends the viewport to
+# historical browsers as images. Upstream ttalvitie/browservice was marked
+# unmaintained on 2026-09-11. RetroNAS ships this module as-is for vintage LAN
+# browsing. The Compose file pulls a published Docker image (default
+# ghcr.io/alex-286/browservice, a maintained fork) because the original project
+# never published an official container.
+#
+# Default listen port is TCP 8088 so this does not collide with WebOne / WRP
+# (8080), MacProxy (5001), or Wayback (8888). EmulatorJS also defaults to 8088;
+# change retronas_browservice_port or retronas_emulatorjs_port if both run.
+#
+# Docker Engine and the Compose plugin are required. This playbook does not
+# install Docker. If they are missing, a real install fails with guidance;
+# --check / --syntax-check stay usable.
+#
+#   ansible-playbook ansible/install_browservice.yml
+#
+# After a change to retronas_browservice_* in retronas_vars.yml, run the
+# installer again so compose.yml, the firewall service, and the unit match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "browservice"
+    my_file: "install_browservice"
+    module_name: "browservice"
+    service_name: "retronas-browservice"
+
+    browservice_image: "{{ retronas_browservice_image | default('ghcr.io/alex-286/browservice:0.9.14.0') }}"
+    browservice_port: "{{ retronas_browservice_port | default(8088) }}"
+    browservice_bind: "{{ retronas_browservice_bind | default('0.0.0.0') }}"
+    browservice_conf_dir: "{{ retronas_browservice_conf_dir | default('/etc/retronas/browservice') }}"
+    browservice_data_dir: "{{ retronas_browservice_data_dir | default('/var/lib/retronas/browservice') }}"
+    browservice_shm_size: "{{ retronas_browservice_shm_size | default('2gb') }}"
+    browservice_mem_limit: "{{ retronas_browservice_mem_limit | default('4g') }}"
+    browservice_window_limit: "{{ retronas_browservice_window_limit | default(4) }}"
+    browservice_container_port: 8080
+
+    packages:
+      - ca-certificates
+      - python3
+      - curl
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "retronas-browservice", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "browservice.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "compose.yml", dest: "{{ browservice_conf_dir }}" }
+      - { name: "proxy.pac", dest: "{{ browservice_conf_dir }}" }
+      - { name: "retronas-browservice.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-browservice }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-browservice }
+      - { zone: modern, service: retronas-browservice }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create RetroNAS config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ browservice_conf_dir }}"
+
+    - name: "{{ my_name }} - Check port, bind address, and resource limits"
+      ansible.builtin.assert:
+        that:
+          - browservice_port | int >= 1
+          - browservice_port | int <= 65535
+          - browservice_window_limit | int >= 1
+          - browservice_window_limit | int <= 32
+          - browservice_bind | length > 0
+          - browservice_image | length > 1
+          - browservice_conf_dir | length > 1
+          - browservice_data_dir | length > 1
+          - browservice_shm_size is match('^[0-9]+([kKmMgG][bB]?)?$')
+          - browservice_mem_limit is match('^[0-9]+([kKmMgG])?$')
+        fail_msg: >-
+          retronas_browservice_port must be 1-65535, retronas_browservice_window_limit
+          1-32, and shm/mem limits must look like 2gb or 4g.
+
+    - name: "{{ my_name }} - Warn about RetroNAS port collisions"
+      ansible.builtin.debug:
+        msg: "{{ browservice_port_warnings }}"
+      vars:
+        browservice_port_warnings: >-
+          {{
+            (
+              (['TCP ' ~ browservice_port ~ ' is also the EmulatorJS default (8088). Stop EmulatorJS or set retronas_browservice_port / retronas_emulatorjs_port to another port.'] if (browservice_port | int) == 8088 else [])
+              + (['TCP ' ~ browservice_port ~ ' is also used by WebOne / WRP (8080). Pick another retronas_browservice_port.'] if (browservice_port | int) == 8080 else [])
+              + (['TCP ' ~ browservice_port ~ ' is also used by LanDisc HTTP (8089). Pick another retronas_browservice_port.'] if (browservice_port | int) == 8089 else [])
+              + (['TCP ' ~ browservice_port ~ ' is also used by Cockpit (9090). Pick another retronas_browservice_port.'] if (browservice_port | int) == 9090 else [])
+              + (['TCP ' ~ browservice_port ~ ' is also used by MacProxy (5001). Pick another retronas_browservice_port.'] if (browservice_port | int) == 5001 else [])
+              + ['Browservice is provided as-is for vintage LAN browsing. Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11.']
+            )
+          }}
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Data directory for bookmarks and Chromium profile"
+      ansible.builtin.file:
+        path: "{{ browservice_data_dir }}"
+        state: directory
+        owner: "1000"
+        group: "1000"
+        mode: "0750"
+
+    - name: "{{ my_name }} - Check whether Docker and docker compose are installed"
+      ansible.builtin.shell: |
+        set -e
+        command -v docker >/dev/null
+        docker compose version >/dev/null
+      args:
+        executable: /bin/bash
+      register: browservice_docker_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Docker is required"
+      ansible.builtin.fail:
+        msg: >-
+          Browservice needs Docker Engine and the Compose plugin (`docker compose`).
+          Install Docker, then run this installer again. RetroNAS does not
+          install Docker as part of the Browservice module. On Debian:
+          apt-get install docker.io docker-compose-v2
+          (or the official Docker Engine packages). Syntax and --check runs
+          can continue without Docker.
+      when:
+        - browservice_docker_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Docker missing during check mode"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Docker or docker compose is not installed. A real Browservice
+          install will stop here until Docker Engine and `docker compose` are
+          available.
+      when:
+        - browservice_docker_check.rc | default(1) != 0
+        - ansible_check_mode
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Pull the Browservice image"
+      ansible.builtin.command: "docker compose -f {{ browservice_conf_dir }}/compose.yml pull"
+      register: browservice_pull
+      changed_when: "'Downloaded' in (browservice_pull.stdout | default('')) or 'Pulled' in (browservice_pull.stdout | default('')) or 'Pull complete' in (browservice_pull.stderr | default(''))"
+      when:
+        - browservice_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-browservice"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: browservice_start
+      failed_when: false
+      when: browservice_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: browservice_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: browservice_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 30 -u {{ service_name }}.service"
+      register: browservice_log
+      changed_when: false
+      failed_when: false
+      when:
+        - browservice_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - browservice_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['Browservice is installed but retronas-browservice.service does not run:'] + (browservice_log.stdout_lines | default([])) }}"
+      when:
+        - browservice_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - browservice_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Browservice is provided as-is for vintage LAN browsing."
+          - "Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11."
+          - "Open http://<retronas-ip>:{{ browservice_port }}/ in IE 4-6, Classilla, or another supported vintage browser."
+          - "Browservice is not an HTTP CONNECT proxy. Do not point a PAC PROXY rule at TCP {{ browservice_port }}."
+          - "PAC file: {{ browservice_conf_dir }}/proxy.pac (returns DIRECT; set the homepage to the Browservice URL)."
+          - "Helper: {{ retronas_root }}/bin/retronas-browservice status"
+          - "Client notes: {{ retronas_root }}/bin/retronas-browservice client-info"
+          - "Image: {{ browservice_image }}"
+          - "Docs: {{ retronas_root }}/doc/browservice.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

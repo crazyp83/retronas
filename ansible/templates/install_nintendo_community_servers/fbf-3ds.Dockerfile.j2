@@ -1,0 +1,27 @@
+# RetroNAS build of FreakyBigFoot fbf-3ds-servers.
+# Upstream's Dockerfile copies a prebuilt amd64 binary; this file builds from
+# the cloned Go sources so arm64 RetroNAS hosts can run the same stack.
+FROM golang:1.27-bookworm AS build
+WORKDIR /src
+COPY server/ ./
+RUN CGO_ENABLED=0 go build -o /out/ffe-server .
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /out/ffe-server /app/ffe-server
+RUN mkdir -p /app/certs
+ENV FFE_NASC_ADDR=":443" \
+    FFE_HTTP_ADDR=":80" \
+    FFE_AUTH_PORT="61001" \
+    FFE_SECURE_PORT="61002" \
+    FFE_TLS_CERT="/app/certs/nasc.crt" \
+    FFE_TLS_KEY="/app/certs/nasc.key" \
+    FFE_BROWSE_ALL="1" \
+    FFE_RELAY="1" \
+    FFE_RELAY_V2="1" \
+    GODEBUG="tls10server=1,tlsrsakex=1,tls3des=1"
+EXPOSE 80/tcp 443/tcp 61001/udp 61002/udp 61021/udp 61022/udp
+ENTRYPOINT ["/app/ffe-server"]

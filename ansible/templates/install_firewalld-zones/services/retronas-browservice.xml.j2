@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Browservice</short>
+  <description>Vintage browser rendering proxy. Default TCP 8088 avoids WebOne/WRP 8080. EmulatorJS also defaults to 8088.</description>
+  <port protocol="tcp" port="{{ retronas_browservice_port | default(8088) }}"/>
+</service>

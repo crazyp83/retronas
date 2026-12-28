@@ -1,0 +1,118 @@
+{
+  "module": "console_storage_presets",
+  "images": "{{ console_storage_images_path }}",
+  "presets": [
+    {
+      "id": "wii",
+      "title": "Wii / vWii",
+      "fs": "fat32",
+      "cluster": 32768,
+      "partition": "mbr",
+      "default_size": "32G",
+      "label": "WIIUSB",
+      "layout": ["/wbfs", "/games"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "ps2",
+      "title": "PlayStation 2 OPL",
+      "fs": "fat32",
+      "alt_fs": "exfat",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "64G",
+      "label": "OPL",
+      "layout": ["/DVD", "/CD", "/ART", "/VMC", "/CFG"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "ps3",
+      "title": "PlayStation 3",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "32G",
+      "label": "PS3USB",
+      "layout": ["/PS3ISO", "/GAMES", "/packages"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "xbox360",
+      "title": "Xbox 360",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "32G",
+      "label": "XBOX360",
+      "layout": ["/Content/0000000000000000"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "psclassic",
+      "title": "PlayStation Classic",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "16G",
+      "label": "PSCLASSIC",
+      "layout": ["/games"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "snesclassic",
+      "title": "SNES Classic",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "8G",
+      "label": "SNESMINI",
+      "layout": ["/games", "/hakchi"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "nesclassic",
+      "title": "NES Classic",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "8G",
+      "label": "NESMINI",
+      "layout": ["/games", "/hakchi"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "genesmini",
+      "title": "Genesis / Mega Drive Mini",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "8G",
+      "label": "GENMINI",
+      "layout": ["/games"],
+      "exports": ["usb", "iscsi"]
+    },
+    {
+      "id": "win9x",
+      "title": "Windows 9x iSCSI LUN",
+      "fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "2G",
+      "label": "WIN9X",
+      "layout": [],
+      "exports": ["iscsi"]
+    },
+    {
+      "id": "winxp",
+      "title": "Windows XP iSCSI LUN",
+      "fs": "ntfs",
+      "alt_fs": "fat32",
+      "cluster": 0,
+      "partition": "mbr",
+      "default_size": "8G",
+      "label": "WINXP",
+      "layout": [],
+      "exports": ["iscsi"]
+    }
+  ]
+}

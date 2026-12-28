@@ -1,0 +1,18 @@
+## RetroNAS C64 NetBoot65 TFTP server
+[Unit]
+Description=RetroNAS C64 NetBoot65 TFTP boot catalog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart={{ retronas_root }}/scripts/c64-netboot.sh run-tftp
+Restart=on-failure
+RestartSec=2
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

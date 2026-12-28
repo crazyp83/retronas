@@ -1,0 +1,64 @@
+#!/bin/bash
+#
+# Create the DriveWire Python venv, clone pinned pyDriveWire, and optionally
+# build drivewire-rs. The running service uses the Python 3 DriveWire server
+# because upstream pyDriveWire still requires Python 2.
+#
+set -euo pipefail
+
+VENV="{{ drivewire_venv }}"
+SRC_PYDW="{{ drivewire_pydw_src }}"
+SRC_RS="{{ drivewire_rs_src }}"
+PYDW_REPO="{{ drivewire_pydw_repo }}"
+PYDW_COMMIT="{{ drivewire_pydw_commit }}"
+RS_REPO="{{ drivewire_rs_repo }}"
+RS_COMMIT="{{ drivewire_rs_commit }}"
+BUILD_RS="{{ '1' if drivewire_build_rs | bool else '0' }}"
+RS_BIN="{{ drivewire_rs_bin }}"
+MARKER="${VENV}/.retronas-drivewire-ready"
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+mkdir -p "$(dirname "${VENV}")" "$(dirname "${SRC_PYDW}")" "$(dirname "${RS_BIN}")"
+
+if [ ! -x "${VENV}/bin/python" ]; then
+  python3 -m venv "${VENV}"
+fi
+"${VENV}/bin/python" -m pip install --upgrade pip >/dev/null
+"${VENV}/bin/python" -m pip install pyserial >/dev/null
+
+clone_pinned() {
+  local repo="$1" dest="$2" commit="$3"
+  if [ -d "${dest}/.git" ]; then
+    git -C "${dest}" fetch --depth 1 origin "${commit}" >/dev/null 2>&1 || true
+    git -C "${dest}" checkout -q "${commit}"
+  else
+    rm -rf "${dest}"
+    git clone --quiet "${repo}" "${dest}"
+    git -C "${dest}" checkout -q "${commit}"
+  fi
+}
+
+clone_pinned "${PYDW_REPO}" "${SRC_PYDW}" "${PYDW_COMMIT}"
+
+if [ "${BUILD_RS}" = "1" ]; then
+  if need_cmd cargo; then
+    clone_pinned "${RS_REPO}" "${SRC_RS}" "${RS_COMMIT}"
+    (cd "${SRC_RS}" && cargo build --release --locked)
+    install -m 0755 "${SRC_RS}/target/release/dw" "${RS_BIN}"
+    echo "BUILT drivewire-rs"
+  else
+    echo "SKIP drivewire-rs (cargo not installed)"
+  fi
+fi
+
+# Record that the Python 2 pyDriveWire tree is present for operators who
+# later install pypy/python2. The systemd unit still runs the Python 3 server.
+if [ -f "${SRC_PYDW}/dwserver.py" ]; then
+  echo "INSTALLED pyDriveWire ${PYDW_COMMIT}"
+fi
+
+touch "${MARKER}"
+echo "READY ${VENV}"

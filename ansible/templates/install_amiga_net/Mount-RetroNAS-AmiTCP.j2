@@ -1,0 +1,24 @@
+; Mount-RetroNAS-AmiTCP
+; Classic AmiTCP 3 / 4. Start the stack first (AmiTCP:bin/startnet or
+; SYS:S/Network-Startup), then run this script.
+
+.KEY USER,PASSWORD
+.DEF USER "{{ retronas_user }}"
+.DEF PASSWORD "YOURPASSWORD"
+
+FailAt 21
+
+IF EXISTS AmiTCP:bin/online
+  AmiTCP:bin/online >NIL:
+EndIF
+
+Wait 3
+
+IF NOT EXISTS C:smbfs
+  Echo "C:smbfs is missing. Install amiga-smbfs first."
+  Quit 10
+EndIF
+
+Run >NIL: C:smbfs DEVICE=RN0: VOLUME=RetroNAS WORKGROUP={{ amiga_net_workgroup }} USER=<USER> PASSWORD=<PASSWORD> SERVICE=//{{ amiga_net_smb_server }}/{{ amiga_net_share }}
+Wait 2
+Echo "AmiTCP: requested RetroNAS: from {{ amiga_net_smb_server }}"

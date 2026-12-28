@@ -1,0 +1,17 @@
+## RetroNAS C64 UDPSlave / TNDP disk image server
+[Unit]
+Description=RetroNAS C64 UDPSlave TNDP disk image server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart={{ retronas_root }}/scripts/c64-netboot.sh run-udpslave
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

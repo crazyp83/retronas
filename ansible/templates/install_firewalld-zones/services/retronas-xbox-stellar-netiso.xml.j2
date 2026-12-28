@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Xbox Stellar NetISO</short>
+  <description>Original Xbox Project Stellar NetISO. SMB2 TCP 445 plus HTTP catalog TCP {{ retronas_xbox_stellar_netiso_http_port | default(8103) }}.</description>
+  <port protocol="tcp" port="445"/>
+  <port protocol="tcp" port="139"/>
+  <port protocol="tcp" port="{{ retronas_xbox_stellar_netiso_http_port | default(8103) }}"/>
+</service>

@@ -1,0 +1,24 @@
+# RetroNAS WFC-pi settings. Written by install_wfc_pi.yml.
+# Edit, then: {{ retronas_root }}/bin/retronas-wfc-pi render && systemctl restart retronas-wfc-hostapd retronas-wfc-dnsmasq
+#
+# Dedicated 2.4 GHz adapter for Nintendo DS / Wii / vWii. Leave empty until you
+# pick one. Never use the RetroNAS LAN / modern Wi-Fi NIC, and never bridge this
+# interface onto the main LAN. Open/WEP is required by most DS games.
+#
+# USB dongle examples: wlan1, wlx00e04c000001
+WFC_IFACE="{{ wfc_wifi_iface }}"
+WFC_SSID="{{ wfc_ssid }}"
+WFC_CHANNEL="{{ wfc_channel }}"
+WFC_COUNTRY="{{ wfc_country }}"
+WFC_HWMODE="{{ wfc_hwmode }}"
+WFC_SECURITY="{{ wfc_security }}"
+WFC_WEP_KEY="{{ wfc_wep_key }}"
+WFC_IP="{{ wfc_ip }}"
+WFC_PREFIX="{{ wfc_prefix }}"
+WFC_DHCP_START="{{ wfc_dhcp_start }}"
+WFC_DHCP_END="{{ wfc_dhcp_end }}"
+WFC_DNS_PRIMARY="{{ wfc_dns_primary }}"
+WFC_DNS_SECONDARY="{{ wfc_dns_secondary }}"
+WFC_MAC_FILTER="{{ wfc_mac_filter }}"
+WFC_RESERVED_IFACES="{{ wfc_reserved_ifaces }}"
+WFC_ISOLATE="{{ wfc_isolate }}"

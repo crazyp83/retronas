@@ -1,0 +1,165 @@
+{
+  "menu": {
+    "title": "Web Proxy Hub",
+    "description": "Vintage browser setup page, PAC/WPAD, and one-place status for RetroNAS web proxies.||Open http://<retronas-ip>:8085/ from IE, Netscape, Classilla, iCab, or Lynx. The hub does not replace MacProxy, Wayback Proxy, WebOne, WRP, or FrogFind.",
+    "id": "webproxy_hub",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the hub service, PAC endpoints, helper CLI, and firewall rule",
+        "id": "webproxy_hub",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "webproxy_hub",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show every known proxy, listen port, and the current PAC default",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Client Info",
+        "description": "Print PAC URLs and manual host:port settings",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "client-info pause"
+      },
+      {
+        "index": "05",
+        "title": "Show PAC",
+        "description": "Print the rendered proxy.pac file",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "pac pause"
+      },
+      {
+        "index": "06",
+        "title": "Test",
+        "description": "Check running proxy ports and PAC syntax",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "test pause"
+      },
+      {
+        "index": "07",
+        "title": "WPAD Info",
+        "description": "Show UniFi, pfSense, OpenWrt, Pi-hole, and fallback WPAD setup",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "wpad-info pause"
+      },
+      {
+        "index": "08",
+        "title": "Enable WPAD port 80",
+        "description": "Serve /wpad.dat on TCP 80 without replacing nginx or lighttpd",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "enable-wpad pause"
+      },
+      {
+        "index": "09",
+        "title": "Disable WPAD port 80",
+        "description": "Stop the port 80 WPAD listener and remove RetroNAS WPAD snippets",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "disable-wpad pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-webproxy-hub service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-webproxy-hub",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-webproxy-hub service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-webproxy-hub",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-webproxy-hub service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-webproxy-hub",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-webproxy-hub service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-webproxy-hub",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Vintage browser PAC and manual proxy setup",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "webproxy_hub.md",
+        "args": ""
+      }
+    ]
+  }
+}

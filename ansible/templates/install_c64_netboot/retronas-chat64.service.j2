@@ -1,0 +1,17 @@
+## RetroNAS Chat64 PETSCII LAN chat server
+[Unit]
+Description=RetroNAS Chat64 PETSCII LAN chat server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart={{ retronas_root }}/scripts/c64-netboot.sh run-chat64
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

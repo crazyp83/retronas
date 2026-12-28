@@ -1,0 +1,18 @@
+# Optional CBM Tape Pi GPIO / hardware trigger.
+# CBM Tape Pi v1.7.0 is a bare-metal Raspberry Pi firmware. RetroNAS Linux
+# cannot run that kernel.img. These pins match the usual CBM Tape Pi
+# interface (READ/WRITE/SENSE/MOTOR) so a GPIO watcher can start cassette
+# playback when the Commodore motor line is asserted.
+# Follow the official wiring: https://github.com/RhinoDevel/cbmtapepi
+{% if cbm_tape_gpio_enable %}
+CBMTAPEPI_GPIO_ENABLE="1"
+{% else %}
+CBMTAPEPI_GPIO_ENABLE="0"
+{% endif %}
+CBMTAPEPI_GPIO_READ="{{ cbm_tape_gpio_read }}"
+CBMTAPEPI_GPIO_WRITE="{{ cbm_tape_gpio_write }}"
+CBMTAPEPI_GPIO_SENSE="{{ cbm_tape_gpio_sense }}"
+CBMTAPEPI_GPIO_MOTOR="{{ cbm_tape_gpio_motor }}"
+CBMTAPEPI_MOTOR_ASSERTED="{{ cbm_tape_motor_asserted }}"
+CBMTAPEPI_SELECTED="{{ cbm_tape_gpio_selected }}"
+CASSETTE_ALSA_DEVICE="{{ cbm_tape_alsa_device }}"

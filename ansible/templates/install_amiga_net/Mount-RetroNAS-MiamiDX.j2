@@ -1,0 +1,25 @@
+; Mount-RetroNAS-MiamiDX
+; Miami Deluxe. Start MiamiDX and go online first, then run this script.
+; MiamiDX provides the AmiTCP V3 API that amiga-smbfs expects.
+
+.KEY USER,PASSWORD
+.DEF USER "{{ retronas_user }}"
+.DEF PASSWORD "YOURPASSWORD"
+
+FailAt 21
+
+IF EXISTS Miami:Miami
+  ; Miami may already be online; this is only a reminder for the operator.
+  Echo "Make sure MiamiDX is online before mounting."
+EndIF
+
+Wait 3
+
+IF NOT EXISTS C:smbfs
+  Echo "C:smbfs is missing. Install amiga-smbfs first."
+  Quit 10
+EndIF
+
+Run >NIL: C:smbfs DEVICE=RN0: VOLUME=RetroNAS WORKGROUP={{ amiga_net_workgroup }} USER=<USER> PASSWORD=<PASSWORD> SERVICE=//{{ amiga_net_smb_server }}/{{ amiga_net_share }}
+Wait 2
+Echo "MiamiDX: requested RetroNAS: from {{ amiga_net_smb_server }}"

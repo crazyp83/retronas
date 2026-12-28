@@ -1,0 +1,22 @@
+NeXT NetBoot drop folder
+========================
+
+Copy YOUR OWN NeXTSTEP / OPENSTEP files here. RetroNAS does not include
+NeXT kernels, disk images, or ROM files.
+
+  {{ next_netboot_dir }}/mach
+  {{ next_netboot_dir }}/private/tftpboot/mach
+  {{ next_netboot_dir }}/Clients/<hostname>/     NFS root for that client
+
+Generated files (rewritten by retronas-next-pdp11 prepare / next-add-host):
+
+  bootptab              NeXT / RFC 951 bootpd database
+  dnsmasq-next.conf     dnsmasq BOOTP + TFTP drop-in
+  exports.nfsv2         NFSv2 root export snippet
+  hosts.db              registered clients
+
+ROM monitor (Command-~):  ben
+Previous emulator: point BOOTP/TFTP/NFS at this RetroNAS host.
+
+Helper: /opt/retronas/bin/retronas-next-pdp11 status
+Docs:   /opt/retronas/doc/next_pdp11.md

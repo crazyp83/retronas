@@ -1,0 +1,279 @@
+# WFC-pi: isolated 2.4 GHz Nintendo DS / Wii / vWii revival access point.
+#
+# Installs hostapd, dnsmasq and iw, then a dedicated open/WEP AP on
+# retronas_wfc_wifi_iface with DHCP and Kaeru / Wiimmfi / custom DNS forwarding.
+# The AP is never bridged onto the main LAN. hostapd is not started when no
+# physical Wi-Fi interface is present (VM installs still get configs + helper).
+#
+#   ansible-playbook ansible/install_wfc_pi.yml
+#
+# Debian 12 / 13 packages: hostapd dnsmasq iw rfkill iproute2
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "wfc_pi"
+    my_file: "install_wfc_pi"
+    module_name: "wfc_pi"
+
+    wfc_wifi_iface: "{{ retronas_wfc_wifi_iface | default('') }}"
+    wfc_ssid: "{{ retronas_wfc_ssid | default('WFC-pi') }}"
+    wfc_channel: "{{ retronas_wfc_channel | default(6) }}"
+    wfc_country: "{{ retronas_wfc_country | default(retronas_net_wifi_countrycode | default('AU')) }}"
+    wfc_hwmode: "{{ retronas_wfc_hwmode | default('g') }}"
+    wfc_security: "{{ retronas_wfc_security | default('open') }}"
+    wfc_wep_key: "{{ retronas_wfc_wep_key | default('') }}"
+    wfc_ip: "{{ retronas_wfc_ip | default('10.99.3.1') }}"
+    wfc_prefix: "{{ retronas_wfc_prefix | default(24) }}"
+    wfc_dhcp_start: "{{ retronas_wfc_dhcp_start | default('10.99.3.50') }}"
+    wfc_dhcp_end: "{{ retronas_wfc_dhcp_end | default('10.99.3.150') }}"
+    wfc_dns_primary: "{{ retronas_wfc_dns_primary | default('178.62.43.212') }}"
+    wfc_dns_secondary: "{{ retronas_wfc_dns_secondary | default('95.217.77.181') }}"
+    wfc_mac_filter: "{{ retronas_wfc_mac_filter | default('') }}"
+    wfc_isolate: "{{ retronas_wfc_isolate | default(true) }}"
+
+    packages:
+      - hostapd
+      - dnsmasq
+      - iw
+      - rfkill
+      - iproute2
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "hostapd", dest: "/etc", state: "directory", mode: "0755" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755" }
+      - { name: "misc", dest: "/var/lib", state: "directory", mode: "0755" }
+
+    templates:
+      - { name: "retronas-wfc-pi", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "wfc_pi.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "wfc-pi.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-wfc.conf", dest: "/etc/hostapd", mode: "0640" }
+      - { name: "wfc-pi-dnsmasq.conf", dest: "/etc/retronas", mode: "0640" }
+      - { name: "retronas-wfc.accept", dest: "/etc/hostapd", mode: "0640" }
+      - { name: "retronas-wfc-hostapd.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-wfc-dnsmasq.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-wfc-pi }
+
+    firewalld_rules:
+      - { zone: retro, service: dhcp }
+      - { zone: retro, service: dns }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve WFC-pi settings"
+      ansible.builtin.set_fact:
+        wfc_wifi_iface: "{{ retronas_wfc_wifi_iface | default('') }}"
+        wfc_ssid: "{{ retronas_wfc_ssid | default('WFC-pi') }}"
+        wfc_channel: "{{ retronas_wfc_channel | default(6) }}"
+        wfc_country: "{{ retronas_wfc_country | default(retronas_net_wifi_countrycode | default('AU')) }}"
+        wfc_hwmode: "{{ retronas_wfc_hwmode | default('g') }}"
+        wfc_security: "{{ retronas_wfc_security | default('open') }}"
+        wfc_wep_key: "{{ retronas_wfc_wep_key | default('') }}"
+        wfc_ip: "{{ retronas_wfc_ip | default('10.99.3.1') }}"
+        wfc_prefix: "{{ retronas_wfc_prefix | default(24) }}"
+        wfc_dhcp_start: "{{ retronas_wfc_dhcp_start | default('10.99.3.50') }}"
+        wfc_dhcp_end: "{{ retronas_wfc_dhcp_end | default('10.99.3.150') }}"
+        wfc_dns_primary: "{{ retronas_wfc_dns_primary | default('178.62.43.212') }}"
+        wfc_dns_secondary: "{{ retronas_wfc_dns_secondary | default('95.217.77.181') }}"
+        wfc_mac_filter: "{{ retronas_wfc_mac_filter | default('') }}"
+        wfc_isolate: "{{ retronas_wfc_isolate | default(true) }}"
+        wfc_reserved_ifaces: >-
+          {{
+            (
+              [retronas_net_retro_interface | default('eth0'),
+               retronas_net_modern_interface | default('wlan0'),
+               retronas_net_wifi_interface | default('wlan0')]
+              + (retronas_net_retro_interfaces | default([]))
+              + (retronas_net_modern_interfaces | default([]))
+              + (retronas_net_mgmt_interfaces | default([]))
+            ) | map('string') | reject('equalto', '') | unique | join(' ')
+          }}
+
+    - name: "{{ my_name }} - isolation warning"
+      ansible.builtin.debug:
+        msg:
+          - "Nintendo DS Wi-Fi is open or WEP only. Keep the WFC-pi adapter dedicated."
+          - "Never bridge the WFC interface onto the main LAN, and never reuse the modern/LAN Wi-Fi NIC."
+          - "Optional MAC filter: retronas_wfc_mac_filter. Default DNS is Kaeru WFC {{ wfc_dns_primary }}."
+          - "Reserved LAN/retro/mgmt interfaces: {{ wfc_reserved_ifaces }}"
+
+    - name: "{{ my_name }} - validate settings"
+      ansible.builtin.assert:
+        that:
+          - wfc_wifi_iface is match('^$|^[A-Za-z0-9._-]{1,15}$')
+          - wfc_ssid | length >= 1
+          - wfc_ssid | length <= 32
+          - wfc_channel | int >= 1
+          - wfc_channel | int <= 13
+          - wfc_security in ['open', 'wep']
+          - wfc_hwmode in ['b', 'g']
+          - wfc_dns_primary is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - wfc_dns_secondary is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - wfc_ip is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+        fail_msg: >-
+          retronas_wfc_wifi_iface must be empty or a Linux interface name,
+          retronas_wfc_security must be open or wep, channel 1-13, and DNS / AP
+          addresses must be IPv4.
+
+    - name: "{{ my_name }} - refuse a LAN / reserved interface"
+      ansible.builtin.assert:
+        that:
+          - wfc_wifi_iface | length == 0 or wfc_wifi_iface not in (wfc_reserved_ifaces.split())
+        fail_msg: >-
+          retronas_wfc_wifi_iface={{ wfc_wifi_iface }} is a RetroNAS LAN, retro,
+          or management interface ({{ wfc_reserved_ifaces }}). Use a dedicated
+          USB Wi-Fi dongle so open/WEP Wi-Fi is never placed on the main LAN.
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - keep system dnsmasq off the WFC interface"
+      ansible.builtin.copy:
+        dest: /etc/dnsmasq.d/retronas-wfc-except.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # RetroNAS WFC-pi: the dedicated WFC dnsmasq owns this interface.
+          {% if wfc_wifi_iface %}
+          except-interface={{ wfc_wifi_iface }}
+          {% else %}
+          # WFC_IFACE is unset; nothing to exclude yet.
+          {% endif %}
+      failed_when: false
+
+    - name: "{{ my_name }} - enable IPv4 forwarding for WFC NAT"
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/retronas-wfc-pi.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # WFC-pi clients reach revival servers through NAT. Isolation drops RFC1918 forwards.
+          net.ipv4.ip_forward=1
+
+    - name: "{{ my_name }} - check RetroNAS firewalld zones"
+      ansible.builtin.stat:
+        path: /etc/firewalld/zones/retronas-retro.xml
+      register: wfc_fw_zones
+
+    - name: "{{ my_name }} - firewalld policy directory"
+      ansible.builtin.file:
+        path: /etc/firewalld/policies
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      when: wfc_fw_zones.stat.exists
+
+    - name: "{{ my_name }} - install isolated retronas-wfc firewalld zone and policies"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: "retronas-wfc.xml.j2", dest: "/etc/firewalld/zones/retronas-wfc.xml" }
+        - { src: "wfc_to_modern.xml.j2", dest: "/etc/firewalld/policies/wfc_to_modern.xml" }
+        - { src: "wfc_to_retro.xml.j2", dest: "/etc/firewalld/policies/wfc_to_retro.xml" }
+        - { src: "modern_to_wfc.xml.j2", dest: "/etc/firewalld/policies/modern_to_wfc.xml" }
+      when: wfc_fw_zones.stat.exists
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload firewalld after the WFC zone"
+      ansible.builtin.service:
+        name: firewalld
+        state: reloaded
+      when: wfc_fw_zones.stat.exists
+      failed_when: false
+
+    - name: "{{ my_name }} - reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - mask the default hostapd unit so it does not fight WFC-pi"
+      ansible.builtin.systemd:
+        name: hostapd.service
+        masked: true
+      failed_when: false
+
+    - name: "{{ my_name }} - look for a physical wireless interface"
+      ansible.builtin.shell: |
+        set -e
+        found=0
+        for d in /sys/class/net/*; do
+          [ -e "$d" ] || continue
+          if [ -d "$d/wireless" ] || [ -e "$d/phy80211" ]; then
+            found=1
+            break
+          fi
+        done
+        echo "$found"
+      args:
+        executable: /bin/bash
+      register: wfc_wifi_present
+      changed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - enable WFC-pi units"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop:
+        - retronas-wfc-hostapd.service
+        - retronas-wfc-dnsmasq.service
+
+    - name: "{{ my_name }} - check whether the AP can start"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-wfc-pi check"
+      register: wfc_check
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - skip hostapd when no usable Wi-Fi is present"
+      ansible.builtin.debug:
+        msg: "{{ wfc_check.stdout_lines | default([]) + wfc_check.stderr_lines | default([]) + ['Configs and helper are installed. hostapd was not started.'] }}"
+      when:
+        - not ansible_check_mode
+        - (wfc_wifi_present.stdout | default('0') | trim) != '1' or (wfc_check.rc | default(1)) != 0
+
+    - name: "{{ my_name }} - start WFC-pi when a dedicated Wi-Fi interface is ready"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - retronas-wfc-hostapd.service
+        - retronas-wfc-dnsmasq.service
+      when:
+        - not ansible_check_mode
+        - (wfc_wifi_present.stdout | default('0') | trim) == '1'
+        - (wfc_check.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "WFC-pi helper: {{ retronas_root }}/bin/retronas-wfc-pi status|start|stop|list-ifaces|set-dns|client-info"
+          - "SSID {{ wfc_ssid }} on {{ wfc_wifi_iface or '(set retronas_wfc_wifi_iface to a dedicated 2.4 GHz dongle)' }}"
+          - "DNS primary {{ wfc_dns_primary }} (Kaeru WFC default) secondary {{ wfc_dns_secondary }}"
+          - "Open/WEP AP is isolated: never bridge it onto the main LAN."
+          - "Docs: doc/wfc_pi.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

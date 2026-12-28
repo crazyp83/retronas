@@ -1,0 +1,23 @@
+RetroNAS MSX GR8NET & MSXPi library
+==================================
+
+Copy MSX disk images, ROMs, cassette images, and .COM tools you own into:
+
+  {{ msx_net_path }}/dsk
+  {{ msx_net_path }}/rom
+  {{ msx_net_path }}/cas
+  {{ msx_net_path }}/gr8net
+  {{ msx_net_path }}/msxpi
+
+HTTP/1.0 index (HTML 3.2 and plain text): TCP {{ msx_net_http_port }}
+FTP disk/ROM server: TCP {{ msx_net_ftp_port }} (PASV {{ msx_net_ftp_pasv_min }}-{{ msx_net_ftp_pasv_max }})
+Samba share (when Samba is installed): {{ msx_net_share }}
+MSXPi staging home: {{ msx_net_path }}/msxpi
+MSXPi network / openMSX port: TCP {{ msx_net_msxpi_port }}
+
+Helper: {{ retronas_root }}/bin/retronas-msx status|list|client-info
+
+Keep file names short (GR8NET browse prefers 8.3 / <= 23 characters) and
+avoid double quotes in names.
+
+RetroNAS does not include MSX software, GR8NET firmware, or MSXPi ROMs.

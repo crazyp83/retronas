@@ -1,0 +1,20 @@
+RetroNAS DriveWire
+==================
+
+Copy Tandy CoCo / Dragon images you own into:
+
+  {{ drivewire_path }}
+
+Supported names:
+  .dsk  Disk BASIC / HDB-DOS floppy images
+  .os9  NitrOS-9 / OS-9 disk images
+  .cas  cassette images (listed; not mounted as drives)
+  .rom  cartridge / HDB-DOS ROM files (listed)
+
+TCP DriveWire / BECKER port: {{ drivewire_tcp_port }}
+Web UI / telnet: TCP {{ drivewire_ui_port }}
+Serial: {{ drivewire_serial_port }} at {{ drivewire_serial_baud }} baud
+
+Helper: {{ retronas_root }}/bin/retronas-drivewire status|list|mount|unmount|config|client-info
+
+RetroNAS does not include CoCo disk images, ROMs, or HDB-DOS.

@@ -1,0 +1,22 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/arcade-netboot.conf
+[Unit]
+Description=RetroNAS Arcade NetBoot launcher (NAOMI / Chihiro / Triforce)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ arcade_netboot_root }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=ARCADE_NETBOOT_CONF=/etc/retronas/arcade-netboot.conf
+ExecStart={{ retronas_root }}/bin/retronas-arcade-netboot serve --host {{ arcade_netboot_host }} --port {{ arcade_netboot_port }}
+ExecStartPost=/bin/sh -c 'i=0; while [ "$i" -lt 20 ]; do code=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:{{ arcade_netboot_port }}/healthz || true); [ "$code" = "200" ] && exit 0; i=$((i+1)); sleep 0.5; done; echo "GET /healthz did not return HTTP 200" >&2; exit 1'
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

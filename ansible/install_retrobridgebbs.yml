@@ -1,0 +1,183 @@
+# RetroBridgeBBS: Classic Mac serial / telnet pseudo-BBS file downloader.
+#
+# Inspired by equant's RetroBridgeBBS (68kMLA). A lightweight Python server
+# presents an ASCII menu and sends user-provided Classic Mac files over a
+# serial null-modem link and optional TCP telnet. XMODEM / YMODEM / ZMODEM
+# use lrzsz (sx / sb / sz) when that package is installed.
+#
+# RetroNAS does not download or include software. Copy your own .sit, .hqx,
+# .bin, .img, .dsk, and .sea files into {{ retronas_path }}/apple/mac-bbs/.
+#
+# A VM with no serial adapter still installs cleanly: the systemd unit starts,
+# logs that the serial device is missing, and keeps telnet available.
+#
+#   ansible-playbook ansible/install_retrobridgebbs.yml
+#
+# After a change to retronas_retrobridgebbs_* in retronas_vars.yml, run the
+# installer again so the config, firewall service, and unit match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "retrobridgebbs"
+    my_file: "install_retrobridgebbs"
+    module_name: "retrobridgebbs"
+    service_name: "retronas-retrobridgebbs"
+    append_user_group: "dialout"
+
+    retrobridgebbs_path: "{{ retronas_retrobridgebbs_path | default(retronas_path + '/apple/mac-bbs') }}"
+    retrobridgebbs_serial_enabled: "{{ retronas_retrobridgebbs_serial_enabled | default(true) }}"
+    retrobridgebbs_serial_device: "{{ retronas_retrobridgebbs_serial_device | default('/dev/ttyUSB0') }}"
+    retrobridgebbs_serial_baud: "{{ retronas_retrobridgebbs_serial_baud | default(9600) }}"
+    retrobridgebbs_telnet_enabled: "{{ retronas_retrobridgebbs_telnet_enabled | default(true) }}"
+    retrobridgebbs_telnet_host: "{{ retronas_retrobridgebbs_telnet_host | default('0.0.0.0') }}"
+    retrobridgebbs_telnet_port: "{{ retronas_retrobridgebbs_telnet_port | default(2323) }}"
+    retrobridgebbs_default_protocol: "{{ retronas_retrobridgebbs_default_protocol | default('zmodem') }}"
+
+    packages:
+      - python3
+      - python3-serial
+      - lrzsz
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "apple", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "mac-bbs", dest: "{{ retronas_path }}/apple", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "retrobridgebbs-server", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-retrobridgebbs", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-retrobridgebbs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retrobridgebbs.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "{{ service_name }}.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ retrobridgebbs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-retrobridgebbs }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-retrobridgebbs }
+      - { zone: modern, service: retronas-retrobridgebbs }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve paths and ports"
+      ansible.builtin.set_fact:
+        retrobridgebbs_path: "{{ retronas_retrobridgebbs_path | default(retronas_path + '/apple/mac-bbs') }}"
+        retrobridgebbs_serial_enabled: "{{ retronas_retrobridgebbs_serial_enabled | default(true) | bool }}"
+        retrobridgebbs_serial_device: "{{ retronas_retrobridgebbs_serial_device | default('/dev/ttyUSB0') }}"
+        retrobridgebbs_serial_baud: "{{ retronas_retrobridgebbs_serial_baud | default(9600) }}"
+        retrobridgebbs_telnet_enabled: "{{ retronas_retrobridgebbs_telnet_enabled | default(true) | bool }}"
+        retrobridgebbs_telnet_host: "{{ retronas_retrobridgebbs_telnet_host | default('0.0.0.0') }}"
+        retrobridgebbs_telnet_port: "{{ retronas_retrobridgebbs_telnet_port | default(2323) }}"
+        retrobridgebbs_default_protocol: "{{ retronas_retrobridgebbs_default_protocol | default('zmodem') }}"
+
+    - name: "{{ my_name }} - Check baud, port, protocol, and paths"
+      ansible.builtin.assert:
+        that:
+          - retrobridgebbs_serial_baud | int in [9600, 19200, 38400, 57600]
+          - retrobridgebbs_telnet_port | int >= 1
+          - retrobridgebbs_telnet_port | int <= 65535
+          - retrobridgebbs_telnet_host is match('^[0-9.]+$')
+          - retrobridgebbs_default_protocol in ['xmodem', 'ymodem', 'zmodem']
+          - retrobridgebbs_path | length > 1
+          - retrobridgebbs_serial_device | length > 1
+        fail_msg: >-
+          retronas_retrobridgebbs_serial_baud must be 9600, 19200, 38400, or 57600,
+          retronas_retrobridgebbs_telnet_port must be 1-65535,
+          retronas_retrobridgebbs_default_protocol must be xmodem, ymodem, or zmodem,
+          and the drop folder / serial device must be non-empty.
+
+    - name: "{{ my_name }} - Warn about the LanDisc telnet port"
+      ansible.builtin.debug:
+        msg: >-
+          RetroBridgeBBS telnet uses TCP {{ retrobridgebbs_telnet_port }}.
+          LanDisc also defaults its telnet UI to 2323. If both modules run,
+          change retronas_retrobridgebbs_telnet_port or retronas_landisc_telnet_port.
+
+    - name: "{{ my_name }} - Create RetroNAS config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+        - retronas.role.update-user
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure the drop folder exists"
+      ansible.builtin.file:
+        path: "{{ retrobridgebbs_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - Check whether the serial device is present"
+      ansible.builtin.stat:
+        path: "{{ retrobridgebbs_serial_device }}"
+      register: retrobridgebbs_serial
+
+    - name: "{{ my_name }} - Serial device is optional on a VM"
+      ansible.builtin.debug:
+        msg: >-
+          Serial device {{ retrobridgebbs_serial_device }} is not attached.
+          The installer continues. Plug in a USB serial adapter later, or use
+          telnet on TCP {{ retrobridgebbs_telnet_port }}.
+      when: not retrobridgebbs_serial.stat.exists
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-retrobridgebbs.service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: retrobridgebbs_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 30 -u {{ service_name }}.service"
+      register: retrobridgebbs_log
+      changed_when: false
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - retrobridgebbs_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['RetroBridgeBBS is installed but retronas-retrobridgebbs.service does not run:'] + (retrobridgebbs_log.stdout_lines | default([])) }}"
+      when:
+        - not ansible_check_mode
+        - retrobridgebbs_active.stdout | default('') != 'active'
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "RetroBridgeBBS drop folder: {{ retrobridgebbs_path }}"
+          - "Serial: {{ retrobridgebbs_serial_device }} @ {{ retrobridgebbs_serial_baud }} baud (missing ports are OK)"
+          - "Telnet: {{ retrobridgebbs_telnet_host }}:{{ retrobridgebbs_telnet_port }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-retrobridgebbs status|list-files|list-serial|test-menu|client-info"
+          - "Copy your own .sit/.hqx/.bin/.img/.dsk/.sea files into the drop folder."

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Menu wrapper for retronas-mister-sync. Extra args are passed through.
+# Add "pause" as the last argument to wait for Enter (RetroNAS menu).
+set -u
+BIN="{{ retronas_root }}/bin/retronas-mister-sync"
+{% raw %}
+PAUSE_AT_END=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE_AT_END=1
+  else
+    ARGS+=("${arg}")
+  fi
+done
+if [ "${#ARGS[@]}" -eq 0 ]; then
+  ARGS=(status)
+fi
+RC=0
+"${BIN}" "${ARGS[@]}" || RC=$?
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  echo
+  echo "Press Enter to continue"
+  read -r _
+fi
+exit "${RC}"
+{% endraw %}

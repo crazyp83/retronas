@@ -18,11 +18,35 @@
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
+    - name: "{{ my_name }} - Check whether module docs already occupy the doc directory"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/doc/.git/config"
+      register: retronas_doc_git
+
+    - name: "{{ my_name }} - Check whether the doc directory already exists"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/doc"
+      register: retronas_doc_dir
+
     - name: "{{ my_name }} - Clone local copy of RetroNAS wiki"
       ansible.builtin.git:
         repo: https://github.com/retronas/retronas.wiki.git
         dest: "{{ retronas_root }}/doc"
         update: false
+      when: not retronas_doc_dir.stat.exists
+
+    - name: "{{ my_name }} - Merge the wiki into an existing module doc directory"
+      ansible.builtin.shell: |
+        set -e
+        tmp=$(mktemp -d)
+        git clone --depth 1 https://github.com/retronas/retronas.wiki.git "${tmp}/wiki"
+        cp -a "${tmp}/wiki/." "{{ retronas_root }}/doc/"
+        rm -rf "${tmp}"
+      args:
+        executable: /bin/bash
+      when:
+        - retronas_doc_dir.stat.exists
+        - not retronas_doc_git.stat.exists
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config

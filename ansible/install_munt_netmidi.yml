@@ -1,0 +1,128 @@
+# UDP Network-MIDI bridge for the RetroNAS Munt MT-32 module.
+#
+# Installs a Python daemon that listens for raw MIDI bytes (mt32-pi, udpmidi,
+# DOSBox-X host forwarders, SoftMPU UDP helpers) and feeds them to the local
+# ALSA sequencer port created by mt32d. Default UDP port 1999.
+#
+# Install the Munt module first so mt32d can provide the MT-32 port.
+# The older retronas-munt-udp service uses the same default port; this
+# installer stops it so only one listener binds UDP 1999.
+#
+# The Roland ROMs stay with the Munt module. This playbook does not download
+# or include them.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "munt_netmidi"
+    my_file: "install_munt_netmidi"
+    module_name: "munt_netmidi"
+
+    munt_netmidi_listen_port: "{{ retronas_munt_netmidi_port | default(retronas_munt_udp_port | default(1999)) }}"
+    munt_netmidi_listen_bind: "{{ retronas_munt_netmidi_bind | default(retronas_munt_udp_bind | default('0.0.0.0')) }}"
+    munt_netmidi_sysex_reassembly: "{{ retronas_munt_netmidi_sysex_reassembly | default(retronas_munt_udp_sysex_reassembly | default(true)) }}"
+    munt_netmidi_conf: "{{ retronas_root }}/etc/retronas-munt-netmidi.conf"
+    munt_netmidi_bin: "{{ retronas_root }}/bin/munt-netmidi-bridge"
+    munt_netmidi_cli: "{{ retronas_root }}/bin/retronas-munt-netmidi"
+
+    packages:
+      - python3
+      - alsa-utils
+      - libasound2
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "etc", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "munt-netmidi-bridge", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-munt-netmidi", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-munt-netmidi.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-munt-netmidi.conf", dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "retronas-munt-netmidi.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-munt-netmidi }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-munt-netmidi, state: "{{ 'enabled' if (munt_netmidi_firewall_port | default(munt_netmidi_listen_port) | int) > 0 else 'disabled' }}" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Read the UDP port from retronas-munt-netmidi.conf"
+      ansible.builtin.command: "sed -nE 's/^UDP_PORT=\"?([0-9]+)\"?.*/\\1/p' {{ munt_netmidi_conf }}"
+      register: munt_netmidi_conf_port
+      changed_when: false
+
+    - name: "{{ my_name }} - UDP port for the firewall"
+      ansible.builtin.set_fact:
+        munt_netmidi_firewall_port: "{{ munt_netmidi_conf_port.stdout_lines | default([]) | last | default(munt_netmidi_listen_port) }}"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Look for the Munt synth"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/bin/munt/mt32d"
+      register: munt_netmidi_mt32d
+
+    - name: "{{ my_name }} - Munt is not installed yet"
+      ansible.builtin.debug:
+        msg: "Munt (mt32d) is not installed. Install Install > munt first so the bridge can reach the MT-32 ALSA port. The bridge will keep looking for mt32d after it starts."
+      when: not munt_netmidi_mt32d.stat.exists
+
+    - name: "{{ my_name }} - Stop the older Munt UDP helper if it is present"
+      ansible.builtin.systemd:
+        name: retronas-munt-udp.service
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable the Network-MIDI bridge"
+      ansible.builtin.systemd:
+        name: retronas-munt-netmidi.service
+        enabled: true
+        daemon_reload: true
+        state: restarted
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Check that it runs"
+      ansible.builtin.command: "systemctl is-active retronas-munt-netmidi.service"
+      register: munt_netmidi_active
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Get the reason if it does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 15 -u retronas-munt-netmidi.service"
+      register: munt_netmidi_log
+      changed_when: false
+      when: munt_netmidi_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - The bridge is installed but does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['retronas-munt-netmidi.service does not run:'] + munt_netmidi_log.stdout_lines | default([]) }}"
+      when: munt_netmidi_active.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "UDP Network-MIDI bridge is listening on port {{ munt_netmidi_firewall_port }}."
+          - "Helper: {{ munt_netmidi_cli }} status|list-ports|test-note|client-info"
+          - "Point mt32-pi, udpmidi, DOSBox-X or SoftMPU UDP clients at this machine, UDP {{ munt_netmidi_firewall_port }}."
+          - "Documentation: doc/munt_netmidi.md"

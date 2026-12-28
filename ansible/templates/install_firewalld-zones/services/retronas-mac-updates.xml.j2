@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Mac Updates</short>
+  <description>Classic Mac and legacy macOS Software Update HTTP/1.0 portal. Default TCP {{ retronas_mac_updates_port | default(8116) }}.</description>
+  <port protocol="tcp" port="{{ retronas_mac_updates_port | default(8116) }}"/>
+</service>

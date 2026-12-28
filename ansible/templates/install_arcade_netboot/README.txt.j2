@@ -1,0 +1,23 @@
+RetroNAS Arcade NetBoot
+=======================
+
+Copy decrypted NetDIMM images (.bin or .dat) into:
+
+  {{ arcade_netboot_root }}/naomi
+  {{ arcade_netboot_root }}/naomi2
+  {{ arcade_netboot_root }}/atomiswave
+  {{ arcade_netboot_root }}/chihiro
+  {{ arcade_netboot_root }}/triforce
+
+Open http://<retronas-ip>:{{ arcade_netboot_port }}/ on a phone or browser,
+pick a cabinet, and send the game. RetroNAS connects to the cabinet
+NetDIMM on TCP {{ arcade_netboot_netdimm_port }}.
+
+Helper:
+  {{ retronas_root }}/bin/retronas-arcade-netboot status
+  {{ retronas_root }}/bin/retronas-arcade-netboot list
+  {{ retronas_root }}/bin/retronas-arcade-netboot add-cabinet <name> <ip> <system>
+  {{ retronas_root }}/bin/retronas-arcade-netboot send <cabinet-or-ip> <rom> [--zero-key] [--dry-run]
+  {{ retronas_root }}/bin/retronas-arcade-netboot client-info
+
+RetroNAS does not include arcade ROM images.

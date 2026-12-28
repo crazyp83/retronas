@@ -1,0 +1,154 @@
+{
+  "menu": {
+    "title": "DOS FAT Image",
+    "description": "Loop-mount a local FAT16/FAT32 image inside the RetroNAS VM so EtherDFS and NetMount see a real FAT filesystem.||Default: FAT16 2047M at /var/lib/retronas/dos-fat.img mounted on the dos folder with RetroNAS uid/gid.||The storage doctor inspects NFS/NFSv4 ACL mounts and root-ownership drift under the RetroNAS path.",
+    "id": "dos_fat_image",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Install dosfstools, create the FAT image if missing, enable the loop-mount service",
+        "id": "dos_fat_image",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "dos_fat_image",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Image Status",
+        "description": "Show the FAT image path, size, and whether it is mounted",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-dos-image",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Create Image",
+        "description": "Create the sparse FAT image if it does not already exist",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-dos-image",
+        "args": "create pause"
+      },
+      {
+        "index": "05",
+        "title": "Mount Image",
+        "description": "Loop-mount the FAT image on the DOS folder",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-dos-image",
+        "args": "mount pause"
+      },
+      {
+        "index": "06",
+        "title": "Unmount Image",
+        "description": "Unmount the DOS FAT image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-dos-image",
+        "args": "unmount pause"
+      },
+      {
+        "index": "07",
+        "title": "Check Image",
+        "description": "Verify the image exists and is mounted as vfat or msdos",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-dos-image",
+        "args": "check pause"
+      },
+      {
+        "index": "08",
+        "title": "Storage Doctor",
+        "description": "Inspect NFS mounts, FAT type, root-ownership drift, and Netatalk xattrs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-storage-doctor",
+        "args": "check pause"
+      },
+      {
+        "index": "09",
+        "title": "Mount Guide",
+        "description": "TrueNAS VirtIO zvol vs POSIX-ACL mapall dataset notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-storage-doctor",
+        "args": "mount-guide pause"
+      },
+      {
+        "index": "10",
+        "title": "Fix Ownership Dry-Run",
+        "description": "List root-owned files that would be given back to the RetroNAS user",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-storage-doctor",
+        "args": "fix-ownership --dry-run pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the retronas-dos-fat loop-mount service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-dos-fat",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the retronas-dos-fat service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-dos-fat",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the loop-mount service and unmount the FAT image",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-dos-fat",
+        "args": ""
+      }
+    ]
+  }
+}

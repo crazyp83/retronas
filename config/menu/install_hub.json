@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "Install Media & Optimizer Hub",
+    "description": "HTTP/1.0 install media for DOS, Windows, Mac, and UNIX, plus hardware/VM optimizers and NetBoot bootstrap kits.||Copy OS ISOs you own. RetroNAS does not include install media.",
+    "id": "install_hub",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create install-media folders, HTTP hub on TCP 8118, Samba/AFP pointers, and bootstrap kits",
+        "id": "install_hub",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "install_hub",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show storage mode, cache usage, HTTP port, and LanDisc endpoints",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "DOS Memory Optimizer",
+        "description": "Generate CONFIG.SYS, AUTOEXEC.BAT, and MEMAUDIT.BAT for a 486",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "dos-mem --target 486 --cdrom pause"
+      },
+      {
+        "index": "05",
+        "title": "Build Boot Media",
+        "description": "Write iPXE, DOS floppy, and Classic Mac NetBoot bootstrap kits",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "build-boot-media pause"
+      },
+      {
+        "index": "06",
+        "title": "Mac NetBoot Matrix",
+        "description": "Generate all-era Mac .nbi scaffolds, BSDP plists, and Open Firmware scripts",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "mac-netboot pause"
+      },
+      {
+        "index": "07",
+        "title": "Find OS Media",
+        "description": "Search the OS media catalog and archival pointers",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "find-os pause"
+      },
+      {
+        "index": "20",
+        "title": "Start HTTP",
+        "description": "Start the Install Hub HTTP/1.0 service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-install-hub",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "HTTP Status",
+        "description": "Query the Install Hub HTTP service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-install-hub",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop HTTP",
+        "description": "Stop the Install Hub HTTP service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-install-hub",
+        "args": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+# RetroNAS cassette audio helper settings.
+# Written by install_cbm_tape.yml. The helper reads this file on every run.
+CASSETTE_COMMODORE_PATH="{{ cbm_tape_commodore_path }}"
+CASSETTE_PATH="{{ cbm_tape_cassette_path }}"
+CASSETTE_WEB_HOST="{{ cbm_tape_web_host }}"
+CASSETTE_WEB_PORT="{{ cbm_tape_web_port }}"
+CASSETTE_ALSA_DEVICE="{{ cbm_tape_alsa_device }}"
+{% if cbm_tape_web_enable %}
+CASSETTE_WEB_ENABLE="1"
+{% else %}
+CASSETTE_WEB_ENABLE="0"
+{% endif %}

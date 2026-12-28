@@ -1,0 +1,16 @@
+# RetroNAS C64 network-boot and drive servers.
+# Edit this file, then restart the retronas-c64-* services.
+C64_NETBOOT_ROOT="{{ c64_netboot_root }}"
+C64_TFTP_ROOT="{{ c64_tftp_root }}"
+C64_TFTP_BIND="{{ c64_tftp_bind }}"
+C64_TFTP_PORT="{{ c64_tftp_port }}"
+C64_UDPSLAVE_ROOT="{{ c64_udpslave_root }}"
+C64_UDPSLAVE_BIND="{{ c64_udpslave_bind }}"
+C64_UDPSLAVE_PORT="{{ c64_udpslave_port }}"
+C64_CHAT64_BIND="{{ c64_chat64_bind }}"
+C64_CHAT64_PORT="{{ c64_chat64_port }}"
+C64_64NET2_ROOT="{{ c64_64net2_root }}"
+C64_DEFAULT_BOOT="{{ c64_default_boot }}"
+C64_TFTP_PY="{{ retronas_root }}/bin/c64_netboot/c64-tftp.py"
+C64_UDPSLAVE_PY="{{ retronas_root }}/bin/c64_netboot/c64-udpslave.py"
+C64_CHAT64_PY="{{ retronas_root }}/bin/c64_netboot/chat64.py"

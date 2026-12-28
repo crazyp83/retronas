@@ -1,20 +1,19 @@
 {
-    "menu": 
-    {
+    "menu": {
         "title": "Services",
         "description": "Please select a service to check",
-        "id":"services",
+        "id": "services",
         "prompt": "Check",
         "type": "menu",
         "items": [
             {
                 "index": "01",
                 "title": "Back",
-                "description": "Return to previous menu", 
-                "id":"",
+                "description": "Return to previous menu",
+                "id": "",
                 "prompt": "",
                 "type": "menu",
-                "group":"",
+                "group": "",
                 "command": "EXIT_OK",
                 "args": ""
             },
@@ -27,6 +26,50 @@
                 "type": "service_status",
                 "group": "",
                 "command": "resfork",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "mac-updates",
+                "description": "Classic Mac and legacy macOS Software Update HTTP server (TCP 8116)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-mac-updates",
+                "args": ""
+            },
+            {
+                "index": "04",
+                "title": "meatloaf",
+                "description": "Meatloaf HTTP disk server (TCP 8120)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-meatloaf",
+                "args": ""
+            },
+            {
+                "index": "05",
+                "title": "cassette-web",
+                "description": "Cassette HTTP/1.0 browser and player (TCP 8121)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-cassette-web",
+                "args": ""
+            },
+            {
+                "index": "06",
+                "title": "arcade-netboot",
+                "description": "Arcade NetBoot web launcher (TCP 8124)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-arcade-netboot",
                 "args": ""
             }
         ]

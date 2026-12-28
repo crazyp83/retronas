@@ -1,0 +1,1981 @@
+{
+  "version": 1,
+  "title": "RetroNAS Universal Legacy OS Update & Package Hub",
+  "families": {
+    "linux-debian": {
+      "title": "Debian GNU/Linux (Woody through Stretch)",
+      "dir": "linux-debian",
+      "releases": [
+        "woody",
+        "sarge",
+        "etch",
+        "lenny",
+        "squeeze",
+        "wheezy",
+        "jessie",
+        "stretch"
+      ],
+      "client": "rn-linux-update.sh",
+      "notes": "Point apt at the local archive.debian.org-style HTTP mirror. Apply updates in release order; do not skip a Debian major release."
+    },
+    "linux-ubuntu": {
+      "title": "Ubuntu (4.10 Warty through 18.04 Bionic)",
+      "dir": "linux-ubuntu",
+      "releases": [
+        "warty",
+        "hoary",
+        "breezy",
+        "dapper",
+        "edgy",
+        "feisty",
+        "gutsy",
+        "hardy",
+        "intrepid",
+        "jaunty",
+        "karmic",
+        "lucid",
+        "maverick",
+        "natty",
+        "oneiric",
+        "precise",
+        "quantal",
+        "raring",
+        "saucy",
+        "trusty",
+        "utopic",
+        "vivid",
+        "wily",
+        "xenial",
+        "yakkety",
+        "zesty",
+        "artful",
+        "bionic"
+      ],
+      "client": "rn-linux-update.sh",
+      "notes": "Point apt at the local old-releases.ubuntu.com-style HTTP mirror. LTS to LTS upgrades still need the intervening release on older apt."
+    },
+    "linux-redhat": {
+      "title": "Red Hat Linux 6-9, Fedora Core 1-10, CentOS 3-7",
+      "dir": "linux-redhat",
+      "releases": [
+        "redhat-6",
+        "redhat-7",
+        "redhat-8",
+        "redhat-9",
+        "fedora-core-1",
+        "fedora-core-2",
+        "fedora-core-3",
+        "fedora-core-4",
+        "fedora-core-5",
+        "fedora-core-6",
+        "fedora-core-7",
+        "fedora-core-8",
+        "fedora-core-9",
+        "fedora-core-10",
+        "centos-3",
+        "centos-4",
+        "centos-5",
+        "centos-6",
+        "centos-7"
+      ],
+      "client": "rn-linux-update.sh",
+      "notes": "Use the generated yum/up2date .repo files. vault.centos.org layout is mirrored over plain HTTP."
+    },
+    "bsd-freebsd": {
+      "title": "FreeBSD legacy packages and patches",
+      "dir": "bsd-freebsd",
+      "releases": [
+        "4.11",
+        "5.5",
+        "6.4",
+        "7.4",
+        "8.4"
+      ],
+      "client": "rn-bsd-update.sh",
+      "notes": "freebsd-update and pkg_add read the local HTTP tree. Keep ABI directories matching the installed release."
+    },
+    "bsd-netbsd": {
+      "title": "NetBSD legacy packages and patches",
+      "dir": "bsd-netbsd",
+      "releases": [
+        "3.1",
+        "4.0",
+        "5.2",
+        "6.1"
+      ],
+      "client": "rn-bsd-update.sh",
+      "notes": "pkgsrc and sysinst can fetch from the local HTTP package tree."
+    },
+    "bsd-openbsd": {
+      "title": "OpenBSD legacy packages and patches",
+      "dir": "bsd-openbsd",
+      "releases": [
+        "4.9",
+        "5.9",
+        "6.0"
+      ],
+      "client": "rn-bsd-update.sh",
+      "notes": "pkg_add and syspatch (where available) use the local HTTP tree."
+    },
+    "os2": {
+      "title": "OS/2 Warp 3, Warp 4, eComStation",
+      "dir": "os2",
+      "releases": [
+        "warp3",
+        "warp4",
+        "ecs"
+      ],
+      "client": "RNUPDATE.CMD",
+      "notes": "Install FixPaks in numeric order. Refresh MPTS/TCP-IP after the Convenience Pack or FixPak that requires it."
+    },
+    "amigaos": {
+      "title": "AmigaOS 3.1 / 3.5 / 3.9 / 3.2",
+      "dir": "amigaos",
+      "releases": [
+        "3.1",
+        "3.5",
+        "3.9",
+        "3.2"
+      ],
+      "client": "RNUpdate.rexx",
+      "notes": "Install Boing Bags in order. Roadshow or AmiTCP updates come after the matching Boing Bag."
+    },
+    "beos-haiku": {
+      "title": "BeOS 5 and Haiku",
+      "dir": "beos-haiku",
+      "releases": [
+        "beos5-pe",
+        "beos5-pro",
+        "haiku"
+      ],
+      "client": "rn-unix-update.sh",
+      "notes": "BeOS 5 needs the official updates, then BONE/net_server if used. Haiku uses a local .hpkg repository."
+    },
+    "nextstep": {
+      "title": "NeXTSTEP 3.3 and OPENSTEP 4.2",
+      "dir": "nextstep",
+      "releases": [
+        "nextstep-3.3",
+        "openstep-4.2"
+      ],
+      "client": "rn-unix-update.sh",
+      "notes": "Apply Y2K and networking patches after the base 3.3 or 4.2 install."
+    },
+    "irix": {
+      "title": "SGI IRIX 6.5",
+      "dir": "irix",
+      "releases": [
+        "6.5"
+      ],
+      "client": "rn-unix-update.sh",
+      "notes": "inst and swmgr read a local dist tree over HTTP or NFS. Apply maintenance streams in order."
+    },
+    "solaris": {
+      "title": "Sun Solaris 2.6 / 7 / 8 / 9 / 10",
+      "dir": "solaris",
+      "releases": [
+        "2.6",
+        "7",
+        "8",
+        "9",
+        "10"
+      ],
+      "client": "rn-unix-update.sh",
+      "notes": "Unpack the Recommended Patch Cluster and run the cluster install script, or patchadd the ordered list."
+    },
+    "riscos": {
+      "title": "RISC OS PackMan",
+      "dir": "riscos",
+      "releases": [
+        "3.7",
+        "4.02",
+        "5.xx",
+        "6.xx"
+      ],
+      "client": "rn-unix-update.sh",
+      "notes": "Point PackMan at the local Packages feed over HTTP."
+    }
+  },
+  "paths": {
+    "linux-debian": [
+      {
+        "step": 1,
+        "id": "woody-base",
+        "filename": "dists/woody/Release",
+        "title": "Debian 3.0 Woody archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "sarge-base",
+        "filename": "dists/sarge/Release",
+        "title": "Debian 3.1 Sarge archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "etch-base",
+        "filename": "dists/etch/Release",
+        "title": "Debian 4.0 Etch archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "lenny-base",
+        "filename": "dists/lenny/Release",
+        "title": "Debian 5.0 Lenny archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "squeeze-base",
+        "filename": "dists/squeeze/Release",
+        "title": "Debian 6.0 Squeeze archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 6,
+        "id": "wheezy-base",
+        "filename": "dists/wheezy/Release",
+        "title": "Debian 7 Wheezy archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 7,
+        "id": "jessie-base",
+        "filename": "dists/jessie/Release",
+        "title": "Debian 8 Jessie archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 8,
+        "id": "stretch-base",
+        "filename": "dists/stretch/Release",
+        "title": "Debian 9 Stretch archive metadata",
+        "tier": "required"
+      }
+    ],
+    "linux-ubuntu": [
+      {
+        "step": 1,
+        "id": "warty-base",
+        "filename": "dists/warty/Release",
+        "title": "Ubuntu 4.10 Warty archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "dapper-base",
+        "filename": "dists/dapper/Release",
+        "title": "Ubuntu 6.06 Dapper archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "hardy-base",
+        "filename": "dists/hardy/Release",
+        "title": "Ubuntu 8.04 Hardy archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "lucid-base",
+        "filename": "dists/lucid/Release",
+        "title": "Ubuntu 10.04 Lucid archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "precise-base",
+        "filename": "dists/precise/Release",
+        "title": "Ubuntu 12.04 Precise archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 6,
+        "id": "trusty-base",
+        "filename": "dists/trusty/Release",
+        "title": "Ubuntu 14.04 Trusty archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 7,
+        "id": "xenial-base",
+        "filename": "dists/xenial/Release",
+        "title": "Ubuntu 16.04 Xenial archive metadata",
+        "tier": "required"
+      },
+      {
+        "step": 8,
+        "id": "bionic-base",
+        "filename": "dists/bionic/Release",
+        "title": "Ubuntu 18.04 Bionic archive metadata",
+        "tier": "required"
+      }
+    ],
+    "linux-redhat": [
+      {
+        "step": 1,
+        "id": "rhl6-base",
+        "filename": "redhat-6/RedHat/base/comps",
+        "title": "Red Hat Linux 6 comps",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "rhl9-base",
+        "filename": "redhat-9/RedHat/base/comps.xml",
+        "title": "Red Hat Linux 9 comps.xml",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "fc1-base",
+        "filename": "fedora-core-1/repodata/repomd.xml",
+        "title": "Fedora Core 1 repomd",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "fc6-base",
+        "filename": "fedora-core-6/repodata/repomd.xml",
+        "title": "Fedora Core 6 repomd",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "centos3-base",
+        "filename": "centos-3/os/i386/repodata/repomd.xml",
+        "title": "CentOS 3 repomd",
+        "tier": "required"
+      },
+      {
+        "step": 6,
+        "id": "centos5-base",
+        "filename": "centos-5/os/i386/repodata/repomd.xml",
+        "title": "CentOS 5 repomd",
+        "tier": "required"
+      },
+      {
+        "step": 7,
+        "id": "centos6-base",
+        "filename": "centos-6/os/i386/repodata/repomd.xml",
+        "title": "CentOS 6 repomd",
+        "tier": "required"
+      },
+      {
+        "step": 8,
+        "id": "centos7-base",
+        "filename": "centos-7/os/x86_64/repodata/repomd.xml",
+        "title": "CentOS 7 repomd",
+        "tier": "required"
+      }
+    ],
+    "bsd-freebsd": [
+      {
+        "step": 1,
+        "id": "fbsd-4.11",
+        "filename": "4.11/packagesite.tbz",
+        "title": "FreeBSD 4.11 packagesite",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "fbsd-5.5",
+        "filename": "5.5/packagesite.tbz",
+        "title": "FreeBSD 5.5 packagesite",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "fbsd-6.4",
+        "filename": "6.4/packagesite.tbz",
+        "title": "FreeBSD 6.4 packagesite",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "fbsd-7.4",
+        "filename": "7.4/packagesite.tbz",
+        "title": "FreeBSD 7.4 packagesite",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "fbsd-8.4",
+        "filename": "8.4/packagesite.txz",
+        "title": "FreeBSD 8.4 packagesite",
+        "tier": "required"
+      }
+    ],
+    "bsd-netbsd": [
+      {
+        "step": 1,
+        "id": "nbsd-3.1",
+        "filename": "3.1/pkg_summary.gz",
+        "title": "NetBSD 3.1 pkg_summary",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "nbsd-4.0",
+        "filename": "4.0/pkg_summary.gz",
+        "title": "NetBSD 4.0 pkg_summary",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "nbsd-5.2",
+        "filename": "5.2/pkg_summary.gz",
+        "title": "NetBSD 5.2 pkg_summary",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "nbsd-6.1",
+        "filename": "6.1/pkg_summary.gz",
+        "title": "NetBSD 6.1 pkg_summary",
+        "tier": "required"
+      }
+    ],
+    "bsd-openbsd": [
+      {
+        "step": 1,
+        "id": "obsd-4.9",
+        "filename": "4.9/packages/index.txt",
+        "title": "OpenBSD 4.9 package index",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "obsd-5.9",
+        "filename": "5.9/packages/index.txt",
+        "title": "OpenBSD 5.9 package index",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "obsd-6.0",
+        "filename": "6.0/packages/index.txt",
+        "title": "OpenBSD 6.0 package index",
+        "tier": "required"
+      }
+    ],
+    "os2": [
+      {
+        "step": 1,
+        "id": "w3-fp40",
+        "filename": "warp3/XR_W040.ZIP",
+        "title": "OS/2 Warp 3 FixPak 40",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "w3-tcpip",
+        "filename": "warp3/MPTS_TCPIP.ZIP",
+        "title": "OS/2 Warp 3 MPTS / TCP/IP update",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "w4-fp15",
+        "filename": "warp4/XR_M015.ZIP",
+        "title": "OS/2 Warp 4 FixPak 15",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "w4-mcp",
+        "filename": "warp4/MCP.ZIP",
+        "title": "OS/2 Warp 4 Convenience Pack / MCP",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "w4-tcpip",
+        "filename": "warp4/TCPIP432.ZIP",
+        "title": "OS/2 Warp 4 TCP/IP 4.32 update",
+        "tier": "required"
+      },
+      {
+        "step": 6,
+        "id": "ecs-base",
+        "filename": "ecs/ECS_BASE.ZIP",
+        "title": "eComStation base updates",
+        "tier": "required"
+      },
+      {
+        "step": 7,
+        "id": "ecs-net",
+        "filename": "ecs/ECS_TCPIP.ZIP",
+        "title": "eComStation TCP/IP and MPTS updates",
+        "tier": "required"
+      }
+    ],
+    "amigaos": [
+      {
+        "step": 1,
+        "id": "os31-bb",
+        "filename": "3.1/BoingBag-3.1.lha",
+        "title": "AmigaOS 3.1 recommended updates",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "os35-bb1",
+        "filename": "3.5/BoingBag35-1.lha",
+        "title": "AmigaOS 3.5 Boing Bag 1",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "os35-bb2",
+        "filename": "3.5/BoingBag35-2.lha",
+        "title": "AmigaOS 3.5 Boing Bag 2",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "os39-bb1",
+        "filename": "3.9/BoingBag39-1.lha",
+        "title": "AmigaOS 3.9 Boing Bag 1",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "os39-bb2",
+        "filename": "3.9/BoingBag39-2.lha",
+        "title": "AmigaOS 3.9 Boing Bag 2",
+        "tier": "required"
+      },
+      {
+        "step": 6,
+        "id": "os39-bb3",
+        "filename": "3.9/BoingBag39-3.lha",
+        "title": "AmigaOS 3.9 Boing Bag 3",
+        "tier": "required"
+      },
+      {
+        "step": 7,
+        "id": "os39-bb4",
+        "filename": "3.9/BoingBag39-4.lha",
+        "title": "AmigaOS 3.9 Boing Bag 4",
+        "tier": "required"
+      },
+      {
+        "step": 8,
+        "id": "os32-upd",
+        "filename": "3.2/AmigaOS-3.2-Update.lha",
+        "title": "AmigaOS 3.2 update set",
+        "tier": "required"
+      },
+      {
+        "step": 9,
+        "id": "roadshow",
+        "filename": "net/Roadshow.lha",
+        "title": "Roadshow TCP/IP stack update",
+        "tier": "required"
+      },
+      {
+        "step": 10,
+        "id": "amitcp",
+        "filename": "net/AmiTCP.lha",
+        "title": "AmiTCP update",
+        "tier": "required"
+      }
+    ],
+    "beos-haiku": [
+      {
+        "step": 1,
+        "id": "beos5-pe-upd",
+        "filename": "beos5/BeOS5-PE-Update.zip",
+        "title": "BeOS 5 Personal Edition update",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "beos5-pro-upd",
+        "filename": "beos5/BeOS5-Pro-Update.zip",
+        "title": "BeOS 5 Pro update",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "bone",
+        "filename": "beos5/BONE.pkg",
+        "title": "BONE / net_server networking update",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "haiku-repo",
+        "filename": "haiku/repo.info",
+        "title": "Haiku local .hpkg repository info",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "haiku-pkg",
+        "filename": "haiku/packages/haiku-update.hpkg",
+        "title": "Haiku update package",
+        "tier": "required"
+      }
+    ],
+    "nextstep": [
+      {
+        "step": 1,
+        "id": "ns33-y2k",
+        "filename": "nextstep-3.3/Y2K-3.3.tar",
+        "title": "NeXTSTEP 3.3 Y2K patch",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "ns33-net",
+        "filename": "nextstep-3.3/Network-3.3.tar",
+        "title": "NeXTSTEP 3.3 networking patch",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "os42-y2k",
+        "filename": "openstep-4.2/Y2K-4.2.tar",
+        "title": "OPENSTEP 4.2 Y2K patch",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "os42-patch",
+        "filename": "openstep-4.2/OPENSTEP-4.2-Patch.tar",
+        "title": "OPENSTEP 4.2 recommended patches",
+        "tier": "required"
+      }
+    ],
+    "irix": [
+      {
+        "step": 1,
+        "id": "irix-65-base",
+        "filename": "6.5/dist/sa",
+        "title": "IRIX 6.5 base installation tools (sa)",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "irix-6522",
+        "filename": "6.5/6.5.22/README",
+        "title": "IRIX 6.5.22 maintenance stream",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "irix-6530",
+        "filename": "6.5/6.5.30/README",
+        "title": "IRIX 6.5.30 maintenance stream",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "irix-nfs",
+        "filename": "6.5/NFS.txt",
+        "title": "IRIX NFS export notes for inst/swmgr",
+        "tier": "required"
+      }
+    ],
+    "solaris": [
+      {
+        "step": 1,
+        "id": "sol26-rpc",
+        "filename": "2.6/2.6_Recommended.zip",
+        "title": "Solaris 2.6 Recommended Patch Cluster",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "sol7-rpc",
+        "filename": "7/7_Recommended.zip",
+        "title": "Solaris 7 Recommended Patch Cluster",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "sol8-rpc",
+        "filename": "8/8_Recommended.zip",
+        "title": "Solaris 8 Recommended Patch Cluster",
+        "tier": "required"
+      },
+      {
+        "step": 4,
+        "id": "sol9-rpc",
+        "filename": "9/9_Recommended.zip",
+        "title": "Solaris 9 Recommended Patch Cluster",
+        "tier": "required"
+      },
+      {
+        "step": 5,
+        "id": "sol10-rpc",
+        "filename": "10/10_Recommended.zip",
+        "title": "Solaris 10 Recommended Patch Cluster",
+        "tier": "required"
+      }
+    ],
+    "riscos": [
+      {
+        "step": 1,
+        "id": "packman-index",
+        "filename": "Packages",
+        "title": "RISC OS PackMan Packages index",
+        "tier": "required"
+      },
+      {
+        "step": 2,
+        "id": "packman-zip",
+        "filename": "Packages.gz",
+        "title": "RISC OS PackMan compressed index",
+        "tier": "required"
+      },
+      {
+        "step": 3,
+        "id": "system-update",
+        "filename": "System/Update.zip",
+        "title": "RISC OS System update bundle",
+        "tier": "required"
+      }
+    ]
+  },
+  "apps": {
+    "linux-debian": [
+      {
+        "id": "deb-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates so HTTPS and signed packages can be verified after the base install.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "Command-line HTTP client used by update scripts and package fetches.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "Simple HTTP/FTP fetcher for vintage shells that lack curl.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Standard archive tool for source and package tarballs.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives used by many third-party tools.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Efficient file sync for backups and local mirrors.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Two-pane file manager for everyday maintenance on a text console.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Interactive process viewer for finding runaway jobs.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer so long updates survive a dropped session.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer for older Unix hosts.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Full-screen editor for config files and scripts.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor for quick maintenance edits.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health checks with smartctl.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      },
+      {
+        "id": "deb-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser to find large leftover trees.",
+        "url": "http://archive.debian.org/debian/pool/main/"
+      }
+    ],
+    "linux-ubuntu": [
+      {
+        "id": "ubu-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates so HTTPS and signed packages can be verified after the base install.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "Command-line HTTP client used by update scripts and package fetches.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "Simple HTTP/FTP fetcher for vintage shells that lack curl.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Standard archive tool for source and package tarballs.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives used by many third-party tools.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Efficient file sync for backups and local mirrors.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Two-pane file manager for everyday maintenance on a text console.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Interactive process viewer for finding runaway jobs.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer so long updates survive a dropped session.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer for older Unix hosts.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Full-screen editor for config files and scripts.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor for quick maintenance edits.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health checks with smartctl.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      },
+      {
+        "id": "ubu-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser to find large leftover trees.",
+        "url": "http://old-releases.ubuntu.com/ubuntu/pool/main/"
+      }
+    ],
+    "linux-redhat": [
+      {
+        "id": "rh-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates so HTTPS and signed packages can be verified after the base install.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "Command-line HTTP client used by update scripts and package fetches.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "Simple HTTP/FTP fetcher for vintage shells that lack curl.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Standard archive tool for source and package tarballs.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives used by many third-party tools.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Efficient file sync for backups and local mirrors.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Two-pane file manager for everyday maintenance on a text console.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Interactive process viewer for finding runaway jobs.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer so long updates survive a dropped session.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer for older Unix hosts.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Full-screen editor for config files and scripts.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor for quick maintenance edits.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health checks with smartctl.",
+        "url": "http://vault.centos.org/"
+      },
+      {
+        "id": "rh-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser to find large leftover trees.",
+        "url": "http://vault.centos.org/"
+      }
+    ],
+    "bsd-freebsd": [
+      {
+        "id": "fbsd-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates for pkg and HTTPS fetches.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "HTTP client for package and patch downloads.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "HTTP/FTP fetcher when curl is not installed.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Archive tool shipped with or added to the base system.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Sync and backup tool.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Console file manager.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Process viewer.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Editor for maintenance.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health monitoring.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      },
+      {
+        "id": "fbsd-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser.",
+        "url": "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/"
+      }
+    ],
+    "bsd-netbsd": [
+      {
+        "id": "nbsd-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates for pkg and HTTPS fetches.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "HTTP client for package and patch downloads.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "HTTP/FTP fetcher when curl is not installed.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Archive tool shipped with or added to the base system.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Sync and backup tool.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Console file manager.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Process viewer.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Editor for maintenance.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health monitoring.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      },
+      {
+        "id": "nbsd-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser.",
+        "url": "http://archive.netbsd.org/pub/pkgsrc/"
+      }
+    ],
+    "bsd-openbsd": [
+      {
+        "id": "obsd-ca-certificates",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "CA certificates",
+        "description": "Root certificates for pkg and HTTPS fetches.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-curl",
+        "tier": "required",
+        "filename": "apps/curl",
+        "title": "curl",
+        "description": "HTTP client for package and patch downloads.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-wget",
+        "tier": "required",
+        "filename": "apps/wget",
+        "title": "wget",
+        "description": "HTTP/FTP fetcher when curl is not installed.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Archive tool shipped with or added to the base system.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP archives.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-rsync",
+        "tier": "required",
+        "filename": "apps/rsync",
+        "title": "rsync",
+        "description": "Sync and backup tool.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-mc",
+        "tier": "recommended",
+        "filename": "apps/mc",
+        "title": "Midnight Commander",
+        "description": "Console file manager.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-htop",
+        "tier": "recommended",
+        "filename": "apps/htop",
+        "title": "htop",
+        "description": "Process viewer.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-tmux",
+        "tier": "recommended",
+        "filename": "apps/tmux",
+        "title": "tmux",
+        "description": "Terminal multiplexer.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-screen",
+        "tier": "recommended",
+        "filename": "apps/screen",
+        "title": "screen",
+        "description": "Classic terminal multiplexer.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-vim",
+        "tier": "recommended",
+        "filename": "apps/vim",
+        "title": "vim",
+        "description": "Editor for maintenance.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-nano",
+        "tier": "recommended",
+        "filename": "apps/nano",
+        "title": "nano",
+        "description": "Simple editor.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-smartmontools",
+        "tier": "recommended",
+        "filename": "apps/smartmontools",
+        "title": "smartmontools",
+        "description": "Disk health monitoring.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      },
+      {
+        "id": "obsd-ncdu",
+        "tier": "recommended",
+        "filename": "apps/ncdu",
+        "title": "ncdu",
+        "description": "Disk usage browser.",
+        "url": "http://ftp.usa.openbsd.org/pub/OpenBSD/"
+      }
+    ],
+    "os2": [
+      {
+        "id": "os2-warpin",
+        "tier": "required",
+        "filename": "apps/WarpIN.exe",
+        "title": "WarpIN",
+        "description": "Standard OS/2 installer used by most third-party packages.",
+        "url": "http://www.warpin.org/"
+      },
+      {
+        "id": "os2-unzip",
+        "tier": "required",
+        "filename": "apps/unzip.exe",
+        "title": "UnZip",
+        "description": "Info-ZIP UnZip for FixPak and application archives.",
+        "url": ""
+      },
+      {
+        "id": "os2-mpts",
+        "tier": "required",
+        "filename": "apps/MPTS_TCPIP.ZIP",
+        "title": "MPTS / TCP-IP updates",
+        "description": "Required networking stack updates after FixPaks.",
+        "url": ""
+      },
+      {
+        "id": "os2-xworkplace",
+        "tier": "recommended",
+        "filename": "apps/XWorkplace.wpi",
+        "title": "XWorkplace",
+        "description": "Popular Workplace Shell replacement and desktop enhancer.",
+        "url": "http://www.xworkplace.org/"
+      },
+      {
+        "id": "os2-larsen",
+        "tier": "recommended",
+        "filename": "apps/Larsen.wpi",
+        "title": "Larsen Commander",
+        "description": "Widely used OS/2 file manager.",
+        "url": ""
+      },
+      {
+        "id": "os2-pmview",
+        "tier": "recommended",
+        "filename": "apps/PMView.wpi",
+        "title": "PMView",
+        "description": "Image viewer and light editor for everyday graphics work.",
+        "url": ""
+      },
+      {
+        "id": "os2-fm2",
+        "tier": "recommended",
+        "filename": "apps/FM2.wpi",
+        "title": "FM/2",
+        "description": "File Manager/2 for browsing and maintaining disks.",
+        "url": ""
+      },
+      {
+        "id": "os2-seamonkey",
+        "tier": "recommended",
+        "filename": "apps/SeaMonkey.zip",
+        "title": "SeaMonkey",
+        "description": "Browser and mail suite still used on OS/2 and eComStation.",
+        "url": ""
+      }
+    ],
+    "amigaos": [
+      {
+        "id": "amiga-lha",
+        "tier": "required",
+        "filename": "apps/LhA.run",
+        "title": "LHA",
+        "description": "Required archiver for Boing Bags and Aminet packages.",
+        "url": "http://aminet.net/util/arc/lha.run"
+      },
+      {
+        "id": "amiga-installer",
+        "tier": "required",
+        "filename": "apps/Installer",
+        "title": "Installer",
+        "description": "Commodore/Haage Installer used by Boing Bags and most applications.",
+        "url": ""
+      },
+      {
+        "id": "amiga-roadshow",
+        "tier": "required",
+        "filename": "net/Roadshow.lha",
+        "title": "Roadshow",
+        "description": "Current TCP/IP stack for networked AmigaOS 3.x systems.",
+        "url": ""
+      },
+      {
+        "id": "amiga-amitcp",
+        "tier": "required",
+        "filename": "net/AmiTCP.lha",
+        "title": "AmiTCP",
+        "description": "Classic TCP/IP stack still used on many 3.1/3.9 setups.",
+        "url": ""
+      },
+      {
+        "id": "amiga-boingbags",
+        "tier": "required",
+        "filename": "3.9/BoingBag39-1.lha",
+        "title": "Boing Bags",
+        "description": "Official AmigaOS 3.5/3.9 update sets; install in numeric order.",
+        "url": ""
+      },
+      {
+        "id": "amiga-dop4",
+        "tier": "recommended",
+        "filename": "apps/DOpus4.lha",
+        "title": "Directory Opus 4",
+        "description": "Most popular Amiga file manager for everyday disk work.",
+        "url": ""
+      },
+      {
+        "id": "amiga-whdload",
+        "tier": "recommended",
+        "filename": "apps/WHDLoad.lha",
+        "title": "WHDLoad",
+        "description": "Hard-disk installer and patcher for classic Amiga software.",
+        "url": "http://www.whdload.de/"
+      },
+      {
+        "id": "amiga-snoopdos",
+        "tier": "recommended",
+        "filename": "apps/SnoopDOS.lha",
+        "title": "SnoopDOS",
+        "description": "Trace DOS calls when an install or tool fails.",
+        "url": "http://aminet.net/util/moni/SnoopDos.lha"
+      },
+      {
+        "id": "amiga-sysinfo",
+        "tier": "recommended",
+        "filename": "apps/SysInfo.lha",
+        "title": "SysInfo",
+        "description": "Hardware and OS inventory for maintenance.",
+        "url": ""
+      },
+      {
+        "id": "amiga-ibrowse",
+        "tier": "recommended",
+        "filename": "apps/IBrowse.lha",
+        "title": "IBrowse",
+        "description": "Popular Amiga web browser for fetching updates from this hub.",
+        "url": ""
+      },
+      {
+        "id": "amiga-aweb",
+        "tier": "recommended",
+        "filename": "apps/AWeb.lha",
+        "title": "AWeb",
+        "description": "Lightweight Amiga browser alternative to IBrowse.",
+        "url": ""
+      },
+      {
+        "id": "amiga-hippoplayer",
+        "tier": "recommended",
+        "filename": "apps/HippoPlayer.lha",
+        "title": "HippoPlayer",
+        "description": "Everyday audio player for modules and samples.",
+        "url": ""
+      }
+    ],
+    "beos-haiku": [
+      {
+        "id": "beos-bone",
+        "tier": "required",
+        "filename": "beos5/BONE.pkg",
+        "title": "BONE / net_server",
+        "description": "Required networking update for BeOS 5 machines that go online.",
+        "url": ""
+      },
+      {
+        "id": "beos-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Archive tool needed to unpack BeOS and Haiku packages.",
+        "url": ""
+      },
+      {
+        "id": "beos-zip",
+        "tier": "required",
+        "filename": "apps/zip",
+        "title": "zip",
+        "description": "Create and inspect ZIP archives.",
+        "url": ""
+      },
+      {
+        "id": "haiku-pkgman",
+        "tier": "required",
+        "filename": "apps/pkgman",
+        "title": "pkgman",
+        "description": "Haiku package manager for the local .hpkg repository.",
+        "url": ""
+      },
+      {
+        "id": "beos-beshare",
+        "tier": "recommended",
+        "filename": "apps/BeShare.pkg",
+        "title": "BeShare",
+        "description": "Popular BeOS file sharing client.",
+        "url": ""
+      },
+      {
+        "id": "beos-vision",
+        "tier": "recommended",
+        "filename": "apps/Vision.pkg",
+        "title": "Vision",
+        "description": "IRC client commonly used on BeOS and Haiku.",
+        "url": ""
+      },
+      {
+        "id": "beos-pe",
+        "tier": "recommended",
+        "filename": "apps/Pe.pkg",
+        "title": "Pe",
+        "description": "Programmer's Editor, the usual BeOS text editor.",
+        "url": ""
+      },
+      {
+        "id": "haiku-webpositive",
+        "tier": "recommended",
+        "filename": "apps/WebPositive.hpkg",
+        "title": "WebPositive",
+        "description": "Haiku web browser for everyday browsing and downloads.",
+        "url": ""
+      },
+      {
+        "id": "beos-netpositive",
+        "tier": "recommended",
+        "filename": "apps/NetPositive",
+        "title": "NetPositive",
+        "description": "Stock BeOS browser; can open this hub's HTML 3.2 pages.",
+        "url": ""
+      },
+      {
+        "id": "beos-soundplay",
+        "tier": "recommended",
+        "filename": "apps/SoundPlay.pkg",
+        "title": "SoundPlay",
+        "description": "Popular BeOS media player.",
+        "url": ""
+      }
+    ],
+    "nextstep": [
+      {
+        "id": "next-gnutar",
+        "tier": "required",
+        "filename": "apps/gnutar.tar",
+        "title": "GNU tar",
+        "description": "Archiver for NeXTSTEP and OPENSTEP patch tarballs.",
+        "url": ""
+      },
+      {
+        "id": "next-gzip",
+        "tier": "required",
+        "filename": "apps/gzip.tar",
+        "title": "gzip",
+        "description": "Decompress .gz patches and packages.",
+        "url": ""
+      },
+      {
+        "id": "next-certs",
+        "tier": "required",
+        "filename": "apps/root-certs.tar",
+        "title": "Root certificates",
+        "description": "CA bundle for later network tools.",
+        "url": ""
+      },
+      {
+        "id": "next-installer",
+        "tier": "required",
+        "filename": "apps/Installer.app",
+        "title": "Installer.app",
+        "description": "Stock installer used for Y2K and recommended patches.",
+        "url": ""
+      },
+      {
+        "id": "next-omnigroup",
+        "tier": "recommended",
+        "filename": "apps/OmniWeb.tar",
+        "title": "OmniWeb",
+        "description": "Popular NeXT/OPENSTEP web browser.",
+        "url": ""
+      },
+      {
+        "id": "next-textedit",
+        "tier": "recommended",
+        "filename": "apps/TextEdit.app",
+        "title": "TextEdit",
+        "description": "Everyday editor for notes and config files.",
+        "url": ""
+      },
+      {
+        "id": "next-preferences",
+        "tier": "recommended",
+        "filename": "apps/Preferences.app",
+        "title": "Preferences",
+        "description": "System maintenance and network setup.",
+        "url": ""
+      },
+      {
+        "id": "next-workspace",
+        "tier": "recommended",
+        "filename": "apps/Workspace.app",
+        "title": "Workspace Manager",
+        "description": "File manager for everyday disk maintenance.",
+        "url": ""
+      }
+    ],
+    "irix": [
+      {
+        "id": "irix-tardist",
+        "tier": "required",
+        "filename": "apps/tardist",
+        "title": "tardist / inst helpers",
+        "description": "Tools to read tardist images and local inst trees.",
+        "url": ""
+      },
+      {
+        "id": "irix-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Archive tool for maintenance streams and Nekoware packages.",
+        "url": ""
+      },
+      {
+        "id": "irix-gzip",
+        "tier": "required",
+        "filename": "apps/gzip",
+        "title": "gzip",
+        "description": "Decompress IRIX and Nekoware archives.",
+        "url": ""
+      },
+      {
+        "id": "irix-certs",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "Root certificates",
+        "description": "CA certificates for later HTTPS fetches through a proxy.",
+        "url": ""
+      },
+      {
+        "id": "irix-nekoware",
+        "tier": "recommended",
+        "filename": "apps/nekoware-index",
+        "title": "Nekoware everyday set",
+        "description": "Popular Nekoware utilities: wget, rsync, vim, screen, and mc.",
+        "url": "http://nekoware.dustytech.net/"
+      },
+      {
+        "id": "irix-fw-vim",
+        "tier": "recommended",
+        "filename": "apps/vim.tardist",
+        "title": "vim",
+        "description": "Editor from Nekoware for config maintenance.",
+        "url": ""
+      },
+      {
+        "id": "irix-fw-mc",
+        "tier": "recommended",
+        "filename": "apps/mc.tardist",
+        "title": "Midnight Commander",
+        "description": "Console file manager from Nekoware.",
+        "url": ""
+      },
+      {
+        "id": "irix-fw-rsync",
+        "tier": "recommended",
+        "filename": "apps/rsync.tardist",
+        "title": "rsync",
+        "description": "Backup and sync tool from Nekoware.",
+        "url": ""
+      },
+      {
+        "id": "irix-fw-screen",
+        "tier": "recommended",
+        "filename": "apps/screen.tardist",
+        "title": "screen",
+        "description": "Terminal multiplexer from Nekoware.",
+        "url": ""
+      }
+    ],
+    "solaris": [
+      {
+        "id": "sol-patchadd",
+        "tier": "required",
+        "filename": "apps/patchadd",
+        "title": "patchadd helpers",
+        "description": "Stock patchadd/patchrm tools used by Recommended Patch Clusters.",
+        "url": ""
+      },
+      {
+        "id": "sol-tar",
+        "tier": "required",
+        "filename": "apps/tar",
+        "title": "tar",
+        "description": "Unpack Recommended clusters and Sunfreeware packages.",
+        "url": ""
+      },
+      {
+        "id": "sol-unzip",
+        "tier": "required",
+        "filename": "apps/unzip",
+        "title": "unzip",
+        "description": "Unpack ZIP patch clusters.",
+        "url": ""
+      },
+      {
+        "id": "sol-certs",
+        "tier": "required",
+        "filename": "apps/ca-certificates",
+        "title": "Root certificates",
+        "description": "CA certificates for later network tools.",
+        "url": ""
+      },
+      {
+        "id": "sol-sunfreeware",
+        "tier": "recommended",
+        "filename": "apps/sunfreeware-index",
+        "title": "Sunfreeware everyday set",
+        "description": "Popular Sunfreeware utilities: wget, rsync, vim, screen, and mc.",
+        "url": "http://www.sunfreeware.com/"
+      },
+      {
+        "id": "sol-fw-wget",
+        "tier": "recommended",
+        "filename": "apps/wget.pkg",
+        "title": "wget",
+        "description": "HTTP fetcher from Sunfreeware.",
+        "url": ""
+      },
+      {
+        "id": "sol-fw-vim",
+        "tier": "recommended",
+        "filename": "apps/vim.pkg",
+        "title": "vim",
+        "description": "Editor from Sunfreeware.",
+        "url": ""
+      },
+      {
+        "id": "sol-fw-mc",
+        "tier": "recommended",
+        "filename": "apps/mc.pkg",
+        "title": "Midnight Commander",
+        "description": "File manager from Sunfreeware.",
+        "url": ""
+      },
+      {
+        "id": "sol-fw-rsync",
+        "tier": "recommended",
+        "filename": "apps/rsync.pkg",
+        "title": "rsync",
+        "description": "Sync and backup tool from Sunfreeware.",
+        "url": ""
+      },
+      {
+        "id": "sol-fw-top",
+        "tier": "recommended",
+        "filename": "apps/top.pkg",
+        "title": "top",
+        "description": "Process viewer for maintenance.",
+        "url": ""
+      }
+    ],
+    "riscos": [
+      {
+        "id": "risc-sparkzip",
+        "tier": "required",
+        "filename": "apps/SparkPlug.zip",
+        "title": "SparkPlug / SparkFS",
+        "description": "Required archiver plug-in for PackMan and ZIP/Spark archives.",
+        "url": ""
+      },
+      {
+        "id": "risc-infozip",
+        "tier": "required",
+        "filename": "apps/InfoZip.zip",
+        "title": "InfoZip",
+        "description": "ZIP pack and unpack tools.",
+        "url": ""
+      },
+      {
+        "id": "risc-certs",
+        "tier": "required",
+        "filename": "apps/AcornSSL-certs.zip",
+        "title": "Root certificates",
+        "description": "CA certificates for later HTTPS fetches.",
+        "url": ""
+      },
+      {
+        "id": "risc-packman",
+        "tier": "required",
+        "filename": "apps/PackMan.zip",
+        "title": "PackMan",
+        "description": "Package manager that reads this hub's Packages feed.",
+        "url": "https://www.riscos.info/packages/"
+      },
+      {
+        "id": "risc-zap",
+        "tier": "recommended",
+        "filename": "apps/Zap.zip",
+        "title": "Zap",
+        "description": "Popular RISC OS editor for everyday text work.",
+        "url": ""
+      },
+      {
+        "id": "risc-stronged",
+        "tier": "recommended",
+        "filename": "apps/StrongED.zip",
+        "title": "StrongED",
+        "description": "Widely used RISC OS text editor.",
+        "url": ""
+      },
+      {
+        "id": "risc-netsurf",
+        "tier": "recommended",
+        "filename": "apps/NetSurf.zip",
+        "title": "NetSurf",
+        "description": "Everyday RISC OS web browser.",
+        "url": ""
+      },
+      {
+        "id": "risc-ftpc",
+        "tier": "recommended",
+        "filename": "apps/FTPc.zip",
+        "title": "FTPc",
+        "description": "FTP client for fetching packages.",
+        "url": ""
+      },
+      {
+        "id": "risc-discknight",
+        "tier": "recommended",
+        "filename": "apps/DiscKnight.zip",
+        "title": "DiscKnight",
+        "description": "Disc maintenance and repair utility.",
+        "url": ""
+      },
+      {
+        "id": "risc-sync",
+        "tier": "recommended",
+        "filename": "apps/SyncDisc.zip",
+        "title": "SyncDisc",
+        "description": "Backup and sync tool for maintenance.",
+        "url": ""
+      }
+    ]
+  }
+}

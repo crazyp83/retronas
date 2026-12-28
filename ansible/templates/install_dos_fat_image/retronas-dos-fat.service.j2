@@ -1,0 +1,18 @@
+# RetroNAS in-VM DOS FAT loop mount.
+# Settings: /etc/retronas/dos-fat.conf
+[Unit]
+Description=RetroNAS in-VM DOS FAT loop mount
+Documentation=file://{{ retronas_root }}/README.md
+After=local-fs.target
+RequiresMountsFor={{ dos_image_dir }}
+Before=etherdfs.service retronas-netmount.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ retronas_root }}/bin/retronas-dos-image mount
+ExecStop={{ retronas_root }}/bin/retronas-dos-image unmount
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

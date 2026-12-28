@@ -1,0 +1,297 @@
+#!/bin/bash
+#
+# RetroNAS helper for CBM Tape Pi and cassette audio tools.
+#
+#   retronas-cassette status
+#   retronas-cassette list
+#   retronas-cassette to-wav <file>
+#   retronas-cassette play <file> [--device <alsa-dev>]
+#   retronas-cassette web-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   cbm_tape.sh status status pause
+#
+DEFAULT_COMMODORE="{{ cbm_tape_commodore_path }}"
+DEFAULT_CASSETTE="{{ cbm_tape_cassette_path }}"
+DEFAULT_PORT="{{ cbm_tape_web_port }}"
+DEFAULT_HOST="{{ cbm_tape_web_host }}"
+DEFAULT_DEVICE="{{ cbm_tape_alsa_device }}"
+PYTHON_HELPER="{{ retronas_root }}/bin/cbm_tape/retronas-cassette.py"
+WEB_HELPER="{{ retronas_root }}/bin/cbm_tape/retronas-cassette-web.py"
+WEB_UNIT="retronas-cassette-web"
+GPIO_UNIT="retronas-cbmtapepi-gpio"
+CONF="${CASSETTE_CONF:-/etc/retronas/cassette.conf}"
+GPIO_CONF="${CBMTAPEPI_CONF:-/etc/retronas/cbmtapepi.conf}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+CASSETTE_COMMODORE_PATH="${CASSETTE_COMMODORE_PATH:-${DEFAULT_COMMODORE}}"
+CASSETTE_PATH="${CASSETTE_PATH:-${DEFAULT_CASSETTE}}"
+CASSETTE_WEB_HOST="${CASSETTE_WEB_HOST:-${DEFAULT_HOST}}"
+CASSETTE_WEB_PORT="${CASSETTE_WEB_PORT:-${DEFAULT_PORT}}"
+CASSETTE_ALSA_DEVICE="${CASSETTE_ALSA_DEVICE:-${DEFAULT_DEVICE}}"
+CASSETTE_WEB_ENABLE="${CASSETTE_WEB_ENABLE:-1}"
+CBMTAPEPI_GPIO_ENABLE="${CBMTAPEPI_GPIO_ENABLE:-0}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+if [ -f "${GPIO_CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${GPIO_CONF}"
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ip() {
+  local ip=""
+  if have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  if [ -z "${ip}" ] && have_cmd ip; then
+    ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+  fi
+  printf '%s\n' "${ip:-127.0.0.1}"
+}
+
+service_state() {
+  local unit="$1"
+  if [ "${CASSETTE_SKIP_SYSTEMD:-0}" = "1" ]; then
+    echo "skipped"
+    return 0
+  fi
+  if have_cmd systemctl; then
+    systemctl is-active "${unit}.service" 2>/dev/null || true
+  else
+    echo "unknown"
+  fi
+}
+
+count_tapes() {
+  local root="$1"
+  if [ ! -d "${root}" ]; then
+    echo 0
+    return 0
+  fi
+  find "${root}" -type f \( \
+    -iname '*.tap' -o -iname '*.t64' -o -iname '*.tzx' -o \
+    -iname '*.cas' -o -iname '*.wav' -o -iname '*.mp3' \
+  \) 2>/dev/null | wc -l | awk '{print $1}'
+}
+
+cmd_status() {
+  echo "RetroNAS CBM Tape Pi / cassette audio"
+  echo "commodore tapes: ${CASSETTE_COMMODORE_PATH} ($(count_tapes "${CASSETTE_COMMODORE_PATH}") files)"
+  echo "cassette:        ${CASSETTE_PATH} ($(count_tapes "${CASSETTE_PATH}") files)"
+  echo "alsa device:     ${CASSETTE_ALSA_DEVICE}"
+  echo "web enable:      ${CASSETTE_WEB_ENABLE}"
+  echo "web listen:      ${CASSETTE_WEB_HOST}:${CASSETTE_WEB_PORT}"
+  echo "web service:     $(service_state "${WEB_UNIT}")"
+  echo "gpio enable:     ${CBMTAPEPI_GPIO_ENABLE}"
+  echo "gpio service:    $(service_state "${GPIO_UNIT}")"
+  echo "sox:             $(have_cmd sox && echo yes || echo no)"
+  echo "aplay:           $(have_cmd aplay && echo yes || echo no)"
+  echo "python helper:   ${PYTHON_HELPER}"
+}
+
+cmd_list() {
+  local root
+  for root in "${CASSETTE_COMMODORE_PATH}" "${CASSETTE_PATH}"; do
+    echo "== ${root}"
+    if [ ! -d "${root}" ]; then
+      echo "(missing)"
+      continue
+    fi
+    find "${root}" -type f \( \
+      -iname '*.tap' -o -iname '*.t64' -o -iname '*.tzx' -o \
+      -iname '*.cas' -o -iname '*.wav' -o -iname '*.mp3' \
+    \) 2>/dev/null | sort
+  done
+}
+
+resolve_file() {
+  local given="$1"
+  if [ -f "${given}" ]; then
+    printf '%s\n' "${given}"
+    return 0
+  fi
+  local root
+  for root in "${CASSETTE_COMMODORE_PATH}" "${CASSETTE_PATH}"; do
+    if [ -f "${root}/${given}" ]; then
+      printf '%s\n' "${root}/${given}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+cmd_to_wav() {
+  local src="${REST[0]:-}"
+  if [ -z "${src}" ]; then
+    echo "usage: retronas-cassette to-wav <file>" >&2
+    return 2
+  fi
+  local path
+  path="$(resolve_file "${src}")" || { echo "file not found: ${src}" >&2; return 1; }
+  python3 "${PYTHON_HELPER}" to-wav "${path}"
+}
+
+cmd_play() {
+  local src=""
+  local device="${CASSETTE_ALSA_DEVICE}"
+  local i=0
+  while [ "${i}" -lt "${#REST[@]}" ]; do
+    local arg="${REST[$i]}"
+    if [ "${arg}" = "--device" ]; then
+      i=$((i+1))
+      device="${REST[$i]:-}"
+    elif [ -z "${src}" ]; then
+      src="${arg}"
+    fi
+    i=$((i+1))
+  done
+  if [ -z "${src}" ]; then
+    echo "usage: retronas-cassette play <file> [--device <alsa-dev>]" >&2
+    return 2
+  fi
+  local path
+  path="$(resolve_file "${src}")" || { echo "file not found: ${src}" >&2; return 1; }
+  python3 "${PYTHON_HELPER}" play "${path}" --device "${device}"
+}
+
+cmd_web_info() {
+  local ip
+  ip="$(detect_ip)"
+  echo "Cassette browser: http://${ip}:${CASSETTE_WEB_PORT}/"
+  echo "Health:           http://${ip}:${CASSETTE_WEB_PORT}/health"
+  echo "List:             http://${ip}:${CASSETTE_WEB_PORT}/list"
+  echo "Play:             http://${ip}:${CASSETTE_WEB_PORT}/play?file=<name>"
+  echo "Stop:             http://${ip}:${CASSETTE_WEB_PORT}/stop"
+  echo "Service:          ${WEB_UNIT} ($(service_state "${WEB_UNIT}"))"
+  echo "Bind:             ${CASSETTE_WEB_HOST}:${CASSETTE_WEB_PORT}"
+  echo "Open the URL on a phone while the cassette lead is plugged into the 8-bit computer."
+}
+
+cmd_gpio_watch() {
+  python3 - "${GPIO_CONF}" "${CASSETTE_COMMODORE_PATH}" "${CASSETTE_PATH}" <<'PY'
+import os, sys, time, subprocess
+
+conf_path, commodore, cassette = sys.argv[1:4]
+cfg = {
+    "CBMTAPEPI_GPIO_ENABLE": "0",
+    "CBMTAPEPI_GPIO_MOTOR": "25",
+    "CBMTAPEPI_GPIO_SENSE": "9",
+    "CBMTAPEPI_SELECTED": "",
+    "CASSETTE_ALSA_DEVICE": "default",
+}
+if os.path.isfile(conf_path):
+    with open(conf_path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            cfg[key.strip()] = val.strip().strip('"')
+if cfg.get("CBMTAPEPI_GPIO_ENABLE", "0") not in ("1", "true", "yes"):
+    sys.stderr.write("GPIO trigger disabled\n")
+    sys.exit(0)
+
+motor = cfg.get("CBMTAPEPI_GPIO_MOTOR", "25")
+gpio_dir = "/sys/class/gpio/gpio%s" % motor
+
+def export_pin():
+    if not os.path.isdir(gpio_dir):
+        try:
+            with open("/sys/class/gpio/export", "w") as fh:
+                fh.write(motor)
+        except OSError:
+            pass
+    try:
+        with open(gpio_dir + "/direction", "w") as fh:
+            fh.write("in")
+    except OSError:
+        pass
+
+def read_motor():
+    try:
+        with open(gpio_dir + "/value") as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+export_pin()
+helper = os.environ.get("RETRONAS_CASSETTE", "/opt/retronas/bin/retronas-cassette")
+selected = cfg.get("CBMTAPEPI_SELECTED", "")
+last = None
+proc = None
+sys.stderr.write("watching motor GPIO %s\n" % motor)
+while True:
+    value = read_motor()
+    if value is None:
+        time.sleep(1)
+        continue
+    if value != last:
+        last = value
+        # Commodore motor line is active low on the datasette port; the
+        # interface transistor usually inverts it. Treat a change as a trigger
+        # and start the selected tape when the line is asserted (0 or 1 per conf).
+        asserted = cfg.get("CBMTAPEPI_MOTOR_ASSERTED", "0")
+        if value == asserted and selected:
+            if proc and proc.poll() is None:
+                proc.terminate()
+            proc = subprocess.Popen([helper, "play", selected, "--device", cfg.get("CASSETTE_ALSA_DEVICE", "default")])
+        elif proc and proc.poll() is None:
+            proc.terminate()
+    time.sleep(0.05)
+PY
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  list) cmd_list ;;
+  to-wav) cmd_to_wav; RC=$? ;;
+  play) cmd_play; RC=$? ;;
+  web-info) cmd_web_info ;;
+  gpio-watch) cmd_gpio_watch; RC=$? ;;
+  help|-h|--help)
+    echo "retronas-cassette status|list|to-wav <file>|play <file> [--device <alsa-dev>]|web-info"
+    ;;
+  *)
+    echo "unknown command: ${CMD}" >&2
+    echo "retronas-cassette status|list|to-wav <file>|play <file> [--device <alsa-dev>]|web-info" >&2
+    RC=2
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

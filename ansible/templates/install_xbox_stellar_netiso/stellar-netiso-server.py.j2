@@ -1,0 +1,636 @@
+#!/usr/bin/env python3
+"""RetroNAS Original Xbox Project Stellar NetISO helper daemon.
+
+Project Stellar firmware 1.6.0+ streams Xbox disc images over SMB2. This
+process does not replace Samba. It:
+
+  * indexes and validates .iso / .xiso.iso images under the NetISO library
+  * serves an HTTP catalog and Range-capable file downloads
+  * writes catalog.json for the helper CLI
+
+Python 3 standard library only. RetroNAS does not include game images.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import socketserver
+import sys
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+XBOX_MAGIC = b"MICROSOFT*XBOX*MEDIA"
+ISO9660_MAGIC = b"CD001"
+CSO_MAGIC = b"CISO"
+XDVDFS_OFFSET = 0x10000
+ISO9660_OFFSET = 0x8001
+ALLOWED_SUFFIXES = (".xiso.iso", ".iso", ".cso")
+HIDDEN_PREFIXES = (".",)
+CHUNK_SIZE = 64 * 1024
+CATALOG_NAME = "catalog.json"
+
+
+def is_hidden(name):
+    return (not name) or name in (".", "..") or name.startswith(HIDDEN_PREFIXES)
+
+
+def image_suffix(name):
+    lower = name.lower()
+    for suffix in ALLOWED_SUFFIXES:
+        if lower.endswith(suffix):
+            return suffix
+    return ""
+
+
+def is_image_file(name):
+    return bool(image_suffix(name))
+
+
+def inside_root(root_real, candidate):
+    try:
+        return os.path.commonpath([root_real, candidate]) == root_real
+    except ValueError:
+        return False
+
+
+def safe_resolve(root_dir, url_subpath, want_dir=False):
+    decoded = urllib.parse.unquote(url_subpath or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/").lstrip("/")
+    parts = []
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        parts.append(segment)
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, *parts)) if parts else root_real
+    if not inside_root(root_real, candidate):
+        return None
+    if want_dir:
+        if not os.path.isdir(candidate):
+            return None
+        return candidate
+    if candidate == root_real or not os.path.isfile(candidate):
+        return None
+    if not is_image_file(os.path.basename(candidate)):
+        return None
+    return candidate
+
+
+def read_at(path, offset, size):
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            return handle.read(size)
+    except OSError:
+        return b""
+
+
+def detect_format(path):
+    """Return (kind, notes). kind is xiso, redump, cso, or unknown."""
+    notes = []
+    try:
+        size = os.path.getsize(path)
+    except OSError as exc:
+        return "unknown", ["unreadable: %s" % exc]
+
+    head = read_at(path, 0, 4)
+    if head == CSO_MAGIC:
+        return "cso", ["CISO header (Stellar NetISO can stream CSO)"]
+
+    xdvdfs = read_at(path, XDVDFS_OFFSET, len(XBOX_MAGIC))
+    iso9660 = read_at(path, ISO9660_OFFSET, len(ISO9660_MAGIC))
+    has_xdvdfs = xdvdfs == XBOX_MAGIC
+    has_iso9660 = iso9660 == ISO9660_MAGIC
+
+    if has_xdvdfs and has_iso9660:
+        notes.append("ISO9660 CD001 plus XDVDFS volume descriptor")
+        return "redump", notes
+    if has_xdvdfs:
+        notes.append("XDVDFS volume descriptor at 0x10000")
+        return "xiso", notes
+    if has_iso9660:
+        notes.append("ISO9660 CD001 present; XDVDFS magic not found at 0x10000")
+        return "redump", notes
+
+    if size < XDVDFS_OFFSET + len(XBOX_MAGIC):
+        notes.append("file is smaller than an Xbox volume descriptor")
+    else:
+        notes.append("no XDVDFS MICROSOFT*XBOX*MEDIA magic and no ISO9660 CD001")
+    return "unknown", notes
+
+
+def validate_image(path, root_dir=None):
+    result = {
+        "path": path,
+        "ok": False,
+        "kind": "unknown",
+        "suffix": "",
+        "size": 0,
+        "notes": [],
+        "errors": [],
+    }
+    if not path or not os.path.isfile(path):
+        result["errors"].append("not a file")
+        return result
+    if root_dir:
+        root_real = os.path.realpath(root_dir)
+        real = os.path.realpath(path)
+        if not inside_root(root_real, real):
+            result["errors"].append("path escapes the NetISO library")
+            return result
+        result["path"] = os.path.relpath(real, root_real).replace(os.sep, "/")
+
+    name = os.path.basename(path)
+    suffix = image_suffix(name)
+    result["suffix"] = suffix
+    if not suffix:
+        result["errors"].append("filename must end with .iso, .xiso.iso, or .cso")
+        return result
+
+    try:
+        result["size"] = os.path.getsize(path)
+    except OSError as exc:
+        result["errors"].append("unreadable: %s" % exc)
+        return result
+    if result["size"] <= 0:
+        result["errors"].append("empty file")
+        return result
+
+    kind, notes = detect_format(path)
+    result["kind"] = kind
+    result["notes"].extend(notes)
+
+    if suffix == ".cso":
+        if kind != "cso":
+            result["errors"].append("CSO file is missing the CISO header")
+            return result
+        result["ok"] = True
+        return result
+
+    if kind == "unknown":
+        result["errors"].append("not a recognised Xbox ISO / XISO image")
+        return result
+
+    if suffix == ".xiso.iso" and kind == "redump":
+        result["notes"].append("named .xiso.iso but looks like a full Redump/ISO9660 dump")
+    if suffix == ".iso" and kind == "xiso":
+        result["notes"].append("XISO volume; .xiso.iso is the clearer RetroNAS name")
+
+    result["ok"] = True
+    return result
+
+
+def iter_images(root_dir):
+    root_real = os.path.realpath(root_dir)
+    if not os.path.isdir(root_real):
+        return
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not is_hidden(d))
+        real_dir = os.path.realpath(dirpath)
+        if not inside_root(root_real, real_dir):
+            dirnames[:] = []
+            continue
+        for fname in sorted(filenames):
+            if is_hidden(fname) or not is_image_file(fname):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            real_file = os.path.realpath(fullpath)
+            if not inside_root(root_real, real_file):
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            yield relpath, fullpath
+
+
+def scan_library(root_dir):
+    files = []
+    total = 0
+    counts = {"iso": 0, "xiso.iso": 0, "cso": 0, "valid": 0, "invalid": 0}
+    for relpath, fullpath in iter_images(root_dir):
+        info = validate_image(fullpath, root_dir)
+        suffix = info["suffix"].lstrip(".")
+        counts[suffix] = counts.get(suffix, 0) + 1
+        if info["ok"]:
+            counts["valid"] += 1
+        else:
+            counts["invalid"] += 1
+        total += info["size"]
+        files.append(
+            {
+                "path": relpath,
+                "size": info["size"],
+                "kind": info["kind"],
+                "ok": info["ok"],
+                "suffix": info["suffix"],
+                "errors": info["errors"],
+                "notes": info["notes"],
+            }
+        )
+    return {
+        "schema_version": 1,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "root": root_dir,
+        "count": len(files),
+        "total_bytes": total,
+        "counts": counts,
+        "files": files,
+    }
+
+
+def write_catalog(root_dir, catalog):
+    dest = os.path.join(root_dir, CATALOG_NAME)
+    tmp = dest + ".tmp"
+    payload = json.dumps(catalog, indent=2, sort_keys=True) + "\n"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(payload)
+    os.replace(tmp, dest)
+    try:
+        os.chmod(dest, 0o644)
+    except OSError:
+        pass
+    return dest
+
+
+def parse_range_header(range_header, file_size):
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def list_directory(root_dir, dir_real):
+    root_real = os.path.realpath(root_dir)
+    dirs = []
+    files = []
+    try:
+        names = sorted(os.listdir(dir_real))
+    except OSError:
+        return dirs, files
+    for name in names:
+        if is_hidden(name):
+            continue
+        full = os.path.join(dir_real, name)
+        real = os.path.realpath(full)
+        if not inside_root(root_real, real):
+            continue
+        if os.path.isdir(real):
+            dirs.append(name)
+        elif os.path.isfile(real) and (is_image_file(name) or name == CATALOG_NAME):
+            files.append(name)
+    return dirs, files
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class NetISOHandler(BaseHTTPRequestHandler):
+    server_version = "RetroNAS-Stellar-NetISO/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _root(self):
+        return self.server.library_dir
+
+    def _send(self, code, body, content_type="text/plain; charset=utf-8", extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if extra:
+            for key, value in extra.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, code, payload):
+        body = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+        self._send(code, body, "application/json; charset=utf-8")
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path or "/"
+        if path in ("/", "/index.html"):
+            self._index()
+            return
+        if path == "/health":
+            self._json(200, {"ok": True, "service": "retronas-stellar-netiso"})
+            return
+        if path == "/index.json":
+            self._json(200, scan_library(self._root()))
+            return
+        if path == "/client-info":
+            self._json(200, self.server.client_info)
+            return
+        if path.startswith("/files"):
+            self._files(path[len("/files") :])
+            return
+        self._send(404, "not found\n")
+
+    def _index(self):
+        catalog = scan_library(self._root())
+        rows = []
+        for item in catalog["files"]:
+            status = "ok" if item["ok"] else "invalid"
+            href = "/files/" + urllib.parse.quote(item["path"])
+            rows.append(
+                "<tr><td><a href=\"%s\">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>"
+                % (
+                    href,
+                    html.escape(item["path"]),
+                    html.escape(item["kind"]),
+                    item["size"],
+                    status,
+                )
+            )
+        body = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>RetroNAS Stellar NetISO</title></head>
+<body>
+<h1>RetroNAS Original Xbox Stellar NetISO</h1>
+<p>Project Stellar streams these images over SMB2. This HTTP catalog is for
+listing, validation, and copying. Place your own .iso / .xiso.iso files in
+the library. RetroNAS does not include game images.</p>
+<p>Images: %d &nbsp; Valid: %d &nbsp; Invalid: %d</p>
+<table border="1" cellpadding="4">
+<tr><th>Path</th><th>Kind</th><th>Size</th><th>Status</th></tr>
+%s
+</table>
+<p><a href="/index.json">index.json</a> · <a href="/client-info">client-info</a> · <a href="/health">health</a></p>
+</body></html>
+""" % (
+            catalog["count"],
+            catalog["counts"].get("valid", 0),
+            catalog["counts"].get("invalid", 0),
+            "\n".join(rows) if rows else "<tr><td colspan=\"4\">No images yet</td></tr>",
+        )
+        self._send(200, body, "text/html; charset=utf-8")
+
+    def _files(self, subpath):
+        if not subpath or subpath == "/":
+            target = os.path.realpath(self._root())
+            if not os.path.isdir(target):
+                self._send(404, "library missing\n")
+                return
+            self._list_dir("", target)
+            return
+        as_dir = safe_resolve(self._root(), subpath, want_dir=True)
+        if as_dir:
+            rel = subpath.strip("/")
+            self._list_dir(rel, as_dir)
+            return
+        target = safe_resolve(self._root(), subpath, want_dir=False)
+        if not target:
+            # catalog.json is allowed even though it is not an image
+            decoded = urllib.parse.unquote(subpath).lstrip("/")
+            if decoded == CATALOG_NAME:
+                catalog_path = os.path.join(os.path.realpath(self._root()), CATALOG_NAME)
+                if os.path.isfile(catalog_path):
+                    self._send_file(catalog_path, "application/json")
+                    return
+            self._send(404, "not found\n")
+            return
+        self._send_file(target, "application/octet-stream")
+
+    def _list_dir(self, rel, dir_real):
+        dirs, files = list_directory(self._root(), dir_real)
+        prefix = "/files/" + urllib.parse.quote(rel).rstrip("/")
+        if prefix == "/files/":
+            prefix = "/files"
+        lines = ["<html><body><h1>/%s</h1><ul>" % html.escape(rel)]
+        if rel:
+            parent = "/".join(rel.split("/")[:-1])
+            up = "/files/" + parent if parent else "/files"
+            lines.append('<li><a href="%s">..</a></li>' % up)
+        for name in dirs:
+            href = prefix.rstrip("/") + "/" + urllib.parse.quote(name)
+            lines.append('<li><a href="%s">%s/</a></li>' % (href, html.escape(name)))
+        for name in files:
+            href = prefix.rstrip("/") + "/" + urllib.parse.quote(name)
+            lines.append('<li><a href="%s">%s</a></li>' % (href, html.escape(name)))
+        lines.append("</ul></body></html>")
+        self._send(200, "\n".join(lines), "text/html; charset=utf-8")
+
+    def _send_file(self, path, content_type):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            self._send(404, "not found\n")
+            return
+        rng = parse_range_header(self.headers.get("Range"), size)
+        start = 0
+        end = size - 1 if size else 0
+        code = 200
+        extra = {"Accept-Ranges": "bytes"}
+        if rng:
+            start, end = rng
+            code = 206
+            extra["Content-Range"] = "bytes %d-%d/%d" % (start, end, size)
+        length = 0 if size == 0 else (end - start + 1)
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        for key, value in extra.items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command == "HEAD" or size == 0:
+            return
+        with open(path, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+
+def build_client_info(args):
+    advertise = args.advertise or "<retronas-ip>"
+    share = args.share_name
+    user = args.smb_user
+    return {
+        "protocol": "SMB2",
+        "stellar_firmware": "1.6.0+",
+        "smb_port": 445,
+        "http_port": args.port,
+        "share_name": share,
+        "library": args.library,
+        "network_url": "%s@%s/%s" % (user, advertise, share),
+        "smb_unc": "\\\\%s\\%s" % (advertise, share),
+        "http_catalog": "http://%s:%s/" % (advertise, args.port),
+        "http_index": "http://%s:%s/index.json" % (advertise, args.port),
+        "stellaros": [
+            "Enhancements: enable SMB Filesystem Driver - NetISO, save, reboot",
+            "File Explorer: add a network share with the Network URL and RetroNAS password",
+        ],
+        "attach_ini_example": "VIRTUAL_IMAGE_FILE_PATH=\\Device\\Network\\net0\\<share-relative-iso>",
+        "notes": [
+            "Stellar NetISO clients mount the Samba share; they do not speak the HTTP catalog.",
+            "HTTP is a companion listing, validator, and download service.",
+            "Install Samba (Install > samba) so TCP 445 is available.",
+        ],
+    }
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS Stellar NetISO daemon and validator")
+    parser.add_argument("--host", default=os.environ.get("STELLAR_NETISO_HOST", "{{ stellar_netiso_host }}"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("STELLAR_NETISO_PORT", "{{ stellar_netiso_http_port }}")))
+    parser.add_argument("--library", default=os.environ.get("STELLAR_NETISO_LIBRARY", "{{ stellar_netiso_path }}"))
+    parser.add_argument("--share-name", default=os.environ.get("STELLAR_NETISO_SHARE", "{{ stellar_netiso_share }}"))
+    parser.add_argument("--smb-user", default=os.environ.get("STELLAR_NETISO_USER", "{{ retronas_user }}"))
+    parser.add_argument("--advertise", default=os.environ.get("STELLAR_NETISO_ADVERTISE", ""))
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--scan", action="store_true")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--validate", nargs="?", const="__ALL__")
+    parser.add_argument("--client-info", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    return parser.parse_args(argv)
+
+
+def print_list(catalog, as_json=False):
+    if as_json:
+        json.dump(catalog, sys.stdout, indent=2, sort_keys=True)
+        sys.stdout.write("\n")
+        return
+    print("library: %s" % catalog["root"])
+    print("images:  %d  valid: %d  invalid: %d  bytes: %d" % (
+        catalog["count"],
+        catalog["counts"].get("valid", 0),
+        catalog["counts"].get("invalid", 0),
+        catalog["total_bytes"],
+    ))
+    for item in catalog["files"]:
+        flag = "ok" if item["ok"] else "BAD"
+        print("%-4s %-7s %12d  %s" % (flag, item["kind"], item["size"], item["path"]))
+
+
+def print_validate(results, as_json=False):
+    if as_json:
+        json.dump(results, sys.stdout, indent=2, sort_keys=True)
+        sys.stdout.write("\n")
+        return 0 if all(item["ok"] for item in results) else 1
+    rc = 0
+    for item in results:
+        flag = "ok" if item["ok"] else "FAIL"
+        print("%s  %s  kind=%s  size=%d" % (flag, item["path"], item["kind"], item["size"]))
+        for note in item["notes"]:
+            print("    note: %s" % note)
+        for err in item["errors"]:
+            print("    error: %s" % err)
+            rc = 1
+        if not item["ok"]:
+            rc = 1
+    if not results:
+        print("no images found")
+    return rc
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    library = os.path.abspath(args.library)
+
+    if args.client_info:
+        info = build_client_info(args)
+        if args.json:
+            json.dump(info, sys.stdout, indent=2, sort_keys=True)
+            sys.stdout.write("\n")
+        else:
+            print("Project Stellar NetISO client settings")
+            print("  Firmware:     %s" % info["stellar_firmware"])
+            print("  Protocol:     %s  TCP %s" % (info["protocol"], info["smb_port"]))
+            print("  Share name:   %s" % info["share_name"])
+            print("  Network URL:  %s" % info["network_url"])
+            print("  UNC:          %s" % info["smb_unc"])
+            print("  HTTP catalog: %s" % info["http_catalog"])
+            print("  Library:      %s" % info["library"])
+            print("StellarOS:")
+            for line in info["stellaros"]:
+                print("  - %s" % line)
+            print("Legacy attach.ini:")
+            print("  %s" % info["attach_ini_example"])
+        return 0
+
+    if args.validate is not None:
+        results = []
+        if args.validate == "__ALL__":
+            for _rel, full in iter_images(library):
+                results.append(validate_image(full, library))
+        else:
+            target = args.validate
+            if not os.path.isabs(target):
+                candidate = os.path.join(library, target)
+                target = candidate if os.path.exists(candidate) else target
+            results.append(validate_image(target, library if os.path.isdir(library) else None))
+        return print_validate(results, args.json)
+
+    if args.list or args.scan:
+        catalog = scan_library(library)
+        if args.scan and os.path.isdir(library):
+            write_catalog(library, catalog)
+        print_list(catalog, args.json)
+        return 0
+
+    if args.serve:
+        if not os.path.isdir(library):
+            sys.stderr.write("library missing: %s\n" % library)
+            return 1
+        catalog = scan_library(library)
+        try:
+            write_catalog(library, catalog)
+        except OSError as exc:
+            sys.stderr.write("catalog write failed: %s\n" % exc)
+        httpd = ThreadingHTTPServer((args.host, args.port), NetISOHandler)
+        httpd.library_dir = library
+        httpd.client_info = build_client_info(args)
+        sys.stderr.write("serving %s on %s:%s\n" % (library, args.host, args.port))
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    scan_library(library)
+    print_list(scan_library(library), args.json)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

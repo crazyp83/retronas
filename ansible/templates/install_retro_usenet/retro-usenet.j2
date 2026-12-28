@@ -1,0 +1,331 @@
+#!/bin/bash
+#
+# RetroNAS helper for the local Usenet / NNTP server (WendzelNNTPd).
+#
+#   retro-usenet status
+#   retro-usenet list-groups
+#   retro-usenet add-group <name> [y|n]
+#   retro-usenet post <group> <subject> [body]
+#   retro-usenet client-info
+#   retro-usenet seed
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retro-usenet status status pause
+#
+ROOT_BIN="{{ retronas_root }}/bin"
+DEFAULT_CONF="/etc/retronas/retro-usenet.conf"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+ARGS=()
+SKIP_SYSTEMD="${RETRO_USENET_SKIP_SYSTEMD:-0}"
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ] && [ ${#ARGS[@]} -eq 0 ]; then
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+load_conf() {
+  RETRO_USENET_HOST="${RETRO_USENET_HOST:-}"
+  RETRO_USENET_BIND="${RETRO_USENET_BIND:-0.0.0.0}"
+  RETRO_USENET_PORT="${RETRO_USENET_PORT:-119}"
+  RETRO_USENET_DAEMON="${RETRO_USENET_DAEMON:-${ROOT_BIN}/wendzelnntpd/sbin/wendzelnntpd}"
+  RETRO_USENET_ADM="${RETRO_USENET_ADM:-${ROOT_BIN}/wendzelnntpd/sbin/wendzelnntpadm}"
+  RETRO_USENET_CONF="${RETRO_USENET_CONF:-/etc/retronas/wendzelnntpd/wendzelnntpd.conf}"
+  RETRO_USENET_SPOOL="${RETRO_USENET_SPOOL:-/var/spool/news/wendzelnntpd}"
+  RETRO_USENET_WELCOME="${RETRO_USENET_WELCOME:-1}"
+  RETRO_USENET_GROUPS="${RETRO_USENET_GROUPS:-retro.general retro.pc retro.mac retro.consoles retro.binaries}"
+  if [ -r "${RETRO_USENET_CONF_FILE:-${DEFAULT_CONF}}" ]; then
+    # shellcheck disable=SC1090
+    . "${RETRO_USENET_CONF_FILE:-${DEFAULT_CONF}}"
+  fi
+}
+
+host_ip() {
+  local ip
+  if [ -n "${RETRO_USENET_HOST}" ]; then
+    echo "${RETRO_USENET_HOST}"
+    return
+  fi
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+nntp_host() {
+  if [ "${RETRO_USENET_BIND}" = "0.0.0.0" ] || [ "${RETRO_USENET_BIND}" = "::" ]; then
+    echo "127.0.0.1"
+  else
+    echo "${RETRO_USENET_BIND}"
+  fi
+}
+
+service_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ] || ! command -v systemctl >/dev/null 2>&1; then
+    echo "unknown"
+    return
+  fi
+  systemctl is-active retronas-retro-usenet.service 2>/dev/null || true
+}
+
+nntp_cmd() {
+  python3 - "$(nntp_host)" "${RETRO_USENET_PORT}" "$@" <<'PY'
+import socket, sys
+host, port = sys.argv[1], int(sys.argv[2])
+payload = sys.argv[3:]
+s = socket.create_connection((host, port), 5)
+s.settimeout(5)
+
+def readline():
+    buf = b""
+    while not buf.endswith(b"\n"):
+        chunk = s.recv(1)
+        if not chunk:
+            break
+        buf += chunk
+    return buf.decode("latin1", "replace")
+
+def read_multiline():
+    lines = [readline()]
+    while True:
+        line = readline()
+        lines.append(line)
+        if line in (".\r\n", ".\n"):
+            break
+        if not line:
+            break
+    return "".join(lines)
+
+banner = readline()
+if not banner.startswith("200") and not banner.startswith("201"):
+    sys.stderr.write(banner)
+    sys.exit(1)
+
+if not payload:
+    sys.stdout.write(banner)
+    s.sendall(b"QUIT\r\n")
+    readline()
+    s.close()
+    sys.exit(0)
+
+cmd = payload[0]
+if cmd == "LIST":
+    s.sendall(b"LIST\r\n")
+    sys.stdout.write(read_multiline())
+elif cmd == "POST":
+    group, subject, body = payload[1], payload[2], payload[3]
+    s.sendall(b"GROUP " + group.encode("ascii") + b"\r\n")
+    g = readline()
+    if not g.startswith("211"):
+        sys.stderr.write(g)
+        sys.exit(1)
+    s.sendall(b"POST\r\n")
+    p = readline()
+    if not p.startswith("340"):
+        sys.stderr.write(p)
+        sys.exit(1)
+    article = (
+        "From: retro@retronas.local\r\n"
+        "Newsgroups: %s\r\n"
+        "Subject: %s\r\n"
+        "\r\n"
+        "%s\r\n"
+        ".\r\n"
+    ) % (group, subject.replace("\r", " ").replace("\n", " "), body.replace("\n.", "\n.."))
+    s.sendall(article.encode("utf-8", "replace"))
+    sys.stdout.write(readline())
+elif cmd == "GROUPCOUNT":
+    group = payload[1]
+    s.sendall(b"GROUP " + group.encode("ascii") + b"\r\n")
+    sys.stdout.write(readline())
+else:
+    sys.stderr.write("unknown nntp helper command\n")
+    sys.exit(1)
+
+s.sendall(b"QUIT\r\n")
+try:
+    readline()
+except Exception:
+    pass
+s.close()
+PY
+}
+
+valid_group() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9.+_-]*(\.[A-Za-z0-9][A-Za-z0-9.+_-]*)+$ ]]
+}
+
+cmd_status() {
+  local ip state
+  ip="$(host_ip)"
+  state="$(service_state)"
+  echo "=== RetroNAS local Usenet (WendzelNNTPd) ==="
+  echo "NNTP:         nntp://${ip}:${RETRO_USENET_PORT}/"
+  echo "Bind:         ${RETRO_USENET_BIND}:${RETRO_USENET_PORT}"
+  echo "Daemon:       ${RETRO_USENET_DAEMON}"
+  echo "Admin tool:   ${RETRO_USENET_ADM}"
+  echo "Config:       ${RETRO_USENET_CONF}"
+  echo "Spool:        ${RETRO_USENET_SPOOL}"
+  echo "Service:      ${state}"
+  if [ -x "${RETRO_USENET_DAEMON}" ]; then
+    echo "Version:      $("${RETRO_USENET_DAEMON}" -v 2>/dev/null | head -n1)"
+  else
+    echo "Version:      daemon missing"
+  fi
+  if nntp_cmd >/dev/null 2>&1; then
+    echo "NNTP banner:  reachable"
+  else
+    echo "NNTP banner:  not reachable"
+  fi
+}
+
+cmd_list_groups() {
+  if [ -x "${RETRO_USENET_ADM}" ]; then
+    "${RETRO_USENET_ADM}" listgroups
+    return
+  fi
+  nntp_cmd LIST
+}
+
+cmd_add_group() {
+  local name="${ARGS[0]:-}"
+  local flag="${ARGS[1]:-y}"
+  [ -n "${name}" ] || die "usage: retro-usenet add-group <newsgroup> [y|n]"
+  valid_group "${name}" || die "invalid newsgroup name: ${name}"
+  case "${flag}" in
+    y|n) ;;
+    *) die "posting flag must be y or n" ;;
+  esac
+  [ -x "${RETRO_USENET_ADM}" ] || die "wendzelnntpadm not found at ${RETRO_USENET_ADM}"
+  if "${RETRO_USENET_ADM}" listgroups 2>/dev/null | awk '{print $1}' | grep -qx "${name}"; then
+    "${RETRO_USENET_ADM}" modgroup "${name}" "${flag}"
+  else
+    "${RETRO_USENET_ADM}" addgroup "${name}" "${flag}"
+  fi
+}
+
+cmd_post() {
+  local group="${ARGS[0]:-}"
+  local subject="${ARGS[1]:-}"
+  local body="${ARGS[2]:-}"
+  [ -n "${group}" ] && [ -n "${subject}" ] || die "usage: retro-usenet post <group> <subject> [body]"
+  valid_group "${group}" || die "invalid newsgroup name: ${group}"
+  if [ -z "${body}" ]; then
+    if [ ! -t 0 ]; then
+      body="$(cat)"
+    else
+      body="${subject}"
+    fi
+  fi
+  nntp_cmd POST "${group}" "${subject}" "${body}"
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(host_ip)"
+  cat <<EOF
+RetroNAS local Usenet / NNTP
+  Server:     ${ip}
+  Port:       ${RETRO_USENET_PORT}
+  SSL/TLS:    off (vintage newsreaders expect plain NNTP on 119)
+  Login:      none by default
+  Newsgroups: ${RETRO_USENET_GROUPS}
+
+Outlook Express (Windows 98 / XP)
+  Tools > Accounts > News > Add
+  Server: ${ip}    Port: ${RETRO_USENET_PORT}
+  Leave "My news server requires me to log on" unchecked.
+
+Netscape Collabra / Netscape 4
+  Edit > Preferences > Mail & Newsgroups > Newsgroup Servers > Add
+  Server: ${ip}    Port: ${RETRO_USENET_PORT}    Secure: never
+
+NewsWatcher (Classic Mac OS)
+  Preferences > News Server: ${ip}
+  Use port ${RETRO_USENET_PORT}. MacTCP or Open Transport TCP/IP must be up.
+
+slrn / tin (DOS, Linux, Unix)
+  export NNTPSERVER=${ip}
+  slrn -h ${ip} -p ${RETRO_USENET_PORT}
+  tin -r -g ${ip}
+
+If a firewall sits between the client and RetroNAS, allow TCP ${RETRO_USENET_PORT}.
+Port 119 is the NNTP default. Use 1119 if something else already owns 119.
+EOF
+}
+
+group_has_posts() {
+  local group="$1" line
+  line="$(nntp_cmd GROUPCOUNT "${group}" 2>/dev/null || true)"
+  # 211 count first last group
+  echo "${line}" | awk '/^211 / { exit !($2+0 > 0) }'
+}
+
+cmd_seed() {
+  local g
+  [ -x "${RETRO_USENET_ADM}" ] || die "wendzelnntpadm not found at ${RETRO_USENET_ADM}"
+  for g in ${RETRO_USENET_GROUPS}; do
+    if "${RETRO_USENET_ADM}" listgroups 2>/dev/null | awk '{print $1}' | grep -qx "${g}"; then
+      echo "group exists: ${g}"
+    else
+      "${RETRO_USENET_ADM}" addgroup "${g}" y
+    fi
+  done
+  if [ "${RETRO_USENET_WELCOME}" = "1" ]; then
+    if nntp_cmd >/dev/null 2>&1; then
+      if ! group_has_posts retro.general; then
+        nntp_cmd POST retro.general "Welcome to RetroNAS Usenet" \
+          "This is a local news spool for vintage newsreaders. It is not a public Usenet feed."
+        echo "posted welcome article to retro.general"
+      else
+        echo "welcome article already present"
+      fi
+    else
+      echo "NNTP is not reachable yet, skip welcome post"
+    fi
+  fi
+}
+
+load_conf
+
+case "${CMD}" in
+  status) cmd_status ;;
+  list-groups|listgroups) cmd_list_groups ;;
+  add-group|addgroup) cmd_add_group ;;
+  post) cmd_post ;;
+  client-info|clientinfo) cmd_client_info ;;
+  seed) cmd_seed ;;
+  help|-h|--help)
+    sed -n '2,14p' "$0"
+    ;;
+  *)
+    die "unknown command: ${CMD}"
+    ;;
+esac
+
+maybe_pause
+{% endraw %}
