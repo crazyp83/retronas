@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "ipxbox",
+        "description": "DOS IPX/SPX LAN tunnel (DOSBox, MS-DOS, Windows 9x)",
+        "id": "ipxbox",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ipxbox",
+        "args": ""
       }
     ]
   }

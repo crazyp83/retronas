@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS IPXBox</short>
+  <description>DOSBox-compatible IPX/SPX LAN tunnel for DOS, Windows 9x, and DOSBox. Default UDP {{ retronas_ipxbox_port | default(10000) }}.</description>
+  <port protocol="udp" port="{{ retronas_ipxbox_port | default(10000) }}"/>
+</service>

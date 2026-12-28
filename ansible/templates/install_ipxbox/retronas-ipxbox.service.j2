@@ -1,0 +1,26 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/ipxbox.conf
+## Bridge capabilities, when needed, live in retronas-ipxbox.service.d/bridge.conf
+[Unit]
+Description=RetroNAS IPXBox DOS IPX/SPX LAN tunnel
+Documentation=https://github.com/fragglet/ipxbox
+After=network.target
+
+[Service]
+Type=simple
+User={{ ipxbox_user }}
+Group={{ ipxbox_group }}
+ExecStart={{ retronas_root }}/scripts/ipxbox.sh run
+Restart=on-failure
+RestartSec=2
+# 78: missing binary or a bad setting. Trying again does not help.
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths={{ ipxbox_logdir }}
+# UDP-only default: no extra capabilities. TAP / pcap add a drop-in.
+
+[Install]
+WantedBy=multi-user.target
