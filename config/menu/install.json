@@ -1580,6 +1580,17 @@
         "group": "",
         "command": "nintendo_community_servers",
         "args": ""
+      },
+      {
+        "index": "145",
+        "title": "dos-xfs",
+        "description": "MS-DOS XFS 1.91 NFSv2 client guide, staging folder, and helper",
+        "id": "dos_xfs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dos_xfs",
+        "args": ""
       }
     ]
   }

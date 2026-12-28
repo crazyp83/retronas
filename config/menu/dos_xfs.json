@@ -1,0 +1,66 @@
+{
+    "menu": {
+        "title": "DOS XFS (NFSv2 client)",
+        "description": "MS-DOS XFS 1.91 NFS client helper.||XFS mounts a RetroNAS folder as a DOS drive. It speaks NFS version 2, so the NFSv2 server must be installed and switched on. The kernel NFS server (NFS 3 and 4) cannot serve XFS.||WARNING: NFSv2 has no passwords and no encryption. Private retro network only.||RetroNAS does not download XFS. Copy your own XFS 1.91 files into the staging folder.",
+        "id": "dos_xfs",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Configure",
+                "description": "Create the XFS staging folder, DOS templates, and helper",
+                "id": "dos_xfs",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "dos_xfs",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Staging folder, export path, and NFSv2 readiness",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-dos-xfs",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Check NFSv2",
+                "description": "Verify rpcbind, mountd, and NFS version 2 UDP/TCP",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-dos-xfs",
+                "args": "check-nfsv2 pause"
+            },
+            {
+                "index": "05",
+                "title": "Client info",
+                "description": "Packet driver, AUTOEXEC.BAT, and XFS mount commands",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-dos-xfs",
+                "args": "client-info pause"
+            }
+        ]
+    }
+}

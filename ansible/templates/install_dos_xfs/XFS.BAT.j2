@@ -1,0 +1,8 @@
+@echo off
+rem XFS Version 1.91 for RetroNAS NFSv2
+rem Load YOUR packet driver at {{ dos_xfs_packet_int }} first if AUTOEXEC.BAT did not.
+rem Examples:  NE2000 {{ dos_xfs_packet_int }}
+rem            RTSPKT {{ dos_xfs_packet_int }}
+if exist WINPKT.COM loadhigh winpkt {{ dos_xfs_packet_int }}
+loadhigh xfskrnl {{ dos_xfs_packet_int }}
+xfstool @XFSINIT

@@ -1,0 +1,29 @@
+RetroNAS DOS XFS 1.91 client files
+=================================
+
+XFS is an MS-DOS NFSv2 client. These files are ready to copy to the DOS PC
+together with your own XFS 1.91 programs (XFSKRNL.EXE, XFSTOOL.EXE, WINPKT.COM)
+and a Crynwr packet driver for the network card.
+
+RetroNAS does not download XFS. It is shareware by Robert Juhasz.
+
+Server     {{ dos_xfs_server_name }}  {{ dos_xfs_server_ip }}
+Export     {{ dos_xfs_export }}
+Sample PC  {{ dos_xfs_client_name }}  {{ dos_xfs_client_ip }}
+Drive      {{ dos_xfs_drive | upper }}:
+Netmask    {{ dos_xfs_netmask }}
+Gateway    {{ dos_xfs_gateway }}
+
+On RetroNAS, NFSv2 must be installed and switched on. The kernel NFS server
+(NFS 3 and 4) cannot talk to XFS.
+
+On the DOS PC:
+  1. Put LASTDRIVE=Z in CONFIG.SYS and reboot.
+  2. Load the packet driver at {{ dos_xfs_packet_int }}.
+  3. Copy this folder to C:\XFS
+  4. Run C:\XFS\INIT.BAT
+
+Keep HOSTS in DOS (CRLF) format. Generate files for another PC with:
+  /opt/retronas/bin/retronas-dos-xfs generate-config <client-ip> [drive]
+
+NFSv2 has no passwords and no encryption. Private retro network only.
