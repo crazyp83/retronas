@@ -7,7 +7,7 @@
 #   PYTHON=/path/to/python3 ANSIBLE_PLAYBOOK=/path/to/ansible-playbook \
 #     scripts/maint/tests/test-resfork.sh
 #
-# Optional: RESFORK_BIN=/path/to/resfork   use an existing v0.2.0 binary
+# Optional: RESFORK_BIN=/path/to/resfork   use an existing v0.3.0 binary
 #           RESFORK_SKIP_SOURCE=1         skip the from-source fallback build
 #
 # shellcheck disable=SC2016,SC2034
@@ -20,10 +20,10 @@ PB="${REPO}/ansible/install_resfork.yml"
 ZONES="${REPO}/ansible/install_firewalld-zones.yml"
 PYTHON="${PYTHON:-python3}"
 ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}"
-COMMIT="9d6157b70f0a6a9b541c1af665274e7722319adb"
-AMD64_SHA="4b95df6071349ddb641fd0b27d3af9b6d7632a299948a7d05badc9c74cbe2960"
-ARM64_SHA="ea11b842fe771ed5f4e21674fdb8865a3f1d1ad76abd1a8eebf1164df68ecbdf"
-SUMS_SHA="572ef40b5b50b94c221cfdaf9202e21e4d3c6a60440a01cce7afdab5b8f2170b"
+COMMIT="c8cf388f6a05e72950fb9411aa5072bdcfbb8859"
+AMD64_SHA="9c868289beee1ceb682c8cd9bcc6e4ea396bcca51086880589952c6295d1a16f"
+ARM64_SHA="496ec22db653709df6047a0dd5f90e9237221abd3c6e945de9038a3be5e285bb"
+SUMS_SHA="825f0b43874ccd7ff051adf3a4d627d3c7cc6aba0181aec99e3c337255087a68"
 export PYTHONDONTWRITEBYTECODE=1
 
 T="$(mktemp -d)"
@@ -49,19 +49,19 @@ src, dest, extra = sys.argv[1:4]
 v = dict(
     retronas_root="/opt/retronas", retronas_user="retronas", retronas_group="retronas",
     retronas_path="/data/retronas",
-    resfork_version="0.2.0",
-    resfork_commit="9d6157b70f0a6a9b541c1af665274e7722319adb",
+    resfork_version="0.3.0",
+    resfork_commit="c8cf388f6a05e72950fb9411aa5072bdcfbb8859",
     resfork_repo="https://github.com/CraZyP-industries/resfork",
-    resfork_release_base="https://github.com/CraZyP-industries/resfork/releases/download/v0.2.0",
-    resfork_checksums_sha256="572ef40b5b50b94c221cfdaf9202e21e4d3c6a60440a01cce7afdab5b8f2170b",
+    resfork_release_base="https://github.com/CraZyP-industries/resfork/releases/download/v0.3.0",
+    resfork_checksums_sha256="825f0b43874ccd7ff051adf3a4d627d3c7cc6aba0181aec99e3c337255087a68",
     resfork_assets={
         "amd64": {
-            "name": "resfork_0.2.0_linux_amd64.tar.gz",
-            "sha256": "4b95df6071349ddb641fd0b27d3af9b6d7632a299948a7d05badc9c74cbe2960",
+            "name": "resfork_0.3.0_linux_amd64.tar.gz",
+            "sha256": "9c868289beee1ceb682c8cd9bcc6e4ea396bcca51086880589952c6295d1a16f",
         },
         "arm64": {
-            "name": "resfork_0.2.0_linux_arm64.tar.gz",
-            "sha256": "ea11b842fe771ed5f4e21674fdb8865a3f1d1ad76abd1a8eebf1164df68ecbdf",
+            "name": "resfork_0.3.0_linux_arm64.tar.gz",
+            "sha256": "496ec22db653709df6047a0dd5f90e9237221abd3c6e945de9038a3be5e285bb",
         },
     },
     resfork_go_version="1.27.3",
@@ -121,8 +121,10 @@ assert \"resfork_port:\" in text and \"retronas_resfork_port | default\" in text
 assert \"resfork_backend:\" in text and \"retronas_resfork_backend | default\" in text
 assert \"resfork_version:\" in text and \"retronas_resfork_version | default\" in text
 "'
-check "defaults mention ResFork keys" 'grep -q "retronas_resfork_version: \"0.2.0\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_resfork_port: 8480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_resfork_backend: \"xattr\"" "${REPO}/ansible/retronas_vars.yml.default"'
-check "update-retronas_vars.sh copies ResFork keys" 'grep -q "retronas_resfork_version" "${REPO}/scripts/patch/update-retronas_vars.sh" && grep -q "retronas_resfork_port" "${REPO}/scripts/patch/update-retronas_vars.sh" && grep -q "retronas_resfork_backend" "${REPO}/scripts/patch/update-retronas_vars.sh"'
+check "defaults mention ResFork keys" 'grep -q "retronas_resfork_version: \"0.3.0\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_resfork_port: 8480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_resfork_backend: \"xattr\"" "${REPO}/ansible/retronas_vars.yml.default"'
+check "update-retronas_vars.sh copies ResFork keys" 'grep -q "retronas_resfork_version" "${REPO}/scripts/patch/update-retronas_vars.sh" && grep -q "retronas_resfork_port" "${REPO}/scripts/patch/update-retronas_vars.sh" && grep -q "retronas_resfork_backend" "${REPO}/scripts/patch/update-retronas_vars.sh" && grep -q "retronas_resfork_version: \"0.2.0\"" "${REPO}/scripts/patch/update-retronas_vars.sh"'
+check "playbook quotes the Go archive key 386" 'grep -q "\"386\":" "${PB}"'
+check "playbook installs unar" 'grep -q "^      - unar$" "${PB}"'
 check "rendered defaults produce port 8480 and backend xattr" '"${PYTHON}" -c "
 import yaml, jinja2
 play = yaml.safe_load(open(\"${PB}\"))[0]
@@ -149,6 +151,7 @@ echo "== templates"
 C="${T}/config.yaml"
 U="${T}/resfork.service"
 check "config uses v0.2.0 serve keys" 'grep -q "^listen: 0.0.0.0:8480$" "${C}" && grep -q "^watch: /data/retronas/macintosh/incoming$" "${C}" && grep -q "^root: /data/retronas/macintosh$" "${C}" && grep -q "^backend: xattr$" "${C}" && grep -q "^auto_fix_tc: true$" "${C}" && grep -q "^poll_interval: 5s$" "${C}"'
+check "config documents optional v0.3.0 keys without writing secrets" 'grep -q "read_only" "${C}" && grep -q "auth_token" "${C}" && grep -q "unar" "${C}" && ! grep -q "^read_only:" "${C}" && ! grep -q "^auth_token:" "${C}" && ! grep -q "^unar:" "${C}"'
 check "custom config uses appledouble and port 8481" 'grep -q "^listen: 0.0.0.0:8481$" "${T}/config-apple.yaml" && grep -q "^backend: appledouble$" "${T}/config-apple.yaml" && grep -q "^auto_fix_tc: false$" "${T}/config-apple.yaml"'
 check "unit is resfork and runs serve with verbatim flags" 'grep -q "^Description=RetroNAS ResFork" "${U}" && grep -q "serve --config /etc/retronas/resfork/config.yaml --listen 0.0.0.0:8480 --watch /data/retronas/macintosh/incoming --root /data/retronas/macintosh --backend xattr --auto-fix-tc --poll-interval 5s" "${U}"'
 check "unit checks GET /healthz" 'grep -q "/healthz" "${U}" && grep -q "200" "${U}"'
@@ -190,7 +193,7 @@ cat > "${T}/bin/resfork" <<'EOF'
 #!/bin/sh
 echo "stand-in resfork $*"
 if [ "$1" = "version" ]; then
-  echo "resfork 0.2.0"
+  echo "resfork 0.3.0"
 fi
 exit 0
 EOF
@@ -213,6 +216,7 @@ check "duplicated audit audit pause still audits" 'RESFORK_BIN="${T}/bin/resfork
 check "fix-tc is a dry run by default" 'RESFORK_BIN="${T}/bin/resfork" RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" fix-tc | grep -q "fix-tc --dry-run -r ${T}/macintosh"'
 check "fix-tc --apply drops the dry-run flag" 'RESFORK_BIN="${T}/bin/resfork" RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" fix-tc --apply | grep -q "fix-tc -r ${T}/macintosh" && ! RESFORK_BIN="${T}/bin/resfork" RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" fix-tc --apply | grep -q -- "--dry-run"'
 check "guide mentions the web UI and appledouble fallback" 'RESFORK_BIN="${T}/bin/resfork" RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" guide | grep -q "8480" && RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" guide | grep -q "appledouble"'
+check "guide mentions unar and optional v0.3.0 config keys" 'RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" guide | grep -q "unar" && RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" guide | grep -q "read_only" && RESFORK_CONF="${T}/config.yaml" bash "${T}/resfork.sh" guide | grep -q "auth_token"'
 check "check fails when the binary is missing" 'RESFORK_BIN="${T}/bin/missing" RESFORK_CONF="${T}/config.yaml" RESFORK_SKIP_SYSTEMD=1 RESFORK_SKIP_HEALTH=1 bash "${T}/resfork.sh" check; rc=$?; [ "${rc}" -ne 0 ]'
 check "check succeeds when systemd and health checks are skipped" 'RESFORK_BIN="${T}/bin/resfork" RESFORK_CONF="${T}/config.yaml" RESFORK_SKIP_SYSTEMD=1 RESFORK_SKIP_HEALTH=1 bash "${T}/resfork.sh" check check pause </dev/null'
 
@@ -224,10 +228,14 @@ play = yaml.safe_load(open(repo + "/ansible/install_resfork.yml"))[0]
 v = play["vars"]
 assert v["my_file"] == "install_resfork"
 assert v["service_name"] == "resfork"
-assert v["resfork_commit"] == "9d6157b70f0a6a9b541c1af665274e7722319adb"
-assert v["resfork_assets"]["amd64"]["sha256"] == "4b95df6071349ddb641fd0b27d3af9b6d7632a299948a7d05badc9c74cbe2960"
-assert v["resfork_assets"]["arm64"]["sha256"] == "ea11b842fe771ed5f4e21674fdb8865a3f1d1ad76abd1a8eebf1164df68ecbdf"
-assert "curl" in v["packages"] and "git" in v["packages"]
+assert v["resfork_commit"] == "c8cf388f6a05e72950fb9411aa5072bdcfbb8859"
+assert v["resfork_assets"]["amd64"]["sha256"] == "9c868289beee1ceb682c8cd9bcc6e4ea396bcca51086880589952c6295d1a16f"
+assert v["resfork_assets"]["arm64"]["sha256"] == "496ec22db653709df6047a0dd5f90e9237221abd3c6e945de9038a3be5e285bb"
+assert v["resfork_assets"]["amd64"]["name"] == "resfork_0.3.0_linux_amd64.tar.gz"
+assert v["resfork_assets"]["arm64"]["name"] == "resfork_0.3.0_linux_arm64.tar.gz"
+assert v["resfork_checksums_sha256"] == "825f0b43874ccd7ff051adf3a4d627d3c7cc6aba0181aec99e3c337255087a68"
+assert "curl" in v["packages"] and "git" in v["packages"] and "unar" in v["packages"]
+assert "386" in v["resfork_go_archives"] and 386 not in v["resfork_go_archives"]
 assert {r["zone"] for r in v["firewalld_rules"]} == {"retro", "modern"}
 assert {r["service"] for r in v["firewalld_rules"]} == {"retronas-resfork"}
 conf = [t for t in v["templates"] if t["name"] == "config.yaml"][0]
@@ -251,6 +259,7 @@ for key in ("retronas_resfork_version", "retronas_resfork_port", "retronas_resfo
 readme = open(repo + "/README.md").read()
 assert "## Optional: ResFork (Classic Mac resource forks)" in readme
 assert "8480" in readme and "healthz" in readme and "appledouble" in readme
+assert "v0.3.0" in readme and "unar" in readme and "read_only" in readme and "auth_token" in readme
 menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in menu]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], "indexes are not 001..NNN"
@@ -296,7 +305,7 @@ then
   then
     BIN="${T}/prefix/resfork"
     ok "release install verifies SHA-256 and installs the binary"
-    check "release binary reports 0.2.0" '"${BIN}" version | grep -q "0.2.0"'
+    check "release binary reports 0.3.0" '"${BIN}" version | grep -q "0.3.0"'
     check "release install creates the symlink" '[ -L "${T}/prefix/resfork-link" ] && [ "$(readlink "${T}/prefix/resfork-link")" = "${T}/prefix/resfork" ]'
     check "second release install is a no-op" 'bash "${T}/install-live.sh" >"${T}/install2.log" 2>&1 && ! grep -q INSTALLED "${T}/install2.log"'
   else
@@ -344,6 +353,7 @@ EOF
   # Point a freshly rendered helper at the live daemon.
   render "${TPL}/resfork.sh.j2" "${T}/resfork-live.sh" "{\"resfork_bin\": \"${BIN}\", \"resfork_conf\": \"${T}/live.yaml\", \"resfork_path\": \"${T}/live\", \"resfork_watch\": \"${T}/live/incoming\", \"resfork_port\": ${PORT}}"
   check "helper check sees HTTP 200 from the live daemon" 'RESFORK_SKIP_SYSTEMD=1 bash "${T}/resfork-live.sh" check'
+  check "v0.3.0 serve accepts a v0.2.0 config.yaml" 'grep -q "^listen:" "${T}/live.yaml" && ! grep -q "^read_only:" "${T}/live.yaml" && ! grep -q "^auth_token:" "${T}/live.yaml" && ! grep -q "^unar:" "${T}/live.yaml" && [ "${READY}" -eq 1 ]'
   kill "${SERVER_PID}" 2>/dev/null || true
   wait "${SERVER_PID}" 2>/dev/null || true
   SERVER_PID=""
@@ -360,7 +370,7 @@ else
   if bash "${T}/install-src.sh" >"${T}/source.log" 2>&1 && [ -x "${T}/src-prefix/resfork" ]
   then
     ok "source fallback builds resfork"
-    check "source binary reports 0.2.0" '"${T}/src-prefix/resfork" version | grep -q "0.2.0"'
+    check "source binary reports 0.3.0" '"${T}/src-prefix/resfork" version | grep -q "0.3.0"'
   else
     fail "source fallback builds resfork (see ${T}/source.log)"
     cat "${T}/source.log" || true

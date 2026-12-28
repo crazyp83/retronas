@@ -274,8 +274,13 @@ Config:        ${CONF}
 Service:       resfork.service (runs as the RetroNAS user)
 
 Drop MacBinary (.bin), BinHex (.hqx), AppleSingle (.as), or AppleDouble
-files into the watch folder. The daemon waits until a file stops changing,
-then unpacks it into the share using the configured backend.
+files into the watch folder. StuffIt (.sit/.sitx/.sea) and Compact Pro
+(.cpt) archives unpack when unar is installed. The daemon waits until a
+file stops changing, then unpacks it into the share using the configured
+backend.
+
+Optional config.yaml keys read_only, auth_token, and unar are supported
+in v0.3.0 and may be omitted. Existing v0.2.0 config files keep working.
 
 backend xattr stores Finder info in user.org.netatalk.Metadata and the
 resource fork in user.org.netatalk.ResourceFork. That matches Netatalk 4

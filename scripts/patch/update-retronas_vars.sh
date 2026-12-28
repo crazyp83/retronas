@@ -423,3 +423,8 @@ update_config_literal "retronas_amiga_net_fizz_enable"
 update_config_literal "retronas_amiga_net_fizz_port"
 update_config_literal "retronas_amiga_net_fizz_readonly"
 
+# The installer is pinned to 0.3.0. Existing 0.2.0 pins must move with it.
+if grep -q '^retronas_resfork_version: "0.2.0"' ${ANCFG}
+then
+  sed -i 's/^retronas_resfork_version: "0.2.0"/retronas_resfork_version: "0.3.0"/' ${ANCFG}
+fi

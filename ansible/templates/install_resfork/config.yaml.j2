@@ -1,6 +1,10 @@
 # /etc/retronas/resfork/config.yaml
-# ResFork {{ resfork_version }} serve settings. Keys match v0.2.0.
+# ResFork {{ resfork_version }} serve settings. Required keys match v0.2.0.
 # Command-line flags on resfork.service override these values.
+# Optional v0.3.0 keys (omit them to keep v0.2.0 behaviour):
+#   read_only: false     # disable mutating HTTP API operations and watch writes
+#   auth_token:          # require Bearer/Basic auth on /api/*; or set RESFORK_AUTH_TOKEN
+#   unar: unar           # path to unar for .sit/.sitx/.sea/.cpt; default is unar in PATH
 listen: {{ resfork_listen }}
 watch: {{ resfork_watch }}
 root: {{ resfork_path }}
