@@ -1,0 +1,45 @@
+# AOL P3OL Revival Server
+
+The *Install* menu entry *aol-p3ol* runs a self-hosted America Online P3
+revival server on RetroNAS. Classic AOL 2.x-4.x clients on Windows 3.1,
+Windows 95/98, and Classic Mac OS connect over TCP/IP. The default listen
+port is **TCP {{ aol_p3ol_port }}**.
+
+This module is an independent LAN service. It is not affiliated with AOL,
+Yahoo, Project P3OL, or ReAOL. RetroNAS does not include or download AOL
+client software. Use clients you already own.
+
+## Helper
+
+```
+{{ retronas_root }}/bin/retronas-aol status
+{{ retronas_root }}/bin/retronas-aol start
+{{ retronas_root }}/bin/retronas-aol stop
+{{ retronas_root }}/bin/retronas-aol logs
+{{ retronas_root }}/bin/retronas-aol client-info
+```
+
+Current listen address: `{{ aol_p3ol_host }}:{{ aol_p3ol_port }}`
+Runtime: `{{ aol_p3ol_runtime }}`
+
+## Windows 3.1 / 95 / 98: AOL 3.0 and 4.0 TCP/IP
+
+1. Install TCP/IP and confirm the PC can reach RetroNAS.
+2. Install your own AOL 3.0 or 4.0 client.
+3. Create a Location whose connect method is TCP/IP.
+4. Edit `TCP.CCL` (often `C:\AOL30\CCL\TCP.CCL` or `C:\AOL\CCL\TCP.CCL`).
+5. Change `NetConnect 1 5190 10 americaonline.aol.com` so the host is the
+   RetroNAS IP and the port is `{{ aol_p3ol_port }}`.
+6. Optional Win9x hosts file `C:\WINDOWS\HOSTS`: map
+   `AmericaOnline.aol.com` to the RetroNAS IP.
+7. Sign on as `Guest` or a new local screen name.
+
+## Classic Mac OS: AOL 3.0 / 3.0.1 TCP/IP
+
+1. Install MacTCP or Open Transport TCP/IP and give the Mac a LAN address.
+2. Install your own AOL 3.0 for Macintosh. Choose ISP/LAN if asked.
+3. SETUP, CONNECT METHOD TCP, SAVE, SIGN ON. Leave phone numbers blank.
+4. Point `TCPack` (AOL Online Files) at the RetroNAS IP, port
+   `{{ aol_p3ol_port }}`.
+
+See `doc/aol_p3ol.md` in the RetroNAS tree for the full notes.

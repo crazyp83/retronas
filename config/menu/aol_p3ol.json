@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "AOL P3OL Revival",
+    "description": "Self-hosted America Online P3 server for classic AOL 2.x-4.x clients over TCP/IP.||Default port TCP 5190. Point AOL 3.0 / 4.0 TCP.CCL at this host.||Open OSCAR Server and Retro Aim Server also use 5190; run only one of those listeners on that port.",
+    "id": "aol_p3ol",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the P3 server, helper, firewall ports, and retronas-aol-p3ol",
+        "id": "aol_p3ol",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "aol_p3ol",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show runtime, port, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-aol",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Client Info",
+        "description": "TCP/IP settings for AOL 3.0 / 4.0 on Windows and Classic Mac OS",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-aol",
+        "args": "client-info pause"
+      },
+      {
+        "index": "05",
+        "title": "Logs",
+        "description": "Show recent retronas-aol-p3ol logs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-aol",
+        "args": "logs pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-aol-p3ol service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-aol-p3ol",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-aol-p3ol service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-aol-p3ol",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-aol-p3ol service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-aol-p3ol",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-aol-p3ol service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-aol-p3ol",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "AOL 3.0 / 4.0 TCP/IP client setup",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "aol_p3ol.md",
+        "args": ""
+      }
+    ]
+  }
+}
