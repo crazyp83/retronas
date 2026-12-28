@@ -1,0 +1,422 @@
+#!/bin/bash
+#
+# RetroNAS PLIP helper: IPv4 over a LapLink parallel cable.
+#
+#   retronas-plip status       parallel port, plip0, NAT, and service overview
+#   retronas-plip up           load parport_pc + plip, address plip0, apply NAT
+#   retronas-plip down         drop NAT rules and take plip0 down
+#   retronas-plip check-hw     exit 0 when parport0 (or the configured port) exists
+#   retronas-plip dos-config   print Crynwr PLIP.COM and mTCP MTCP.CFG settings
+#   retronas-plip linux-config print Linux PLIP client commands
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-plip status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_CONF="/etc/retronas/plip.conf"
+DEFAULT_LOCAL_IP="{{ plip_local_ip }}"
+DEFAULT_PEER_IP="{{ plip_peer_ip }}"
+DEFAULT_PREFIX="{{ plip_prefix }}"
+DEFAULT_IFACE="{{ plip_iface }}"
+DEFAULT_PARPORT="{{ plip_parport }}"
+DEFAULT_IRQ="{{ plip_irq }}"
+DEFAULT_IOADDR="{{ plip_ioaddr }}"
+DEFAULT_PACKETINT="{{ plip_packetint }}"
+DEFAULT_NAT="{{ 'no' if plip_nat in [false, 'false', 'False', 'no', '0', 0] else 'yes' }}"
+DEFAULT_DNS="{{ plip_dns }}"
+DEFAULT_MTU="{{ plip_mtu }}"
+DEFAULT_WAN_IFACE="{{ plip_wan_iface }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+CONF="${PLIP_CONF:-${DEFAULT_CONF}}"
+LOCAL_IP="${DEFAULT_LOCAL_IP}"
+PEER_IP="${DEFAULT_PEER_IP}"
+PREFIX="${DEFAULT_PREFIX}"
+IFACE="${DEFAULT_IFACE}"
+PARPORT="${DEFAULT_PARPORT}"
+IRQ="${DEFAULT_IRQ}"
+IOADDR="${DEFAULT_IOADDR}"
+PACKETINT="${DEFAULT_PACKETINT}"
+NAT="${DEFAULT_NAT}"
+DNS="${DEFAULT_DNS}"
+MTU="${DEFAULT_MTU}"
+WAN_IFACE="${DEFAULT_WAN_IFACE}"
+
+# shellcheck disable=SC1090
+[ -r "${CONF}" ] && . "${CONF}"
+
+PARPORT_CLASS="${PLIP_PARPORT_CLASS:-/sys/class/parport}"
+PARPORT_PROC="${PLIP_PARPORT_PROC:-/proc/sys/dev/parport}"
+PARPORT_DEV_ROOT="${PLIP_PARPORT_DEV_ROOT:-/dev}"
+NET_CLASS="${PLIP_NET_CLASS:-/sys/class/net}"
+MODPROBE_BIN="${PLIP_MODPROBE:-modprobe}"
+IP_BIN="${PLIP_IP:-ip}"
+IPTABLES_BIN="${PLIP_IPTABLES:-iptables}"
+SYSCTL_BIN="${PLIP_SYSCTL:-sysctl}"
+SYSTEMCTL_BIN="${PLIP_SYSTEMCTL:-systemctl}"
+NAT_COMMENT="retronas-plip"
+SERVICE_NAME="retronas-plip.service"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() {
+  echo "ERROR: $*" >&2
+  maybe_pause
+  exit 1
+}
+
+have_cmd() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+is_ipv4() {
+  local ip="$1" o
+  [[ "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  IFS=. read -r o1 o2 o3 o4 <<< "${ip}"
+  for o in "${o1}" "${o2}" "${o3}" "${o4}"; do
+    [ "${o}" -ge 0 ] 2>/dev/null && [ "${o}" -le 255 ] || return 1
+  done
+  return 0
+}
+
+validate_settings() {
+  is_ipv4 "${LOCAL_IP}" || die "LOCAL_IP is not a valid IPv4 address: ${LOCAL_IP}"
+  is_ipv4 "${PEER_IP}" || die "PEER_IP is not a valid IPv4 address: ${PEER_IP}"
+  is_ipv4 "${DNS}" || die "DNS is not a valid IPv4 address: ${DNS}"
+  [ "${LOCAL_IP}" != "${PEER_IP}" ] || die "LOCAL_IP and PEER_IP must differ"
+  case "${PREFIX}" in
+    30|31|32) ;;
+    *) die "PREFIX must be 30, 31, or 32 (got ${PREFIX})" ;;
+  esac
+  case "${NAT}" in
+    yes|no|true|false|1|0) ;;
+    *) die "NAT must be yes or no (got ${NAT})" ;;
+  esac
+}
+
+nat_enabled() {
+  case "${NAT}" in
+    yes|true|1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Network address of LOCAL_IP/PREFIX, used as the NAT source.
+plip_network() {
+  python3 - "${LOCAL_IP}" "${PREFIX}" <<'PY'
+import ipaddress, sys
+print(ipaddress.IPv4Network("%s/%s" % (sys.argv[1], sys.argv[2]), strict=False))
+PY
+}
+
+parport_path() {
+  echo "${PARPORT_CLASS}/${PARPORT}"
+}
+
+hw_present() {
+  [ -d "$(parport_path)" ] && return 0
+  [ -e "${PARPORT_DEV_ROOT}/${PARPORT}" ] && return 0
+  [ -d "${PARPORT_PROC}/${PARPORT}" ] && return 0
+  return 1
+}
+
+iface_present() {
+  [ -d "${NET_CLASS}/${IFACE}" ] && return 0
+  if have_cmd "${IP_BIN}"; then
+    "${IP_BIN}" link show "${IFACE}" >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
+load_modules() {
+  if ! have_cmd "${MODPROBE_BIN}"; then
+    echo "modprobe is not available; kernel modules were not loaded."
+    return 0
+  fi
+  "${MODPROBE_BIN}" parport >/dev/null 2>&1 || true
+  "${MODPROBE_BIN}" parport_pc >/dev/null 2>&1 || true
+  "${MODPROBE_BIN}" plip >/dev/null 2>&1 || true
+}
+
+no_hw_message() {
+  cat <<EOF
+No physical parallel port (${PARPORT}) found.
+This is normal in a virtual machine: most VMs do not expose an LPT port.
+PLIP needs a bidirectional parallel port (onboard, PCI, or a USB adapter
+that creates ${PARPORT}) and a LapLink / InterLink cable.
+Configs and this helper are installed. The service stays down until
+hardware is present.
+EOF
+}
+
+iptables_has() {
+  "${IPTABLES_BIN}" "$@" >/dev/null 2>&1
+}
+
+apply_nat() {
+  nat_enabled || return 0
+  if have_cmd "${SYSCTL_BIN}"; then
+    "${SYSCTL_BIN}" -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+  fi
+  if ! have_cmd "${IPTABLES_BIN}"; then
+    echo "iptables is not available; NAT masquerade was not applied."
+    return 0
+  fi
+  local net
+  net="$(plip_network)"
+  if ! iptables_has -t nat -C POSTROUTING -s "${net}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE; then
+    "${IPTABLES_BIN}" -t nat -A POSTROUTING -s "${net}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE || true
+  fi
+  if ! iptables_has -C FORWARD -i "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT; then
+    "${IPTABLES_BIN}" -I FORWARD -i "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT || true
+  fi
+  if ! iptables_has -C FORWARD -o "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT; then
+    "${IPTABLES_BIN}" -I FORWARD -o "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT || true
+  fi
+}
+
+remove_nat() {
+  if ! have_cmd "${IPTABLES_BIN}"; then
+    return 0
+  fi
+  local net n
+  net="$(plip_network 2>/dev/null || true)"
+  if [ -n "${net}" ]; then
+    n=0
+    while iptables_has -t nat -C POSTROUTING -s "${net}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE; do
+      "${IPTABLES_BIN}" -t nat -D POSTROUTING -s "${net}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE || break
+      n=$((n+1))
+      [ "${n}" -ge 8 ] && break
+    done
+  fi
+  n=0
+  while iptables_has -C FORWARD -i "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT; do
+    "${IPTABLES_BIN}" -D FORWARD -i "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT || break
+    n=$((n+1))
+    [ "${n}" -ge 8 ] && break
+  done
+  n=0
+  while iptables_has -C FORWARD -o "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT; do
+    "${IPTABLES_BIN}" -D FORWARD -o "${IFACE}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT || break
+    n=$((n+1))
+    [ "${n}" -ge 8 ] && break
+  done
+}
+
+cmd_check_hw() {
+  load_modules
+  if hw_present; then
+    echo "Parallel port ${PARPORT} is present."
+    if [ -d "$(parport_path)" ]; then
+      echo "sysfs: $(parport_path)"
+    fi
+    return 0
+  fi
+  no_hw_message
+  return 1
+}
+
+cmd_up() {
+  validate_settings
+  load_modules
+  if ! hw_present; then
+    no_hw_message
+    echo "plip0 was not brought up."
+    # Missing hardware is not a crash: systemd and the installer stay happy.
+    return 0
+  fi
+  if ! have_cmd "${IP_BIN}"; then
+    die "ip (iproute2) is required to configure ${IFACE}"
+  fi
+  if ! iface_present; then
+    echo "Interface ${IFACE} did not appear after loading the plip module."
+    echo "Confirm the LapLink cable is connected and the peer is powered on,"
+    echo "then run: ${RN_ROOT}/bin/retronas-plip up"
+    return 0
+  fi
+  "${IP_BIN}" link set "${IFACE}" down >/dev/null 2>&1 || true
+  "${IP_BIN}" addr flush dev "${IFACE}" >/dev/null 2>&1 || true
+  if ! "${IP_BIN}" addr add "${LOCAL_IP}/${PREFIX}" peer "${PEER_IP}" dev "${IFACE}"; then
+    die "failed to assign ${LOCAL_IP}/${PREFIX} peer ${PEER_IP} on ${IFACE}"
+  fi
+  "${IP_BIN}" link set "${IFACE}" mtu "${MTU}" >/dev/null 2>&1 || true
+  if ! "${IP_BIN}" link set "${IFACE}" up; then
+    die "failed to bring ${IFACE} up"
+  fi
+  apply_nat
+  echo "${IFACE} is up: ${LOCAL_IP}/${PREFIX} peer ${PEER_IP}"
+  if nat_enabled; then
+    echo "NAT masquerade is enabled for $(plip_network)"
+  fi
+}
+
+cmd_down() {
+  validate_settings
+  remove_nat
+  if have_cmd "${IP_BIN}" && iface_present; then
+    "${IP_BIN}" addr flush dev "${IFACE}" >/dev/null 2>&1 || true
+    "${IP_BIN}" link set "${IFACE}" down >/dev/null 2>&1 || true
+  fi
+  echo "${IFACE} is down."
+}
+
+service_state() {
+  if have_cmd "${SYSTEMCTL_BIN}"; then
+    "${SYSTEMCTL_BIN}" is-enabled "${SERVICE_NAME}" 2>/dev/null || echo "disabled"
+    "${SYSTEMCTL_BIN}" is-active "${SERVICE_NAME}" 2>/dev/null || echo "inactive"
+  else
+    echo "systemd not available"
+  fi
+}
+
+cmd_status() {
+  validate_settings
+  echo "RetroNAS PLIP"
+  echo "  config:     ${CONF}"
+  echo "  interface:  ${IFACE}"
+  echo "  local IP:   ${LOCAL_IP}/${PREFIX}"
+  echo "  peer IP:    ${PEER_IP}"
+  echo "  parallel:   ${PARPORT}"
+  echo "  NAT:        ${NAT}"
+  echo "  WAN iface:  ${WAN_IFACE:-default route}"
+  echo "  DNS:        ${DNS}"
+  echo "  DOS IRQ:    ${IRQ}  I/O ${IOADDR}  packet interrupt ${PACKETINT}"
+  if hw_present; then
+    echo "  hardware:   ${PARPORT} present"
+  else
+    echo "  hardware:   ${PARPORT} not present (VM or no LPT port)"
+  fi
+  if iface_present; then
+    echo "  ${IFACE}:     present"
+    if have_cmd "${IP_BIN}"; then
+      "${IP_BIN}" -4 addr show dev "${IFACE}" 2>/dev/null | sed 's/^/    /' || true
+    fi
+  else
+    echo "  ${IFACE}:     not present"
+  fi
+  echo "  service:"
+  service_state | sed 's/^/    /'
+}
+
+netmask_from_prefix() {
+  python3 - "$1" <<'PY'
+import ipaddress, sys
+print(ipaddress.IPv4Network("0.0.0.0/%s" % sys.argv[1]).netmask)
+PY
+}
+
+cmd_dos_config() {
+  validate_settings
+  local mask
+  mask="$(netmask_from_prefix "${PREFIX}")"
+  cat <<EOF
+DOS PLIP client settings for RetroNAS
+=====================================
+
+Hardware
+  Bidirectional parallel port on the DOS PC (LPT1 is usually IRQ ${IRQ}, I/O ${IOADDR}).
+  LapLink / InterLink / null-printer cable (NOT a straight-through printer cable).
+  RetroNAS parallel port: ${PARPORT}
+
+1. Load the Crynwr PLIP packet driver (software interrupt ${PACKETINT}):
+
+   PLIP.COM ${PACKETINT} ${IRQ} ${IOADDR}
+
+   If the driver reports a timeout, confirm the cable is a LapLink cable and
+   that RetroNAS has run: retronas-plip up
+
+2. mTCP MTCP.CFG (static address on the PLIP link):
+
+PACKETINT ${PACKETINT}
+HOSTNAME PLIPDOS
+IPADDR ${PEER_IP}
+NETMASK ${mask}
+GATEWAY ${LOCAL_IP}
+NAMESERVER ${DNS}
+MTU ${MTU}
+
+3. Point mTCP at that file, then reach RetroNAS:
+
+   SET MTCPCFG=C:\\MTCP\\MTCP.CFG
+   DHCP is not used on this link; the addresses above are static.
+   FTP / HTTP / mTCP tools should use RetroNAS at ${LOCAL_IP}
+   (or a LAN address after NAT, for example the RetroNAS Ethernet IP).
+
+Linux peer address on this link: ${PEER_IP}
+RetroNAS address on this link:   ${LOCAL_IP}
+EOF
+}
+
+cmd_linux_config() {
+  validate_settings
+  cat <<EOF
+Linux PLIP client setup
+=======================
+
+On the laptop (peer), with a LapLink cable to RetroNAS:
+
+  sudo modprobe parport_pc
+  sudo modprobe plip
+  sudo ip addr add ${PEER_IP}/${PREFIX} peer ${LOCAL_IP} dev ${IFACE}
+  sudo ip link set ${IFACE} up
+  sudo ip route add default via ${LOCAL_IP}
+
+Then ping ${LOCAL_IP} and mount RetroNAS shares (NFS, CIFS, SSH) as usual.
+EOF
+}
+
+usage() {
+  cat <<EOF
+Usage: retronas-plip {status|up|down|check-hw|dos-config|linux-config} [pause]
+
+  status        Show hardware, ${IFACE}, NAT, and service state
+  up            Load plip, address ${IFACE}, enable NAT
+  down          Remove NAT rules and take ${IFACE} down
+  check-hw      Exit 0 if ${PARPORT} is present, 1 otherwise
+  dos-config    Print Crynwr PLIP.COM and mTCP MTCP.CFG settings
+  linux-config  Print Linux PLIP client commands
+EOF
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  up|start) cmd_up ;;
+  down|stop) cmd_down ;;
+  check-hw|check) cmd_check_hw ;;
+  dos-config|dos) cmd_dos_config ;;
+  linux-config|linux) cmd_linux_config ;;
+  help|-h|--help) usage ;;
+  *) usage; maybe_pause; exit 1 ;;
+esac
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}

@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "PLIP (IP over Parallel Port)",
+    "description": "IPv4 over a LapLink parallel cable for DOS and Linux laptops without Ethernet.||Needs a bidirectional parallel port and a LapLink / InterLink cable. A VM usually has no parport0; the installer still finishes and leaves the service disabled.||DOS: Crynwr PLIP.COM + mTCP. Helper: /opt/retronas/bin/retronas-plip",
+    "id": "plip",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install PLIP kernel modules config, helper CLI, NAT, and systemd unit",
+        "id": "plip",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "plip",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show parallel port, plip0, NAT, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-plip",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check Hardware",
+        "description": "Detect parport0 (missing in most VMs)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-plip",
+        "args": "check-hw pause"
+      },
+      {
+        "index": "05",
+        "title": "Bring Up",
+        "description": "Load plip, address plip0, and enable NAT",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-plip",
+        "args": "up pause"
+      },
+      {
+        "index": "06",
+        "title": "Bring Down",
+        "description": "Remove NAT rules and take plip0 down",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-plip",
+        "args": "down pause"
+      },
+      {
+        "index": "07",
+        "title": "DOS Config",
+        "description": "Print Crynwr PLIP.COM and mTCP MTCP.CFG settings",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-plip",
+        "args": "dos-config pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the PLIP service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-plip",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Service Status",
+        "description": "Query the PLIP service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-plip",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the PLIP service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-plip",
+        "args": ""
+      }
+    ]
+  }
+}

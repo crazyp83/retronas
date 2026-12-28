@@ -1,0 +1,219 @@
+# PLIP (IP over Parallel Port) for DOS and Linux laptops without Ethernet.
+#
+# Loads the Linux parport_pc + plip kernel modules, brings up a point-to-point
+# plip0 interface (default 192.168.77.1 <-> 192.168.77.2), and NATs that link
+# onto the LAN so a Crynwr PLIP.COM + mTCP DOS client, or a Linux PLIP peer,
+# can reach RetroNAS shares and other LAN services over a LapLink cable.
+#
+# Hardware: a bidirectional parallel port (onboard LPT or USB-to-parallel
+# adapter that creates parport0) and a LapLink / InterLink / null-printer
+# cable. A straight-through printer cable will not work. PLIP and a printer
+# cannot share the same port.
+#
+# VM-safe: if /sys/class/parport/parport0 is missing (typical of a VM), the
+# playbook still installs configs, the helper CLI, and the systemd unit, then
+# leaves retronas-plip.service disabled. It does not fail.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "plip"
+    my_file: "install_plip"
+    module_name: "plip"
+    service_name: "retronas-plip"
+
+    # Distinct local names. Never assign retronas_plip_* to themselves.
+    plip_local_ip: "{{ retronas_plip_local_ip | default('192.168.77.1') }}"
+    plip_peer_ip: "{{ retronas_plip_peer_ip | default('192.168.77.2') }}"
+    plip_prefix: "{{ retronas_plip_prefix | default(30) }}"
+    plip_iface: "{{ retronas_plip_iface | default('plip0') }}"
+    plip_parport: "{{ retronas_plip_parport | default('parport0') }}"
+    plip_irq: "{{ retronas_plip_irq | default(7) }}"
+    plip_ioaddr: "{{ retronas_plip_ioaddr | default('0x378') }}"
+    plip_packetint: "{{ retronas_plip_packetint | default('0x60') }}"
+    plip_nat: "{{ retronas_plip_nat | default(true) }}"
+    plip_dns: "{{ retronas_plip_dns | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+    plip_mtu: "{{ retronas_plip_mtu | default(1500) }}"
+    plip_wan_iface: "{{ retronas_plip_wan_iface | default('') }}"
+
+    packages:
+      - iptables
+      - iproute2
+      - kmod
+      - procps
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "doc", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "retronas-plip", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-plip.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-plip.service", dest: "/etc/systemd/system" }
+      - { name: "plip.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-plip-sysctl.conf", dest: "/etc/sysctl.d" }
+      - { name: "plip.md", dest: "{{ retronas_root }}/doc" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve PLIP settings after config load"
+      ansible.builtin.set_fact:
+        plip_local_ip: "{{ retronas_plip_local_ip | default('192.168.77.1') }}"
+        plip_peer_ip: "{{ retronas_plip_peer_ip | default('192.168.77.2') }}"
+        plip_prefix: "{{ retronas_plip_prefix | default(30) }}"
+        plip_iface: "{{ retronas_plip_iface | default('plip0') }}"
+        plip_parport: "{{ retronas_plip_parport | default('parport0') }}"
+        plip_irq: "{{ retronas_plip_irq | default(7) }}"
+        plip_ioaddr: "{{ retronas_plip_ioaddr | default('0x378') }}"
+        plip_packetint: "{{ retronas_plip_packetint | default('0x60') }}"
+        plip_nat: "{{ retronas_plip_nat | default(true) }}"
+        plip_dns: "{{ retronas_plip_dns | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+        plip_mtu: "{{ retronas_plip_mtu | default(1500) }}"
+        plip_wan_iface: "{{ retronas_plip_wan_iface | default('') }}"
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - validate PLIP IPv4 settings"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import ipaddress, sys
+        local = "{{ plip_local_ip }}"
+        peer = "{{ plip_peer_ip }}"
+        prefix = int("{{ plip_prefix }}")
+        dns = "{{ plip_dns }}"
+        try:
+            lip = ipaddress.IPv4Address(local)
+            pip = ipaddress.IPv4Address(peer)
+            ipaddress.IPv4Address(dns)
+            network = ipaddress.IPv4Network("%s/%s" % (local, prefix), strict=False)
+        except Exception as exc:
+            print(exc)
+            sys.exit(1)
+        if lip == pip:
+            print("PLIP local and peer addresses must differ")
+            sys.exit(1)
+        if prefix < 30 or prefix > 32:
+            print("PLIP prefix length must be /30, /31, or /32")
+            sys.exit(1)
+        if lip not in network or pip not in network:
+            print("PLIP addresses must sit inside the configured prefix")
+            sys.exit(1)
+        print(network)
+        PY
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - persist IPv4 forwarding for PLIP NAT"
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/retronas-plip-sysctl.conf
+      when: plip_nat | bool
+      failed_when: false
+
+    - name: "{{ my_name }} - look for firewalld RetroNAS zones"
+      ansible.builtin.stat:
+        path: /etc/firewalld/zones/retronas-retro.xml
+      register: plip_firewalld
+
+    - name: "{{ my_name }} - enable firewalld masquerade for PLIP NAT"
+      ansible.posix.firewalld:
+        zone: "retronas-{{ item }}"
+        masquerade: true
+        permanent: true
+        immediate: true
+        state: enabled
+      loop:
+        - retro
+        - modern
+      when:
+        - plip_nat | bool
+        - plip_firewalld.stat.exists
+      failed_when: false
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - probe parallel port hardware"
+      ansible.builtin.shell: |
+        # Try to bind a PC parallel port. Missing hardware is not an error.
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe parport >/dev/null 2>&1 || true
+          modprobe parport_pc >/dev/null 2>&1 || true
+        fi
+        if [ -d "/sys/class/parport/{{ plip_parport }}" ] || [ -e "/dev/{{ plip_parport }}" ] || [ -d "/proc/sys/dev/parport/{{ plip_parport }}" ]; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: plip_hw_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record whether a parallel port is present"
+      ansible.builtin.set_fact:
+        plip_hw_ok: "{{ (plip_hw_probe.stdout | default('no') | trim) == 'yes' }}"
+
+    - name: "{{ my_name }} - warn when no physical parallel port is present"
+      ansible.builtin.debug:
+        msg:
+          - "No physical parallel port ({{ plip_parport }}) was found. This is normal in a VM."
+          - "PLIP configs, {{ retronas_root }}/bin/retronas-plip, and retronas-plip.service are installed."
+          - "retronas-plip.service stays disabled until a parallel port is present and the service is enabled."
+          - "Check hardware later with: {{ retronas_root }}/bin/retronas-plip check-hw"
+      when: not (plip_hw_ok | bool)
+
+    - name: "{{ my_name }} - leave the PLIP service disabled until hardware is present"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: false
+        state: stopped
+      failed_when: false
+      when: not (plip_hw_ok | bool)
+
+    - name: "{{ my_name }} - enable the PLIP service when a parallel port is present"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        daemon_reload: true
+      when: plip_hw_ok | bool
+
+    - name: "{{ my_name }} - start PLIP when a parallel port is present"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: started
+      register: plip_start
+      failed_when: false
+      when: plip_hw_ok | bool
+
+    - name: "{{ my_name }} - result"
+      ansible.builtin.debug:
+        msg:
+          - "PLIP {{ plip_iface }} {{ plip_local_ip }}/{{ plip_prefix }} peer {{ plip_peer_ip }}, NAT {{ plip_nat }}."
+          - "Parallel port {{ plip_parport }}: {{ 'present' if plip_hw_ok | bool else 'not present (service left disabled)' }}."
+          - "Helper: {{ retronas_root }}/bin/retronas-plip status|up|down|check-hw|dos-config"
+          - "DOS settings: {{ retronas_root }}/bin/retronas-plip dos-config"
+          - "Docs: {{ retronas_root }}/doc/plip.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "plip",
+        "description": "IP over Parallel Port for DOS / Linux laptops without Ethernet (LapLink, Crynwr PLIP.COM, mTCP)",
+        "id": "plip",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "plip",
+        "args": ""
       }
     ]
   }

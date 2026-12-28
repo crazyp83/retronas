@@ -383,3 +383,18 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# PLIP (IP over Parallel Port) for DOS / Linux laptops without Ethernet.
+# See doc/plip.md. Needs a LapLink cable and a bidirectional parallel port.
+retronas_plip_local_ip: "192.168.77.1"
+retronas_plip_peer_ip: "192.168.77.2"
+retronas_plip_prefix: 30
+retronas_plip_iface: "plip0"
+retronas_plip_parport: "parport0"
+retronas_plip_irq: 7
+retronas_plip_ioaddr: "0x378"
+retronas_plip_packetint: "0x60"
+retronas_plip_nat: true
+retronas_plip_dns: "8.8.8.8"
+retronas_plip_mtu: 1500
+retronas_plip_wan_iface: ""

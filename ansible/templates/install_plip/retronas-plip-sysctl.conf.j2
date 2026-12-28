@@ -1,0 +1,3 @@
+# RetroNAS PLIP: forward IPv4 between the parallel-port peer and the LAN.
+# Written by the PLIP installer.
+net.ipv4.ip_forward = {{ 0 if (plip_nat in [false, 'false', 'False', 'no', '0', 0]) else 1 }}
