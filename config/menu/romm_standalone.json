@@ -1,0 +1,99 @@
+{
+  "menu": {
+    "title": "Standalone RomM",
+    "description": "Optional RomM Docker stack for non-NAS users and retronas-os.||Uses ghcr.io/rommapp/romm:latest (v5.5.2+), MariaDB, and Valkey/Redis.||Library path is the RetroNAS RomM library created by ROM Manager.||Secrets are generated into /etc/retronas/romm-standalone.env (mode 0600).",
+    "id": "romm_standalone",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Write docker-compose.yml, env template, and systemd unit",
+        "id": "romm_standalone",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "romm_standalone",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show compose path, library mount, and service state (secrets are never printed)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-romm-standalone",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Show compose",
+        "description": "Print the generated docker-compose.yml",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-romm-standalone",
+        "args": "compose pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the standalone RomM stack",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-romm-standalone",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Service status",
+        "description": "Query retronas-romm-standalone.service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-romm-standalone",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the standalone RomM stack",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-romm-standalone",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the standalone RomM documentation",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "romm_standalone.md",
+        "args": ""
+      }
+    ]
+  }
+}

@@ -426,6 +426,35 @@ update_config_literal "retronas_amiga_net_fizz_enable"
 update_config_literal "retronas_amiga_net_fizz_port"
 update_config_literal "retronas_amiga_net_fizz_readonly"
 
+# ROM Manager and NAS-agnostic RomM bridge
+update_config_literal "retronas_romm_library_path"
+update_config_literal "retronas_rom_manager_roms_path"
+update_config_literal "retronas_rom_manager_bios_path"
+update_config_literal "retronas_rom_manager_saves_path"
+update_config_literal "retronas_rom_manager_savestates_path"
+update_config_literal "retronas_rom_manager_link_strategy"
+update_config_literal "retronas_rom_manager_web_enable"
+update_config_literal "retronas_rom_manager_web_host"
+update_config_literal "retronas_rom_manager_web_port"
+update_config_literal "retronas_rom_manager_system_dat"
+update_config_literal "retronas_rom_manager_romm_url"
+update_config_literal "retronas_rom_manager_romm_token"
+update_config_literal "retronas_rom_manager_romm_user"
+update_config_literal "retronas_rom_manager_romm_password"
+
+# Optional standalone RomM Docker stack
+update_config_literal "retronas_romm_standalone_image"
+update_config_literal "retronas_romm_standalone_min_version"
+update_config_literal "retronas_romm_standalone_db_image"
+update_config_literal "retronas_romm_standalone_valkey_image"
+update_config_literal "retronas_romm_standalone_external_valkey"
+update_config_literal "retronas_romm_standalone_port"
+update_config_literal "retronas_romm_standalone_dir"
+update_config_literal "retronas_romm_standalone_env"
+update_config_literal "retronas_romm_standalone_assets_path"
+update_config_literal "retronas_romm_standalone_config_path"
+update_config_literal "retronas_romm_standalone_enable"
+
 # The installer is pinned to 0.4.0. Existing 0.2.0 and 0.3.0 pins must move with it.
 if grep -q '^retronas_resfork_version: "0.2.0"' ${ANCFG}
 then

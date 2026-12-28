@@ -1,0 +1,198 @@
+# Optional standalone RomM Docker installer for non-NAS users and retronas-os.
+#
+# Writes a Compose stack using ghcr.io/rommapp/romm (v5.5.2+), MariaDB, and
+# Valkey/Redis, wired to the RetroNAS RomM library path created by the ROM
+# Manager. Secrets are generated on the host into a mode 0600 env file and
+# are never committed.
+#
+# Existing RomM CIFS support is unchanged.
+#
+#   ansible-playbook ansible/install_romm_standalone.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "romm_standalone"
+    my_file: "install_romm_standalone"
+    module_name: "romm_standalone"
+
+    romm_standalone_image: "{{ retronas_romm_standalone_image | default('ghcr.io/rommapp/romm:latest') }}"
+    romm_standalone_min_version: "{{ retronas_romm_standalone_min_version | default('5.5.2') }}"
+    romm_standalone_db_image: "{{ retronas_romm_standalone_db_image | default('mariadb:latest') }}"
+    romm_standalone_valkey_image: "{{ retronas_romm_standalone_valkey_image | default('valkey/valkey:7-alpine') }}"
+    romm_standalone_external_valkey: "{{ retronas_romm_standalone_external_valkey | default(false) }}"
+    romm_standalone_port: "{{ retronas_romm_standalone_port | default(8097) }}"
+    romm_standalone_dir: "{{ retronas_romm_standalone_dir | default(retronas_root + '/etc/romm-standalone', true) }}"
+    romm_standalone_env: "{{ retronas_romm_standalone_env | default('/etc/retronas/romm-standalone.env') }}"
+    romm_standalone_library_path: "{{ retronas_romm_library_path | default(retronas_path + '/library', true) }}"
+    romm_standalone_assets_path: "{{ retronas_romm_standalone_assets_path | default(retronas_path + '/romm/assets', true) }}"
+    romm_standalone_config_path: "{{ retronas_romm_standalone_config_path | default(retronas_path + '/romm/config', true) }}"
+    romm_standalone_enable: "{{ retronas_romm_standalone_enable | default(false) }}"
+
+    packages:
+      - ca-certificates
+      - curl
+      - openssl
+      - python3
+
+    templates:
+      - { name: "docker-compose.yml", dest: "{{ romm_standalone_dir }}", mode: "0644" }
+      - { name: "retronas-romm-standalone.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-romm-standalone.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-romm-sa }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-romm-sa }
+      - { zone: modern, service: retronas-romm-sa }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve settings"
+      ansible.builtin.set_fact:
+        romm_standalone_image: "{{ retronas_romm_standalone_image | default('ghcr.io/rommapp/romm:latest') }}"
+        romm_standalone_min_version: "{{ retronas_romm_standalone_min_version | default('5.5.2') }}"
+        romm_standalone_db_image: "{{ retronas_romm_standalone_db_image | default('mariadb:latest') }}"
+        romm_standalone_valkey_image: "{{ retronas_romm_standalone_valkey_image | default('valkey/valkey:7-alpine') }}"
+        romm_standalone_external_valkey: "{{ retronas_romm_standalone_external_valkey | default(false) | bool }}"
+        romm_standalone_port: "{{ retronas_romm_standalone_port | default(8097) }}"
+        romm_standalone_dir: "{{ retronas_romm_standalone_dir | default(retronas_root + '/etc/romm-standalone', true) }}"
+        romm_standalone_env: "{{ retronas_romm_standalone_env | default('/etc/retronas/romm-standalone.env') }}"
+        romm_standalone_library_path: "{{ retronas_romm_library_path | default(retronas_path + '/library', true) }}"
+        romm_standalone_assets_path: "{{ retronas_romm_standalone_assets_path | default(retronas_path + '/romm/assets', true) }}"
+        romm_standalone_config_path: "{{ retronas_romm_standalone_config_path | default(retronas_path + '/romm/config', true) }}"
+        romm_standalone_enable: "{{ retronas_romm_standalone_enable | default(false) | bool }}"
+
+    - name: "{{ my_name }} - Check port and image"
+      ansible.builtin.assert:
+        that:
+          - romm_standalone_port | int >= 1
+          - romm_standalone_port | int <= 65535
+          - romm_standalone_image is match('^ghcr\\.io/rommapp/romm:.+')
+        fail_msg: >-
+          retronas_romm_standalone_port must be 1-65535 and
+          retronas_romm_standalone_image must be ghcr.io/rommapp/romm:<tag>.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - stack and library directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ romm_standalone_dir }}"
+        - "{{ romm_standalone_library_path }}"
+        - "{{ romm_standalone_library_path }}/roms"
+        - "{{ romm_standalone_library_path }}/bios"
+        - "{{ romm_standalone_assets_path }}"
+        - "{{ romm_standalone_config_path }}"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - inspect env file"
+      ansible.builtin.stat:
+        path: "{{ romm_standalone_env }}"
+      register: romm_standalone_env_stat
+
+    - name: "{{ my_name }} - generate secrets when the env file is missing"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        db_passwd=$(openssl rand -hex 16)
+        root_passwd=$(openssl rand -hex 16)
+        auth_key=$(openssl rand -hex 32)
+        valkey_passwd=$(openssl rand -hex 16)
+        cat > "{{ romm_standalone_env }}" <<EOF
+        ROMM_PORT={{ romm_standalone_port }}
+        LIBRARY_PATH={{ romm_standalone_library_path }}
+        ASSETS_PATH={{ romm_standalone_assets_path }}
+        CONFIG_PATH={{ romm_standalone_config_path }}
+        DB_HOST=romm-db
+        DB_NAME=romm
+        DB_USER=romm-user
+        DB_PASSWD=${db_passwd}
+        MARIADB_DATABASE=romm
+        MARIADB_USER=romm-user
+        MARIADB_PASSWORD=${db_passwd}
+        MARIADB_ROOT_PASSWORD=${root_passwd}
+        ROMM_AUTH_SECRET_KEY=${auth_key}
+        HASHEOUS_API_ENABLED=true
+        VALKEY_PASSWORD=${valkey_passwd}
+        REDIS_HOST=romm-redis
+        REDIS_PORT=6379
+        REDIS_PASSWORD=${valkey_passwd}
+        EOF
+        sed -i 's/^[[:space:]]*//' "{{ romm_standalone_env }}"
+        chmod 0600 "{{ romm_standalone_env }}"
+      args:
+        executable: /bin/bash
+      when: not romm_standalone_env_stat.stat.exists
+
+    - name: "{{ my_name }} - keep env file private"
+      ansible.builtin.file:
+        path: "{{ romm_standalone_env }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: "{{ my_name }} - write env template beside the stack for operators"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/romm-standalone.env.j2"
+        dest: "{{ romm_standalone_dir }}/romm-standalone.env.example"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - install helper in bin"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/retronas-romm-standalone.sh"
+        dest: "{{ retronas_root }}/bin/retronas-romm-standalone"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - enable systemd unit"
+      ansible.builtin.systemd:
+        name: retronas-romm-standalone.service
+        enabled: "{{ romm_standalone_enable }}"
+        state: "{{ 'started' if romm_standalone_enable else 'stopped' }}"
+        daemon_reload: true
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Standalone RomM compose: {{ romm_standalone_dir }}/docker-compose.yml"
+          - "Env file: {{ romm_standalone_env }} (mode 0600, secrets generated on this host)"
+          - "Library mount: {{ romm_standalone_library_path }} -> /romm/library"
+          - "Web UI port: {{ romm_standalone_port }}"
+          - "Image: {{ romm_standalone_image }} ({{ romm_standalone_min_version }}+)"
+          - "Service: retronas-romm-standalone.service (enable from the menu after Docker is installed)"
+          - "Run ROM Manager sync first so the library uses RomM platform folders."

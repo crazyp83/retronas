@@ -1,0 +1,187 @@
+{
+  "menu": {
+    "title": "ROM Manager and RomM Bridge",
+    "description": "Verify, convert, and hardlink RetroNAS ROMs into a NAS-agnostic RomM library.||Works with TrueNAS, Unraid, Synology, OpenMediaVault, CasaOS/ZimaOS, Umbrel, Runtipi, or a local disk.||Existing RomM CIFS and Hasheous DAT import stay available.||Web UI default TCP 8126. Secrets stay in /etc/retronas/rom-manager.conf.",
+    "id": "rom_manager",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Install the ROM Manager CLI, library folders, and web UI on TCP 8126",
+        "id": "rom_manager",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "rom_manager",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show library paths, link strategy, and RomM hook (token is never printed)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Sync library",
+        "description": "Hardlink or copy RetroNAS ROMs/BIOS into the RomM library layout",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "sync pause"
+      },
+      {
+        "index": "05",
+        "title": "Dry-run sync",
+        "description": "Show planned links, case collisions, and no-clobber skips without writing",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "--dry-run sync pause"
+      },
+      {
+        "index": "06",
+        "title": "Verify ROMs",
+        "description": "Hash ROMs against local No-Intro / Redump / TOSEC / Hasheous DATs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "verify pause"
+      },
+      {
+        "index": "07",
+        "title": "1G1R report",
+        "description": "One Game One ROM report; extra regional copies are listed and kept",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "1g1r pause"
+      },
+      {
+        "index": "08",
+        "title": "BIOS doctor",
+        "description": "Check MD5 and SHA-256 of BIOS files against libretro System.dat",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "bios-doctor pause"
+      },
+      {
+        "index": "09",
+        "title": "Make m3u playlists",
+        "description": "Write multi-disc .m3u playlists; originals are kept",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "m3u pause"
+      },
+      {
+        "index": "10",
+        "title": "RomM scan",
+        "description": "Dry-run or trigger an external RomM library scan",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "romm-scan --dry-run pause"
+      },
+      {
+        "index": "11",
+        "title": "Saves / Syncthing",
+        "description": "Summarise saves, savestates, RetroAchievements hashes, and Syncthing folders",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "saves pause"
+      },
+      {
+        "index": "12",
+        "title": "NAS guides",
+        "description": "TrueNAS, Unraid, Synology, OMV, CasaOS, ZimaOS, Umbrel, Runtipi notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": "guides pause"
+      },
+      {
+        "index": "20",
+        "title": "Start web UI",
+        "description": "Start the ROM Manager web UI",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Web UI status",
+        "description": "Query the ROM Manager web UI service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop web UI",
+        "description": "Stop the ROM Manager web UI",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-rom-manager",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the ROM Manager documentation",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "rom_manager.md",
+        "args": ""
+      }
+    ]
+  }
+}

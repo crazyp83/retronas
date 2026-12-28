@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroNAS ROM Manager web UI
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/retronas-rom-manager --config /etc/retronas/rom-manager.conf web --host {{ rom_manager_web_host }} --port {{ rom_manager_web_port }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

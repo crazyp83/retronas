@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroNAS standalone RomM Docker stack
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ romm_standalone_dir }}
+EnvironmentFile=-{{ romm_standalone_env }}
+ExecStart=/usr/bin/docker compose --env-file {{ romm_standalone_env }} -f {{ romm_standalone_dir }}/docker-compose.yml up -d
+ExecStop=/usr/bin/docker compose --env-file {{ romm_standalone_env }} -f {{ romm_standalone_dir }}/docker-compose.yml down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

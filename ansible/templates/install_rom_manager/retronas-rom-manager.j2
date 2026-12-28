@@ -1,0 +1,1347 @@
+#!/usr/bin/env python3
+"""RetroNAS ROM Manager and NAS-agnostic RomM bridge.
+
+Maps RetroNAS per-console folders onto a RomM library layout without
+duplicating files when both trees share a filesystem. Python 3 standard
+library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+VERSION = "1.0.0"
+DEFAULT_CONF = "/etc/retronas/rom-manager.conf"
+SKIP_NAMES = {".", "..", ".rom-manager"}
+REGION_RANK = [
+    ("usa", 0),
+    ("world", 1),
+    ("europe", 2),
+    ("japan", 3),
+]
+UNCOMMON_EXT = {
+    "lynx": {".o", ".lnx", ".lyx"},
+    "atarilynx": {".o", ".lnx", ".lyx"},
+    "coleco": {".col", ".cv", ".bin", ".rom", ".ce0", ".cf0"},
+    "colecovision": {".col", ".cv", ".bin", ".rom", ".ce0", ".cf0"},
+    "jaguar": {".j64", ".jag", ".rom", ".abs", ".cof", ".bjl"},
+    "atarijaguar": {".j64", ".jag", ".rom", ".abs", ".cof", ".bjl"},
+}
+
+CONVERT_TOOLS = {
+    "chd": ("chdman", ["createcd"]),
+    "rvz": ("dolphin-tool", ["convert", "-f", "rvz"]),
+    "cso": ("maxcso", []),
+    "zso": ("zso", []),
+    "xiso": ("extract-xiso", ["-r"]),
+}
+
+NAS_GUIDES = {
+    "truenas": {
+        "title": "TrueNAS SCALE / CORE",
+        "body": (
+            "Create a dataset for RetroNAS (for example tank/retronas) and a "
+            "sibling or child dataset for the RomM library. Install RomM from "
+            "Apps (truenas/apps) or a custom Compose app. Bind-mount the RomM "
+            "library dataset at /romm/library. If RetroNAS and RomM share a "
+            "dataset, run retronas-rom-manager sync so files are hardlinked. "
+            "If they live on different datasets, set LINK_STRATEGY=copy or "
+            "symlink. Never hardcode /mnt paths; use the dataset mountpoints "
+            "shown in the TrueNAS UI."
+        ),
+    },
+    "unraid": {
+        "title": "Unraid",
+        "body": (
+            "Install RomM from Community Applications. Point the library share "
+            "at the same user share RetroNAS uses, or at a dedicated share. "
+            "Hardlinks work when both paths sit on the same share/filesystem. "
+            "If the mover splits cache and array, keep roms and the RomM "
+            "library on the same share so hardlinks stay valid."
+        ),
+    },
+    "synology": {
+        "title": "Synology Container Manager",
+        "body": (
+            "Create a shared folder for RetroNAS and map RomM volumes to "
+            "/romm/library, /romm/assets and /romm/config. DSM volumes are "
+            "often separate Btrfs subvolumes; if hardlinks fail, use copy "
+            "with checksum verification. Run the container with the same "
+            "UID/GID that owns the RetroNAS files."
+        ),
+    },
+    "omv": {
+        "title": "OpenMediaVault Compose",
+        "body": (
+            "Install the Compose plugin, paste the standalone RomM stack, and "
+            "bind the RetroNAS data filesystem. OMV shared folders on one "
+            "filesystem support hardlinks. Keep MariaDB data on persistent "
+            "storage, not the container layer."
+        ),
+    },
+    "casaos": {
+        "title": "CasaOS / ZimaOS",
+        "body": (
+            "Import the generated docker-compose.yml as a custom app. Map "
+            "the RetroNAS library path into /romm/library. CasaOS and ZimaOS "
+            "store app data under /DATA; point LIBRARY_PATH at the RetroNAS "
+            "library folder rather than copying ROMs into the app folder."
+        ),
+    },
+    "umbrel": {
+        "title": "Umbrel",
+        "body": (
+            "Run RomM as a custom Docker app. Mount the RetroNAS data disk "
+            "into the container. Umbrel app storage is separate from external "
+            "disks, so keep the library on the RetroNAS disk and hardlink "
+            "from the RetroNAS roms tree."
+        ),
+    },
+    "runtipi": {
+        "title": "Runtipi",
+        "body": (
+            "Install RomM from the Runtipi app store or a custom app. Set the "
+            "library volume to the RetroNAS library path. After adding ROMs "
+            "with retronas-rom-manager, trigger a RomM scan from the ROM "
+            "Manager web UI or CLI."
+        ),
+    },
+    "local": {
+        "title": "Local disk / retronas-os",
+        "body": (
+            "On a single disk, leave LINK_STRATEGY=auto. The manager "
+            "hardlinks RetroNAS roms/<system> into library/roms/<platform> "
+            "and bios/<system> into library/bios/<platform>. Then start the "
+            "optional standalone RomM installer."
+        ),
+    },
+}
+
+
+def eprint(*args):
+    print(*args, file=sys.stderr)
+
+
+def load_kv(path):
+    data = {}
+    if not path or not os.path.isfile(path):
+        return data
+    with open(path, "r", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            data[key.strip()] = val.strip().strip('"').strip("'")
+    return data
+
+
+def cfg_get(conf, key, default=""):
+    env = os.environ.get(key)
+    if env is not None and env != "":
+        return env
+    return conf.get(key, default)
+
+
+class Config:
+    def __init__(self, path=None):
+        self.path = path or os.environ.get("RETRONAS_ROM_MANAGER_CONF", DEFAULT_CONF)
+        raw = load_kv(self.path)
+        self.retronas_path = cfg_get(raw, "RETRONAS_PATH", "/data/retronas")
+        self.library_path = cfg_get(
+            raw,
+            "ROMM_LIBRARY_PATH",
+            os.path.join(self.retronas_path, "library"),
+        )
+        self.roms_path = cfg_get(
+            raw, "RETRONAS_ROMS_PATH", os.path.join(self.retronas_path, "roms")
+        )
+        self.bios_path = cfg_get(
+            raw, "RETRONAS_BIOS_PATH", os.path.join(self.retronas_path, "bios")
+        )
+        self.saves_path = cfg_get(
+            raw, "RETRONAS_SAVES_PATH", os.path.join(self.retronas_path, "saves")
+        )
+        self.savestates_path = cfg_get(
+            raw,
+            "RETRONAS_SAVESTATES_PATH",
+            os.path.join(self.retronas_path, "savestates"),
+        )
+        self.systems_map = cfg_get(
+            raw,
+            "SYSTEMS_MAP",
+            "/opt/retronas/ansible/retronas_systems.yml",
+        )
+        self.strategy = cfg_get(raw, "LINK_STRATEGY", "auto").lower()
+        self.romm_url = cfg_get(raw, "ROMM_URL", "").rstrip("/")
+        self.romm_token = cfg_get(raw, "ROMM_TOKEN", "")
+        self.romm_user = cfg_get(raw, "ROMM_USER", "")
+        self.romm_password = cfg_get(raw, "ROMM_PASSWORD", "")
+        self.web_host = cfg_get(raw, "WEB_HOST", "0.0.0.0")
+        self.web_port = int(cfg_get(raw, "WEB_PORT", "8126") or "8126")
+        self.ai_bin = cfg_get(
+            raw, "AI_LOOKUP_BIN", "/opt/retronas/bin/retronas-ai-lookup"
+        )
+        self.system_dat = cfg_get(raw, "SYSTEM_DAT", "")
+        self.runs_dir = cfg_get(
+            raw,
+            "RUNS_DIR",
+            os.path.join(self.library_path, ".rom-manager", "runs"),
+        )
+        self.replace = False
+        self.dry_run = False
+        self.assume_cross_fs = False
+
+
+def parse_systems_map(path):
+    mapping = []
+    links = []
+    if not path or not os.path.isfile(path):
+        return mapping
+    src = None
+    romm = None
+    pretty = None
+    section = ""
+    link_src = None
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if stripped.startswith("system_links:"):
+                section = "links"
+                continue
+            if stripped.startswith("system_map:"):
+                section = "map"
+                continue
+            if stripped.startswith("system_template:"):
+                section = "template"
+                continue
+            if section == "links":
+                if stripped.startswith("- src:"):
+                    link_src = stripped.split(":", 1)[1].strip().strip("'\"")
+                elif link_src and stripped.startswith("dest:"):
+                    links.append(
+                        (link_src, stripped.split(":", 1)[1].strip().strip("'\""))
+                    )
+                    link_src = None
+                continue
+            if section != "map":
+                continue
+            if stripped.startswith("- src:"):
+                if src:
+                    mapping.append(
+                        {"src": src, "romm": romm or "", "pretty_name": pretty or src}
+                    )
+                src = stripped.split(":", 1)[1].strip().strip("'\"")
+                romm = ""
+                pretty = src
+            elif src is not None and stripped.startswith("romm:"):
+                romm = stripped.split(":", 1)[1].strip().strip("'\"")
+            elif src is not None and stripped.startswith("pretty_name:"):
+                pretty = stripped.split(":", 1)[1].strip().strip("'\"")
+        if src:
+            mapping.append(
+                {"src": src, "romm": romm or "", "pretty_name": pretty or src}
+            )
+    by_src = {}
+    for item in mapping:
+        if item["src"] and item.get("romm"):
+            by_src.setdefault(item["src"], item)
+    for left, right in links:
+        target = by_src.get(left) or by_src.get(right)
+        alias = right if by_src.get(left) else left
+        if target and alias not in by_src:
+            mapping.append(
+                {
+                    "src": alias,
+                    "romm": target["romm"],
+                    "pretty_name": target.get("pretty_name") or alias,
+                }
+            )
+            by_src[alias] = mapping[-1]
+    return [m for m in mapping if m["src"]]
+
+
+def fallback_map():
+    return [
+        {"src": "nintendo/snes", "romm": "snes", "pretty_name": "SNES"},
+        {"src": "nintendo/nes", "romm": "nes", "pretty_name": "NES"},
+        {"src": "sega/genesis", "romm": "genesis", "pretty_name": "Genesis"},
+        {"src": "atari/lynx", "romm": "lynx", "pretty_name": "Lynx"},
+        {"src": "coleco/colecovision", "romm": "colecovision", "pretty_name": "ColecoVision"},
+        {"src": "atari/jaguar", "romm": "jaguar", "pretty_name": "Jaguar"},
+        {"src": "sony/psx", "romm": "psx", "pretty_name": "PlayStation"},
+    ]
+
+
+def systems_for(cfg):
+    mapped = parse_systems_map(cfg.systems_map)
+    return mapped if mapped else fallback_map()
+
+
+def hash_file(path, algos=("md5", "sha256")):
+    hashes = {name: hashlib.new(name) for name in algos}
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            for h in hashes.values():
+                h.update(chunk)
+    return {name: h.hexdigest() for name, h in hashes.items()}
+
+
+def same_filesystem(a, b):
+    def dev(path):
+        p = Path(path)
+        while not p.exists():
+            if p.parent == p:
+                break
+            p = p.parent
+        return os.stat(p).st_dev
+
+    return dev(a) == dev(b)
+
+
+def ensure_dir(path):
+    os.makedirs(path, exist_ok=True)
+
+
+def is_hidden(name):
+    return name in SKIP_NAMES or name.startswith(".")
+
+
+def iter_files(root):
+    if not os.path.isdir(root):
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not is_hidden(d)]
+        for name in filenames:
+            if is_hidden(name):
+                continue
+            yield os.path.join(dirpath, name)
+
+
+def case_map(directory):
+    found = {}
+    if not os.path.isdir(directory):
+        return found
+    for name in os.listdir(directory):
+        found.setdefault(name.lower(), []).append(name)
+    return found
+
+
+def choose_strategy(cfg, src, dest):
+    strategy = cfg.strategy
+    cross = cfg.assume_cross_fs or not same_filesystem(src, dest)
+    if strategy == "auto":
+        return "copy" if cross else "hardlink"
+    if strategy == "hardlink" and cross:
+        return "copy"
+    return strategy
+
+
+def link_one(strategy, src, dest):
+    ensure_dir(os.path.dirname(dest))
+    if strategy == "hardlink":
+        os.link(src, dest)
+    elif strategy == "symlink":
+        os.symlink(src, dest)
+    elif strategy == "bind":
+        if os.path.isdir(src):
+            ensure_dir(dest)
+            subprocess.check_call(["mount", "--bind", src, dest])
+        else:
+            shutil.copy2(src, dest)
+    elif strategy == "copy":
+        shutil.copy2(src, dest)
+        src_h = hash_file(src)
+        dst_h = hash_file(dest)
+        if src_h != dst_h:
+            os.remove(dest)
+            raise IOError("copy checksum mismatch for %s" % src)
+    else:
+        raise ValueError("unknown strategy %s" % strategy)
+
+
+def write_csv(path, rows, fields):
+    ensure_dir(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+
+def write_revert(path, created):
+    ensure_dir(os.path.dirname(path))
+    lines = [
+        "#!/bin/bash",
+        "# Revert files created by this RetroNAS ROM Manager sync.",
+        "# Original RetroNAS files are never removed.",
+        "set -euo pipefail",
+        "",
+    ]
+    for item in reversed(created):
+        quoted = item.replace("'", "'\"'\"'")
+        lines.append("if [ -e '%s' ] || [ -L '%s' ]; then rm -f '%s'; fi" % (quoted, quoted, quoted))
+    lines.append("echo reverted")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.chmod(path, 0o755)
+
+
+def sync_tree(cfg, kind, src_root, dest_root, mapping, rows, created):
+    stats = {
+        "linked": 0,
+        "skipped": 0,
+        "collisions": 0,
+        "exists": 0,
+        "errors": 0,
+        "strategy": {},
+    }
+    for item in mapping:
+        src_name = item["src"]
+        plat = item.get("romm") or ""
+        if not plat:
+            continue
+        src_dir = os.path.join(src_root, src_name)
+        dest_dir = os.path.join(dest_root, plat)
+        if not os.path.isdir(src_dir):
+            continue
+        strategy = choose_strategy(cfg, src_dir, dest_root if os.path.exists(dest_root) else os.path.dirname(dest_root) or dest_root)
+        stats["strategy"][plat] = strategy
+        if not cfg.dry_run:
+            ensure_dir(dest_dir)
+        lower = case_map(dest_dir)
+        for src in iter_files(src_dir):
+            rel = os.path.relpath(src, src_dir)
+            dest = os.path.join(dest_dir, rel)
+            dest_parent = os.path.dirname(dest)
+            name = os.path.basename(dest)
+            action = "link"
+            note = strategy
+            clash = None
+            parent_map = case_map(dest_parent) if os.path.isdir(dest_parent) else {}
+            existing_names = parent_map.get(name.lower(), [])
+            if existing_names and name not in existing_names:
+                clash = existing_names[0]
+            if clash:
+                action = "case-collision"
+                note = "kept %s, refused %s" % (clash, name)
+                stats["collisions"] += 1
+            elif os.path.lexists(dest):
+                if cfg.replace:
+                    action = "replace"
+                else:
+                    action = "exists"
+                    note = "no-clobber"
+                    stats["exists"] += 1
+            if action in ("link", "replace") and not cfg.dry_run:
+                try:
+                    ensure_dir(dest_parent)
+                    if action == "replace" and os.path.lexists(dest):
+                        os.remove(dest)
+                    if strategy == "bind" and os.path.isdir(src_dir) and rel == os.path.basename(src):
+                        pass
+                    link_one(strategy, src, dest)
+                    created.append(dest)
+                    stats["linked"] += 1
+                except OSError as exc:
+                    action = "error"
+                    note = str(exc)
+                    stats["errors"] += 1
+            elif action == "link" and cfg.dry_run:
+                stats["linked"] += 1
+            elif action == "exists":
+                stats["skipped"] += 1
+            rows.append(
+                {
+                    "kind": kind,
+                    "system": src_name,
+                    "platform": plat,
+                    "source": src,
+                    "dest": dest,
+                    "action": action,
+                    "strategy": strategy,
+                    "note": note,
+                }
+            )
+            lower = case_map(dest_dir)
+    return stats
+
+
+def cmd_sync(cfg, args):
+    mapping = systems_for(cfg)
+    run_id = time.strftime("%Y%m%d-%H%M%S") + "-%06d" % (int(time.time() * 1000000) % 1000000)
+    run_dir = os.path.join(cfg.runs_dir, run_id)
+    rows = []
+    created = []
+    if not cfg.dry_run:
+        ensure_dir(os.path.join(cfg.library_path, "roms"))
+        ensure_dir(os.path.join(cfg.library_path, "bios"))
+        ensure_dir(run_dir)
+    roms = sync_tree(
+        cfg,
+        "roms",
+        cfg.roms_path,
+        os.path.join(cfg.library_path, "roms"),
+        mapping,
+        rows,
+        created,
+    )
+    bios = sync_tree(
+        cfg,
+        "bios",
+        cfg.bios_path,
+        os.path.join(cfg.library_path, "bios"),
+        mapping,
+        rows,
+        created,
+    )
+    fields = ["kind", "system", "platform", "source", "dest", "action", "strategy", "note"]
+    csv_path = os.path.join(run_dir, "sync.csv")
+    revert_path = os.path.join(run_dir, "revert.sh")
+    if not cfg.dry_run:
+        write_csv(csv_path, rows, fields)
+        write_revert(revert_path, created)
+    result = {
+        "run_id": run_id,
+        "dry_run": cfg.dry_run,
+        "csv": csv_path if not cfg.dry_run else "",
+        "revert": revert_path if not cfg.dry_run else "",
+        "roms": roms,
+        "bios": bios,
+        "created": len(created),
+    }
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("ROM Manager sync %s" % ("(dry-run)" if cfg.dry_run else run_id))
+        print("  roms linked/planned: %s  collisions: %s  exists: %s" % (roms["linked"], roms["collisions"], roms["exists"]))
+        print("  bios linked/planned: %s  collisions: %s  exists: %s" % (bios["linked"], bios["collisions"], bios["exists"]))
+        if not cfg.dry_run:
+            print("  log: %s" % csv_path)
+            print("  revert: %s" % revert_path)
+    return 0 if roms["errors"] == 0 and bios["errors"] == 0 else 1
+
+
+def cmd_revert(cfg, args):
+    run_id = args.run_id
+    if not run_id:
+        if not os.path.isdir(cfg.runs_dir):
+            eprint("no sync runs found")
+            return 1
+        runs = sorted(os.listdir(cfg.runs_dir))
+        if not runs:
+            eprint("no sync runs found")
+            return 1
+        run_id = runs[-1]
+    script = os.path.join(cfg.runs_dir, run_id, "revert.sh")
+    if not os.path.isfile(script):
+        eprint("revert script not found: %s" % script)
+        return 1
+    if cfg.dry_run:
+        print("DRY-RUN would execute %s" % script)
+        return 0
+    return subprocess.call(["bash", script])
+
+
+def parse_dat(path):
+    games = []
+    if not path or not os.path.isfile(path):
+        return games
+    tree = ET.parse(path)
+    root = tree.getroot()
+    for game in root.findall("game") + root.findall("machine"):
+        name = game.get("name") or (game.findtext("description") or "")
+        roms = []
+        for rom in game.findall("rom"):
+            roms.append(
+                {
+                    "name": rom.get("name") or "",
+                    "size": rom.get("size") or "",
+                    "md5": (rom.get("md5") or "").lower(),
+                    "sha1": (rom.get("sha1") or "").lower(),
+                    "sha256": (rom.get("sha256") or "").lower(),
+                    "crc": (rom.get("crc") or "").lower(),
+                }
+            )
+        games.append({"name": name, "roms": roms})
+    return games
+
+
+def find_dats(cfg, extra=None):
+    paths = []
+    if extra:
+        paths.append(extra)
+    search = [
+        cfg.system_dat,
+        os.path.join(cfg.retronas_path, "romimport-dat", "dats"),
+        os.path.join(cfg.library_path, "dats"),
+        "/usr/share/libretro/database",
+    ]
+    for item in search:
+        if not item:
+            continue
+        if os.path.isfile(item):
+            paths.append(item)
+        elif os.path.isdir(item):
+            for dirpath, _, files in os.walk(item):
+                for name in files:
+                    if name.lower().endswith((".dat", ".xml")):
+                        paths.append(os.path.join(dirpath, name))
+    # unique
+    out = []
+    seen = set()
+    for p in paths:
+        if p not in seen and os.path.isfile(p):
+            seen.add(p)
+            out.append(p)
+    return out
+
+
+def index_dat_hashes(dats):
+    by_md5 = {}
+    by_sha256 = {}
+    names = {}
+    for dat in dats:
+        for game in parse_dat(dat):
+            names[game["name"]] = game
+            for rom in game["roms"]:
+                rec = dict(rom)
+                rec["game"] = game["name"]
+                rec["dat"] = dat
+                if rom["md5"]:
+                    by_md5[rom["md5"]] = rec
+                if rom["sha256"]:
+                    by_sha256[rom["sha256"]] = rec
+    return by_md5, by_sha256, names
+
+
+def cmd_verify(cfg, args):
+    dats = find_dats(cfg, args.dat)
+    by_md5, by_sha256, _ = index_dat_hashes(dats)
+    rows = []
+    roots = [cfg.roms_path]
+    if args.system:
+        roots = [os.path.join(cfg.roms_path, args.system)]
+    counts = {"ok": 0, "bad": 0, "unknown": 0, "dup": 0}
+    seen_hash = {}
+    for root in roots:
+        for path in iter_files(root) or []:
+            hashes = hash_file(path, ("md5", "sha1", "sha256"))
+            rec = by_md5.get(hashes["md5"]) or by_sha256.get(hashes["sha256"])
+            status = "unknown"
+            title = ""
+            if rec:
+                status = "ok"
+                title = rec.get("game") or rec.get("name")
+            elif dats:
+                status = "bad-dump"
+            if hashes["sha256"] in seen_hash:
+                counts["dup"] += 1
+                status = "duplicate" if status == "ok" else status
+            seen_hash.setdefault(hashes["sha256"], path)
+            counts["ok" if status == "ok" else "bad" if status == "bad-dump" else "unknown"] += 1
+            rows.append(
+                {
+                    "file": path,
+                    "md5": hashes["md5"],
+                    "sha256": hashes["sha256"],
+                    "status": status,
+                    "title": title,
+                }
+            )
+    igir = shutil.which("igir") or (
+        "/opt/retronas/bin/igir" if os.path.isfile("/opt/retronas/bin/igir") else ""
+    )
+    result = {
+        "dats": dats,
+        "igir": igir,
+        "counts": counts,
+        "files": rows,
+        "hasheous": os.path.isfile("/opt/retronas/scripts/romimport-dat-hasheous.py"),
+    }
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("verified %s files using %s DAT(s)" % (len(rows), len(dats)))
+        print("  ok=%s bad=%s unknown=%s duplicates=%s" % (counts["ok"], counts["bad"], counts["unknown"], counts["dup"]))
+        if igir:
+            print("  igir available: %s" % igir)
+        if result["hasheous"]:
+            print("  Hasheous helper present (romimport-dat); checksums stay local unless you opt in there")
+        for row in rows:
+            if row["status"] != "ok":
+                print("  %s  %s" % (row["status"], row["file"]))
+    return 0
+
+
+def region_score(name):
+    low = name.lower()
+    for token, rank in REGION_RANK:
+        if "(%s" % token in low or "[%s" % token in low or " %s" % token in low:
+            return rank
+    return 50
+
+
+def base_title(name):
+    stem = os.path.splitext(os.path.basename(name))[0]
+    stem = re.sub(r"[\(\[][^)\]]+[\)\]]", "", stem)
+    return re.sub(r"\s+", " ", stem).strip().lower()
+
+
+def cmd_1g1r(cfg, args):
+    root = cfg.roms_path if not args.system else os.path.join(cfg.roms_path, args.system)
+    groups = {}
+    for path in iter_files(root) or []:
+        groups.setdefault(base_title(path), []).append(path)
+    keep = []
+    drop = []
+    for title, files in sorted(groups.items()):
+        ranked = sorted(files, key=lambda p: (region_score(p), p.lower()))
+        keep.append(ranked[0])
+        drop.extend(ranked[1:])
+    result = {"keep": keep, "drop": drop, "dry_run": True}
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("1G1R keep %s  extra copies %s (files are not deleted)" % (len(keep), len(drop)))
+        for path in drop:
+            print("  extra: %s" % path)
+    return 0
+
+
+DISC_RE = re.compile(
+    r"^(?P<title>.+?)[\s._-]*[\(\[]?(?:disc|disk|cd)[\s._-]*(?P<num>\d+)(?:[\s._-]*of[\s._-]*\d+)?[\)\]]?",
+    re.I,
+)
+
+
+def cmd_m3u(cfg, args):
+    roots = []
+    if args.system:
+        roots.append(os.path.join(cfg.roms_path, args.system))
+        plat = None
+        for item in systems_for(cfg):
+            if item["src"] == args.system or item.get("romm") == args.system:
+                plat = item.get("romm")
+                break
+        if plat:
+            roots.append(os.path.join(cfg.library_path, "roms", plat))
+    else:
+        roots.append(cfg.roms_path)
+        roots.append(os.path.join(cfg.library_path, "roms"))
+    written = []
+    planned = []
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        groups = {}
+        for path in iter_files(root) or []:
+            if path.lower().endswith(".m3u"):
+                continue
+            match = DISC_RE.match(os.path.splitext(os.path.basename(path))[0])
+            if not match:
+                continue
+            key = (os.path.dirname(path), match.group("title").strip(" -_."))
+            groups.setdefault(key, []).append((int(match.group("num")), path))
+        for (folder, title), discs in groups.items():
+            discs = sorted(discs, key=lambda x: x[0])
+            if len(discs) < 2:
+                continue
+            m3u = os.path.join(folder, "%s.m3u" % title)
+            planned.append(m3u)
+            if cfg.dry_run:
+                continue
+            if os.path.exists(m3u) and not cfg.replace:
+                continue
+            with open(m3u, "w", encoding="utf-8") as fh:
+                for _, path in discs:
+                    fh.write(os.path.basename(path) + "\n")
+            written.append(m3u)
+    result = {"planned": planned, "written": written, "dry_run": cfg.dry_run}
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("m3u playlists: %s planned, %s written" % (len(planned), len(written)))
+        for path in planned:
+            print("  %s" % path)
+    return 0
+
+
+def cmd_convert(cfg, args):
+    fmt = args.format
+    if fmt == "m3u":
+        return cmd_m3u(cfg, args)
+    tool, extra = CONVERT_TOOLS.get(fmt, (None, None))
+    if not tool:
+        eprint("unknown format %s" % fmt)
+        return 1
+    binary = shutil.which(tool)
+    root = cfg.roms_path if not args.system else os.path.join(cfg.roms_path, args.system)
+    planned = []
+    for path in iter_files(root) or []:
+        ext = os.path.splitext(path)[1].lower()
+        if fmt == "chd" and ext not in {".cue", ".iso", ".gdi", ".toc"}:
+            continue
+        if fmt == "rvz" and ext not in {".iso", ".gcm", ".wbfs"}:
+            continue
+        if fmt in {"cso", "zso"} and ext not in {".iso", ".bin"}:
+            continue
+        if fmt == "xiso" and ext not in {".iso", ".xiso"}:
+            continue
+        out = os.path.splitext(path)[0] + "." + fmt
+        planned.append((path, out))
+    result = {
+        "format": fmt,
+        "tool": tool,
+        "tool_found": bool(binary),
+        "dry_run": cfg.dry_run or not args.replace,
+        "replace": bool(args.replace),
+        "planned": [{"src": a, "dest": b} for a, b in planned],
+        "converted": [],
+    }
+    for src, dest in planned:
+        cmd = [binary or tool] + extra + (["-i", src, "-o", dest] if fmt in {"chd", "rvz"} else [src])
+        print("CONVERT %s -> %s :: %s" % (src, dest, " ".join(cmd)))
+        if cfg.dry_run or not binary:
+            continue
+        if os.path.exists(dest) and not args.replace:
+            print("  skip existing %s (pass --replace to overwrite)" % dest)
+            continue
+        archive_dir = os.path.join(cfg.library_path, ".rom-manager", "archive")
+        try:
+            subprocess.check_call(cmd)
+            result["converted"].append(dest)
+            if args.replace:
+                ensure_dir(archive_dir)
+                shutil.move(src, os.path.join(archive_dir, os.path.basename(src)))
+        except (OSError, subprocess.CalledProcessError) as exc:
+            eprint("  convert failed: %s" % exc)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif not binary:
+        print("tool %s not installed; dry-run only" % tool)
+    return 0
+
+
+def cmd_bios_doctor(cfg, args):
+    dat_path = args.dat or cfg.system_dat
+    dats = find_dats(cfg, dat_path)
+    games = []
+    for dat in dats:
+        games.extend(parse_dat(dat))
+    expected = []
+    for game in games:
+        for rom in game["roms"]:
+            expected.append(rom)
+    rows = []
+    bios_roots = [
+        ("retronas", cfg.bios_path),
+        ("romm", os.path.join(cfg.library_path, "bios")),
+    ]
+    present = {}
+    for label, root in bios_roots:
+        if not os.path.isdir(root):
+            continue
+        for path in iter_files(root) or []:
+            present.setdefault(os.path.basename(path).lower(), []).append((label, path))
+    if expected:
+        for rom in expected:
+            name = rom["name"]
+            hits = present.get(name.lower(), [])
+            if not hits:
+                rows.append({"bios": name, "status": "missing", "path": "", "note": "not found in RetroNAS or RomM bios folders"})
+                continue
+            for label, path in hits:
+                size = os.path.getsize(path) if os.path.isfile(path) else 0
+                if size == 0:
+                    rows.append({"bios": name, "status": "zero-byte", "path": path, "note": label})
+                    continue
+                hashes = hash_file(path, ("md5", "sha1", "sha256"))
+                mismatch = []
+                if rom.get("md5") and hashes["md5"] != rom["md5"]:
+                    mismatch.append("md5")
+                if rom.get("sha256") and hashes["sha256"] != rom["sha256"]:
+                    mismatch.append("sha256")
+                if rom.get("sha1") and hashes["sha1"] != rom["sha1"] and not rom.get("sha256"):
+                    mismatch.append("sha1")
+                status = "mismatch" if mismatch else "ok"
+                rows.append(
+                    {
+                        "bios": name,
+                        "status": status,
+                        "path": path,
+                        "note": ("%s %s" % (label, ",".join(mismatch))).strip(),
+                        "md5": hashes["md5"],
+                        "sha256": hashes["sha256"],
+                    }
+                )
+    else:
+        for label, root in bios_roots:
+            if not os.path.isdir(root):
+                rows.append({"bios": "", "status": "missing-root", "path": root, "note": label})
+                continue
+            for path in iter_files(root) or []:
+                size = os.path.getsize(path)
+                status = "zero-byte" if size == 0 else "present-no-dat"
+                hashes = hash_file(path) if size else {"md5": "", "sha256": ""}
+                rows.append(
+                    {
+                        "bios": os.path.basename(path),
+                        "status": status,
+                        "path": path,
+                        "note": label,
+                        "md5": hashes["md5"],
+                        "sha256": hashes["sha256"],
+                    }
+                )
+    result = {"dats": dats, "files": rows}
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("BIOS doctor: %s entries" % len(rows))
+        for row in rows:
+            print("  %s  %s  %s" % (row["status"], row.get("bios") or "-", row.get("path") or row.get("note")))
+    bad = [r for r in rows if r["status"] not in {"ok", "present-no-dat"}]
+    return 1 if bad and args.strict else 0
+
+
+def cmd_ext_check(cfg, args):
+    findings = []
+    mapping = systems_for(cfg)
+    plat_for = {m["src"]: (m.get("romm") or m["src"]) for m in mapping}
+    for src, plat in plat_for.items():
+        key = plat.lower().replace("-", "").replace("_", "")
+        uncommon = None
+        for token, exts in UNCOMMON_EXT.items():
+            if token in key or token in src.lower().replace("/", ""):
+                uncommon = exts
+                break
+        folder = os.path.join(cfg.roms_path, src)
+        if not os.path.isdir(folder):
+            continue
+        for path in iter_files(folder) or []:
+            ext = os.path.splitext(path)[1].lower()
+            if uncommon and ext in uncommon:
+                findings.append({"system": src, "platform": plat, "file": path, "ext": ext, "note": "uncommon-but-known"})
+            elif uncommon and ext and ext not in uncommon and ext not in {".zip", ".7z", ".cue", ".bin", ".iso", ".chd"}:
+                findings.append({"system": src, "platform": plat, "file": path, "ext": ext, "note": "unexpected-extension"})
+    if args.json:
+        print(json.dumps({"findings": findings}, indent=2))
+    else:
+        print("extension check: %s notes" % len(findings))
+        for item in findings:
+            print("  %s  %s  %s" % (item["note"], item["ext"], item["file"]))
+    return 0
+
+
+def romm_headers(cfg):
+    headers = {"Accept": "application/json", "User-Agent": "RetroNAS-rom-manager/%s" % VERSION}
+    if cfg.romm_token:
+        headers["Authorization"] = "Bearer %s" % cfg.romm_token
+    return headers
+
+
+def cmd_romm_scan(cfg, args):
+    url = (args.url or cfg.romm_url or "").rstrip("/")
+    endpoint = url + "/api/tasks/scan" if url else ""
+    payload = {"type": "quick"}
+    redacted = "Bearer ***" if cfg.romm_token else "(no token)"
+    plan = {
+        "method": "POST",
+        "url": endpoint,
+        "authorization": redacted,
+        "body": payload,
+        "dry_run": cfg.dry_run or args.dry_run or not url,
+    }
+    if plan["dry_run"]:
+        if args.json:
+            print(json.dumps(plan, indent=2))
+        else:
+            print("DRY-RUN %s %s" % (plan["method"], plan["url"] or "(ROMM_URL unset)"))
+            print("Authorization: %s" % redacted)
+            print("body: %s" % json.dumps(payload))
+        return 0
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=data, method="POST")
+    for key, val in romm_headers(cfg).items():
+        req.add_header(key, val)
+    req.add_header("Content-Type", "application/json")
+    if cfg.romm_user and not cfg.romm_token:
+        login = urllib.request.Request(
+            url + "/api/login",
+            data=urllib.parse.urlencode(
+                {"username": cfg.romm_user, "password": cfg.romm_password}
+            ).encode("utf-8"),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(login, timeout=15) as resp:
+                body = json.loads(resp.read().decode("utf-8") or "{}")
+            token = body.get("access_token") or body.get("token") or ""
+            if token:
+                req.add_header("Authorization", "Bearer %s" % token)
+        except urllib.error.URLError as exc:
+            eprint("RomM login failed: %s" % exc)
+            return 1
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            out = resp.read().decode("utf-8")
+            print(out)
+            return 0
+    except urllib.error.URLError as exc:
+        eprint("RomM scan failed: %s" % exc)
+        return 1
+
+
+def cmd_ai_discover(cfg, args):
+    prompt = args.prompt or (
+        "Recommend DAT packs, console ROM formats, and loader compatibility "
+        "for a RetroNAS library that also feeds RomM."
+    )
+    local = {
+        "dat_packs": ["No-Intro", "Redump", "TOSEC", "libretro System.dat", "Hasheous"],
+        "formats": {
+            "psx": "CHD or cue/bin + m3u for multi-disc",
+            "gamecube": "RVZ via dolphin-tool",
+            "psp": "CSO/ZSO or ISO",
+            "xbox": "XISO via extract-xiso",
+        },
+        "note": "AI lookup is optional. Local recommendations are used when LiteLLM is unavailable.",
+    }
+    if os.path.isfile(cfg.ai_bin) and os.access(cfg.ai_bin, os.X_OK):
+        try:
+            out = subprocess.check_output(
+                [cfg.ai_bin, "query", prompt, "--json"],
+                stderr=subprocess.STDOUT,
+                timeout=60,
+            )
+            print(out.decode("utf-8", "replace"))
+            return 0
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+    if args.json:
+        print(json.dumps(local, indent=2))
+    else:
+        print("ai-discover (local fallback)")
+        print(json.dumps(local, indent=2))
+    return 0
+
+
+def cmd_saves(cfg, args):
+    saves = list(iter_files(cfg.saves_path) or [])
+    states = list(iter_files(cfg.savestates_path) or [])
+    syncthing = shutil.which("syncthing")
+    result = {
+        "saves": len(saves),
+        "savestates": len(states),
+        "saves_path": cfg.saves_path,
+        "savestates_path": cfg.savestates_path,
+        "syncthing": bool(syncthing),
+        "retroachievements": (
+            "RetroAchievements hashes original dumps. Converting to CHD/RVZ "
+            "can change hashes; keep verified originals if you care about RA."
+        ),
+        "syncthing_hint": (
+            "Share %s and %s with Syncthing. Existing RetroNAS Syncthing "
+            "module can host the folders." % (cfg.saves_path, cfg.savestates_path)
+        ),
+    }
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("saves: %s files in %s" % (result["saves"], cfg.saves_path))
+        print("savestates: %s files in %s" % (result["savestates"], cfg.savestates_path))
+        print("syncthing installed: %s" % ("yes" if syncthing else "no"))
+        print(result["syncthing_hint"])
+        print(result["retroachievements"])
+    return 0
+
+
+def cmd_guides(cfg, args):
+    key = (args.platform or "").lower()
+    if key and key in NAS_GUIDES:
+        data = {key: NAS_GUIDES[key]}
+    else:
+        data = NAS_GUIDES
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        for item in data.values():
+            print("## %s" % item["title"])
+            print(item["body"])
+            print()
+    return 0
+
+
+def cmd_status(cfg, args):
+    mapping = systems_for(cfg)
+    info = {
+        "version": VERSION,
+        "config": cfg.path,
+        "retronas_path": cfg.retronas_path,
+        "library_path": cfg.library_path,
+        "roms_path": cfg.roms_path,
+        "bios_path": cfg.bios_path,
+        "strategy": cfg.strategy,
+        "web": "%s:%s" % (cfg.web_host, cfg.web_port),
+        "romm_url": cfg.romm_url,
+        "romm_token_set": bool(cfg.romm_token),
+        "systems": len(mapping),
+        "same_fs": same_filesystem(cfg.roms_path, cfg.library_path)
+        if os.path.exists(cfg.roms_path)
+        else None,
+    }
+    if args.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print("RetroNAS ROM Manager %s" % VERSION)
+        for key, val in info.items():
+            print("  %s: %s" % (key, val))
+    return 0
+
+
+HTML_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>RetroNAS ROM Manager</title>
+  <style>
+    body { font-family: sans-serif; margin: 2rem; background: #111; color: #eee; }
+    a { color: #8cf; }
+    code { background: #222; padding: 0.1rem 0.3rem; }
+    section { margin-bottom: 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>RetroNAS ROM Manager</h1>
+  <p>NAS-agnostic RomM bridge. Default library: <code>LIBRARY</code></p>
+  <section>
+    <h2>Actions</h2>
+    <ul>
+      <li><a href="/api/status">/api/status</a></li>
+      <li><a href="/api/bios">/api/bios</a></li>
+      <li><a href="/api/guides">/api/guides</a></li>
+      <li><a href="/api/ext-check">/api/ext-check</a></li>
+      <li><a href="/api/saves">/api/saves</a></li>
+      <li><a href="/health">/health</a></li>
+    </ul>
+    <form method="post" action="/api/sync"><button name="dry_run" value="1">Dry-run sync</button></form>
+    <form method="post" action="/api/romm-scan"><button name="dry_run" value="1">Dry-run RomM scan</button></form>
+  </section>
+  <section>
+    <h2>NAS setup guides</h2>
+    GUIDES
+  </section>
+</body>
+</html>
+"""
+
+
+def make_handler(cfg):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            sys.stderr.write("rom-manager: " + (fmt % args) + "\n")
+
+        def _send(self, code, body, content_type="application/json"):
+            data = body if isinstance(body, bytes) else body.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _json(self, payload, code=200):
+            self._send(code, json.dumps(payload, indent=2))
+
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path == "/health":
+                self._json({"ok": True, "service": "retronas-rom-manager"})
+                return
+            if path == "/":
+                guides = "".join(
+                    "<h3>%s</h3><p>%s</p>"
+                    % (html.escape(v["title"]), html.escape(v["body"]))
+                    for v in NAS_GUIDES.values()
+                )
+                page = HTML_PAGE.replace("LIBRARY", html.escape(cfg.library_path)).replace(
+                    "GUIDES", guides
+                )
+                self._send(200, page, "text/html; charset=utf-8")
+                return
+            ns = argparse.Namespace(json=True, dat=None, strict=False, system=None, platform=None)
+            capture = []
+
+            def run(fn):
+                from io import StringIO
+
+                buf = StringIO()
+                old = sys.stdout
+                sys.stdout = buf
+                try:
+                    fn(cfg, ns)
+                finally:
+                    sys.stdout = old
+                text = buf.getvalue()
+                try:
+                    self._json(json.loads(text))
+                except json.JSONDecodeError:
+                    self._json({"output": text})
+
+            routes = {
+                "/api/status": cmd_status,
+                "/api/bios": cmd_bios_doctor,
+                "/api/guides": cmd_guides,
+                "/api/ext-check": cmd_ext_check,
+                "/api/saves": cmd_saves,
+            }
+            if path in routes:
+                run(routes[path])
+                return
+            self._json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            parsed = urllib.parse.urlparse(self.path)
+            length = int(self.headers.get("Content-Length") or 0)
+            if length:
+                self.rfile.read(length)
+            cfg.dry_run = True
+            ns = argparse.Namespace(json=True, url="", dry_run=True, run_id=None)
+            from io import StringIO
+
+            buf = StringIO()
+            old = sys.stdout
+            sys.stdout = buf
+            try:
+                if parsed.path == "/api/sync":
+                    cmd_sync(cfg, ns)
+                elif parsed.path == "/api/romm-scan":
+                    cmd_romm_scan(cfg, ns)
+                else:
+                    sys.stdout = old
+                    self._json({"error": "not found"}, 404)
+                    return
+            finally:
+                sys.stdout = old
+                cfg.dry_run = False
+            text = buf.getvalue()
+            try:
+                self._json(json.loads(text))
+            except json.JSONDecodeError:
+                self._json({"output": text})
+
+    return Handler
+
+
+def cmd_web(cfg, args):
+    host = args.host or cfg.web_host
+    port = int(args.port or cfg.web_port)
+    server = ThreadingHTTPServer((host, port), make_handler(cfg))
+    print("ROM Manager web UI on http://%s:%s/" % (host, port), flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def build_parser():
+    p = argparse.ArgumentParser(description="RetroNAS ROM Manager and RomM bridge")
+    p.add_argument("--config", default=None)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--replace", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--strategy", choices=["auto", "hardlink", "symlink", "bind", "copy"])
+    p.add_argument("--assume-cross-fs", action="store_true")
+    sub = p.add_subparsers(dest="cmd")
+
+    sub.add_parser("status")
+    sub.add_parser("sync")
+    r = sub.add_parser("revert")
+    r.add_argument("run_id", nargs="?")
+    v = sub.add_parser("verify")
+    v.add_argument("--system")
+    v.add_argument("--dat")
+    g = sub.add_parser("1g1r")
+    g.add_argument("--system")
+    c = sub.add_parser("convert")
+    c.add_argument("--format", required=True, choices=["chd", "rvz", "cso", "zso", "xiso", "m3u"])
+    c.add_argument("--system")
+    m = sub.add_parser("m3u")
+    m.add_argument("--system")
+    b = sub.add_parser("bios-doctor")
+    b.add_argument("--dat")
+    b.add_argument("--strict", action="store_true")
+    sub.add_parser("ext-check")
+    s = sub.add_parser("romm-scan")
+    s.add_argument("--url")
+    s.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("ai-discover")
+    a.add_argument("prompt", nargs="?")
+    sub.add_parser("saves")
+    gd = sub.add_parser("guides")
+    gd.add_argument("platform", nargs="?")
+    w = sub.add_parser("web")
+    w.add_argument("--host")
+    w.add_argument("--port")
+    return p
+
+
+def apply_args(cfg, args):
+    cfg.dry_run = bool(args.dry_run)
+    cfg.replace = bool(args.replace)
+    cfg.assume_cross_fs = bool(args.assume_cross_fs)
+    if args.strategy:
+        cfg.strategy = args.strategy
+    return cfg
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    cfg = Config(args.config)
+    apply_args(cfg, args)
+    cmd = args.cmd or "status"
+    dispatch = {
+        "status": cmd_status,
+        "sync": cmd_sync,
+        "revert": cmd_revert,
+        "verify": cmd_verify,
+        "1g1r": cmd_1g1r,
+        "convert": cmd_convert,
+        "m3u": cmd_m3u,
+        "bios-doctor": cmd_bios_doctor,
+        "ext-check": cmd_ext_check,
+        "romm-scan": cmd_romm_scan,
+        "ai-discover": cmd_ai_discover,
+        "saves": cmd_saves,
+        "guides": cmd_guides,
+        "web": cmd_web,
+    }
+    if cmd not in dispatch:
+        parser.print_help()
+        return 2
+    if not hasattr(args, "json"):
+        args.json = False
+    return dispatch[cmd](cfg, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

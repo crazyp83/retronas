@@ -1,0 +1,59 @@
+#!/bin/bash
+#
+# RetroNAS ROM Manager menu wrapper.
+# Add "pause" anywhere in the arguments to wait for Enter.
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-rom-manager.sh status status pause
+#
+DEFAULT_BIN="{{ retronas_root }}/bin/retronas-rom-manager"
+DEFAULT_CONF="/etc/retronas/rom-manager.conf"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+
+if [ "${#ARGS[@]}" -ge 2 ] && [ "${ARGS[0]}" = "${ARGS[1]}" ]; then
+  ARGS=("${ARGS[0]}" "${ARGS[@]:2}")
+fi
+
+BIN="${RETRONAS_ROM_MANAGER_BIN:-${DEFAULT_BIN}}"
+CONF="${RETRONAS_ROM_MANAGER_CONF:-${DEFAULT_CONF}}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+if [ ! -x "${BIN}" ] && [ -f "${BIN}" ]; then
+  chmod 0755 "${BIN}" 2>/dev/null || true
+fi
+
+if [ ! -f "${BIN}" ]; then
+  echo "ERROR: ${BIN} is missing. Run Install > rom-manager first."
+  maybe_pause
+  exit 1
+fi
+
+CMD=()
+if [ -f "${CONF}" ]; then
+  CMD+=(--config "${CONF}")
+fi
+CMD+=("${ARGS[@]:-status}")
+
+python3 "${BIN}" "${CMD[@]}"
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}

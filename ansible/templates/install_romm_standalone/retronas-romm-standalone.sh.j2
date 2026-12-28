@@ -1,0 +1,91 @@
+#!/bin/bash
+#
+# RetroNAS standalone RomM helper.
+#   retronas-romm-standalone status|start|stop|restart|logs|compose
+#
+# Add "pause" anywhere in the arguments to wait for Enter.
+#
+STACK_DIR="{{ romm_standalone_dir }}"
+COMPOSE_FILE="{{ romm_standalone_dir }}/docker-compose.yml"
+ENV_FILE="{{ romm_standalone_env }}"
+SERVICE_NAME="retronas-romm-standalone.service"
+PORT="{{ romm_standalone_port }}"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+if [ "${#ARGS[@]}" -ge 2 ] && [ "${ARGS[0]}" = "${ARGS[1]}" ]; then
+  ARGS=("${ARGS[0]}" "${ARGS[@]:2}")
+fi
+CMD="${ARGS[0]:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+compose() {
+  if command -v docker >/dev/null 2>&1; then
+    if docker compose version >/dev/null 2>&1; then
+      docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@"
+      return $?
+    fi
+  fi
+  echo "ERROR: docker compose is not available"
+  return 1
+}
+
+case "${CMD}" in
+  status)
+    echo "Standalone RomM"
+    echo "  stack: ${STACK_DIR}"
+    echo "  compose: ${COMPOSE_FILE}"
+    echo "  env: ${ENV_FILE} (mode 0600, secrets are not printed)"
+    echo "  port: ${PORT}"
+    if [ -f "${COMPOSE_FILE}" ]; then
+      echo "  compose file: present"
+    else
+      echo "  compose file: missing"
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true
+    fi
+    ;;
+  start)
+    compose up -d
+    ;;
+  stop)
+    compose down
+    ;;
+  restart)
+    compose down
+    compose up -d
+    ;;
+  logs)
+    compose logs --tail=100
+    ;;
+  compose)
+    cat "${COMPOSE_FILE}"
+    ;;
+  *)
+    echo "Usage: retronas-romm-standalone status|start|stop|restart|logs|compose"
+    maybe_pause
+    exit 1
+    ;;
+esac
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}
