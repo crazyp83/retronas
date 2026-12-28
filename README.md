@@ -1168,3 +1168,50 @@ stops the old unit if it is still present.
 
 Tests: `scripts/maint/tests/test-netmount.sh`.
 
+## Optional: Apple II / IIGS NetBoot
+
+The *Install* menu entry *apple2-netboot* (index 117) lets an Apple IIGS, or an
+Apple IIe with an Apple II Workstation Card, NetBoot ProDOS or GS/OS over
+AppleTalk. This is the same idea as classic A2SERVER: Netatalk `a2boot` serves
+the boot blocks, and AFP (`afpd` / `netatalk`) serves the Apple II volumes.
+
+Install *netatalk4* first (or let this installer rebuild Netatalk 4). `a2boot`
+is produced only when Netatalk is built with `-Dwith-appletalk=true`. The
+installer checks `/opt/retronas/bin/netatalk4` and rebuilds when `a2boot` is
+missing.
+
+The installer probes `/proc/net/atalk` (or `/proc/net/appletalk`). If the
+kernel has no AppleTalk, it warns, leaves `a2boot` stopped and disabled, and
+still creates the folders. systemd starts `atalkd`, then `netatalk`, then
+`a2boot`.
+
+**You need your own files.** Apple ROMs, ProDOS, GS/OS, and AppleShare boot
+blocks are copyrighted. RetroNAS does not include or download them. Copy files
+from media you own into `<retronas_path>/apple2`:
+
+| Path | Required | Role |
+| --- | --- | --- |
+| `a2boot/ProDOS16 Boot Blocks` | IIGS | first-stage IIGS boot blocks |
+| `a2boot/ProDOS16 Image` | IIGS | second-stage image (`Fizzy` and loaders) |
+| `a2boot/Apple :2f:2fe Boot Blocks` | IIe | Workstation Card boot blocks (`//e` slash encoded as `:2f:`). `Apple IIe Boot Blocks` is accepted and renamed. |
+| `A2BOOT/SYSTEM/` | GS/OS | Network Server Startup files, including `START.GS.OS` |
+| `A2FILES/` | recommended | extra ProDOS / GS/OS files |
+
+`a2boot` reads those three boot files from
+`/opt/retronas/bin/netatalk4/etc/a2boot`, which the installer links to
+`apple2/a2boot`. AFP volumes `A2FILES` and `A2BOOT` use `prodos = yes` and
+`casefold = toupper`. `A2BOOT` is last in `afp.conf` so the IIGS sees it first.
+Use ProDOS names: 15 characters, letters, digits, and period.
+
+*Check* (`apple2-netboot.sh status`) reports `a2boot`, `atalkd`, `netatalk`,
+boot-folder contents, and the AFP volumes. *Init folders* creates the layout
+without adding Apple files. *Preview* prints the paths and AFP snippet.
+*IIGS Guide* covers Control Panel -> Slots -> AppleTalk and Startup Slot.
+
+On the IIGS: open the Control Panel, set the AppleTalk slot (built-in on ROM 3,
+or Your Card for a Workstation / EtherTalk card), and set Startup Slot to that
+same slot. Apple IIgs AFP passwords are limited to 8 characters; the installer
+adds `uams_clrtxt.so` and `uams_randnum.so` if they are missing.
+
+Tests: `scripts/maint/tests/test-apple2-netboot.sh`.
+
