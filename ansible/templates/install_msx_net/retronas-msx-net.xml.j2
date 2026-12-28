@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS MSX GR8NET</short>
+  <description>MSX GR8NET / MSX-DOS HTTP/1.0 and FTP disk/ROM server. Default TCP {{ msx_net_http_port }} (HTTP) and {{ msx_net_ftp_port }} (FTP).</description>
+  <port port="{{ msx_net_http_port }}" protocol="tcp"/>
+  <port port="{{ msx_net_ftp_port }}" protocol="tcp"/>
+  <port port="{{ msx_net_ftp_pasv_min }}-{{ msx_net_ftp_pasv_max }}" protocol="tcp"/>
+</service>

@@ -1,0 +1,18 @@
+# RetroNAS MSXPi staging config.
+# Copy a matching msxpi-server.py (and its msxpi_*.py modules) from
+# https://github.com/costarc/MSXPi into this folder. Keep ROM, server, and
+# MSX .COM files on the same MSXPi release.
+#
+# Bridges:
+#   gpio     Raspberry Pi GPIO to the MSXPi interface
+#   serial   {{ msx_net_msxpi_serial }}
+#   network  TCP {{ msx_net_msxpi_port }} (openMSX MSXPi device default 5000)
+
+var MSXPI_HOME={{ msx_net_path }}/msxpi
+var MSXPI_BRIDGE={{ msx_net_msxpi_bridge }}
+var MSXPI_PORT={{ msx_net_msxpi_port }}
+var MSXPI_SERIAL={{ msx_net_msxpi_serial }}
+var RPI_SHUTDOWN=none
+var DISK_PATH={{ msx_net_path }}/msxpi/disks
+var ROM_PATH={{ msx_net_path }}/rom
+var DSK_PATH={{ msx_net_path }}/dsk

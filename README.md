@@ -1807,4 +1807,25 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: MSX GR8NET & MSXPi
+
+The *Install* menu entry *msx-net* (index `130`) creates
+`{{ retronas_path }}/msx/` with `dsk/`, `rom/`, `cas/`, `msxpi/`, and
+`gr8net/`. A Python HTTP/1.0 and FTP server (`retronas-msx-net.service`)
+lists those folders as plain text or HTML 3.2 and serves `.dsk`, `.rom`,
+and `.com` files. Default HTTP is TCP **8122**; FTP is TCP **2122** with
+PASV **21220-21229**.
+
+GR8NET can browse with `CALL NETBROWSE`, load a RAM disk with
+`CALL DSKSETIMG` / `CALL DSKLDIMG`, and fetch files with HTTP, FTP, or
+the optional Samba share `[msx]`. Nextor / MSX-DOS 2 can use `HGET` or
+FTP. MSXPi staging lives in `msx/msxpi/` with `/etc/retronas/msx-net.conf`
+and the `msxpi-server` wrapper for GPIO, serial, or network / openMSX
+(TCP 5000). Copy a matching `msxpi-server.py` from the MSXPi project;
+RetroNAS does not include MSX software, GR8NET firmware, or MSXPi ROMs.
+
+Helper: `/opt/retronas/bin/retronas-msx status|list|client-info`.
+
+Full notes: `doc/msx_net.md`. Tests: `scripts/test-msx-net.sh`.
+
 

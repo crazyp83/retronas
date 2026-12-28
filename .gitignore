@@ -2,11 +2,13 @@ bin
 scripts/*.sh
 !scripts/static/*.sh
 !scripts/test-ipxbox.sh
+!scripts/test-msx-net.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
 /doc/**
 !/doc/ipxbox.md
+!/doc/msx_net.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json
