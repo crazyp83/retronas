@@ -166,3 +166,13 @@ retronas_appletalk_aurp: false
 #retronas_skyscraper_conf_dir: "/etc/retronas/skyscraper"
 #retronas_skyscraper_frontend: "emulationstation"
 #retronas_skyscraper_source: "screenscraper"
+
+# NetMount MS-DOS UDP/IP network drive (optional, see the NetMount section of README.md)
+# Companion to EtherDFS that works across routed VLANs. Default UDP port 12200.
+#retronas_netmount_port: 12200
+#retronas_netmount_bind: "0.0.0.0"
+#retronas_netmount_drive: "R"
+#retronas_netmount_path: "/data/retronas/dos"
+#retronas_netmount_label: "RETRONAS"
+#retronas_netmount_log_level: 3
+#retronas_netmount_readonly: 0

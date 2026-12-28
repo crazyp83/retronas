@@ -988,4 +988,33 @@ Override the folders with `retronas_skyscraper_*` in `retronas_vars.yml`.
 
 Tests: `scripts/maint/tests/test-skyscraper.sh`.
 
+## Optional: NetMount (MS-DOS UDP/IP network drive)
+
+The *Install* menu entries *netmount* (index 052) and *netmount-server* (index 113) build
+[NetMount](https://github.com/jrohel/NetMount) `netmount-server` from a pinned source (1.8.1) and
+run it as `retronas-netmount.service`. NetMount is a companion to EtherDFS: both give a DOS PC a
+network drive. EtherDFS is Ethernet layer 2, so the PC must sit on the same LAN segment. NetMount
+speaks UDP/IP (default port **12200**), so a client on another VLAN or routed subnet can mount the
+share when that UDP port can reach this machine.
+
+The installer shares `<retronas_path>/dos` as drive **R**. Settings live in
+`/etc/retronas/netmount.conf` (`BIND_PORT`, `DRIVE_R=...`, extra `DRIVE_<letter>` lines). After a
+change run *Start* or `netmount.sh restart`. `netmount.sh map R /path RETRONAS` rewrites a mapping.
+The helper also prints DOS client steps (`netmount.sh client`).
+
+On the DOS PC load a Packet Driver class 1, then:
+
+    netmount install /IP:192.168.1.50 /MASK:255.255.255.0 /GW:192.168.1.1
+    netmount mount 192.168.1.10:12200/R R
+
+Set `/GW` to the router when the server is not on the same subnet. The protocol has no encryption
+and no client login: use it on a trusted LAN or behind a VPN. UDP 12200 is opened in the retro and
+modern firewalld zones. If you change the port, update the conf, the firewall, and the DOS
+`mount` line.
+
+The old RetroNAS installer downloaded a prebuilt binary into `/opt/netmount` and started
+`netmount-drives-retronas.service`. This module builds from source, uses `retronas-netmount`, and
+stops the old unit if it is still present.
+
+Tests: `scripts/maint/tests/test-netmount.sh`.
 

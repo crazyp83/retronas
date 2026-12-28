@@ -1,38 +1,36 @@
 #!/bin/bash
+#
+# Build netmount-server from the pinned NetMount source and install it.
+# Prints BUILT when it compiles.
+#
+set -eu
 
-set -u
+SRC="{{ netmount_src }}"
+PREFIX="{{ netmount_prefix }}"
+COMMIT="{{ netmount_commit }}"
+STAMP="${PREFIX}/.built-${COMMIT}"
+MAKEFILE="${SRC}/netmount-server/Makefile.linux"
+MAP="${SRC}/netmount-server/netmount-u2a.map"
 
-DEST=/opt/netmount
-TDIR=$(mktemp -d)
-OWNER=jrohel
-REPO=NetMount
+mkdir -p "${PREFIX}"
 
-echo "Downloading release ..."
-
-ARCH=$(uname -m)
-
-RELEASE=$( curl -kLs https://api.github.com/repos/${OWNER}/${REPO}/releases | jq -r ".[0].assets | map(select(.name | match (\"netmount.*linux-${ARCH}\")))[-1] | .browser_download_url" )
-[ -z "$RELEASE" ] && echo "Couldn't get release for arch: ${ARCH}" && exit 1
-
-
-cd ${TDIR}
-REL_NAME="$(basename ${RELEASE})"
-
-
-if `curl -OJL "${RELEASE}"`
+if [ -x "${PREFIX}/netmount-server" ] && [ -f "${STAMP}" ] && [ -f "${PREFIX}/netmount-u2a.map" ]
 then
-  [ ! -d ${DEST} ] && mkdir -p ${DEST}
-  bzip2 -d ${REL_NAME}
-
-  rm netmount*.bz2
-  mv netmount* ${DEST}/
-
-  chmod +x ${DEST}/netmount*
-  find ${DEST} -executable -type f -iname "netmount*" -exec ln -s {} ${DEST}/netmount \;
-
-  rm -rf ${TDIR}
+  echo "netmount-server already built for ${COMMIT}"
   exit 0
 fi
 
-echo "Install failed!"
-exit 1
+[ -f "${MAKEFILE}" ] || { echo "NetMount source not found: ${MAKEFILE}"; exit 1; }
+[ -f "${MAP}" ] || { echo "Unicode map not found: ${MAP}"; exit 1; }
+
+make -C "${SRC}/netmount-server" -f Makefile.linux clean
+make -C "${SRC}/netmount-server" -f Makefile.linux
+
+[ -x "${SRC}/netmount-server/netmount-server" ] || { echo "Build did not produce netmount-server"; exit 1; }
+
+install -m 0755 "${SRC}/netmount-server/netmount-server" "${PREFIX}/netmount-server.new"
+mv -f "${PREFIX}/netmount-server.new" "${PREFIX}/netmount-server"
+install -m 0644 "${MAP}" "${PREFIX}/netmount-u2a.map"
+rm -f "${PREFIX}"/.built-*
+touch "${STAMP}"
+echo "BUILT netmount-server ${COMMIT}"
