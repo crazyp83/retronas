@@ -1,0 +1,222 @@
+# IPXBox: DOSBox-compatible IPX/SPX LAN tunnel for MS-DOS, Windows 9x, and DOSBox.
+#
+# Classic IPX games (Doom, Duke Nukem 3D, Quake, Command & Conquer, Warcraft II,
+# StarCraft, and others) can meet on a modern Ethernet / Wi-Fi LAN or VPN.
+# Default mode is UDP-only DOSBox IPX tunneling on port 10000, which an
+# unprivileged user can bind. Optional TAP or libpcap bridging joins real
+# Ethernet IPX clients (packet driver + IPX stack, Windows 9x IPX/SPX).
+#
+# Upstream: https://github.com/fragglet/ipxbox (GPL-2.0)
+# Pinned commit (no release tags): 217f386de1e451ad5a5cce608e142686e3fd81df
+#
+# Verified CLI flags on that commit (Go flag package; --flag and -flag both work):
+#   --port                 UDP listen port (default 10000)
+#   --bridge=tap[:name]    create a TAP device
+#   --bridge=pcap:IFACE    libpcap Ethernet bridge
+#   --dump_packets=FILE    write a .pcap capture
+#   --ethernet_framing     auto | 802.2 | 802.3raw | snap | eth-ii
+#   --enable_ipxpkt        IPXPKT.COM TCP/IP-over-IPX
+# There is no --tap, --pcap, --enable-qix, or --qix flag.
+#
+# This playbook builds ipxbox from the pinned source. It does not download a
+# prebuilt binary. Go comes from apt (golang-go) when it is >= 1.21; otherwise
+# a pinned official Go 1.22.10 toolchain is installed under /opt/retronas.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "ipxbox"
+    my_file: "install_ipxbox"
+    module_name: "ipxbox"
+    service_name: "retronas-ipxbox"
+
+    ipxbox_repo: "https://github.com/fragglet/ipxbox"
+    ipxbox_commit: "217f386de1e451ad5a5cce608e142686e3fd81df"
+
+    ipxbox_src: "{{ retronas_root }}/src/ipxbox"
+    ipxbox_prefix: "{{ retronas_root }}/bin/ipxbox"
+    ipxbox_conf: "/etc/retronas/ipxbox.conf"
+    ipxbox_user: "ipxbox"
+    ipxbox_group: "ipxbox"
+    ipxbox_logdir: "/var/log/ipxbox"
+
+    ipxbox_go_version: "1.22.10"
+    ipxbox_go_sha256_amd64: "736ce492a19d756a92719a6121226087ccd91b652ed5caec40ad6dbfb2252092"
+    ipxbox_go_sha256_arm64: "5213c5e32fde3bd7da65516467b7ffbfe40d2bb5a5f58105e387eef450583eec"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    ipxbox_port: "{{ retronas_ipxbox_port | default(10000) }}"
+    ipxbox_bridge: "{{ retronas_ipxbox_bridge | default('') }}"
+    ipxbox_ethernet_framing: "{{ retronas_ipxbox_ethernet_framing | default('auto') }}"
+    ipxbox_dump_packets: "{{ retronas_ipxbox_dump_packets | default('') }}"
+    ipxbox_enable_ipxpkt: "{{ retronas_ipxbox_enable_ipxpkt | default(0) }}"
+    ipxbox_logging: "{{ retronas_ipxbox_logging | default('syslog') }}"
+
+    packages:
+      - ca-certificates
+      - curl
+      - gcc
+      - git
+      - golang-go
+      - libc6-dev
+      - libpcap-dev
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "ipxbox", dest: "{{ retronas_root }}/bin" }
+      - { name: "cache", dest: "{{ retronas_root }}" }
+
+    templates:
+      - { name: "install_ipxbox.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "ipxbox.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "ipxbox-ctl", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-ipxbox", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "ipxbox.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-ipxbox.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-ipxbox }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-ipxbox }
+      - { zone: modern, service: retronas-ipxbox }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Check port, bridge, framing, dump path, and toggles"
+      ansible.builtin.assert:
+        that:
+          - ipxbox_port | int >= 1
+          - ipxbox_port | int <= 65535
+          - ipxbox_bridge is match('^$|^tap$|^tap:[A-Za-z0-9._-]+$|^pcap:[A-Za-z0-9._-]+$')
+          - ipxbox_ethernet_framing in ['auto', '802.2', '802.3raw', 'snap', 'eth-ii']
+          - ipxbox_dump_packets is match('^$|^/var/log/ipxbox/[A-Za-z0-9._-]+\\.pcap$')
+          - ipxbox_enable_ipxpkt | int in [0, 1]
+          - ipxbox_logging in ['none', 'stdout', 'syslog']
+        fail_msg: >-
+          retronas_ipxbox_port must be 1-65535, retronas_ipxbox_bridge empty or
+          tap / tap:NAME / pcap:IFACE, retronas_ipxbox_ethernet_framing one of
+          auto, 802.2, 802.3raw, snap, eth-ii, retronas_ipxbox_dump_packets empty
+          or /var/log/ipxbox/NAME.pcap, retronas_ipxbox_enable_ipxpkt 0 or 1,
+          and retronas_ipxbox_logging none, stdout, or syslog.
+
+    - name: "{{ my_name }} - Create the dedicated ipxbox group"
+      ansible.builtin.group:
+        name: "{{ ipxbox_group }}"
+        system: true
+        state: present
+
+    - name: "{{ my_name }} - Create the dedicated unprivileged ipxbox user"
+      ansible.builtin.user:
+        name: "{{ ipxbox_user }}"
+        group: "{{ ipxbox_group }}"
+        system: true
+        shell: /usr/sbin/nologin
+        home: /nonexistent
+        create_home: false
+        comment: "RetroNAS IPXBox IPX tunnel"
+
+    - name: "{{ my_name }} - Packet capture log directory"
+      ansible.builtin.file:
+        path: "{{ ipxbox_logdir }}"
+        state: directory
+        owner: "{{ ipxbox_user }}"
+        group: "{{ ipxbox_group }}"
+        mode: "0750"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Check whether the ipxbox source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ ipxbox_src }} rev-parse --verify HEAD"
+      register: ipxbox_git_check
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Remove an incomplete ipxbox source folder"
+      ansible.builtin.file:
+        path: "{{ ipxbox_src }}"
+        state: absent
+      when: ipxbox_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the ipxbox source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ ipxbox_repo }}"
+        dest: "{{ ipxbox_src }}"
+        version: "{{ ipxbox_commit }}"
+        force: true
+        recursive: false
+
+    - name: "{{ my_name }} - Build ipxbox from source"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_ipxbox.sh"
+      register: ipxbox_build
+      changed_when: "'BUILT' in ipxbox_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Apply systemd capabilities from the current config"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/ipxbox.sh apply-unit"
+      register: ipxbox_unit
+      changed_when: "'UPDATED' in ipxbox_unit.stdout | default('')"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-ipxbox"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: ipxbox_start
+      failed_when: false
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: ipxbox_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 20 -u {{ service_name }}.service"
+      register: ipxbox_log
+      changed_when: false
+      failed_when: false
+      when: ipxbox_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['IPXBox is installed but retronas-ipxbox.service does not run:'] + (ipxbox_log.stdout_lines | default([])) }}"
+      when: ipxbox_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "IPXBox is running on UDP {{ ipxbox_port }} as user {{ ipxbox_user }}."
+          - "DOSBox: IPXNET CONNECT <this-host> {{ ipxbox_port }}"
+          - "Config: {{ ipxbox_conf }}"
+          - "Status and client notes: {{ retronas_root }}/bin/ipxbox-ctl status"
+          - "Pinned source: {{ ipxbox_repo }} {{ ipxbox_commit }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

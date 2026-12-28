@@ -268,7 +268,11 @@ retronas_macip_interface: ""              # empty = default-route interface
 # native Samba on TCP 445, native Netatalk on TCP 548, EmulatorJS on TCP 8088, and
 # Cockpit on TCP 9090. Docker Engine and `docker compose` must already be installed.
 #retronas_landisc_repo: "https://github.com/CraZyP-industries/landisc"
-#retronas_landisc_version: "main"
+#retronas_landisc_version: "v0.2.0"          # git tag used when image_mode is source
+#retronas_landisc_image_mode: "ghcr"         # ghcr (public multi-arch images) or source
+#retronas_landisc_image_tag: "0.2.0"
+#retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"
+#retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"
 #retronas_landisc_install_path: "/opt/retronas/bin/landisc"
 #retronas_landisc_library: "/data/retronas/isos"
 #retronas_landisc_data_dir: "/var/lib/landisc"
@@ -280,6 +284,8 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_landisc_smb_port: 4455             # not 445 while native Samba is running
 #retronas_landisc_afp_enabled: false         # optional Netatalk sidecar; native Netatalk already uses 548
 #retronas_landisc_afp_port: 5480
+#retronas_landisc_iscsi_enabled: true        # iPXE sanboot of the install slot needs iSCSI
+#retronas_landisc_iscsi_port: 3260           # remap if the RetroNAS iSCSI Target module also uses 3260
 #retronas_landisc_name: "LANDISC"
 #retronas_landisc_workgroup: "WORKGROUP"
 #retronas_landisc_slots: 8
@@ -289,6 +295,94 @@ retronas_macip_interface: ""              # empty = default-route interface
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
 
+# Dial-in PPP (pi-isp / DreamPi-style), optional, see doc/dialin_ppp.md and the README.
+# USB analog modem or null-modem serial cable. PPP pool must not overlap the LAN or MacIP.
+#retronas_dialin_mode: "modem"                 # modem or null-modem
+#retronas_dialin_device: "/dev/ttyACM0"
+#retronas_dialin_baud: 57600
+#retronas_dialin_local_ip: "192.168.152.1"
+#retronas_dialin_remote_ip: "192.168.152.2"
+#retronas_dialin_netmask: "255.255.255.0"
+#retronas_dialin_mtu: 1500
+#retronas_dialin_mru: 1500
+#retronas_dialin_dns: "8.8.8.8"
+#retronas_dialin_dreamcast_dns: ""             # optional Dreamcast DNS override
+#retronas_dialin_at_init: "ATZ;ATE0"
+#retronas_dialin_pap_user: "*"
+#retronas_dialin_pap_secret: ""
+#retronas_dialin_nat: true
+#retronas_dialin_dnsmasq: false                # optional dnsmasq listener on the PPP local IP
+
+# PS2 OPL Artwork & Config Manager (optional), see doc/ps2_opl_art.md
+# Scans DVD/, CD/ and ul.cfg on the Open PS2 Loader share and manages ART/CFG/CHT/VMC/THM.
+#retronas_opl_art_root: "/data/retronas/ps2/OpenPS2Loader"
+#retronas_opl_art_rom_dvd: "/data/retronas/roms/sony/playstation2/dvd"
+#retronas_opl_art_rom_cd: "/data/retronas/roms/sony/playstation2/cd"
+#retronas_opl_art_base_url: "https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/main"
+#retronas_opl_art_rate_limit: "0.5"
+#retronas_opl_art_timeout: "30"
+#retronas_opl_art_types: "COV,COV2,BG,ICO,LGO,SCR,SCR2"
+#retronas_opl_art_timer_enabled: false
+#retronas_opl_art_timer_calendar: "daily"
+# Optional shared AI lookup (disabled unless /etc/retronas/ai-lookup.env sets RETRONAS_AI_LOOKUP_ENABLED=1)
+#retronas_opl_art_ai_env: "/etc/retronas/ai-lookup.env"
+#retronas_opl_art_ai_bin: "/opt/retronas/bin/retronas-ai-lookup"
+
+# Shared AI lookup (optional), see doc/ai_lookup.md and the README.
+# Other modules read /etc/retronas/ai-lookup.env or call
+#   /opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<q>"] [--json]
+# retronas_ai_lookup_mode: existing      use a LAN SearXNG / LiteLLM endpoint
+# retronas_ai_lookup_mode: local-docker  run SearXNG + LiteLLM on localhost
+# Leave API keys empty here. Put a real key in the env file or pass it to configure.
+retronas_ai_lookup_enabled: true
+retronas_ai_lookup_mode: "existing"
+retronas_ai_lookup_env: "/etc/retronas/ai-lookup.env"
+retronas_ai_lookup_dir: "/opt/retronas/etc/ai-lookup"
+retronas_ai_lookup_searxng_url: "http://127.0.0.1:8888"
+retronas_ai_lookup_llm_url: "http://127.0.0.1:4000/v1"
+retronas_ai_lookup_llm_api_key: ""
+retronas_ai_lookup_llm_model: "gpt-4o-mini"
+retronas_ai_lookup_upstream_api_key: ""
+retronas_ai_lookup_upstream_api_base: ""
+retronas_ai_lookup_searxng_port: 8888
+retronas_ai_lookup_llm_port: 4000
+retronas_ai_lookup_searxng_image: "searxng/searxng:latest"
+retronas_ai_lookup_litellm_image: "ghcr.io/berriai/litellm:main-stable"
+
+# GameCube Swiss Network Share & Boot (optional), see doc/gamecube_swiss.md
+# Samba share [gamecube] for Swiss 0.7+ libsmb2 (SMB2/SMB3). ROM path is the
+# RetroNAS GameCube ISO folder. HTTP index defaults to TCP 8091.
+retronas_gamecube_swiss_share: "gamecube"
+retronas_gamecube_swiss_path: "/data/retronas/gamecube/swiss"
+retronas_gamecube_swiss_roms: "/data/retronas/roms/nintendo/gamecube/iso"
+retronas_gamecube_swiss_guest: false
+retronas_gamecube_swiss_http_enable: true
+retronas_gamecube_swiss_http_host: "0.0.0.0"
+retronas_gamecube_swiss_http_port: 8091
+retronas_gamecube_swiss_fsp_enable: false
+retronas_gamecube_swiss_fsp_port: 2121
+
+# IPXBox DOS IPX/SPX LAN tunnel (optional, see the IPXBox section of README.md)
+# DOSBox clients use UDP. Default port 10000 so the unprivileged ipxbox user can bind.
+# Real Ethernet clients need BRIDGE=tap, tap:NAME, or pcap:IFACE.
+#retronas_ipxbox_port: 10000
+#retronas_ipxbox_bridge: ""
+#retronas_ipxbox_ethernet_framing: "auto"
+#retronas_ipxbox_dump_packets: ""
+#retronas_ipxbox_enable_ipxpkt: 0
+#retronas_ipxbox_logging: "syslog"
+
+# ResFork Classic Mac resource forks and Type/Creator (optional, see the ResFork section of README.md)
+# Web UI default TCP 8480. Backend xattr matches Netatalk 4 ea = sys and Samba vfs_fruit.
+# If the macintosh folder has no user xattr support, the installer falls back to appledouble.
+retronas_resfork_version: "0.2.0"
+retronas_resfork_port: 8480
+retronas_resfork_backend: "xattr"
+retronas_resfork_build_from_source: false
+retronas_resfork_auto_fix_tc: true
+retronas_resfork_poll_interval: "5s"
+retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
+retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
 # Browservice vintage browser proxy (optional, see doc/browservice.md)
 # Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11.
 # RetroNAS provides this module as-is for vintage LAN browsing.

@@ -10,4 +10,7 @@
 {% if landisc_afp_enabled | bool %}
   <port protocol="tcp" port="{{ landisc_afp_port }}"/>
 {% endif %}
+{% if landisc_iscsi_enabled | bool %}
+  <port protocol="tcp" port="{{ landisc_iscsi_port }}"/>
+{% endif %}
 </service>

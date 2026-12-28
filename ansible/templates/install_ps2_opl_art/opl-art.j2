@@ -1,0 +1,1131 @@
+#!/usr/bin/env python3
+"""RetroNAS Open PS2 Loader artwork, config, cheat and VMC helper.
+
+Commands:
+  scan      list detected PS2 titles, Game IDs and missing artwork
+  fetch     download OPL-named artwork from a configurable archive / mirror
+  import    convert and resize local images into OPL names and sizes
+  audit     report missing folders, orphan artwork and permission issues
+  clean     create missing folders, fix permissions, optionally drop orphans
+  status    summary counts and directory paths
+  lookup    optional AI lookup for titles, CFG modes or artwork sources
+
+The helper reads SYSTEM.CNF from ISO9660 images when it can, then falls back
+to the filename. Artwork is stored as ART/<GAMEID>_COV.jpg and friends.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+VERSION = "1.0.0"
+GAME_ID_RE = re.compile(r"\b([A-Za-z]{4})[_-]?(\d{3})\.?(\d{2})\b")
+BOOT_RE = re.compile(
+    r"(?:BOOT2?|cdrom0:\\+|cdrom:\\+)\s*=?\s*(?:cdrom0?:\\+)?([A-Za-z]{4}[_-]\d{3}\.\d{2})",
+    re.IGNORECASE,
+)
+ART_NAME_RE = re.compile(
+    r"^([A-Za-z]{4}_\d{3}\.\d{2})_(COV2?|BG|ICO|LGO|SCR2?|LAB)\.(jpg|jpeg|png)$",
+    re.IGNORECASE,
+)
+IMAGE_EXTS = {".iso", ".zso", ".bin", ".img", ".mdf"}
+SCAN_TYPES = ("COV", "COV2", "BG", "ICO", "LGO", "SCR", "SCR2")
+OPL_DIRS = ("ART", "CFG", "CHT", "VMC", "THM", "DVD", "CD", "APPS", "LNG")
+ART_SPEC = {
+    "COV": {"w": 140, "h": 200, "fmt": "JPEG", "ext": "jpg"},
+    "COV2": {"w": 242, "h": 344, "fmt": "JPEG", "ext": "jpg"},
+    "BG": {"w": 640, "h": 480, "fmt": "JPEG", "ext": "jpg"},
+    "ICO": {"w": 64, "h": 64, "fmt": "PNG", "ext": "png"},
+    "LGO": {"w": 300, "h": 125, "fmt": "PNG", "ext": "png"},
+    "SCR": {"w": 250, "h": 188, "fmt": "JPEG", "ext": "jpg"},
+    "SCR2": {"w": 250, "h": 188, "fmt": "JPEG", "ext": "jpg"},
+    "LAB": {"w": 18, "h": 240, "fmt": "JPEG", "ext": "jpg"},
+}
+DEFAULT_CONF_CANDIDATES = (
+    os.environ.get("OPL_ART_CONF", ""),
+    "/opt/retronas/etc/opl-art.conf",
+)
+USER_AGENT = "RetroNAS-opl-art/%s" % VERSION
+
+
+def eprint(*args):
+    print(*args, file=sys.stderr)
+
+
+def load_kv_file(path):
+    data = {}
+    if not path or not os.path.isfile(path):
+        return data
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key:
+                    data[key] = value
+    except OSError:
+        return data
+    return data
+
+
+def env_or(cfg, key, default=""):
+    if key in os.environ and os.environ[key] != "":
+        return os.environ[key]
+    if key in cfg and cfg[key] != "":
+        return cfg[key]
+    return default
+
+
+def truthy(value):
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def normalize_game_id(text):
+    if not text:
+        return ""
+    match = GAME_ID_RE.search(str(text).replace(".", "."))
+    if not match:
+        return ""
+    return "%s_%s.%s" % (match.group(1).upper(), match.group(2), match.group(3))
+
+
+def game_id_from_text(text):
+    if not text:
+        return ""
+    boot = BOOT_RE.search(text)
+    if boot:
+        return normalize_game_id(boot.group(1))
+    return normalize_game_id(text)
+
+
+class Iso9660:
+    """Minimal ISO9660 reader for SYSTEM.CNF on 2048- and 2352-byte sectors."""
+
+    def __init__(self, path):
+        self.path = path
+        self.fh = open(path, "rb")
+        self.sector_size, self.sector_offset = self._detect_layout()
+
+    def close(self):
+        try:
+            self.fh.close()
+        except OSError:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def _read_at(self, offset, size):
+        self.fh.seek(offset)
+        data = self.fh.read(size)
+        if len(data) != size:
+            raise OSError("short read")
+        return data
+
+    def _detect_layout(self):
+        size = os.path.getsize(self.path)
+        if size >= 16 * 2048 + 6:
+            magic = self._read_at(16 * 2048 + 1, 5)
+            if magic == b"CD001":
+                return 2048, 0
+        if size >= 16 * 2352 + 16 + 6:
+            magic = self._read_at(16 * 2352 + 16 + 1, 5)
+            if magic == b"CD001":
+                return 2352, 16
+            magic = self._read_at(16 * 2352 + 24 + 1, 5)
+            if magic == b"CD001":
+                return 2352, 24
+        raise OSError("not an ISO9660 image")
+
+    def _sector(self, lba):
+        return self._read_at(lba * self.sector_size + self.sector_offset, 2048)
+
+    def _pvd(self):
+        pvd = self._sector(16)
+        if pvd[0] != 1 or pvd[1:6] != b"CD001":
+            raise OSError("missing primary volume descriptor")
+        return pvd
+
+    def _iter_dir(self, lba, size):
+        remaining = size
+        current = lba
+        while remaining > 0:
+            block = self._sector(current)
+            offset = 0
+            while offset < 2048:
+                rec_len = block[offset]
+                if rec_len == 0:
+                    break
+                rec = block[offset : offset + rec_len]
+                if len(rec) < 34:
+                    break
+                extent = struct.unpack_from("<I", rec, 2)[0]
+                data_len = struct.unpack_from("<I", rec, 10)[0]
+                flags = rec[25]
+                name_len = rec[32]
+                name = rec[33 : 33 + name_len]
+                yield name, extent, data_len, flags
+                offset += rec_len
+            current += 1
+            remaining -= 2048
+
+    def find_file(self, wanted):
+        pvd = self._pvd()
+        root = pvd[156:190]
+        root_lba = struct.unpack_from("<I", root, 2)[0]
+        root_size = struct.unpack_from("<I", root, 10)[0]
+        wanted_u = wanted.upper()
+        for name, extent, data_len, flags in self._iter_dir(root_lba, root_size):
+            if flags & 0x02:
+                continue
+            label = name.decode("ascii", "replace").split(";")[0].upper()
+            if label == wanted_u:
+                return self._read_extent(extent, data_len)
+        return b""
+
+    def _read_extent(self, lba, size):
+        chunks = []
+        left = size
+        current = lba
+        while left > 0:
+            block = self._sector(current)
+            take = min(2048, left)
+            chunks.append(block[:take])
+            left -= take
+            current += 1
+        return b"".join(chunks)
+
+
+def read_system_cnf(path):
+    suffix = Path(path).suffix.lower()
+    if suffix == ".zso":
+        return ""
+    try:
+        with Iso9660(path) as iso:
+            data = iso.find_file("SYSTEM.CNF")
+        if data:
+            return data.decode("ascii", "replace")
+    except (OSError, struct.error, ValueError):
+        return ""
+    return ""
+
+
+def parse_ul_cfg(path):
+    games = []
+    try:
+        blob = Path(path).read_bytes()
+    except OSError:
+        return games
+    if len(blob) < 64:
+        return games
+    count = len(blob) // 64
+    for index in range(count):
+        rec = blob[index * 64 : (index + 1) * 64]
+        title = rec[0:32].split(b"\x00", 1)[0].decode("latin-1", "replace").strip()
+        image = rec[32:47].split(b"\x00", 1)[0].decode("ascii", "replace").strip()
+        game_id = normalize_game_id(image) or normalize_game_id(title)
+        if not game_id and not title:
+            continue
+        games.append(
+            {
+                "title": title or game_id,
+                "game_id": game_id,
+                "source": str(path),
+                "kind": "ul.cfg",
+                "id_from": "ul.cfg" if game_id else "",
+            }
+        )
+    return games
+
+
+class Settings:
+    def __init__(self, args):
+        cfg = {}
+        for candidate in DEFAULT_CONF_CANDIDATES:
+            if candidate and os.path.isfile(candidate):
+                cfg = load_kv_file(candidate)
+                break
+        extra = getattr(args, "conf", None)
+        if extra:
+            cfg.update(load_kv_file(extra))
+        self.root = Path(
+            getattr(args, "root", None)
+            or env_or(cfg, "OPL_ART_ROOT", "/data/retronas/ps2/OpenPS2Loader")
+        )
+        self.rom_dvd = Path(
+            env_or(cfg, "OPL_ART_ROM_DVD", "/data/retronas/roms/sony/playstation2/dvd")
+        )
+        self.rom_cd = Path(
+            env_or(cfg, "OPL_ART_ROM_CD", "/data/retronas/roms/sony/playstation2/cd")
+        )
+        self.base_url = (
+            getattr(args, "base_url", None)
+            or env_or(
+                cfg,
+                "OPL_ART_BASE_URL",
+                "https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/main",
+            )
+        )
+        self.rate = float(
+            getattr(args, "rate", None)
+            if getattr(args, "rate", None) is not None
+            else env_or(cfg, "OPL_ART_RATE_LIMIT", "0.5")
+        )
+        self.user = env_or(cfg, "OPL_ART_USER", "retronas")
+        self.group = env_or(cfg, "OPL_ART_GROUP", "retronas")
+        self.ai_env = env_or(cfg, "OPL_ART_AI_ENV", "/etc/retronas/ai-lookup.env")
+        self.ai_bin = env_or(
+            cfg, "OPL_ART_AI_BIN", "/opt/retronas/bin/retronas-ai-lookup"
+        )
+        self.timeout = float(env_or(cfg, "OPL_ART_TIMEOUT", "30"))
+        types = getattr(args, "types", None) or env_or(cfg, "OPL_ART_TYPES", "")
+        if types:
+            self.types = tuple(
+                item.strip().upper() for item in types.split(",") if item.strip()
+            )
+        else:
+            self.types = SCAN_TYPES
+
+    def art_dir(self):
+        return self.root / "ART"
+
+    def cfg_dir(self):
+        return self.root / "CFG"
+
+
+def art_filename(game_id, art_type):
+    spec = ART_SPEC[art_type]
+    return "%s_%s.%s" % (game_id, art_type, spec["ext"])
+
+
+def existing_art(art_dir, game_id, art_type):
+    if not art_dir.is_dir():
+        return None
+    for ext in ("jpg", "jpeg", "png", "JPG", "JPEG", "PNG"):
+        candidate = art_dir / ("%s_%s.%s" % (game_id, art_type, ext))
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def missing_types(art_dir, game_id, types):
+    missing = []
+    present = []
+    for art_type in types:
+        found = existing_art(art_dir, game_id, art_type)
+        if found:
+            present.append(art_type)
+        else:
+            missing.append(art_type)
+    return present, missing
+
+
+def iter_image_files(folder):
+    if not folder.is_dir():
+        return
+    try:
+        entries = sorted(folder.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.is_file() and entry.suffix.lower() in IMAGE_EXTS:
+            yield entry
+        elif entry.is_dir() and entry.name.lower() not in ("art", "cfg", "cht", "vmc"):
+            for nested in sorted(entry.iterdir()):
+                if nested.is_file() and nested.suffix.lower() in IMAGE_EXTS:
+                    yield nested
+
+
+def scan_games(settings):
+    games = []
+    seen = set()
+
+    def add(game):
+        key = (game.get("game_id") or "", game.get("source") or "", game.get("title") or "")
+        if key in seen:
+            return
+        seen.add(key)
+        games.append(game)
+
+    search_dirs = [
+        settings.root / "DVD",
+        settings.root / "CD",
+        settings.root,
+        settings.rom_dvd,
+        settings.rom_cd,
+    ]
+    for folder in search_dirs:
+        for image in iter_image_files(folder):
+            cnf = read_system_cnf(str(image))
+            game_id = game_id_from_text(cnf)
+            id_from = "SYSTEM.CNF" if game_id else ""
+            if not game_id:
+                game_id = normalize_game_id(image.name)
+                id_from = "filename" if game_id else ""
+            title = image.stem
+            if game_id and title.upper().startswith(game_id.replace("_", "")):
+                title = image.stem
+            add(
+                {
+                    "title": title,
+                    "game_id": game_id,
+                    "source": str(image),
+                    "kind": image.suffix.lower().lstrip("."),
+                    "id_from": id_from,
+                }
+            )
+
+    for ul_path in (settings.root / "ul.cfg", settings.root / "UL.CFG"):
+        if ul_path.is_file():
+            for game in parse_ul_cfg(ul_path):
+                add(game)
+
+    for folder in (settings.root, settings.root / "DVD", settings.root / "CD"):
+        if not folder.is_dir():
+            continue
+        try:
+            names = list(folder.iterdir())
+        except OSError:
+            continue
+        for entry in names:
+            if entry.is_file() and entry.name.lower().startswith("ul."):
+                game_id = normalize_game_id(entry.name)
+                if game_id:
+                    add(
+                        {
+                            "title": entry.name,
+                            "game_id": game_id,
+                            "source": str(entry),
+                            "kind": "ul",
+                            "id_from": "filename",
+                        }
+                    )
+    games.sort(key=lambda item: ((item.get("game_id") or "ZZZ"), item.get("title") or ""))
+    return games
+
+
+def ensure_opl_dirs(settings, dry_run=False):
+    created = []
+    for name in OPL_DIRS:
+        path = settings.root / name
+        if path.is_dir():
+            continue
+        created.append(str(path))
+        if not dry_run:
+            path.mkdir(parents=True, exist_ok=True)
+    if not settings.root.is_dir() and not dry_run:
+        settings.root.mkdir(parents=True, exist_ok=True)
+    return created
+
+
+def apply_owner_mode(path, user, group, dir_mode=0o2775, file_mode=0o664):
+    try:
+        if path.is_dir():
+            os.chmod(path, dir_mode)
+        elif path.is_file():
+            os.chmod(path, file_mode)
+    except OSError as exc:
+        eprint("chmod failed for %s: %s" % (path, exc))
+    try:
+        shutil.chown(path, user=user, group=group)
+        return True
+    except (LookupError, PermissionError, OSError):
+        return False
+
+
+def convert_image(src, dest, art_type, dry_run=False):
+    spec = ART_SPEC[art_type]
+    dest = Path(dest)
+    if dry_run:
+        return True, "dry-run"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    try:
+        from PIL import Image
+
+        with Image.open(src) as image:
+            if spec["fmt"] == "JPEG":
+                image = image.convert("RGB")
+            elif image.mode not in ("RGBA", "LA", "P"):
+                image = image.convert("RGBA")
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
+            image = image.resize((spec["w"], spec["h"]), resample)
+            save_kw = {"quality": 90} if spec["fmt"] == "JPEG" else {}
+            image.save(tmp, spec["fmt"], **save_kw)
+        tmp.replace(dest)
+        return True, "pillow"
+    except Exception:
+        if tmp.exists():
+            tmp.unlink()
+    magick = shutil.which("magick") or shutil.which("convert")
+    if magick:
+        cmd = [
+            magick,
+            str(src),
+            "-resize",
+            "%dx%d!" % (spec["w"], spec["h"]),
+        ]
+        if spec["fmt"] == "JPEG":
+            cmd.extend(["-background", "black", "-alpha", "remove", "-quality", "90"])
+        cmd.append(str(tmp))
+        try:
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            tmp.replace(dest)
+            return True, "imagemagick"
+        except (subprocess.CalledProcessError, OSError):
+            if tmp.exists():
+                tmp.unlink()
+    try:
+        shutil.copy2(src, dest)
+        return True, "copy"
+    except OSError as exc:
+        return False, str(exc)
+
+
+def is_local_base(base):
+    if not base:
+        return False
+    if base.startswith("file:"):
+        return True
+    parsed = urllib.parse.urlparse(base)
+    if parsed.scheme in ("", "file"):
+        return True
+    return os.path.isdir(base)
+
+
+def local_base_path(base):
+    if base.startswith("file:"):
+        return Path(urllib.parse.unquote(urllib.parse.urlparse(base).path))
+    return Path(base)
+
+
+def candidate_relpaths(game_id, art_type):
+    spec = ART_SPEC[art_type]
+    names = []
+    for ext in (spec["ext"], "jpg", "jpeg", "png", "JPG", "PNG"):
+        names.append("%s_%s.%s" % (game_id, art_type, ext))
+    if art_type == "BG":
+        names.extend(["%s_BG_00.png" % game_id, "%s_BG_00.jpg" % game_id])
+    if art_type == "SCR":
+        names.extend(
+            [
+                "%s_SCR_00.png" % game_id,
+                "%s_SCR1.jpg" % game_id,
+                "%s_SCR1.png" % game_id,
+            ]
+        )
+    if art_type == "SCR2":
+        names.extend(["%s_SCR_01.png" % game_id, "%s_SCR_01.jpg" % game_id])
+    prefixes = (
+        "",
+        "ART/",
+        "%s/" % game_id,
+        "PS2/%s/" % game_id,
+        "ART/%s/" % game_id,
+    )
+    seen = set()
+    out = []
+    for prefix in prefixes:
+        for name in names:
+            rel = prefix + name
+            if rel not in seen:
+                seen.add(rel)
+                out.append(rel)
+    return out
+
+
+def fetch_bytes(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read()
+        ctype = resp.headers.get("Content-Type", "")
+        if not data:
+            raise OSError("empty body")
+        if "text/html" in ctype.lower():
+            raise OSError("html response")
+        return data
+
+
+def locate_source(settings, game_id, art_type):
+    base = settings.base_url.rstrip("/")
+    rels = candidate_relpaths(game_id, art_type)
+    if is_local_base(base):
+        root = local_base_path(base)
+        for rel in rels:
+            path = root / rel
+            if path.is_file():
+                return ("file", str(path))
+        return None
+    for rel in rels:
+        url = base + "/" + rel
+        try:
+            req = urllib.request.Request(
+                url, method="HEAD", headers={"User-Agent": USER_AGENT}
+            )
+            with urllib.request.urlopen(req, timeout=settings.timeout) as resp:
+                if 200 <= resp.status < 300:
+                    return ("url", url)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 405, 501):
+                try:
+                    fetch_bytes(url, settings.timeout)
+                    return ("url", url)
+                except (urllib.error.URLError, OSError, TimeoutError):
+                    continue
+            continue
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+            try:
+                fetch_bytes(url, settings.timeout)
+                return ("url", url)
+            except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+                continue
+    return None
+
+
+def cmd_scan(settings, args):
+    games = scan_games(settings)
+    rows = []
+    for game in games:
+        present, missing = missing_types(settings.art_dir(), game.get("game_id") or "", settings.types)
+        row = dict(game)
+        row["present"] = present
+        row["missing"] = missing
+        rows.append(row)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        print("PS2 titles: %d" % len(rows))
+        print("%-12s %-8s %-10s %s" % ("GAME ID", "SOURCE", "MISSING", "TITLE"))
+        for row in rows:
+            missing = ",".join(row["missing"]) if row["missing"] else "-"
+            print(
+                "%-12s %-8s %-10s %s"
+                % (
+                    row.get("game_id") or "UNKNOWN",
+                    row.get("id_from") or row.get("kind") or "-",
+                    missing,
+                    row.get("title") or "",
+                )
+            )
+    if args.ai_lookup:
+        unknown = [row for row in rows if not row.get("game_id")]
+        missing_cfg = []
+        for row in rows:
+            gid = row.get("game_id")
+            if gid and not (settings.cfg_dir() / ("%s.cfg" % gid)).is_file():
+                missing_cfg.append(gid)
+        query_bits = []
+        if unknown:
+            query_bits.append(
+                "Identify PS2 Game IDs for: "
+                + ", ".join(item.get("title") or item.get("source") for item in unknown[:20])
+            )
+        if missing_cfg:
+            query_bits.append(
+                "Suggest Open PS2 Loader CFG compatibility/mode flags for: "
+                + ", ".join(missing_cfg[:20])
+            )
+        if query_bits:
+            run_ai_lookup(settings, " ".join(query_bits), required=False)
+        else:
+            print("AI lookup: nothing missing that needs a title or CFG hint")
+    return 0
+
+
+def cmd_fetch(settings, args):
+    ensure_opl_dirs(settings, dry_run=args.dry_run)
+    games = scan_games(settings)
+    if args.game_id:
+        wanted = normalize_game_id(args.game_id) or args.game_id.upper()
+        games = [game for game in games if game.get("game_id") == wanted]
+        if not games:
+            games = [{"game_id": wanted, "title": wanted, "source": "", "kind": "arg"}]
+    fetched = skipped = missing = failed = 0
+    last_http = 0.0
+    for game in games:
+        game_id = game.get("game_id")
+        if not game_id:
+            eprint("skip (no Game ID): %s" % (game.get("title") or game.get("source")))
+            continue
+        for art_type in settings.types:
+            dest = settings.art_dir() / art_filename(game_id, art_type)
+            if existing_art(settings.art_dir(), game_id, art_type) and not args.force:
+                skipped += 1
+                continue
+            source = locate_source(settings, game_id, art_type)
+            if not source:
+                missing += 1
+                print("missing %s %s" % (game_id, art_type))
+                continue
+            kind, location = source
+            print("%s %s <- %s" % ("would fetch" if args.dry_run else "fetch", dest.name, location))
+            if args.dry_run:
+                fetched += 1
+                continue
+            try:
+                if kind == "file":
+                    raw_path = Path(location)
+                else:
+                    wait = settings.rate - (time.time() - last_http)
+                    if wait > 0:
+                        time.sleep(wait)
+                    data = fetch_bytes(location, settings.timeout)
+                    last_http = time.time()
+                    raw_path = settings.art_dir() / (dest.name + ".download")
+                    raw_path.write_bytes(data)
+                ok, how = convert_image(raw_path, dest, art_type, dry_run=False)
+                if kind != "file" and raw_path.exists():
+                    raw_path.unlink()
+                if not ok:
+                    failed += 1
+                    eprint("convert failed for %s: %s" % (dest.name, how))
+                    continue
+                apply_owner_mode(dest, settings.user, settings.group)
+                fetched += 1
+            except (urllib.error.URLError, OSError, TimeoutError) as exc:
+                failed += 1
+                eprint("fetch failed for %s %s: %s" % (game_id, art_type, exc))
+    print(
+        "fetch summary: fetched=%d skipped=%d missing=%d failed=%d"
+        % (fetched, skipped, missing, failed)
+    )
+    if args.ai_lookup and missing:
+        run_ai_lookup(
+            settings,
+            "Suggest alternate Open PS2 Loader artwork sources or mirrors for missing ART files",
+            required=False,
+        )
+    return 1 if failed else 0
+
+
+def infer_import_target(path, game_id, art_type):
+    name = Path(path).name
+    match = ART_NAME_RE.match(name)
+    if match:
+        return normalize_game_id(match.group(1)), match.group(2).upper()
+    gid = normalize_game_id(game_id or "") or normalize_game_id(name) or normalize_game_id(str(path))
+    kind = (art_type or "").upper()
+    if not kind:
+        upper = name.upper()
+        for candidate in ("COV2", "SCR2", "COV", "SCR", "BG", "ICO", "LGO", "LAB"):
+            if candidate in upper:
+                kind = candidate
+                break
+    return gid, kind
+
+
+def cmd_import(settings, args):
+    ensure_opl_dirs(settings, dry_run=args.dry_run)
+    sources = []
+    src = Path(args.path)
+    if src.is_dir():
+        for entry in sorted(src.rglob("*")):
+            if entry.is_file() and entry.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".bmp"):
+                sources.append(entry)
+    elif src.is_file():
+        sources.append(src)
+    else:
+        eprint("import path not found: %s" % src)
+        return 1
+    converted = 0
+    for item in sources:
+        game_id, art_type = infer_import_target(item, args.game_id, args.type)
+        if not game_id or art_type not in ART_SPEC:
+            eprint("cannot infer Game ID/type for %s (use --game-id and --type)" % item)
+            continue
+        dest = settings.art_dir() / art_filename(game_id, art_type)
+        print("%s %s -> %s" % ("would import" if args.dry_run else "import", item, dest.name))
+        if args.dry_run:
+            converted += 1
+            continue
+        ok, how = convert_image(item, dest, art_type)
+        if not ok:
+            eprint("import failed for %s: %s" % (item, how))
+            return 1
+        apply_owner_mode(dest, settings.user, settings.group)
+        converted += 1
+    print("import summary: converted=%d" % converted)
+    return 0 if converted else 1
+
+
+def collect_orphans(settings, games):
+    known = {game.get("game_id") for game in games if game.get("game_id")}
+    orphans = []
+    art_dir = settings.art_dir()
+    if not art_dir.is_dir():
+        return orphans
+    for entry in sorted(art_dir.iterdir()):
+        if not entry.is_file():
+            continue
+        match = ART_NAME_RE.match(entry.name)
+        if not match:
+            orphans.append(entry)
+            continue
+        if match.group(1).upper() not in known:
+            orphans.append(entry)
+    return orphans
+
+
+def cmd_audit(settings, args):
+    games = scan_games(settings)
+    problems = 0
+    print("OPL root: %s" % settings.root)
+    for name in ("ART", "CFG", "CHT", "VMC", "THM"):
+        path = settings.root / name
+        if path.is_dir():
+            print("dir ok   %s" % path)
+        else:
+            print("dir miss %s" % path)
+            problems += 1
+    orphans = collect_orphans(settings, games)
+    for orphan in orphans:
+        print("orphan   %s" % orphan)
+        problems += 1
+    perm_issues = 0
+    for folder in [settings.root] + [settings.root / name for name in ("ART", "CFG", "CHT", "VMC", "THM")]:
+        if not folder.exists():
+            continue
+        try:
+            stat = folder.stat()
+        except OSError:
+            continue
+        mode = stat.st_mode & 0o777
+        if mode & 0o020 == 0:
+            print("perm     %s mode %o is not group-writable" % (folder, mode))
+            perm_issues += 1
+    missing_art = 0
+    for game in games:
+        gid = game.get("game_id")
+        if not gid:
+            print("noid     %s" % (game.get("title") or game.get("source")))
+            problems += 1
+            continue
+        _present, missing = missing_types(settings.art_dir(), gid, settings.types)
+        if missing:
+            print("art miss %s %s" % (gid, ",".join(missing)))
+            missing_art += 1
+        cfg = settings.cfg_dir() / ("%s.cfg" % gid)
+        if not cfg.is_file():
+            print("cfg miss %s" % cfg.name)
+    print(
+        "audit summary: games=%d problems=%d orphans=%d missing_art_titles=%d perm_issues=%d"
+        % (len(games), problems, len(orphans), missing_art, perm_issues)
+    )
+    if args.fix:
+        return cmd_clean(settings, argparse.Namespace(dry_run=False, orphans=False, fix_perms=True))
+    return 0
+
+
+def cmd_clean(settings, args):
+    created = ensure_opl_dirs(settings, dry_run=args.dry_run)
+    for path in created:
+        print("%s %s" % ("would create" if args.dry_run else "created", path))
+    games = scan_games(settings)
+    removed = 0
+    if args.orphans:
+        for orphan in collect_orphans(settings, games):
+            print("%s %s" % ("would remove" if args.dry_run else "remove", orphan))
+            if not args.dry_run:
+                orphan.unlink()
+            removed += 1
+    if args.fix_perms or not args.orphans:
+        targets = [settings.root]
+        for name in OPL_DIRS:
+            targets.append(settings.root / name)
+        if settings.art_dir().is_dir():
+            targets.extend(sorted(settings.art_dir().iterdir()))
+        changed = 0
+        owner_ok = True
+        for path in targets:
+            if not path.exists():
+                continue
+            if args.dry_run:
+                print("would fix perms %s" % path)
+                continue
+            if not apply_owner_mode(path, settings.user, settings.group):
+                owner_ok = False
+            changed += 1
+        if not args.dry_run:
+            print(
+                "permissions updated on %d paths (owner %s:%s%s)"
+                % (
+                    changed,
+                    settings.user,
+                    settings.group,
+                    "" if owner_ok else ", chown skipped without privileges",
+                )
+            )
+    print("clean summary: created=%d removed_orphans=%d" % (len(created), removed))
+    return 0
+
+
+def cmd_status(settings, _args):
+    games = scan_games(settings)
+    art_files = 0
+    if settings.art_dir().is_dir():
+        art_files = sum(1 for entry in settings.art_dir().iterdir() if entry.is_file())
+    print("opl-art %s" % VERSION)
+    print("root:     %s" % settings.root)
+    print("ART:      %s" % settings.art_dir())
+    print("CFG:      %s" % settings.cfg_dir())
+    print("CHT:      %s" % (settings.root / "CHT"))
+    print("VMC:      %s" % (settings.root / "VMC"))
+    print("THM:      %s" % (settings.root / "THM"))
+    print("DVD:      %s" % (settings.root / "DVD"))
+    print("CD:       %s" % (settings.root / "CD"))
+    print("rom DVD:  %s" % settings.rom_dvd)
+    print("rom CD:   %s" % settings.rom_cd)
+    print("base URL: %s" % settings.base_url)
+    print("games:    %d" % len(games))
+    print("with ID:  %d" % sum(1 for game in games if game.get("game_id")))
+    print("ART files:%d" % art_files)
+    enabled, reason = ai_lookup_state(settings)
+    print("AI lookup:%s (%s)" % ("enabled" if enabled else "disabled", reason))
+    return 0
+
+
+def ai_lookup_state(settings):
+    cfg = load_kv_file(settings.ai_env)
+    merged = dict(cfg)
+    for key in (
+        "RETRONAS_AI_LOOKUP_ENABLED",
+        "RETRONAS_SEARXNG_URL",
+        "RETRONAS_LLM_URL",
+        "RETRONAS_LLM_API_KEY",
+        "RETRONAS_LLM_MODEL",
+    ):
+        if key in os.environ and os.environ[key] != "":
+            merged[key] = os.environ[key]
+    if not os.path.isfile(settings.ai_env) and "RETRONAS_AI_LOOKUP_ENABLED" not in os.environ:
+        return False, "no %s" % settings.ai_env
+    if not truthy(merged.get("RETRONAS_AI_LOOKUP_ENABLED", "0")):
+        return False, "RETRONAS_AI_LOOKUP_ENABLED is not 1"
+    return True, "configured"
+
+
+def _redact(text, secret):
+    if not secret:
+        return text
+    return text.replace(secret, "***")
+
+
+def searxng_query(url, query, timeout):
+    endpoint = url.rstrip("/") + "/search?" + urllib.parse.urlencode(
+        {"q": query, "format": "json"}
+    )
+    req = urllib.request.Request(endpoint, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    results = payload.get("results") or []
+    lines = []
+    for item in results[:5]:
+        title = item.get("title") or ""
+        href = item.get("url") or ""
+        snippet = item.get("content") or ""
+        lines.append("- %s %s %s" % (title, href, snippet))
+    return "\n".join(lines) if lines else json.dumps(payload)[:2000]
+
+
+def llm_query(url, api_key, model, prompt, timeout):
+    endpoint = url.rstrip("/")
+    if not endpoint.endswith("/chat/completions"):
+        endpoint = endpoint + "/chat/completions"
+    body = json.dumps(
+        {
+            "model": model or "retronas",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You help RetroNAS look up PlayStation 2 Game IDs, Open PS2 Loader compatibility flags, and artwork sources. Reply briefly.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+        }
+    ).encode("utf-8")
+    headers = {"User-Agent": USER_AGENT, "Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer %s" % api_key
+    req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    choices = payload.get("choices") or []
+    if choices:
+        message = choices[0].get("message") or {}
+        return message.get("content") or json.dumps(payload)[:2000]
+    return json.dumps(payload)[:2000]
+
+
+def run_ai_lookup(settings, prompt, required=True):
+    enabled, reason = ai_lookup_state(settings)
+    if not enabled:
+        print("AI lookup skipped: %s" % reason)
+        return 0 if not required else 0
+    helper = settings.ai_bin
+    if helper and os.path.isfile(helper) and os.access(helper, os.X_OK):
+        try:
+            proc = subprocess.run(
+                [helper, "query", prompt],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=settings.timeout,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            eprint("AI lookup helper failed: %s" % exc)
+            return 0
+        output = (proc.stdout or "").strip()
+        if output:
+            print(output)
+        elif proc.returncode != 0:
+            eprint("AI lookup helper exited %d" % proc.returncode)
+        return 0
+    cfg = load_kv_file(settings.ai_env)
+    searx = os.environ.get("RETRONAS_SEARXNG_URL") or cfg.get("RETRONAS_SEARXNG_URL", "")
+    llm = os.environ.get("RETRONAS_LLM_URL") or cfg.get("RETRONAS_LLM_URL", "")
+    key = os.environ.get("RETRONAS_LLM_API_KEY") or cfg.get("RETRONAS_LLM_API_KEY", "")
+    model = os.environ.get("RETRONAS_LLM_MODEL") or cfg.get("RETRONAS_LLM_MODEL", "")
+    try:
+        if llm:
+            print(llm_query(llm, key, model, prompt, settings.timeout))
+            return 0
+        if searx:
+            print(searxng_query(searx, prompt, settings.timeout))
+            return 0
+    except (urllib.error.URLError, OSError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
+        eprint("AI lookup request failed: %s" % _redact(str(exc), key))
+        return 0
+    print("AI lookup skipped: helper and endpoints are not available")
+    return 0
+
+
+def cmd_lookup(settings, args):
+    query = " ".join(args.query).strip()
+    if not query:
+        enabled, reason = ai_lookup_state(settings)
+        print("lookup needs a Game ID or title")
+        print("AI lookup: %s (%s)" % ("enabled" if enabled else "disabled", reason))
+        return 1
+    games = scan_games(settings)
+    gid = normalize_game_id(query)
+    matches = []
+    for game in games:
+        if gid and game.get("game_id") == gid:
+            matches.append(game)
+        elif query.lower() in (game.get("title") or "").lower():
+            matches.append(game)
+    if matches:
+        for game in matches:
+            print(
+                "local %s %s (%s)"
+                % (game.get("game_id") or "UNKNOWN", game.get("title"), game.get("source"))
+            )
+            if game.get("game_id"):
+                _present, missing = missing_types(
+                    settings.art_dir(), game["game_id"], settings.types
+                )
+                if missing:
+                    print("  missing art: %s" % ",".join(missing))
+                cfg = settings.cfg_dir() / ("%s.cfg" % game["game_id"])
+                print("  CFG: %s" % ("present" if cfg.is_file() else "missing"))
+    else:
+        print("no local match for %s" % query)
+    prompt = (
+        "PlayStation 2 Open PS2 Loader lookup for '%s'. "
+        "Return the Game ID if known, common OPL CFG compatibility/mode flags, "
+        "and public artwork archive hints."
+        % query
+    )
+    run_ai_lookup(settings, prompt, required=False)
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="opl-art",
+        description="RetroNAS Open PS2 Loader artwork and config manager",
+    )
+    parser.add_argument("--root", help="OPL share root (DVD/, CD/, ART/, CFG/, ...)")
+    parser.add_argument("--conf", help="optional helper config file")
+    parser.add_argument("--base-url", help="artwork archive base URL or local directory")
+    parser.add_argument("--rate", type=float, help="seconds to wait between HTTP fetches")
+    parser.add_argument(
+        "--types",
+        help="comma-separated art types (default COV,COV2,BG,ICO,LGO,SCR,SCR2)",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    scan = sub.add_parser("scan", help="list titles, Game IDs and missing artwork")
+    scan.add_argument("--json", action="store_true")
+    scan.add_argument("--ai-lookup", action="store_true")
+    scan.add_argument("--types", help="comma-separated art types")
+
+    fetch = sub.add_parser("fetch", help="download OPL artwork")
+    fetch.add_argument("--dry-run", action="store_true")
+    fetch.add_argument("--force", action="store_true")
+    fetch.add_argument("--game-id")
+    fetch.add_argument("--ai-lookup", action="store_true")
+    fetch.add_argument("--types", help="comma-separated art types")
+    fetch.add_argument("--base-url", help="artwork archive base URL or local directory")
+
+    imp = sub.add_parser("import", help="convert local images into OPL artwork")
+    imp.add_argument("path")
+    imp.add_argument("--game-id")
+    imp.add_argument("--type")
+    imp.add_argument("--dry-run", action="store_true")
+
+    audit = sub.add_parser("audit", help="report missing folders, orphans and permissions")
+    audit.add_argument("--fix", action="store_true")
+
+    clean = sub.add_parser("clean", help="create folders, fix permissions, drop orphans")
+    clean.add_argument("--dry-run", action="store_true")
+    clean.add_argument("--orphans", action="store_true")
+    clean.add_argument("--fix-perms", action="store_true")
+
+    sub.add_parser("status", help="summary counts and paths")
+
+    lookup = sub.add_parser("lookup", help="look up a Game ID or title, with optional AI")
+    lookup.add_argument("query", nargs="+")
+    lookup.add_argument("--ai-lookup", action="store_true")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return 1
+    settings = Settings(args)
+    commands = {
+        "scan": cmd_scan,
+        "fetch": cmd_fetch,
+        "import": cmd_import,
+        "audit": cmd_audit,
+        "clean": cmd_clean,
+        "status": cmd_status,
+        "lookup": cmd_lookup,
+    }
+    return commands[args.command](settings, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic RetroNAS Open PS2 Loader artwork sync
+
+[Timer]
+OnCalendar={{ opl_art_timer_calendar }}
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

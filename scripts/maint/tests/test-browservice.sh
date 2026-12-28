@@ -136,7 +136,7 @@ check "CLI template includes unmaintained notice and client-info" \
 check "README documents Browservice" \
   'grep -q "Optional: Browservice" "${REPO}/README.md" && grep -q "test-browservice.sh" "${REPO}/README.md" && grep -q "unmaintained" "${REPO}/README.md" && grep -q "8088" "${REPO}/README.md"'
 check "doc/browservice.md is tracked despite the wiki doc ignore" \
-  'git -C "${REPO}" check-ignore -q doc/other.md && ! git -C "${REPO}" check-ignore -q doc/browservice.md'
+  'git -C "${REPO}" check-ignore -q doc/wiki-page && ! git -C "${REPO}" check-ignore -q doc/browservice.md && ! git -C "${REPO}" check-ignore -q doc/ipxbox.md'
 check "playbook warns about EmulatorJS 8088 and proxy ports" \
   'grep -q "8088" "${PLAY}" && grep -q "8080" "${PLAY}" && grep -q "9090" "${PLAY}"'
 if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1 || [ -x "${ANSIBLE_PLAYBOOK}" ]; then
@@ -221,7 +221,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "browservice"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "124", matches[0]
+assert matches[0]["index"] == "130", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "browservice", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -246,7 +246,7 @@ assert len(z) == 1 and {r["zone"] for r in z[0]["rules"]} == {"retro", "modern"}
 assert z[0]["rules"][0]["service"] == "retronas-browservice"
 PY
 }
-check "install.json index 124 and browservice.json" t_menu
+check "install.json index 130 and browservice.json" t_menu
 check "install.json still has landisc 122 and beigeboot 123" \
   '"${PYTHON}" -c "
 import json

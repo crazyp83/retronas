@@ -1352,6 +1352,72 @@
       },
       {
         "index": "124",
+        "title": "dialin-ppp",
+        "description": "Dial-in PPP ISP for Dreamcast, Saturn, PS2, DOS/Win9x, Classic Mac",
+        "id": "dialin-ppp",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dialin-ppp",
+        "args": ""
+      },
+      {
+        "index": "125",
+        "title": "ps2-opl-art",
+        "description": "PS2 OPL artwork, CFG, CHT and VMC manager",
+        "id": "ps2_opl_art",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ps2_opl_art",
+        "args": ""
+      },
+      {
+        "index": "126",
+        "title": "ai-lookup",
+        "description": "Shared SearXNG + LiteLLM lookup for LanDisc and other RetroNAS tools",
+        "id": "ai_lookup",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ai_lookup",
+        "args": ""
+      },
+      {
+        "index": "127",
+        "title": "gamecube-swiss",
+        "description": "GameCube Swiss network share and boot (SMB2 / FSP / HTTP)",
+        "id": "gamecube_swiss",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "gamecube_swiss",
+        "args": ""
+      },
+      {
+        "index": "128",
+        "title": "ipxbox",
+        "description": "DOS IPX/SPX LAN tunnel (DOSBox, MS-DOS, Windows 9x)",
+        "id": "ipxbox",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ipxbox",
+        "args": ""
+      },
+      {
+        "index": "129",
+        "title": "resfork",
+        "description": "Classic Mac resource forks, Type/Creator, watch folder and web UI",
+        "id": "resfork",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "resfork",
+        "args": ""
+      },
+      {
+        "index": "130",
         "title": "browservice",
         "description": "Vintage browser rendering proxy for Win9x / classic browsers (as-is; upstream unmaintained Sep 2026)",
         "id": "browservice",

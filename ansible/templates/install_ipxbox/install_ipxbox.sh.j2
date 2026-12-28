@@ -1,0 +1,127 @@
+#!/bin/bash
+#
+# Build ipxbox from the pinned source and install it.
+# Prints BUILT when it compiles.
+#
+# Go: use apt golang-go when it is 1.21 or newer (Debian 13). Debian 12 ships
+# Go 1.19, which cannot compile this module (go.mod requires 1.21) and has no
+# GOTOOLCHAIN support, so a pinned official Go {{ ipxbox_go_version }} toolchain
+# is downloaded for amd64 / arm64 when needed.
+#
+set -eu
+
+SRC="{{ ipxbox_src }}"
+PREFIX="{{ ipxbox_prefix }}"
+COMMIT="{{ ipxbox_commit }}"
+STAMP="${PREFIX}/.built-${COMMIT}"
+ROOT="{{ retronas_root }}"
+GO_PIN="{{ ipxbox_go_version }}"
+GO_SHA_AMD64="{{ ipxbox_go_sha256_amd64 }}"
+GO_SHA_ARM64="{{ ipxbox_go_sha256_arm64 }}"
+TOOLCHAIN="${ROOT}/bin/go-toolchain"
+CACHE="${ROOT}/cache/ipxbox-go"
+
+mkdir -p "${PREFIX}" "${CACHE}"
+
+if [ -x "${PREFIX}/ipxbox" ] && [ -f "${STAMP}" ]
+then
+  echo "ipxbox already built for ${COMMIT}"
+  exit 0
+fi
+
+[ -f "${SRC}/ipxbox.go" ] || { echo "ipxbox source not found: ${SRC}/ipxbox.go"; exit 1; }
+[ -f "${SRC}/go.mod" ] || { echo "ipxbox go.mod not found: ${SRC}/go.mod"; exit 1; }
+
+got_head="$(git -C "${SRC}" rev-parse HEAD 2>/dev/null || true)"
+if [ -n "${got_head}" ] && [ "${got_head}" != "${COMMIT}" ]
+then
+  echo "ipxbox source is ${got_head}, expected ${COMMIT}"
+  exit 1
+fi
+
+go_major_minor() {
+  local bin="$1" out
+  out="$("${bin}" env GOVERSION 2>/dev/null || "${bin}" version 2>/dev/null || true)"
+  printf '%s\n' "${out}" | sed -n 's/.*go\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | head -n 1
+}
+
+go_is_new_enough() {
+  local bin="$1" major minor
+  [ -x "${bin}" ] || return 1
+  read -r major minor <<EOF
+$(go_major_minor "${bin}")
+EOF
+  [ -n "${major:-}" ] && [ -n "${minor:-}" ] || return 1
+  if [ "${major}" -gt 1 ]; then
+    return 0
+  fi
+  [ "${major}" -eq 1 ] && [ "${minor}" -ge 21 ]
+}
+
+install_pinned_go() {
+  local arch tar sha url tmp
+  case "$(uname -m)" in
+    x86_64|amd64) arch="amd64"; sha="${GO_SHA_AMD64}" ;;
+    aarch64|arm64) arch="arm64"; sha="${GO_SHA_ARM64}" ;;
+    *)
+      echo "Unsupported architecture $(uname -m); need amd64 or arm64"
+      exit 1
+      ;;
+  esac
+  tar="go${GO_PIN}.linux-${arch}.tar.gz"
+  url="https://dl.google.com/go/${tar}"
+  tmp="${CACHE}/${tar}"
+  echo "Installing pinned Go ${GO_PIN} toolchain for ${arch}"
+  if [ ! -f "${tmp}" ]
+  then
+    curl -fsSL "${url}" -o "${tmp}.part"
+    mv -f "${tmp}.part" "${tmp}"
+  fi
+  echo "${sha}  ${tmp}" | sha256sum -c -
+  rm -rf "${TOOLCHAIN}.new"
+  mkdir -p "${TOOLCHAIN}.new"
+  tar -C "${TOOLCHAIN}.new" --strip-components=1 -xzf "${tmp}"
+  rm -rf "${TOOLCHAIN}"
+  mv -f "${TOOLCHAIN}.new" "${TOOLCHAIN}"
+}
+
+GO_BIN=""
+if go_is_new_enough "$(command -v go 2>/dev/null || true)"
+then
+  GO_BIN="$(command -v go)"
+elif go_is_new_enough "${TOOLCHAIN}/bin/go"
+then
+  GO_BIN="${TOOLCHAIN}/bin/go"
+else
+  install_pinned_go
+  GO_BIN="${TOOLCHAIN}/bin/go"
+fi
+
+go_is_new_enough "${GO_BIN}" || { echo "Go 1.21 or newer is required to build ipxbox"; exit 1; }
+
+export CGO_ENABLED=1
+export GOPATH="${CACHE}/gopath"
+export GOCACHE="${CACHE}/gocache"
+export GOMODCACHE="${CACHE}/gomod"
+GO_BIN_DIR="$(dirname "${GO_BIN}")"
+export PATH="${GO_BIN_DIR}:${PATH}"
+
+echo "Building ipxbox ${COMMIT} with $("${GO_BIN}" version)"
+(
+  cd "${SRC}"
+  "${GO_BIN}" build -trimpath -o "${PREFIX}/ipxbox.new" .
+)
+
+[ -x "${PREFIX}/ipxbox.new" ] || { echo "Build did not produce ipxbox"; exit 1; }
+
+# Confirm the binary understands the flags this module uses.
+help="$("${PREFIX}/ipxbox.new" -h 2>&1 || true)"
+echo "${help}" | grep -q -- '-port' || { echo "built ipxbox is missing -port"; exit 1; }
+echo "${help}" | grep -q -- '-bridge' || { echo "built ipxbox is missing -bridge"; exit 1; }
+echo "${help}" | grep -q -- '-dump_packets' || { echo "built ipxbox is missing -dump_packets"; exit 1; }
+
+mv -f "${PREFIX}/ipxbox.new" "${PREFIX}/ipxbox"
+chmod 0755 "${PREFIX}/ipxbox"
+rm -f "${PREFIX}"/.built-*
+touch "${STAMP}"
+echo "BUILT ipxbox ${COMMIT}"

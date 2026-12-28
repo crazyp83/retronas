@@ -5,8 +5,11 @@
 # Compose merge cannot leave host networking or port 445/548 in place.
 services:
   landisc:
-    image: retronas-landisc:local
+    image: {{ landisc_image }}
     container_name: landisc
+    env_file:
+      - path: /etc/retronas/ai-lookup.env
+        required: false
 {% if landisc_network_mode == 'host' %}
     network_mode: host
 {% else %}
@@ -17,6 +20,9 @@ services:
 {% if landisc_smb_enabled | bool %}
       - "{{ landisc_smb_port }}:445"
       - "{{ landisc_smb_port }}:139"
+{% endif %}
+{% if landisc_iscsi_enabled | bool %}
+      - "{{ landisc_iscsi_port }}:3260"
 {% endif %}
 {% endif %}
     volumes:
@@ -31,7 +37,7 @@ services:
 
   landisc-afp:
     profiles: ["afp"]
-    image: retronas-landisc-afp:local
+    image: {{ landisc_afp_image }}
     container_name: landisc-afp
 {% if landisc_network_mode == 'host' %}
     network_mode: host

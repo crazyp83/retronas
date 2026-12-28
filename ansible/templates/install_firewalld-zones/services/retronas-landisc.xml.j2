@@ -10,4 +10,7 @@
 {% if retronas_landisc_afp_enabled | default(false) | bool %}
   <port protocol="tcp" port="{{ retronas_landisc_afp_port | default(5480) }}"/>
 {% endif %}
+{% if retronas_landisc_iscsi_enabled | default(true) | bool %}
+  <port protocol="tcp" port="{{ retronas_landisc_iscsi_port | default(3260) }}"/>
+{% endif %}
 </service>
