@@ -287,7 +287,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i["id"] == "serial_mouse"]
 assert len(entry) == 1 and entry[0]["type"] == "dialog" and entry[0]["command"] == "serial_mouse", entry
-assert entry[0]["index"] == "104", entry
+assert entry[0]["index"] == "109", entry
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"
 sub = json.load(open(repo + "/config/menu/serial_mouse.json"))["menu"]
@@ -340,7 +340,7 @@ check "YAML loads" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.arg
 check "menu entries" t_menu
 check "documented in the README" 'grep -q "^## Optional: Serial Mouse Emulator" "${REPO}/README.md" && grep -q "serial-mouse.conf" "${REPO}/README.md" && grep -q "USB-to-RS232" "${REPO}/README.md"'
 check "defaults mention the protocol" 'grep -q "retronas_serial_mouse_protocol" "${REPO}/ansible/retronas_vars.yml.default"'
-check "install.json index 104" 'grep -q "\"index\": \"104\"" "${REPO}/config/menu/install.json"'
+check "install.json index 109" 'grep -q "\"index\": \"109\"" "${REPO}/config/menu/install.json"'
 
 echo
 echo "SERIAL MOUSE TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"

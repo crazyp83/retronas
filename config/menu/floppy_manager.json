@@ -1,0 +1,220 @@
+{
+  "menu": {
+    "title": "Floppy Disk Manager",
+    "description": "Create, inspect and fill 1.44 MB FAT12 floppy images (.img) with mtools, without mounting them.||Export images for FlashFloppy / Gotek USB sticks into the floppy/flashfloppy folder (FF.CFG / IMG.CFG, native names or indexed DSKA slots).||USB floppy helpers list only floppy-sized removable drives and refuse to write to a system disk.",
+    "id": "floppy_manager",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install mtools, dosfstools and the floppy helper",
+        "id": "floppy_manager",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "floppy_manager",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show folders, tools, images and USB floppy drives",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Create Image",
+        "description": "Create a blank 1.44 MB FAT12 floppy image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "create pause"
+      },
+      {
+        "index": "05",
+        "title": "List Images",
+        "description": "List floppy images in floppy/images",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "list pause"
+      },
+      {
+        "index": "06",
+        "title": "Inspect Image",
+        "description": "Show the FAT12 directory of a floppy image (mdir)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "inspect pause"
+      },
+      {
+        "index": "07",
+        "title": "Add Files",
+        "description": "Copy files from floppy/files onto an image (mcopy)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "add pause"
+      },
+      {
+        "index": "08",
+        "title": "Extract Files",
+        "description": "Copy files from an image into floppy/files",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "extract pause"
+      },
+      {
+        "index": "09",
+        "title": "Populate From Folder",
+        "description": "Fill an image from a folder of files",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "populate pause"
+      },
+      {
+        "index": "10",
+        "title": "FlashFloppy Export",
+        "description": "Copy images to floppy/flashfloppy with their own names, plus FF.CFG and IMG.CFG",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "flashfloppy-export native pause"
+      },
+      {
+        "index": "11",
+        "title": "FlashFloppy Indexed Export",
+        "description": "Export images as indexed slots DSKA0000.IMG, DSKA0001.IMG, ...",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "flashfloppy-export indexed pause"
+      },
+      {
+        "index": "12",
+        "title": "Write FlashFloppy Config",
+        "description": "Write FF.CFG and IMG.CFG into floppy/flashfloppy",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "flashfloppy-config pause"
+      },
+      {
+        "index": "13",
+        "title": "List USB Floppy Drives",
+        "description": "Show USB floppy drives and classic /dev/fd devices that passed the safety checks",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-list pause"
+      },
+      {
+        "index": "14",
+        "title": "Read USB Floppy",
+        "description": "Dump a USB floppy to a 1.44 MB image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-read pause"
+      },
+      {
+        "index": "15",
+        "title": "Write USB Floppy",
+        "description": "Write an image to a USB floppy (asks you to type the device name)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-write pause"
+      },
+      {
+        "index": "16",
+        "title": "Copy Files To USB Floppy",
+        "description": "Copy files from floppy/files onto a USB floppy with mcopy",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-put pause"
+      },
+      {
+        "index": "17",
+        "title": "Copy Files From USB Floppy",
+        "description": "Copy files from a USB floppy into floppy/files",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-get pause"
+      },
+      {
+        "index": "18",
+        "title": "Mount USB Floppy",
+        "description": "Mount a USB floppy read-write under /mnt/retronas-floppy (same safety checks)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-mount pause"
+      },
+      {
+        "index": "19",
+        "title": "Unmount USB Floppy",
+        "description": "Unmount /mnt/retronas-floppy",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "floppy-manager",
+        "args": "usb-umount pause"
+      }
+    ]
+  }
+}
