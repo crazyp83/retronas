@@ -1,0 +1,583 @@
+#!/bin/bash
+#
+# RetroNAS helper for Skyscraper (Gemba/skyscraper).
+#
+#   skyscraper.sh status
+#   skyscraper.sh check
+#   skyscraper.sh list-platforms
+#   skyscraper.sh scrape <platform> [source] [--dry-run]
+#   skyscraper.sh generate <platform> [frontend] [--dry-run]
+#   skyscraper.sh write-config
+#   skyscraper.sh set-credentials [screenscraper|thegamesdb|igdb]
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   skyscraper.sh status status pause
+#
+SKY_CONF="${SKYSCRAPER_CONF:-{{ retronas_root }}/etc/skyscraper.conf}"
+DEFAULT_BIN="{{ skyscraper_prefix }}/Skyscraper"
+DEFAULT_ROMS="{{ skyscraper_roms }}"
+DEFAULT_CACHE="{{ skyscraper_cache }}"
+DEFAULT_HOME="{{ skyscraper_home }}"
+DEFAULT_CONFIG="{{ skyscraper_config }}"
+DEFAULT_CREDENTIALS="{{ skyscraper_credentials }}"
+DEFAULT_MAP="{{ skyscraper_map }}"
+DEFAULT_FRONTEND="{{ skyscraper_frontend }}"
+DEFAULT_SOURCE="{{ skyscraper_source }}"
+DEFAULT_USER="{{ retronas_user }}"
+DEFAULT_GROUP="{{ retronas_group }}"
+{% raw %}
+set -u
+
+PAUSE=0
+DRY_RUN=0
+ARGS=()
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause or flags after that duplicate.
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    --dry-run|-n) DRY_RUN=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  SKYSCRAPER_BIN="${SKYSCRAPER_BIN:-${DEFAULT_BIN}}"
+  SKYSCRAPER_ROMS="${SKYSCRAPER_ROMS:-${DEFAULT_ROMS}}"
+  SKYSCRAPER_CACHE="${SKYSCRAPER_CACHE:-${DEFAULT_CACHE}}"
+  SKYSCRAPER_HOME="${SKYSCRAPER_HOME:-${DEFAULT_HOME}}"
+  SKYSCRAPER_CONFIG="${SKYSCRAPER_CONFIG:-${DEFAULT_CONFIG}}"
+  SKYSCRAPER_CREDENTIALS="${SKYSCRAPER_CREDENTIALS:-${DEFAULT_CREDENTIALS}}"
+  SKYSCRAPER_MAP="${SKYSCRAPER_MAP:-${DEFAULT_MAP}}"
+  SKYSCRAPER_FRONTEND="${SKYSCRAPER_FRONTEND:-${DEFAULT_FRONTEND}}"
+  SKYSCRAPER_SOURCE="${SKYSCRAPER_SOURCE:-${DEFAULT_SOURCE}}"
+  SKYSCRAPER_USER="${SKYSCRAPER_USER:-${DEFAULT_USER}}"
+  SKYSCRAPER_GROUP="${SKYSCRAPER_GROUP:-${DEFAULT_GROUP}}"
+  if [ -r "${SKY_CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${SKY_CONF}"
+  fi
+}
+
+file_mode() {
+  local path="$1"
+  if [ -e "${path}" ]; then
+    stat -c '%a' "${path}" 2>/dev/null || stat -f '%OLp' "${path}"
+  else
+    echo "missing"
+  fi
+}
+
+cred_get() {
+  local key="$1" line value
+  [ -r "${SKYSCRAPER_CREDENTIALS}" ] || { echo ""; return; }
+  line="$(grep -E "^${key}=" "${SKYSCRAPER_CREDENTIALS}" | tail -n1 || true)"
+  value="${line#*=}"
+  value="${value#\"}"
+  value="${value%\"}"
+  echo "${value}"
+}
+
+cred_configured() {
+  local key="$1" value
+  value="$(cred_get "${key}")"
+  [ -n "${value}" ]
+}
+
+ensure_dirs() {
+  mkdir -p "${SKYSCRAPER_CACHE}" "${SKYSCRAPER_HOME}" "$(dirname "${SKYSCRAPER_CONFIG}")" \
+    "$(dirname "${SKYSCRAPER_CREDENTIALS}")" || die "cannot create Skyscraper folders"
+}
+
+secure_credentials() {
+  if [ -f "${SKYSCRAPER_CREDENTIALS}" ]; then
+    chmod 0600 "${SKYSCRAPER_CREDENTIALS}" 2>/dev/null || true
+  fi
+}
+
+map_lines() {
+  [ -r "${SKYSCRAPER_MAP}" ] || die "platform map not found: ${SKYSCRAPER_MAP}"
+  grep -vE '^\s*(#|$)' "${SKYSCRAPER_MAP}"
+}
+
+resolve_folder() {
+  local platform="$1" line folder
+  line="$(map_lines | awk -v p="${platform}" '$1 == p { print; exit }')"
+  [ -n "${line}" ] || return 1
+  shift
+  # remaining columns are candidate folders
+  set -- ${line}
+  shift
+  for folder in "$@"; do
+    if [ -d "${SKYSCRAPER_ROMS}/${folder}" ]; then
+      echo "${folder}"
+      return 0
+    fi
+  done
+  # none exist yet: still report the preferred folder
+  set -- ${line}
+  echo "$2"
+  return 0
+}
+
+rom_count() {
+  local dir="$1"
+  if [ -d "${dir}" ]; then
+    find "${dir}" -type f ! -name '.*' 2>/dev/null | wc -l | tr -d ' '
+  else
+    echo 0
+  fi
+}
+
+cache_stats() {
+  local plat dir files bytes
+  echo "Cache: ${SKYSCRAPER_CACHE}"
+  if [ ! -d "${SKYSCRAPER_CACHE}" ]; then
+    echo "  (cache folder is missing)"
+    return
+  fi
+  files="$(find "${SKYSCRAPER_CACHE}" -type f 2>/dev/null | wc -l | tr -d ' ')"
+  bytes="$(du -sb "${SKYSCRAPER_CACHE}" 2>/dev/null | awk '{print $1}')"
+  echo "  files: ${files}"
+  echo "  bytes: ${bytes:-0}"
+  for dir in "${SKYSCRAPER_CACHE}"/*; do
+    [ -d "${dir}" ] || continue
+    plat="$(basename "${dir}")"
+    files="$(find "${dir}" -type f 2>/dev/null | wc -l | tr -d ' ')"
+    echo "  ${plat}: ${files} files"
+  done
+}
+
+print_credentials_status() {
+  local mode
+  echo "Credentials file: ${SKYSCRAPER_CREDENTIALS}"
+  mode="$(file_mode "${SKYSCRAPER_CREDENTIALS}")"
+  echo "  mode: ${mode}"
+  if [ "${mode}" != "missing" ] && [ "${mode}" != "600" ]; then
+    echo "  WARNING: credentials file is not mode 0600"
+  fi
+  if cred_configured screenscraper_user && cred_configured screenscraper_password; then
+    echo "  screenscraper: configured"
+  else
+    echo "  screenscraper: missing"
+  fi
+  if cred_configured thegamesdb_key; then
+    echo "  thegamesdb: configured"
+  else
+    echo "  thegamesdb: missing"
+  fi
+  if cred_configured igdb_client_id && cred_configured igdb_client_secret; then
+    echo "  igdb: configured"
+  else
+    echo "  igdb: missing"
+  fi
+}
+
+cmd_list_platforms() {
+  local line platform folder path present count
+  echo "Skyscraper platforms mapped to RetroNAS ROM folders"
+  echo "ROMs: ${SKYSCRAPER_ROMS}"
+  printf '%-16s %-32s %-8s %s\n' "PLATFORM" "RETRONAS FOLDER" "ROMS" "PATH"
+  while read -r line; do
+    platform="$(echo "${line}" | awk '{print $1}')"
+    folder="$(resolve_folder "${platform}")"
+    path="${SKYSCRAPER_ROMS}/${folder}"
+    if [ -d "${path}" ]; then
+      present="yes"
+      count="$(rom_count "${path}")"
+    else
+      present="no"
+      count="0"
+    fi
+    printf '%-16s %-32s %-8s %s\n' "${platform}" "${folder}" "${count}" "${path}"
+    [ "${present}" = "yes" ] || true
+  done < <(map_lines)
+}
+
+configured_platforms() {
+  local line platform folder path
+  while read -r line; do
+    platform="$(echo "${line}" | awk '{print $1}')"
+    folder="$(resolve_folder "${platform}")"
+    path="${SKYSCRAPER_ROMS}/${folder}"
+    if [ -d "${path}" ]; then
+      echo "${platform}"
+    fi
+  done < <(map_lines)
+}
+
+cmd_status() {
+  local bin_state="missing" version=""
+  echo "Skyscraper status"
+  if [ -x "${SKYSCRAPER_BIN}" ]; then
+    bin_state="yes"
+    version="$("${SKYSCRAPER_BIN}" --version 2>/dev/null | head -n1 || true)"
+  elif have_cmd Skyscraper; then
+    bin_state="yes (PATH)"
+    SKYSCRAPER_BIN="$(command -v Skyscraper)"
+    version="$("${SKYSCRAPER_BIN}" --version 2>/dev/null | head -n1 || true)"
+  fi
+  echo "  binary:     ${bin_state}"
+  echo "  path:       ${SKYSCRAPER_BIN}"
+  [ -n "${version}" ] && echo "  version:    ${version}"
+  echo "  roms:       ${SKYSCRAPER_ROMS}"
+  echo "  config:     ${SKYSCRAPER_CONFIG}"
+  echo "  frontend:   ${SKYSCRAPER_FRONTEND}"
+  echo "  source:     ${SKYSCRAPER_SOURCE}"
+  echo
+  cache_stats
+  echo
+  echo "Configured platforms (ROM folder exists):"
+  local found=0 plat
+  while read -r plat; do
+    [ -n "${plat}" ] || continue
+    found=1
+    echo "  ${plat}"
+  done < <(configured_platforms)
+  [ "${found}" -eq 1 ] || echo "  (none yet)"
+  echo
+  print_credentials_status
+}
+
+cmd_check() {
+  local rc=0 mode
+  cmd_status
+  echo
+  if [ ! -x "${SKYSCRAPER_BIN}" ] && ! have_cmd Skyscraper; then
+    echo "CHECK: Skyscraper binary is missing"
+    rc=1
+  fi
+  if [ ! -d "${SKYSCRAPER_ROMS}" ]; then
+    echo "CHECK: ROM folder is missing: ${SKYSCRAPER_ROMS}"
+    rc=1
+  fi
+  if [ ! -d "${SKYSCRAPER_CACHE}" ]; then
+    echo "CHECK: cache folder is missing: ${SKYSCRAPER_CACHE}"
+    rc=1
+  fi
+  if [ ! -f "${SKYSCRAPER_CONFIG}" ]; then
+    echo "CHECK: config.ini is missing: ${SKYSCRAPER_CONFIG}"
+    rc=1
+  fi
+  mode="$(file_mode "${SKYSCRAPER_CREDENTIALS}")"
+  if [ "${mode}" = "missing" ]; then
+    echo "CHECK: credentials file is missing"
+    rc=1
+  elif [ "${mode}" != "600" ]; then
+    echo "CHECK: credentials file mode is ${mode}, expected 600"
+    rc=1
+  fi
+  if [ "${rc}" -eq 0 ]; then
+    echo "CHECK: ok"
+  fi
+  return "${rc}"
+}
+
+ini_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+cmd_write_config() {
+  local tmp platform folder path
+  ensure_dirs
+  tmp="$(mktemp)"
+  {
+    echo "; RetroNAS Skyscraper config.ini"
+    echo "; ROM folders live under ${SKYSCRAPER_ROMS}"
+    echo "; Cache lives in ${SKYSCRAPER_CACHE}"
+    echo "; Credentials stay in the 0600 credentials file, not here."
+    echo
+    echo "[main]"
+    echo "cacheFolder=\"$(ini_escape "${SKYSCRAPER_CACHE}")\""
+    echo "frontend=\"$(ini_escape "${SKYSCRAPER_FRONTEND}")\""
+    echo "unattend=\"true\""
+    echo "gameListBackup=\"true\""
+    echo "relativePaths=\"true\""
+    echo
+    while read -r platform; do
+      [ -n "${platform}" ] || continue
+      folder="$(resolve_folder "${platform}")"
+      path="${SKYSCRAPER_ROMS}/${folder}"
+      echo "[${platform}]"
+      echo "inputFolder=\"$(ini_escape "${path}")\""
+      echo "gameListFolder=\"$(ini_escape "${path}")\""
+      echo "cacheFolder=\"$(ini_escape "${SKYSCRAPER_CACHE}/${platform}")\""
+      echo
+    done < <(map_lines | awk '{print $1}')
+  } > "${tmp}"
+  mv "${tmp}" "${SKYSCRAPER_CONFIG}"
+  chmod 0640 "${SKYSCRAPER_CONFIG}" 2>/dev/null || true
+  echo "Wrote ${SKYSCRAPER_CONFIG}"
+  echo "ROM root: ${SKYSCRAPER_ROMS}"
+  echo "Cache:    ${SKYSCRAPER_CACHE}"
+}
+
+need_platform() {
+  local platform="${1:-}"
+  if [ -n "${platform}" ]; then
+    echo "${platform}"
+    return
+  fi
+  if [ -t 0 ]; then
+    printf 'Platform (see list-platforms): '
+    read -r platform || true
+    [ -n "${platform}" ] || die "platform is required"
+    echo "${platform}"
+  else
+    die "platform is required"
+  fi
+}
+
+platform_known() {
+  local platform="$1"
+  map_lines | awk -v p="${platform}" '$1 == p { found=1 } END { exit found ? 0 : 1 }'
+}
+
+source_creds() {
+  local source="$1"
+  case "${source}" in
+    screenscraper)
+      if cred_configured screenscraper_user && cred_configured screenscraper_password; then
+        printf '%s:%s' "$(cred_get screenscraper_user)" "$(cred_get screenscraper_password)"
+      fi
+      ;;
+    thegamesdb)
+      cred_get thegamesdb_key
+      ;;
+    igdb)
+      if cred_configured igdb_client_id && cred_configured igdb_client_secret; then
+        printf '%s:%s' "$(cred_get igdb_client_id)" "$(cred_get igdb_client_secret)"
+      fi
+      ;;
+  esac
+}
+
+source_needs_creds() {
+  case "$1" in
+    screenscraper|thegamesdb|igdb) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+run_skyscraper() {
+  local bin="${SKYSCRAPER_BIN}"
+  if [ ! -x "${bin}" ]; then
+    if have_cmd Skyscraper; then
+      bin="$(command -v Skyscraper)"
+    else
+      die "Skyscraper is not installed (run Install > skyscraper first)"
+    fi
+  fi
+  mkdir -p "${SKYSCRAPER_HOME}"
+  HOME="${SKYSCRAPER_HOME}" "${bin}" "$@"
+}
+
+redacted_cmd() {
+  local out=() skip=0 arg
+  for arg in "$@"; do
+    if [ "${skip}" -eq 1 ]; then
+      out+=("***")
+      skip=0
+      continue
+    fi
+    if [ "${arg}" = "-u" ]; then
+      out+=("-u")
+      skip=1
+      continue
+    fi
+    out+=("${arg}")
+  done
+  printf '%s' "${out[*]}"
+}
+
+cmd_scrape() {
+  local platform source folder input creds
+  platform="$(need_platform "${1:-}")"
+  source="${2:-${SKYSCRAPER_SOURCE}}"
+  platform_known "${platform}" || die "unknown platform: ${platform}"
+  folder="$(resolve_folder "${platform}")"
+  input="${SKYSCRAPER_ROMS}/${folder}"
+  [ -d "${input}" ] || die "ROM folder not found: ${input}"
+  ensure_dirs
+  [ -f "${SKYSCRAPER_CONFIG}" ] || cmd_write_config >/dev/null
+  creds="$(source_creds "${source}")"
+  if source_needs_creds "${source}" && [ -z "${creds}" ]; then
+    die "${source} credentials are not configured (use set-credentials)"
+  fi
+  local -a cmd=(
+    -c "${SKYSCRAPER_CONFIG}"
+    -p "${platform}"
+    -s "${source}"
+    -i "${input}"
+    --flags unattend
+  )
+  if [ -n "${creds}" ]; then
+    cmd+=(-u "${creds}")
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    cmd+=(--pretend)
+    echo "DRY-RUN scrape ${platform} from ${source}"
+    echo "  input: ${input}"
+    echo "  cache: ${SKYSCRAPER_CACHE}/${platform}"
+    echo "  command: Skyscraper $(redacted_cmd "${cmd[@]}")"
+    return 0
+  fi
+  echo "Scraping ${platform} from ${source}"
+  echo "  input: ${input}"
+  run_skyscraper "${cmd[@]}"
+}
+
+cmd_generate() {
+  local platform frontend folder input
+  platform="$(need_platform "${1:-}")"
+  frontend="${2:-${SKYSCRAPER_FRONTEND}}"
+  platform_known "${platform}" || die "unknown platform: ${platform}"
+  folder="$(resolve_folder "${platform}")"
+  input="${SKYSCRAPER_ROMS}/${folder}"
+  [ -d "${input}" ] || die "ROM folder not found: ${input}"
+  ensure_dirs
+  [ -f "${SKYSCRAPER_CONFIG}" ] || cmd_write_config >/dev/null
+  local -a cmd=(
+    -c "${SKYSCRAPER_CONFIG}"
+    -p "${platform}"
+    -f "${frontend}"
+    -i "${input}"
+    -g "${input}"
+    -o "${input}/media"
+    --flags unattend
+  )
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    cmd+=(--pretend)
+    echo "DRY-RUN generate ${platform} for ${frontend}"
+    echo "  input:     ${input}"
+    echo "  gamelist:  ${input}/gamelist.xml"
+    echo "  artwork:   ${input}/media"
+    echo "  command: Skyscraper $(redacted_cmd "${cmd[@]}")"
+    return 0
+  fi
+  echo "Generating ${frontend} gamelist for ${platform}"
+  run_skyscraper "${cmd[@]}"
+}
+
+write_cred() {
+  local key="$1" value="$2" tmp
+  tmp="$(mktemp)"
+  if [ -f "${SKYSCRAPER_CREDENTIALS}" ]; then
+    grep -vE "^${key}=" "${SKYSCRAPER_CREDENTIALS}" > "${tmp}" || true
+  fi
+  printf '%s="%s"\n' "${key}" "${value}" >> "${tmp}"
+  mv "${tmp}" "${SKYSCRAPER_CREDENTIALS}"
+  chmod 0600 "${SKYSCRAPER_CREDENTIALS}"
+}
+
+prompt_secret() {
+  local msg="$1" ans=""
+  if [ -t 0 ]; then
+    printf '%s: ' "${msg}"
+    read -r -s ans || true
+    echo
+  else
+    read -r ans || true
+  fi
+  printf '%s' "${ans}"
+}
+
+cmd_set_credentials() {
+  local which="${1:-}" user pass key id secret
+  ensure_dirs
+  if [ ! -f "${SKYSCRAPER_CREDENTIALS}" ]; then
+    umask 077
+    cat > "${SKYSCRAPER_CREDENTIALS}" <<'EOF'
+screenscraper_user=""
+screenscraper_password=""
+thegamesdb_key=""
+igdb_client_id=""
+igdb_client_secret=""
+EOF
+  fi
+  chmod 0600 "${SKYSCRAPER_CREDENTIALS}"
+  if [ -z "${which}" ]; then
+    if [ -t 0 ]; then
+      printf 'Source (screenscraper, thegamesdb, igdb): '
+      read -r which || true
+    else
+      die "source is required"
+    fi
+  fi
+  case "${which}" in
+    screenscraper)
+      printf 'ScreenScraper user: '
+      if [ -t 0 ]; then read -r user || true; else read -r user || true; fi
+      pass="$(prompt_secret 'ScreenScraper password')"
+      [ -n "${user}" ] && [ -n "${pass}" ] || die "ScreenScraper user and password are required"
+      write_cred screenscraper_user "${user}"
+      write_cred screenscraper_password "${pass}"
+      echo "ScreenScraper credentials saved (mode 0600). Secrets were not printed."
+      ;;
+    thegamesdb)
+      key="$(prompt_secret 'TheGamesDB API key')"
+      [ -n "${key}" ] || die "TheGamesDB API key is required"
+      write_cred thegamesdb_key "${key}"
+      echo "TheGamesDB credentials saved (mode 0600). Secrets were not printed."
+      ;;
+    igdb)
+      printf 'IGDB client id: '
+      if [ -t 0 ]; then read -r id || true; else read -r id || true; fi
+      secret="$(prompt_secret 'IGDB client secret')"
+      [ -n "${id}" ] && [ -n "${secret}" ] || die "IGDB client id and secret are required"
+      write_cred igdb_client_id "${id}"
+      write_cred igdb_client_secret "${secret}"
+      echo "IGDB credentials saved (mode 0600). Secrets were not printed."
+      ;;
+    *)
+      die "unknown credential source: ${which}"
+      ;;
+  esac
+}
+
+usage() {
+  sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+load_conf
+secure_credentials
+
+RC=0
+case "${COMMAND}" in
+  status)          cmd_status ;;
+  check)           cmd_check || RC=$? ;;
+  list-platforms)  cmd_list_platforms ;;
+  scrape)          cmd_scrape "$@" ;;
+  generate)        cmd_generate "$@" ;;
+  write-config)    cmd_write_config ;;
+  set-credentials) cmd_set_credentials "$@" ;;
+  menu)            cmd_status ;;
+  *)               usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

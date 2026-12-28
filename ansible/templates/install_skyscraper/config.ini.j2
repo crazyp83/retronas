@@ -1,0 +1,12 @@
+; RetroNAS Skyscraper config.ini
+; ROM folders live under {{ skyscraper_roms }}
+; Cache lives in {{ skyscraper_cache }}
+; Credentials stay in the 0600 credentials file, not here.
+; Platform inputFolder values are filled in by skyscraper.sh write-config.
+
+[main]
+cacheFolder="{{ skyscraper_cache }}"
+frontend="{{ skyscraper_frontend }}"
+unattend="true"
+gameListBackup="true"
+relativePaths="true"

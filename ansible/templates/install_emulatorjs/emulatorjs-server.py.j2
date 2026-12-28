@@ -1,0 +1,1080 @@
+{% raw %}#!/usr/bin/env python3
+"""RetroNAS EmulatorJS HTTP frontend.
+
+Serves RetroNAS ROM folders to a modern browser, maps system directories to
+EmulatorJS cores, hosts local EmulatorJS assets, and stores SRAM / save states.
+Python 3 standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import mimetypes
+import os
+import posixpath
+import socketserver
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+MAX_SAVE_BYTES = 32 * 1024 * 1024
+ROM_SKIP_NAMES = {".", ".."}
+HIDDEN_PREFIXES = (".",)
+SIDECAR_EXTS = {
+    ".txt", ".nfo", ".xml", ".jpg", ".jpeg", ".png", ".gif", ".webp",
+    ".sav", ".srm", ".state", ".bak",
+}
+
+# Canonical systems. dirs are relative to the RetroNAS roms folder.
+# Short names (nes, snes, ...) and nested RetroNAS paths are both accepted.
+SYSTEMS = [
+    {
+        "id": "nes",
+        "name": "Nintendo Entertainment System",
+        "core": "nes",
+        "dirs": ["nintendo/nes", "nintendo/famicom", "nes", "famicom"],
+        "exts": [".nes", ".fds", ".unf", ".unif", ".zip", ".7z"],
+        "aliases": ["famicom", "nintendo/nes", "nintendo/famicom"],
+    },
+    {
+        "id": "snes",
+        "name": "Super Nintendo",
+        "core": "snes",
+        "dirs": ["nintendo/snes", "nintendo/superfamicom", "snes", "superfamicom", "sfc"],
+        "exts": [".smc", ".sfc", ".fig", ".swc", ".zip", ".7z"],
+        "aliases": ["sfc", "superfamicom", "nintendo/snes", "nintendo/superfamicom"],
+    },
+    {
+        "id": "gb",
+        "name": "Game Boy",
+        "core": "gb",
+        "dirs": ["nintendo/gameboy", "nintendo/gb", "gb", "gameboy"],
+        "exts": [".gb", ".zip", ".7z"],
+        "aliases": ["gameboy", "nintendo/gb", "nintendo/gameboy"],
+    },
+    {
+        "id": "gbc",
+        "name": "Game Boy Color",
+        "core": "gb",
+        "dirs": ["nintendo/gameboycolor", "nintendo/gbc", "gbc", "gameboycolor"],
+        "exts": [".gbc", ".gb", ".zip", ".7z"],
+        "aliases": ["gameboycolor", "nintendo/gbc", "nintendo/gameboycolor"],
+    },
+    {
+        "id": "gba",
+        "name": "Game Boy Advance",
+        "core": "gba",
+        "dirs": ["nintendo/gameboyadvance", "nintendo/gba", "gba", "gameboyadvance"],
+        "exts": [".gba", ".zip", ".7z"],
+        "aliases": ["gameboyadvance", "nintendo/gba", "nintendo/gameboyadvance"],
+    },
+    {
+        "id": "n64",
+        "name": "Nintendo 64",
+        "core": "n64",
+        "dirs": ["nintendo/nintendo64", "nintendo/n64", "n64", "nintendo64"],
+        "exts": [".z64", ".n64", ".v64", ".zip", ".7z"],
+        "aliases": ["nintendo64", "nintendo/n64", "nintendo/nintendo64"],
+    },
+    {
+        "id": "nds",
+        "name": "Nintendo DS",
+        "core": "nds",
+        "dirs": ["nintendo/ds", "nintendo/nds", "nds", "ds"],
+        "exts": [".nds", ".zip", ".7z"],
+        "aliases": ["ds", "nintendo/ds", "nintendo/nds"],
+        "bios": ["firmware.bin", "bios7.bin", "bios9.bin", "nds_bios_arm7.bin", "nds_bios_arm9.bin"],
+    },
+    {
+        "id": "vb",
+        "name": "Virtual Boy",
+        "core": "vb",
+        "dirs": ["nintendo/virtualboy", "nintendo/vb", "vb", "virtualboy"],
+        "exts": [".vb", ".vboy", ".zip", ".7z"],
+        "aliases": ["virtualboy", "nintendo/virtualboy"],
+    },
+    {
+        "id": "genesis",
+        "name": "Sega Genesis / Mega Drive",
+        "core": "segaMD",
+        "dirs": ["sega/megadrive", "sega/genesis", "megadrive", "genesis", "md"],
+        "exts": [".md", ".gen", ".smd", ".bin", ".zip", ".7z"],
+        "aliases": ["megadrive", "md", "sega/megadrive", "sega/genesis", "segaMD"],
+    },
+    {
+        "id": "sms",
+        "name": "Sega Master System",
+        "core": "segaMS",
+        "dirs": ["sega/mastersystem", "sega/sms", "sms", "mastersystem"],
+        "exts": [".sms", ".zip", ".7z"],
+        "aliases": ["mastersystem", "sega/sms", "sega/mastersystem", "segaMS"],
+    },
+    {
+        "id": "gamegear",
+        "name": "Sega Game Gear",
+        "core": "segaGG",
+        "dirs": ["sega/gamegear", "gamegear", "gg"],
+        "exts": [".gg", ".zip", ".7z"],
+        "aliases": ["gg", "sega/gamegear", "segaGG"],
+    },
+    {
+        "id": "segacd",
+        "name": "Sega CD / Mega CD",
+        "core": "segaCD",
+        "dirs": ["sega/segacd", "sega/megacd", "segacd", "megacd"],
+        "exts": [".cue", ".chd", ".iso", ".zip", ".7z"],
+        "aliases": ["megacd", "sega/segacd", "sega/megacd", "segaCD"],
+        "bios": ["bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"],
+    },
+    {
+        "id": "sega32x",
+        "name": "Sega 32X",
+        "core": "sega32x",
+        "dirs": ["sega/sega32x", "sega/32x", "sega32x", "32x"],
+        "exts": [".32x", ".zip", ".7z"],
+        "aliases": ["32x", "sega/32x", "sega/sega32x"],
+    },
+    {
+        "id": "saturn",
+        "name": "Sega Saturn",
+        "core": "segaSaturn",
+        "dirs": ["sega/saturn", "saturn"],
+        "exts": [".cue", ".chd", ".iso", ".zip", ".7z"],
+        "aliases": ["sega/saturn", "segaSaturn"],
+        "bios": ["sega_101.bin", "mpr-17933.bin"],
+    },
+    {
+        "id": "psx",
+        "name": "Sony PlayStation",
+        "core": "psx",
+        "dirs": [
+            "sony/playstation1", "sony/playstation", "sony/psx",
+            "psx", "playstation", "ps1",
+        ],
+        "exts": [".cue", ".chd", ".pbp", ".iso", ".img", ".zip", ".7z"],
+        "aliases": ["ps1", "playstation", "sony/playstation1", "sony/psx"],
+        "bios": ["scph5501.bin", "scph5500.bin", "scph5502.bin", "psxonpsp660.bin", "scph1001.bin"],
+    },
+    {
+        "id": "psp",
+        "name": "PlayStation Portable",
+        "core": "psp",
+        "dirs": ["sony/playstationportable", "sony/psp", "psp"],
+        "exts": [".iso", ".cso", ".pbp", ".zip", ".7z"],
+        "aliases": ["sony/psp", "sony/playstationportable"],
+    },
+    {
+        "id": "pce",
+        "name": "PC Engine / TurboGrafx-16",
+        "core": "pce",
+        "dirs": ["nec/pcengine", "nec/turbografx16", "nec/pce", "pce", "pcengine", "tg16"],
+        "exts": [".pce", ".cue", ".chd", ".zip", ".7z"],
+        "aliases": ["pcengine", "tg16", "nec/pce", "nec/pcengine", "nec/turbografx16"],
+        "bios": ["syscard3.pce", "syscard2.pce", "syscard1.pce"],
+    },
+    {
+        "id": "pcfx",
+        "name": "NEC PC-FX",
+        "core": "pcfx",
+        "dirs": ["nec/pcfx", "pcfx"],
+        "exts": [".cue", ".chd", ".iso", ".zip", ".7z"],
+        "aliases": ["nec/pcfx"],
+        "bios": ["pcfx.rom"],
+    },
+    {
+        "id": "atari2600",
+        "name": "Atari 2600",
+        "core": "atari2600",
+        "dirs": ["atari/2600", "atari/atari2600", "atari2600", "2600"],
+        "exts": [".a26", ".bin", ".zip", ".7z"],
+        "aliases": ["2600", "atari/2600", "atari/atari2600"],
+    },
+    {
+        "id": "atari5200",
+        "name": "Atari 5200",
+        "core": "a5200",
+        "dirs": ["atari/5200", "atari/atari5200", "atari5200", "5200"],
+        "exts": [".a52", ".bin", ".zip", ".7z"],
+        "aliases": ["5200", "a5200", "atari/5200"],
+    },
+    {
+        "id": "atari7800",
+        "name": "Atari 7800",
+        "core": "atari7800",
+        "dirs": ["atari/7800", "atari/atari7800", "atari7800", "7800"],
+        "exts": [".a78", ".bin", ".zip", ".7z"],
+        "aliases": ["7800", "atari/7800"],
+    },
+    {
+        "id": "lynx",
+        "name": "Atari Lynx",
+        "core": "lynx",
+        "dirs": ["atari/lynx", "lynx"],
+        "exts": [".lnx", ".lyx", ".zip", ".7z"],
+        "aliases": ["atari/lynx"],
+        "bios": ["lynxboot.img"],
+    },
+    {
+        "id": "jaguar",
+        "name": "Atari Jaguar",
+        "core": "jaguar",
+        "dirs": ["atari/jaguar", "jaguar"],
+        "exts": [".j64", ".jag", ".zip", ".7z"],
+        "aliases": ["atari/jaguar"],
+    },
+    {
+        "id": "ngp",
+        "name": "Neo Geo Pocket",
+        "core": "ngp",
+        "dirs": ["snk/ngp", "snk/ngpc", "snk/neogeopocket", "ngp", "ngpc"],
+        "exts": [".ngp", ".ngc", ".zip", ".7z"],
+        "aliases": ["ngpc", "snk/ngp", "snk/ngpc"],
+    },
+    {
+        "id": "ws",
+        "name": "WonderSwan",
+        "core": "ws",
+        "dirs": ["bandai/wonderswan", "bandai/ws", "ws", "wonderswan", "wsc"],
+        "exts": [".ws", ".wsc", ".zip", ".7z"],
+        "aliases": ["wsc", "wonderswan", "bandai/wonderswan"],
+    },
+    {
+        "id": "coleco",
+        "name": "ColecoVision",
+        "core": "coleco",
+        "dirs": ["coleco/colecovision", "colecovision", "coleco"],
+        "exts": [".col", ".cv", ".rom", ".zip", ".7z"],
+        "aliases": ["colecovision", "coleco/colecovision"],
+    },
+    {
+        "id": "c64",
+        "name": "Commodore 64",
+        "core": "vice_x64sc",
+        "dirs": ["commodore/c64", "c64"],
+        "exts": [".d64", ".t64", ".prg", ".crt", ".zip", ".7z"],
+        "aliases": ["commodore/c64"],
+    },
+    {
+        "id": "amiga",
+        "name": "Commodore Amiga",
+        "core": "puae",
+        "dirs": ["commodore/amiga", "amiga"],
+        "exts": [".adf", ".adz", ".hdf", ".zip", ".7z"],
+        "aliases": ["commodore/amiga"],
+        "bios": ["kick34005.A500", "kick40068.A1200", "kickstart.rom"],
+    },
+    {
+        "id": "arcade",
+        "name": "Arcade",
+        "core": "arcade",
+        "dirs": ["arcade/mame", "arcade/fbneo", "arcade", "mame", "fbneo"],
+        "exts": [".zip", ".7z"],
+        "aliases": ["mame", "fbneo", "arcade/mame"],
+    },
+    {
+        "id": "3do",
+        "name": "3DO",
+        "core": "3do",
+        "dirs": ["panasonic/3do", "3do"],
+        "exts": [".cue", ".chd", ".iso", ".zip", ".7z"],
+        "aliases": ["panasonic/3do"],
+        "bios": ["panafz1.bin", "panafz10.bin", "goldstar.bin"],
+    },
+]
+
+SYSTEM_BY_ID = {item["id"]: item for item in SYSTEMS}
+
+
+def normalize_system_key(value):
+    text = (value or "").strip().replace("\\", "/").strip("/")
+    return text
+
+
+def resolve_system(value):
+    """Return the canonical system dict for a short name, alias, or RetroNAS path."""
+    key = normalize_system_key(value)
+    if not key:
+        return None
+    lowered = key.lower()
+    if lowered in SYSTEM_BY_ID:
+        return SYSTEM_BY_ID[lowered]
+    for item in SYSTEMS:
+        aliases = [item["id"], item["core"]] + item.get("aliases", []) + item.get("dirs", [])
+        if lowered in {alias.lower() for alias in aliases}:
+            return item
+    return None
+
+
+def core_for_system(value):
+    item = resolve_system(value)
+    return item["core"] if item else None
+
+
+def safe_join(root, *parts):
+    """Join under root and reject path traversal, including encoded segments."""
+    if root is None:
+        return None
+    root_real = os.path.realpath(root)
+    cleaned = []
+    for part in parts:
+        if part is None:
+            return None
+        text = urllib.parse.unquote(str(part))
+        if "\x00" in text:
+            return None
+        text = text.replace("\\", "/")
+        for segment in text.split("/"):
+            if segment in ("", "."):
+                continue
+            if segment == ".." or segment.startswith(".."):
+                return None
+            cleaned.append(segment)
+    candidate = os.path.realpath(os.path.join(root_real, *cleaned)) if cleaned else root_real
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    return candidate
+
+
+def is_hidden(name):
+    return (not name) or name in ROM_SKIP_NAMES or name.startswith(HIDDEN_PREFIXES)
+
+
+def playable_file(name, exts):
+    lower = name.lower()
+    ext = os.path.splitext(lower)[1]
+    if ext in SIDECAR_EXTS:
+        return False
+    return ext in exts
+
+
+def list_roms(system, roms_dir):
+    folder = system_rom_dir(system, roms_dir)
+    if not folder or not os.path.isdir(folder):
+        return []
+    found = []
+    cue_stems = set()
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not is_hidden(d)]
+        rel_dir = os.path.relpath(dirpath, folder)
+        if rel_dir == ".":
+            rel_dir = ""
+        for filename in filenames:
+            if is_hidden(filename):
+                continue
+            if filename.lower().endswith(".cue"):
+                cue_stems.add(os.path.splitext(filename)[0].lower())
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not is_hidden(d)]
+        rel_dir = os.path.relpath(dirpath, folder)
+        if rel_dir == ".":
+            rel_dir = ""
+        # Keep resolved files inside the system folder (block symlink escape).
+        real_dir = os.path.realpath(dirpath)
+        try:
+            if os.path.commonpath([os.path.realpath(folder), real_dir]) != os.path.realpath(folder):
+                continue
+        except ValueError:
+            continue
+        for filename in filenames:
+            if is_hidden(filename) or not playable_file(filename, system["exts"]):
+                continue
+            stem, ext = os.path.splitext(filename)
+            if ext.lower() in {".bin", ".img", ".iso"} and stem.lower() in cue_stems:
+                continue
+            rel = posixpath.join(rel_dir.replace(os.sep, "/"), filename) if rel_dir else filename
+            full = os.path.join(dirpath, filename)
+            if not os.path.isfile(full):
+                continue
+            real_file = os.path.realpath(full)
+            try:
+                if os.path.commonpath([os.path.realpath(folder), real_file]) != os.path.realpath(folder):
+                    continue
+            except ValueError:
+                continue
+            found.append(
+                {
+                    "name": filename,
+                    "path": rel,
+                    "size": os.path.getsize(full),
+                    "title": stem,
+                }
+            )
+    found.sort(key=lambda item: item["path"].lower())
+    return found
+
+
+def system_rom_dir(system, roms_dir):
+    if not roms_dir:
+        return None
+    for rel in system["dirs"]:
+        candidate = safe_join(roms_dir, rel)
+        if candidate and os.path.isdir(candidate):
+            return candidate
+    return None
+
+
+def find_bios(system, bios_dir):
+    names = system.get("bios") or []
+    if not names or not bios_dir or not os.path.isdir(bios_dir):
+        return None
+    wanted = {name.lower(): name for name in names}
+    for dirpath, dirnames, filenames in os.walk(bios_dir, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not is_hidden(d)]
+        for filename in filenames:
+            if filename.lower() in wanted:
+                full = os.path.realpath(os.path.join(dirpath, filename))
+                try:
+                    if os.path.commonpath([os.path.realpath(bios_dir), full]) != os.path.realpath(bios_dir):
+                        continue
+                except ValueError:
+                    continue
+                rel = os.path.relpath(full, os.path.realpath(bios_dir)).replace(os.sep, "/")
+                return rel
+    return None
+
+
+def game_id(system_id, rom_path):
+    digest = hashlib.sha1(f"{system_id}/{rom_path}".encode("utf-8")).hexdigest()
+    return int(digest[:8], 16) or 1
+
+
+def save_stem(rom_path):
+    base = os.path.basename(rom_path)
+    stem, _ext = os.path.splitext(base)
+    safe = "".join(ch if ch.isalnum() or ch in "._- +" else "_" for ch in stem).strip()
+    return safe or "game"
+
+
+PAGE_CSS = """
+:root { color-scheme: dark; }
+body { margin: 0; font-family: sans-serif; background: #12141a; color: #e8e6e3; }
+header { padding: 1rem 1.25rem; background: #1c2030; border-bottom: 1px solid #2c3348; }
+header a { color: #9ecbff; text-decoration: none; }
+h1 { margin: 0 0 .35rem; font-size: 1.4rem; }
+main { padding: 1.25rem; }
+.muted { color: #9aa3b5; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; }
+.card { display: block; padding: .9rem 1rem; background: #1c2030; border: 1px solid #2c3348; border-radius: 8px; color: inherit; text-decoration: none; }
+.card:hover { border-color: #6ea8fe; }
+.card strong { display: block; margin-bottom: .25rem; }
+ul.roms { list-style: none; padding: 0; }
+ul.roms li { margin: 0 0 .4rem; }
+ul.roms a { color: #9ecbff; }
+#game { width: min(960px, 100%); height: 540px; background: #000; }
+.warn { background: #3a2a12; border: 1px solid #8a6230; padding: .75rem 1rem; border-radius: 8px; }
+.toolbar { margin: 0 0 1rem; display: flex; gap: .75rem; flex-wrap: wrap; }
+.toolbar a, .toolbar button { color: #9ecbff; }
+"""
+
+
+def html_page(title, body):
+    return (
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{html.escape(title)}</title><style>{PAGE_CSS}</style></head>"
+        f"<body>{body}</body></html>"
+    )
+
+
+class EmulatorJSServer(HTTPServer):
+    def __init__(self, addr, handler, config):
+        super().__init__(addr, handler)
+        self.config = config
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, EmulatorJSServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class EmulatorJSHandler(BaseHTTPRequestHandler):
+    server_version = "RetroNAS-EmulatorJS/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _cfg(self):
+        return self.server.config
+
+    def _send(self, status, body, content_type, extra_headers=None, head_only=False):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_json(self, payload, status=200, head_only=False):
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8", head_only=head_only)
+
+    def _send_html(self, title, body, status=200, head_only=False):
+        self._send(status, html_page(title, body), "text/html; charset=utf-8", head_only=head_only)
+
+    def _not_found(self, message="Not found"):
+        self._send(404, message, "text/plain; charset=utf-8")
+
+    def _bad_request(self, message="Bad request"):
+        self._send(400, message, "text/plain; charset=utf-8")
+
+    def _send_file(self, filepath, content_type=None, head_only=False, download_name=None):
+        if not filepath or not os.path.isfile(filepath):
+            self._not_found()
+            return
+        file_size = os.path.getsize(filepath)
+        if not content_type:
+            content_type = guess_type(filepath)
+        range_header = self.headers.get("Range")
+        start, end = 0, file_size - 1 if file_size else 0
+        status = 200
+        if range_header and file_size:
+            parsed = parse_range(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            status = 206
+        length = 0 if file_size == 0 else (end - start + 1)
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        if download_name:
+            self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+        self.end_headers()
+        if head_only or length == 0:
+            return
+        with open(filepath, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(64 * 1024, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_PUT(self):
+        self._handle_save_write()
+
+    def do_POST(self):
+        self._handle_save_write()
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        if "\x00" in path or ".." in urllib.parse.unquote(path).split("/"):
+            self._bad_request("Invalid path")
+            return
+        if path == "/":
+            self._page_home(head_only)
+            return
+        if path == "/health":
+            self._health(head_only)
+            return
+        if path == "/api/systems":
+            self._api_systems(head_only)
+            return
+        if path == "/api/map":
+            self._api_map(head_only)
+            return
+        if path.startswith("/api/systems/"):
+            self._api_system(path[len("/api/systems/"):], head_only)
+            return
+        if path.startswith("/play/"):
+            self._page_play(path[len("/play/"):], head_only)
+            return
+        if path.startswith("/roms/"):
+            self._serve_rom(path[len("/roms/"):], head_only)
+            return
+        if path.startswith("/data/"):
+            self._serve_asset(path[len("/data/"):], head_only)
+            return
+        if path.startswith("/bios/"):
+            self._serve_bios(path[len("/bios/"):], head_only)
+            return
+        if path.startswith("/saves/"):
+            self._serve_save(path[len("/saves/"):], head_only)
+            return
+        self._not_found()
+
+    def _health(self, head_only):
+        cfg = self._cfg()
+        assets_ok = local_assets_ready(cfg["assets_dir"])
+        systems = []
+        for item in SYSTEMS:
+            roms = list_roms(item, cfg["roms_dir"])
+            if roms:
+                systems.append({"id": item["id"], "roms": len(roms)})
+        self._send_json(
+            {
+                "status": "ok",
+                "asset_mode": cfg["asset_mode"],
+                "assets_ready": assets_ok if cfg["asset_mode"] == "local" else True,
+                "roms_dir": cfg["roms_dir"],
+                "systems_with_roms": systems,
+            },
+            head_only=head_only,
+        )
+
+    def _api_map(self, head_only):
+        payload = []
+        for item in SYSTEMS:
+            payload.append(
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "core": item["core"],
+                    "dirs": item["dirs"],
+                    "aliases": item.get("aliases", []),
+                }
+            )
+        self._send_json({"systems": payload}, head_only=head_only)
+
+    def _api_systems(self, head_only):
+        cfg = self._cfg()
+        payload = []
+        for item in SYSTEMS:
+            folder = system_rom_dir(item, cfg["roms_dir"])
+            roms = list_roms(item, cfg["roms_dir"])
+            payload.append(
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "core": item["core"],
+                    "directory": folder,
+                    "rom_count": len(roms),
+                }
+            )
+        self._send_json({"systems": payload}, head_only=head_only)
+
+    def _api_system(self, raw, head_only):
+        system = resolve_system(urllib.parse.unquote(raw).strip("/"))
+        if not system:
+            self._not_found("Unknown system")
+            return
+        cfg = self._cfg()
+        roms = list_roms(system, cfg["roms_dir"])
+        self._send_json(
+            {
+                "id": system["id"],
+                "name": system["name"],
+                "core": system["core"],
+                "roms": roms,
+            },
+            head_only=head_only,
+        )
+
+    def _page_home(self, head_only):
+        cfg = self._cfg()
+        cards = []
+        for item in SYSTEMS:
+            roms = list_roms(item, cfg["roms_dir"])
+            cards.append(
+                "<a class='card' href='/system/{id}'><strong>{name}</strong>"
+                "<span class='muted'>{count} ROM(s) · core {core}</span></a>".format(
+                    id=html.escape(item["id"]),
+                    name=html.escape(item["name"]),
+                    count=len(roms),
+                    core=html.escape(item["core"]),
+                )
+            )
+        warning = ""
+        if cfg["asset_mode"] == "local" and not local_assets_ready(cfg["assets_dir"]):
+            warning = (
+                "<p class='warn'>Self-hosted EmulatorJS assets are not installed yet. "
+                "Run <code>emulatorjs.sh sync-assets</code> on RetroNAS, or set "
+                "<code>retronas_emulatorjs_asset_mode: cdn</code>.</p>"
+            )
+        body = (
+            "<header><h1>RetroNAS EmulatorJS</h1>"
+            "<div class='muted'>Play games from this RetroNAS ROM library in the browser. "
+            "Save states and SRAM stay in the browser and can also be stored on the server.</div>"
+            "</header><main>"
+            f"{warning}<div class='grid'>{''.join(cards)}</div></main>"
+        )
+        # /system/<id> is handled below via rewrite: actually I used /system in links.
+        self._send_html("RetroNAS EmulatorJS", body, head_only=head_only)
+
+    def _page_system(self, raw, head_only):
+        system = resolve_system(urllib.parse.unquote(raw).strip("/"))
+        if not system:
+            self._not_found("Unknown system")
+            return
+        cfg = self._cfg()
+        roms = list_roms(system, cfg["roms_dir"])
+        items = []
+        for rom in roms:
+            href = "/play/{}/{}".format(
+                urllib.parse.quote(system["id"]),
+                urllib.parse.quote(rom["path"]),
+            )
+            items.append(
+                "<li><a href='{href}'>{title}</a> <span class='muted'>{path}</span></li>".format(
+                    href=html.escape(href, quote=True),
+                    title=html.escape(rom["title"]),
+                    path=html.escape(rom["path"]),
+                )
+            )
+        if not items:
+            items.append("<li class='muted'>No ROM files found for this system.</li>")
+        body = (
+            "<header><a href='/'>All systems</a><h1>{name}</h1>"
+            "<div class='muted'>EmulatorJS core: {core}</div></header>"
+            "<main><ul class='roms'>{items}</ul></main>"
+        ).format(
+            name=html.escape(system["name"]),
+            core=html.escape(system["core"]),
+            items="".join(items),
+        )
+        self._send_html(system["name"], body, head_only=head_only)
+
+    def _page_play(self, raw, head_only):
+        parts = urllib.parse.unquote(raw).split("/", 1)
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            self._bad_request("Play URL must be /play/<system>/<rom>")
+            return
+        system = resolve_system(parts[0])
+        if not system:
+            self._not_found("Unknown system")
+            return
+        rom_rel = parts[1]
+        rom_file = resolve_rom_file(system, self._cfg()["roms_dir"], rom_rel)
+        if not rom_file:
+            self._not_found("ROM not found")
+            return
+        cfg = self._cfg()
+        if cfg["asset_mode"] == "cdn":
+            data_path = cfg["cdn_url"].rstrip("/") + "/"
+            loader = data_path + "loader.js"
+        else:
+            data_path = "/data/"
+            loader = "/data/loader.js"
+        bios_rel = find_bios(system, cfg["bios_dir"])
+        bios_url = "/bios/" + urllib.parse.quote(bios_rel) if bios_rel else ""
+        rom_url = "/roms/{}/{}".format(
+            urllib.parse.quote(system["id"]),
+            urllib.parse.quote(rom_rel),
+        )
+        stem = save_stem(rom_rel)
+        sram_url = "/saves/{}/{}.srm".format(urllib.parse.quote(system["id"]), urllib.parse.quote(stem))
+        state_url = "/saves/{}/{}.state".format(urllib.parse.quote(system["id"]), urllib.parse.quote(stem))
+        gid = game_id(system["id"], rom_rel)
+        title = os.path.splitext(os.path.basename(rom_rel))[0]
+        missing_assets = cfg["asset_mode"] == "local" and not local_assets_ready(cfg["assets_dir"])
+        warning = ""
+        if missing_assets:
+            warning = (
+                "<p class='warn'>Local EmulatorJS assets are missing. "
+                "Run emulatorjs.sh sync-assets on the RetroNAS host.</p>"
+            )
+        body = f"""
+<header>
+  <a href="/system/{html.escape(system['id'])}">Back to {html.escape(system['name'])}</a>
+  <h1>{html.escape(title)}</h1>
+  <div class="muted">Core {html.escape(system['core'])}. Use the emulator menu for save states and SRAM.
+  Browser storage keeps saves on this device; RetroNAS also stores copies under saves/emulatorjs.</div>
+</header>
+<main>
+  {warning}
+  <div class="toolbar">
+    <a href="{html.escape(sram_url)}">Download SRAM</a>
+    <a href="{html.escape(state_url)}">Download save state</a>
+  </div>
+  <div id="game"></div>
+</main>
+<script>
+window.EJS_player = "#game";
+window.EJS_core = {json.dumps(system["core"])};
+window.EJS_gameUrl = {json.dumps(rom_url)};
+window.EJS_gameName = {json.dumps(title)};
+window.EJS_gameID = {gid};
+window.EJS_pathtodata = {json.dumps(data_path)};
+window.EJS_biosUrl = {json.dumps(bios_url)};
+window.EJS_startOnLoaded = true;
+window.EJS_fixedSaveInterval = 10000;
+window.EJS_loadStateURL = {json.dumps(state_url)};
+function retronasPut(url, data) {{
+  if (!data) return;
+  fetch(url, {{ method: "PUT", body: data }}).catch(function () {{}});
+}}
+window.EJS_onSaveSave = function (e) {{ retronasPut({json.dumps(sram_url)}, e && e.save); }};
+window.EJS_onSaveUpdate = function (e) {{ retronasPut({json.dumps(sram_url)}, e && e.save); }};
+window.EJS_onSaveState = function (e) {{
+  var state = e;
+  if (e && e.length) state = e[1] || e[0];
+  retronasPut({json.dumps(state_url)}, state);
+}};
+window.EJS_onLoadSave = function () {{
+  fetch({json.dumps(sram_url)}).then(function (r) {{
+    if (!r.ok) return null;
+    return r.arrayBuffer();
+  }}).then(function (buf) {{
+    if (!buf || !window.EJS_emulator || !window.EJS_emulator.gameManager) return;
+    try {{ window.EJS_emulator.gameManager.loadSaveFiles(new Uint8Array(buf)); }} catch (err) {{}}
+  }}).catch(function () {{}});
+}};
+</script>
+<script src="{html.escape(loader)}"></script>
+"""
+        extra_headers = None
+        self._send(200 if not missing_assets else 200, html_page(title, body), "text/html; charset=utf-8", extra_headers, head_only)
+
+    def _serve_rom(self, raw, head_only):
+        parts = urllib.parse.unquote(raw).split("/", 1)
+        if len(parts) != 2:
+            self._bad_request("ROM URL must be /roms/<system>/<file>")
+            return
+        system = resolve_system(parts[0])
+        if not system:
+            self._not_found("Unknown system")
+            return
+        filepath = resolve_rom_file(system, self._cfg()["roms_dir"], parts[1])
+        if not filepath:
+            self._not_found("ROM not found")
+            return
+        self._send_file(filepath, "application/octet-stream", head_only=head_only)
+
+    def _serve_asset(self, raw, head_only):
+        cfg = self._cfg()
+        filepath = safe_join(cfg["assets_dir"], raw)
+        if not filepath or not os.path.isfile(filepath):
+            self._not_found("Asset not found")
+            return
+        self._send_file(filepath, guess_type(filepath), head_only=head_only)
+
+    def _serve_bios(self, raw, head_only):
+        cfg = self._cfg()
+        filepath = safe_join(cfg["bios_dir"], raw)
+        if not filepath or not os.path.isfile(filepath):
+            self._not_found("BIOS not found")
+            return
+        self._send_file(filepath, "application/octet-stream", head_only=head_only)
+
+    def _serve_save(self, raw, head_only):
+        filepath = save_path(self._cfg()["saves_dir"], raw)
+        if not filepath:
+            self._bad_request("Invalid save path")
+            return
+        if not os.path.isfile(filepath):
+            self._not_found("Save not found")
+            return
+        self._send_file(
+            filepath,
+            "application/octet-stream",
+            head_only=head_only,
+            download_name=os.path.basename(filepath),
+        )
+
+    def _handle_save_write(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        if not path.startswith("/saves/"):
+            self._not_found()
+            return
+        if ".." in urllib.parse.unquote(path).split("/"):
+            self._bad_request("Invalid path")
+            return
+        filepath = save_path(self._cfg()["saves_dir"], path[len("/saves/"):])
+        if not filepath:
+            self._bad_request("Invalid save path")
+            return
+        length = int(self.headers.get("Content-Length") or "0")
+        if length <= 0 or length > MAX_SAVE_BYTES:
+            self._bad_request("Invalid save size")
+            return
+        data = self.rfile.read(length)
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        tmp = filepath + ".tmp"
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, filepath)
+        self._send_json({"status": "ok", "bytes": len(data)})
+
+
+# Patch GET routing for /system/<id> without rewriting the large handler.
+_ORIG_HANDLE = EmulatorJSHandler._handle
+
+
+def _handle_with_system(self, head_only=False):
+    parsed = urllib.parse.urlsplit(self.path)
+    path = parsed.path or "/"
+    if path.startswith("/system/"):
+        if ".." in urllib.parse.unquote(path).split("/"):
+            self._bad_request("Invalid path")
+            return
+        self._page_system(path[len("/system/"):], head_only)
+        return
+    return _ORIG_HANDLE(self, head_only=head_only)
+
+
+EmulatorJSHandler._handle = _handle_with_system
+
+
+def resolve_rom_file(system, roms_dir, rom_rel):
+    folder = system_rom_dir(system, roms_dir)
+    if not folder:
+        return None
+    filepath = safe_join(folder, rom_rel)
+    if not filepath or not os.path.isfile(filepath):
+        return None
+    if not playable_file(os.path.basename(filepath), system["exts"]):
+        return None
+    return filepath
+
+
+def save_path(saves_dir, raw):
+    parts = [p for p in urllib.parse.unquote(raw).replace("\\", "/").split("/") if p]
+    if len(parts) != 2:
+        return None
+    system = resolve_system(parts[0])
+    if not system:
+        return None
+    filename = parts[1]
+    if filename != os.path.basename(filename):
+        return None
+    lower = filename.lower()
+    if not (lower.endswith(".srm") or lower.endswith(".state") or lower.endswith(".sav")):
+        return None
+    folder = safe_join(saves_dir, system["id"])
+    if not folder:
+        return None
+    return safe_join(folder, filename)
+
+
+def local_assets_ready(assets_dir):
+    return bool(assets_dir) and os.path.isfile(os.path.join(assets_dir, "loader.js"))
+
+
+def guess_type(filepath):
+    lower = filepath.lower()
+    if lower.endswith(".wasm"):
+        return "application/wasm"
+    if lower.endswith(".js"):
+        return "text/javascript; charset=utf-8"
+    if lower.endswith(".css"):
+        return "text/css; charset=utf-8"
+    if lower.endswith(".json"):
+        return "application/json; charset=utf-8"
+    if lower.endswith(".data") or lower.endswith(".mem"):
+        return "application/octet-stream"
+    guessed, _ = mimetypes.guess_type(filepath)
+    return guessed or "application/octet-stream"
+
+
+def parse_range(header, file_size):
+    if not header.startswith("bytes="):
+        return None
+    spec = header[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(file_size - length, 0)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or end < start or start >= file_size:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def list_systems_text():
+    lines = []
+    for item in SYSTEMS:
+        dirs = ",".join(item["dirs"])
+        lines.append(f"{item['id']}\t{item['core']}\t{item['name']}\t{dirs}")
+    return "\n".join(lines) + "\n"
+
+
+def build_config(args):
+    return {
+        "roms_dir": os.path.abspath(args.roms_dir),
+        "bios_dir": os.path.abspath(args.bios_dir),
+        "saves_dir": os.path.abspath(args.saves_dir),
+        "assets_dir": os.path.abspath(args.assets_dir),
+        "asset_mode": args.asset_mode,
+        "cdn_url": args.cdn_url,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS EmulatorJS HTTP server")
+    parser.add_argument("--host", default=os.environ.get("EMULATORJS_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("EMULATORJS_PORT", "8088")))
+    parser.add_argument("--roms-dir", default=os.environ.get("EMULATORJS_ROMS_DIR", "/data/retronas/roms"))
+    parser.add_argument("--bios-dir", default=os.environ.get("EMULATORJS_BIOS_DIR", "/data/retronas/bios"))
+    parser.add_argument("--saves-dir", default=os.environ.get("EMULATORJS_SAVES_DIR", "/data/retronas/saves/emulatorjs"))
+    parser.add_argument("--assets-dir", default=os.environ.get("EMULATORJS_ASSETS_DIR", "/opt/retronas/share/emulatorjs/data"))
+    parser.add_argument("--asset-mode", choices=("local", "cdn"), default=os.environ.get("EMULATORJS_ASSET_MODE", "local"))
+    parser.add_argument("--cdn-url", default=os.environ.get("EMULATORJS_CDN_URL", "https://cdn.emulatorjs.org/stable/data/"))
+    parser.add_argument("--list-systems", action="store_true")
+    parser.add_argument("--map-system", metavar="NAME")
+    args = parser.parse_args(argv)
+
+    if args.list_systems:
+        sys.stdout.write(list_systems_text())
+        return 0
+    if args.map_system:
+        core = core_for_system(args.map_system)
+        if not core:
+            sys.stderr.write(f"Unknown system: {args.map_system}\n")
+            return 1
+        sys.stdout.write(core + "\n")
+        return 0
+
+    os.makedirs(args.saves_dir, exist_ok=True)
+    httpd = ThreadingHTTPServer((args.host, args.port), EmulatorJSHandler, build_config(args))
+    print(
+        f"RetroNAS EmulatorJS listening on http://{args.host}:{args.port} "
+        f"roms={args.roms_dir} assets={args.asset_mode}",
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+{% endraw %}
