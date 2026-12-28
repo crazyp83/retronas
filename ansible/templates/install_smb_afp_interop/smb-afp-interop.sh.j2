@@ -140,6 +140,9 @@ cmd_status() {
   echo "=== Samba + Netatalk shared-folder interop ==="
   echo "share     ${SHARE_PATH}"
   echo "ea mode   ${EA_MODE} (configured)"
+  if [ "${EA_MODE}" = "auto" ]; then
+    echo "ea auto   populated ea = sys shares stay ea = sys; empty shares use ea = samba"
+  fi
   if [ -f "${MARKER}" ]; then
     ok "interop marker ${MARKER}"
   else
@@ -264,7 +267,7 @@ cmd_check() {
   if [ "${ea}" = "samba" ]; then
     ok "ea = samba matches Samba streams_xattr (NUL-terminated xattrs)"
   elif [ "${ea}" = "sys" ]; then
-    warn "ea = sys is the AFP-only default. Finder info and ._ resource forks can still line up with vfs_fruit, but generic xattrs do not match streams_xattr. Prefer ea = samba on a volume both protocols write."
+    ok "ea = sys keeps existing Netatalk Finder metadata (partial interop: Finder info and ._ resource forks can still line up with vfs_fruit; generic xattrs may not match streams_xattr)"
   else
     fail "unexpected Netatalk ea = ${ea}"
   fi
@@ -409,15 +412,22 @@ Netatalk:
   vol preset = smb-afp-interop
   appledouble = ea     # Netatalk 4.0/4.1 only; 4.2 removed this option
 
-Why ea = samba, not ea = sys
-----------------------------
-ea = sys is the Netatalk default and is right for an AFP-only volume.
-Samba vfs_streams_xattr stores a trailing NUL byte on each xattr.
-Netatalk ea = samba writes that same format. ea = sys does not.
+Which ea mode the installer picks
+---------------------------------
+retronas_smb_afp_ea defaults to auto.
+On a populated share that is still ea = sys, auto keeps ea = sys so
+existing Netatalk 4 Finder metadata is preserved. Finder info and ._
+resource forks can still line up with Samba vfs_fruit; generic xattrs
+may not match streams_xattr.
+On an empty/fresh share, or when Netatalk already sets ea = samba,
+auto uses ea = samba. Samba vfs_streams_xattr stores a trailing NUL
+byte on each xattr, and Netatalk ea = samba writes that same format.
+
 The two formats are not compatible and there is no automatic converter.
-Enable interop on an empty volume, or migrate by copying files with an
-AFP client. The installer refuses a silent sys -> samba switch when the
-share already has files unless retronas_smb_afp_allow_ea_convert is true.
+If you explicitly set retronas_smb_afp_ea: samba, the installer refuses
+a silent sys -> samba switch when the share already has files unless
+retronas_smb_afp_allow_ea_convert is true. Migrate by copying files
+with an AFP client onto an empty share.
 
 What this preset does not change
 --------------------------------

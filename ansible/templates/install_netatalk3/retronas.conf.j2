@@ -6,7 +6,10 @@ rwlist = {{ retronas_user }}
 {% if (retronas_smb_afp_interop | default(false)) or (retronas_netatalk_samba_interop | default(false)) %}
 ## Samba interoperability (retronas_smb_afp_interop / retronas_netatalk_samba_interop)
 ## WARNING: do not switch a volume from "ea = sys" to "ea = samba" with data on it
-ea = {{ retronas_smb_afp_ea | default('samba') }}
+{% set _smb_afp_ea = retronas_smb_afp_ea | default('auto') | string | trim | lower %}
+{% if _smb_afp_ea in ['samba', 'sys'] %}
+ea = {{ _smb_afp_ea }}
+{% endif %}
 multi protocol = yes
 umask = 0002
 {% endif %}

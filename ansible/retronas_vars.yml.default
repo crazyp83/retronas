@@ -59,14 +59,21 @@ retronas_net_mgmt_exclusive: false
 retronas_netatalk_samba_interop: false
 
 # Samba + Netatalk 4 shared-folder interop preset (Install > smb-afp-interop).
-# retronas_smb_afp_ea: samba   matches Samba streams_xattr (recommended)
+# retronas_smb_afp_ea: auto    default. Keep ea = sys when the share already
+#                             has files and Netatalk is using ea = sys, so
+#                             existing Finder metadata is preserved. Use
+#                             ea = samba on an empty/fresh share, or when
+#                             Netatalk already sets ea = samba.
+# retronas_smb_afp_ea: samba   matches Samba streams_xattr. Refused on a
+#                             populated ea = sys share unless
+#                             retronas_smb_afp_allow_ea_convert is true.
 # retronas_smb_afp_ea: sys     AFP-style xattrs; Finder/._ forks can still line
 #                             up with vfs_fruit, generic xattrs may not
 # retronas_smb_afp_allow_ea_convert: true lets the installer switch an existing
 #                             ea = sys volume to ea = samba (unsafe if it has data)
 retronas_smb_afp_interop: false
 retronas_smb_afp_path: "/data/retronas"
-retronas_smb_afp_ea: "samba"
+retronas_smb_afp_ea: "auto"
 retronas_smb_afp_allow_ea_convert: false
 
 # Netatalk 4 AppleTalk / Chooser zone (optional, see the README).

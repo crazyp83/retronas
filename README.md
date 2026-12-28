@@ -371,19 +371,27 @@ veto files = /.AppleDB/.AppleDesktop/.AppleDouble/
 delete veto files = yes
 ```
 
-Netatalk gets a volume preset with `ea = samba`, `multi protocol = yes`,
-`umask = 0002`, matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1
-(4.2 removed that option; `ea` alone selects the backend).
+Netatalk gets a volume preset with `multi protocol = yes`, `umask = 0002`,
+matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1 (4.2 removed
+that option; `ea` alone selects the backend). The `ea` value is chosen by
+`retronas_smb_afp_ea`, which defaults to `auto`.
 
-**Why `ea = samba`, not `ea = sys`.** `ea = sys` is the right default for an
-AFP-only volume. Samba `vfs_streams_xattr` stores a trailing NUL on each xattr.
-Netatalk `ea = samba` writes that same format. The two formats are not compatible
-and there is no automatic conversion. Enable the preset on an empty volume, or
-migrate by copying files with an AFP client. The installer refuses a silent
-`sys` → `samba` switch when the share already has files unless
-`retronas_smb_afp_allow_ea_convert: true`. Set `retronas_smb_afp_ea: sys` only
-if you accept partial interop (Finder info and `._` resource forks can still
-line up; generic xattrs may not).
+**Default `auto`.** On a share that already has files and is still using
+Netatalk `ea = sys`, the preset keeps `ea = sys`. That preserves existing
+Netatalk 4 Finder metadata (`user.org.netatalk.Metadata` and
+`user.org.netatalk.ResourceFork`). Finder info and `._` resource forks can
+still line up with Samba `vfs_fruit`; generic xattrs may not match
+`streams_xattr`. On an empty/fresh share, or when Netatalk already sets
+`ea = samba`, `auto` uses `ea = samba`.
+
+**Why not always `ea = samba`.** Samba `vfs_streams_xattr` stores a trailing
+NUL on each xattr. Netatalk `ea = samba` writes that same format. The two
+formats are not compatible and there is no automatic conversion. If you
+explicitly set `retronas_smb_afp_ea: samba` on a populated `ea = sys` share,
+the installer refuses that silent switch unless
+`retronas_smb_afp_allow_ea_convert: true`. Migrate by copying files with an
+AFP client onto an empty share. Set `retronas_smb_afp_ea: sys` to keep
+AFP-style xattrs even on an empty share.
 
 Global Samba settings used by DOS, Win9x, LANMAN and PS2 OPL are not changed
 (`min protocol = CORE`, `lanman auth`, `ntlm auth`). The PS2 share keeps
