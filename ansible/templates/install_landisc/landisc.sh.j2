@@ -2,13 +2,13 @@
 #
 # RetroNAS helper for LanDisc (multi-slot network CD-ROM / ISO server).
 #
-#   landisc.sh status     service, ports, URLs, Docker state
+#   landisc.sh status     service, ports, URLs, Docker state, boot endpoints
 #   landisc.sh check      same as status, exit 1 if something required is missing
 #   landisc.sh slots      query /api/v1/slots or print the slot endpoint URLs
 #   landisc.sh logs       recent retronas-landisc / compose logs
-#   landisc.sh update     git pull the LanDisc checkout and rebuild/up
+#   landisc.sh update     pull GHCR images (or git pull + rebuild in source mode)
 #   landisc.sh restart    restart retronas-landisc
-#   landisc.sh guide      DOS, Windows, Classic Mac OS, and macOS client notes
+#   landisc.sh guide      DOS, Windows, Classic Mac OS, macOS, PXE, and NetBoot notes
 #
 # Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
 # script_runner.sh repeats the first argument, so the menu may invoke
@@ -26,7 +26,13 @@ SMB_PORT="${LANDISC_SMB_PORT:-{{ landisc_smb_port }}}"
 AFP_PORT="${LANDISC_AFP_PORT:-{{ landisc_afp_port }}}"
 SMB_ENABLED="${LANDISC_SMB_ENABLED:-{{ '1' if landisc_smb_enabled | bool else '0' }}}"
 AFP_ENABLED="${LANDISC_AFP_ENABLED:-{{ '1' if landisc_afp_enabled | bool else '0' }}}"
+ISCSI_ENABLED="${LANDISC_ISCSI_ENABLED:-{{ '1' if landisc_iscsi_enabled | bool else '0' }}}"
+ISCSI_PORT="${LANDISC_ISCSI_PORT:-{{ landisc_iscsi_port }}}"
 NETWORK_MODE="${LANDISC_NETWORK_MODE:-{{ landisc_network_mode }}}"
+IMAGE_MODE="${LANDISC_IMAGE_MODE:-{{ landisc_image_mode }}}"
+LANDISC_IMAGE="${LANDISC_IMAGE:-{{ landisc_image }}}"
+LANDISC_AFP_IMAGE="${LANDISC_AFP_IMAGE:-{{ landisc_afp_image }}}"
+AI_LOOKUP_ENV="${LANDISC_AI_LOOKUP_ENV:-/etc/retronas/ai-lookup.env}"
 SERVER_NAME="${LANDISC_NAME:-{{ landisc_name }}}"
 SERVICE_NAME="retronas-landisc.service"
 SKIP_SYSTEMD="${LANDISC_SKIP_SYSTEMD:-0}"
@@ -115,6 +121,11 @@ print_endpoints() {
   echo "HTTP modern UI:  http://${ip}:${HTTP_PORT}/app/  and  /ui/"
   echo "HTTP Mac views:  http://${ip}:${HTTP_PORT}/mac/disc1/"
   echo "REST slots:      http://${ip}:${HTTP_PORT}/api/v1/slots"
+  echo "iPXE menu:       http://${ip}:${HTTP_PORT}/boot/landisc.ipxe"
+  echo "iPXE load:       http://${ip}:${HTTP_PORT}/boot/ipxe-load"
+  echo "Mac NetBoot:     http://${ip}:${HTTP_PORT}/boot/mac"
+  echo "Host PC views:   ${LANDISC_DATA_DIR}/views/{disc1..disc4,install,_LANDISC}"
+  echo "Host Mac views:  ${LANDISC_DATA_DIR}/views-mac/<slot>"
   echo "Telnet:          telnet ${ip} ${TELNET_PORT}"
   if [ "${SMB_ENABLED}" = "1" ]; then
     echo "SMB slots:       \\\\${ip}\\disc1   (TCP ${SMB_PORT}; use the IP, bridge mode has no NetBIOS)"
@@ -126,6 +137,11 @@ print_endpoints() {
   else
     echo "AFP sidecar:     disabled (native Netatalk can keep TCP 548)"
   fi
+  if [ "${ISCSI_ENABLED}" = "1" ]; then
+    echo "iSCSI CD-ROM:    ${ip}:${ISCSI_PORT}  (install slot for iPXE sanboot)"
+  else
+    echo "iSCSI CD-ROM:    disabled (iPXE sanboot of installers needs it)"
+  fi
 }
 
 print_status() {
@@ -135,7 +151,15 @@ print_status() {
   echo "Library:         ${LANDISC_LIBRARY}"
   echo "Cache:           ${LANDISC_DATA_DIR}"
   echo "Network mode:    ${NETWORK_MODE}"
+  echo "Image mode:      ${IMAGE_MODE}"
+  echo "Image:           ${LANDISC_IMAGE}"
+  echo "AFP image:       ${LANDISC_AFP_IMAGE}"
   echo "Server name:     ${SERVER_NAME}"
+  if [ -f "${AI_LOOKUP_ENV}" ]; then
+    echo "AI lookup env:   ${AI_LOOKUP_ENV} (present)"
+  else
+    echo "AI lookup env:   ${AI_LOOKUP_ENV} (absent, lookup stays off)"
+  fi
   if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
     echo "Service:         $(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
   else
@@ -158,14 +182,30 @@ cmd_check() {
   print_status
   echo
   echo "=== checks ==="
-  if [ -d "${LANDISC_DIR}/.git" ]; then
-    echo "ok       LanDisc git checkout"
+  if [ "${IMAGE_MODE}" = "source" ]; then
+    if [ -d "${LANDISC_DIR}/.git" ]; then
+      echo "ok       LanDisc git checkout"
+    else
+      echo "MISSING  LanDisc git checkout at ${LANDISC_DIR}"
+      rc=1
+    fi
   else
-    echo "MISSING  LanDisc git checkout at ${LANDISC_DIR}"
-    rc=1
+    echo "ok       GHCR image mode (${LANDISC_IMAGE})"
   fi
   if [ -f "${LANDISC_COMPOSE}" ]; then
     echo "ok       compose.yml"
+    if grep -q "ghcr.io/crazyp-industries/landisc" "${LANDISC_COMPOSE}" || [ "${IMAGE_MODE}" = "source" ]; then
+      echo "ok       compose image ${LANDISC_IMAGE}"
+    else
+      echo "MISSING  compose.yml does not reference the expected LanDisc image"
+      rc=1
+    fi
+    if grep -q "ai-lookup.env" "${LANDISC_COMPOSE}"; then
+      echo "ok       optional ai-lookup.env passthrough"
+    else
+      echo "MISSING  compose.yml does not load /etc/retronas/ai-lookup.env"
+      rc=1
+    fi
   else
     echo "MISSING  ${LANDISC_COMPOSE}"
     rc=1
@@ -202,10 +242,35 @@ cmd_check() {
       rc=1
     fi
   fi
+  if [ -d "${LANDISC_DATA_DIR}/views" ]; then
+    echo "ok       host PC views ${LANDISC_DATA_DIR}/views"
+  else
+    echo "WARN     host PC views ${LANDISC_DATA_DIR}/views not created yet"
+  fi
+  if [ -d "${LANDISC_DATA_DIR}/views-mac" ]; then
+    echo "ok       host Mac views ${LANDISC_DATA_DIR}/views-mac"
+  else
+    echo "WARN     host Mac views ${LANDISC_DATA_DIR}/views-mac not created yet"
+  fi
+  if [ -f "${AI_LOOKUP_ENV}" ]; then
+    echo "ok       ${AI_LOOKUP_ENV} present (optional)"
+  else
+    echo "ok       ${AI_LOOKUP_ENV} absent (optional, service still starts)"
+  fi
   if http_get "http://127.0.0.1:${HTTP_PORT}/api/v1/slots" >/dev/null 2>&1; then
     echo "ok       HTTP API on port ${HTTP_PORT}"
   else
     echo "WARN     HTTP API on port ${HTTP_PORT} did not answer"
+  fi
+  if http_get "http://127.0.0.1:${HTTP_PORT}/boot/landisc.ipxe" >/dev/null 2>&1; then
+    echo "ok       GET /boot/landisc.ipxe"
+  else
+    echo "WARN     GET /boot/landisc.ipxe did not answer"
+  fi
+  if http_get "http://127.0.0.1:${HTTP_PORT}/boot/mac" >/dev/null 2>&1; then
+    echo "ok       GET /boot/mac"
+  else
+    echo "WARN     GET /boot/mac did not answer"
   fi
   return "${rc}"
 }
@@ -239,14 +304,25 @@ cmd_logs() {
 }
 
 cmd_update() {
-  [ -d "${LANDISC_DIR}/.git" ] || die "LanDisc checkout missing at ${LANDISC_DIR}"
   docker_ok || die "Docker and docker compose are required to update LanDisc"
-  echo "Updating ${LANDISC_DIR}"
-  git -C "${LANDISC_DIR}" pull --ff-only || die "git pull failed"
-  if [ "${AFP_ENABLED}" = "1" ]; then
-    compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+  if [ "${IMAGE_MODE}" = "source" ]; then
+    [ -d "${LANDISC_DIR}/.git" ] || die "LanDisc checkout missing at ${LANDISC_DIR}"
+    echo "Updating ${LANDISC_DIR}"
+    git -C "${LANDISC_DIR}" pull --ff-only || die "git pull failed"
+    if [ "${AFP_ENABLED}" = "1" ]; then
+      compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+    else
+      compose up -d --build --remove-orphans || die "docker compose up failed"
+    fi
   else
-    compose up -d --build --remove-orphans || die "docker compose up failed"
+    echo "Pulling ${LANDISC_IMAGE}"
+    if [ "${AFP_ENABLED}" = "1" ]; then
+      compose --profile afp pull || die "docker compose pull failed"
+      compose --profile afp up -d --remove-orphans || die "docker compose up failed"
+    else
+      compose pull || die "docker compose pull failed"
+      compose up -d --remove-orphans || die "docker compose up failed"
+    fi
   fi
   if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
     systemctl restart "${SERVICE_NAME}" || true
@@ -261,10 +337,18 @@ cmd_restart() {
     return 0
   fi
   docker_ok || die "Docker and docker compose are required"
-  if [ "${AFP_ENABLED}" = "1" ]; then
-    compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+  if [ "${IMAGE_MODE}" = "source" ]; then
+    if [ "${AFP_ENABLED}" = "1" ]; then
+      compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+    else
+      compose up -d --build --remove-orphans || die "docker compose up failed"
+    fi
   else
-    compose up -d --build --remove-orphans || die "docker compose up failed"
+    if [ "${AFP_ENABLED}" = "1" ]; then
+      compose --profile afp up -d --remove-orphans || die "docker compose up failed"
+    else
+      compose up -d --remove-orphans || die "docker compose up failed"
+    fi
   fi
 }
 
@@ -287,6 +371,7 @@ Current ports on this machine:
   Telnet  ${TELNET_PORT}
   SMB     $([ "${SMB_ENABLED}" = "1" ] && echo "${SMB_PORT}" || echo "disabled")
   AFP     $([ "${AFP_ENABLED}" = "1" ] && echo "${AFP_PORT}" || echo "disabled")
+  iSCSI   $([ "${ISCSI_ENABLED}" = "1" ] && echo "${ISCSI_PORT}" || echo "disabled")
 
 --- MS-DOS (_LANDISC / COMMAND.TXT and LANDISC.BAT) ---
 Load Microsoft Network Client 3.0, then map by IP (SMB port ${SMB_PORT}):
@@ -338,6 +423,30 @@ AFP (enable retronas_landisc_afp_enabled and reinstall):
   http://${ip}:${HTTP_PORT}/mac/disc1/
   http://${ip}:${HTTP_PORT}/images/
   afp://${ip}:${AFP_PORT}/     (when the AFP sidecar is enabled)
+
+--- PXE / iPXE ---
+The RetroNAS iPXE menu chainloads:
+  http://${ip}:${HTTP_PORT}/boot/landisc.ipxe
+That menu loads an installer into the pinned install slot, then
+GET /boot/ipxe-load returns a sanboot script for the iSCSI CD-ROM LUN.
+Rebuild the PXE menu after installing LanDisc if iPXE was already set up:
+  ${ROOT_SCRIPTS}/pxe-rebuild-menu.sh
+
+--- Classic Mac NetBoot picker ---
+HTML 3.2 picker (Netscape / IE): http://${ip}:${HTTP_PORT}/boot/mac
+Load puts the chosen image in the install slot.
+
+--- Co-located host views ---
+Point host Samba or Netatalk at the stable links instead of publishing
+LanDisc SMB/AFP when you want native ports:
+  ${LANDISC_DATA_DIR}/views/disc1 .. disc4, install, _LANDISC
+  ${LANDISC_DATA_DIR}/views-mac/<slot>
+
+--- Shared AI lookup ---
+If ${AI_LOOKUP_ENV} exists, Compose and systemd pass
+RETRONAS_AI_LOOKUP_ENABLED, RETRONAS_SEARXNG_URL, RETRONAS_LLM_URL,
+RETRONAS_LLM_API_KEY, and RETRONAS_LLM_MODEL into LanDisc. A missing
+file is ignored.
 
 After a swap, refresh the client folder (F5 in Explorer, or reopen it
 on a Mac). Clients cache directory listings.

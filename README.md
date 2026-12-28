@@ -992,7 +992,8 @@ get extra boot choices for `ipxe.efi` and `snponly.efi`, because `syslinux.efi` 
 programs. The iPXE menu tries HTTP first (`retronas-pxe-http`, TCP port 8099 by default, override with
 `retronas_pxe_http_port`) and falls back to TFTP. The HTTP server only serves the `pxe` folder, with
 Range requests for large images. With the RetroNAS firewalld zones, installing iPXE opens that TCP port
-in the retro zone.
+in the retro zone. When LanDisc is installed, the same iPXE menu also offers a LanDisc chainload to
+`http://<retronas-ip>:<landisc-http-port>/boot/landisc.ipxe`.
 
 **Floppy images:** drop user-provided `.img` or `.ima` files into `<retronas_path>/pxe/floppies` (also
 inside the Samba share `pxe`) and run *Refresh Floppy Images* or *Rebuild Boot Menu*. Each image becomes
@@ -1437,8 +1438,13 @@ does not install Docker. On Debian you can use `docker.io` and
 `docker-compose-v2`, or the official Docker Engine packages. Then run
 *Install* > *landisc* > *Install* (or `ansible-playbook ansible/install_landisc.yml`).
 
-The installer clones LanDisc into `/opt/retronas/bin/landisc` (override with
-`retronas_landisc_install_path`), creates `<retronas_path>/isos` for images and
+By default the installer pulls the public multi-arch GHCR images
+`ghcr.io/crazyp-industries/landisc:0.2.0` and
+`ghcr.io/crazyp-industries/landisc-afp:0.2.0` (`linux/amd64` and
+`linux/arm64`). Set `retronas_landisc_image_mode: "source"` to clone
+`v0.2.0` into `/opt/retronas/bin/landisc` (override with
+`retronas_landisc_install_path`) and build those images locally.
+The installer creates `<retronas_path>/isos` for images and
 `/var/lib/landisc` for slot views and cache, renders `landisc.yaml` plus a
 RetroNAS Compose file, and starts `retronas-landisc.service`.
 
@@ -1450,6 +1456,8 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 
 | Setting | Default | Why |
 | --- | --- | --- |
+| `retronas_landisc_image_mode` | `ghcr` | Pull public GHCR images; `source` builds from the git tag |
+| `retronas_landisc_image_tag` | `0.2.0` | GHCR tag for both `landisc` and `landisc-afp` |
 | `retronas_landisc_network_mode` | `bridge` | Host mode would bind container ports on the VM |
 | `retronas_landisc_http_port` | `8089` | Avoids EmulatorJS 8088 and Cockpit 9090; use 8080 if it is free |
 | `retronas_landisc_telnet_port` | `2323` | LanDisc Telnet menu |
@@ -1457,6 +1465,8 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 | `retronas_landisc_smb_port` | `4455` | Avoids native Samba on 445 |
 | `retronas_landisc_afp_enabled` | `false` | Optional `--profile afp` sidecar |
 | `retronas_landisc_afp_port` | `5480` | Avoids native Netatalk on 548 |
+| `retronas_landisc_iscsi_enabled` | `true` | iPXE `sanboot` of the install slot needs the CD-ROM LUN |
+| `retronas_landisc_iscsi_port` | `3260` | Remap if the RetroNAS iSCSI Target module also uses 3260 |
 
 LanDisc Samba inside the container always listens on 445/139. Remapping the
 host SMB port only works in bridge mode. Host networking (`network_mode: host`)
@@ -1478,20 +1488,39 @@ defaults:
 * HTML 3.2 UI: `http://<retronas-ip>:8089/` or `/legacy`
 * Modern UI: `http://<retronas-ip>:8089/app/` and `/ui/`
 * Mac views: `http://<retronas-ip>:8089/mac/disc1/`
+* iPXE menu: `http://<retronas-ip>:8089/boot/landisc.ipxe`
+* iPXE load: `http://<retronas-ip>:8089/boot/ipxe-load`
+* Mac NetBoot picker: `http://<retronas-ip>:8089/boot/mac`
 * Telnet: `telnet <retronas-ip> 2323`
 * SMB: `\\<retronas-ip>\disc1` on TCP 4455
 * REST: `http://<retronas-ip>:8089/api/v1/slots`
 
+LanDisc v0.2.0 pins a dedicated `install` slot next to `disc1`–`disc8`.
+Co-located host views live at `/var/lib/landisc/views/{disc1..disc4,install,_LANDISC}`
+and `/var/lib/landisc/views-mac/<slot>`. Point host Samba or Netatalk at those
+links if you want native ports 445/548.
+
+When PXE iPXE is installed, `pxe-rebuild-menu.sh` adds a LanDisc chainload
+to the RetroNAS iPXE menu if `/etc/retronas/landisc/pxe.env` or
+`compose.yml` is present. PXE keeps working when LanDisc is not installed.
+
+If `/etc/retronas/ai-lookup.env` exists, Compose (`env_file` with
+`required: false`) and systemd (`EnvironmentFile=-/etc/retronas/ai-lookup.env`)
+pass `RETRONAS_AI_LOOKUP_ENABLED`, `RETRONAS_SEARXNG_URL`, `RETRONAS_LLM_URL`,
+`RETRONAS_LLM_API_KEY`, and `RETRONAS_LLM_MODEL` into LanDisc. A missing file
+does not stop the service.
+
 DOS clients can swap discs through the `_LANDISC` share (`COMMAND.TXT`) or
 `LANDISC.BAT`. Windows 9x can use the HTML 3.2 UI. Classic Mac OS can use
-HTTP, or AFP after you enable the sidecar. Modern macOS can use the UI, SMB,
-or `/mac/<slot>/`.
+HTTP, `/boot/mac`, or AFP after you enable the sidecar. Modern macOS can use
+the UI, SMB, or `/mac/<slot>/`.
 
 Helper commands (`<retronas_root>/scripts/landisc.sh`): `status`, `check`,
 `slots`, `logs`, `update`, `restart`, `guide`. Add `pause` when calling from
 a terminal if you want the menu-style wait.
 
-Tests: `scripts/maint/tests/test-landisc.sh`.
+Tests: `scripts/maint/tests/test-landisc.sh` and the PXE scripts
+`test-pxe-menu.sh` / `test-pxe-extras.sh`.
 
 ## Optional: BeigeBoot Share & Discovery
 

@@ -31,6 +31,11 @@ check() { if eval "$2"; then ok "$1"; else fail "$1 ($2)"; fi; }
 
 PXE="${T}/data/pxe"
 mkdir -p "${PXE}/images/dos" "${PXE}/images/tools" "${PXE}/pxelinux.cfg"
+# Keep host LanDisc installs from leaking into the isolated PXE tree.
+export LANDISC_PXE_ENV="${T}/no-landisc-pxe.env"
+export LANDISC_COMPOSE="${T}/no-landisc-compose.yml"
+export LANDISC_ENABLED=""
+export LANDISC_HTTP_PORT=""
 
 render() {
   "${PYTHON}" - "$1" "$2" "$(dirname "${3:-${PXE}}")" "${3:-${PXE}}" <<'PY2'
@@ -124,6 +129,30 @@ echo "== missing folder"
 "${T}/rebuild.sh" -d "${T}/nothing" >/dev/null 2>&1; R=$?
 check "missing images folder fails" '[ ${R} -eq 1 ]'
 
+echo "== LanDisc iPXE chainload"
+check "no LanDisc entry when LanDisc is not installed" '! grep -q landisc "${PXE}/ipxe/menu.ipxe" 2>/dev/null'
+mkdir -p "${PXE}/ipxe"
+printf 'KPXE' > "${PXE}/ipxe/undionly.kpxe"
+printf 'LKRN' > "${PXE}/ipxe/ipxe.lkrn"
+"${T}/rebuild.sh" -d "${PXE}" >/dev/null 2>&1
+check "iPXE menu has no LanDisc item without LanDisc files" '! grep -q "item landisc" "${PXE}/ipxe/menu.ipxe"'
+cat > "${T}/landisc-pxe.env" <<'EOF'
+LANDISC_ENABLED=1
+LANDISC_HTTP_PORT=8089
+EOF
+LANDISC_PXE_ENV="${T}/landisc-pxe.env" "${T}/rebuild.sh" -d "${PXE}" >/dev/null 2>&1
+check "LanDisc iPXE item appears when pxe.env is present" 'grep -q "item landisc LanDisc network installers" "${PXE}/ipxe/menu.ipxe"'
+check "LanDisc chainload uses HTTP boot/landisc.ipxe on 8089" 'grep -q "boot/landisc.ipxe" "${PXE}/ipxe/menu.ipxe" && grep -q ":8089/boot/landisc.ipxe" "${PXE}/ipxe/menu.ipxe"'
+LANDISC_PXE_ENV="${T}/landisc-pxe.env" LANDISC_HTTP_PORT=8091 "${T}/rebuild.sh" -d "${PXE}" >/dev/null 2>&1
+check "LanDisc chainload honours LANDISC_HTTP_PORT override" 'grep -q ":8091/boot/landisc.ipxe" "${PXE}/ipxe/menu.ipxe"'
+rm -f "${T}/landisc-pxe.env"
+: > "${T}/landisc-compose.yml"
+LANDISC_COMPOSE="${T}/landisc-compose.yml" LANDISC_PXE_ENV="${T}/no-landisc-pxe.env" "${T}/rebuild.sh" -d "${PXE}" >/dev/null 2>&1
+check "compose.yml alone also enables the LanDisc chainload" 'grep -q "item landisc" "${PXE}/ipxe/menu.ipxe"'
+LANDISC_COMPOSE="${T}/no-landisc-compose.yml" LANDISC_PXE_ENV="${T}/no-landisc-pxe.env" "${T}/rebuild.sh" -d "${PXE}" >/dev/null 2>&1
+check "removing LanDisc files drops the chainload" '! grep -q "item landisc" "${PXE}/ipxe/menu.ipxe"'
+rm -f "${PXE}/ipxe/undionly.kpxe" "${PXE}/ipxe/ipxe.lkrn" "${PXE}/ipxe/menu.ipxe" "${PXE}/ipxe/autoexec.ipxe"
+
 
 ###############################################################################
 # Extras: FreeDOS boot floppy and netboot.xyz
@@ -180,6 +209,10 @@ then
 fi
 XS="${X}/scripts/pxe-fetch-extras.sh"
 export PXE_DIR="${XPXE}" DNSMASQ_D="${DNS}" RN_PXE_NO_RESTART=1
+export LANDISC_PXE_ENV="${X}/no-landisc-pxe.env"
+export LANDISC_COMPOSE="${X}/no-landisc-compose.yml"
+export LANDISC_ENABLED=""
+export LANDISC_HTTP_PORT=""
 XCFG="${XPXE}/pxelinux.cfg/images.cfg"
 "${XS}" bogus >/dev/null 2>&1; R=$?
 check "unknown command exits 2"        '[ ${R} -eq 2 ]'
@@ -367,7 +400,7 @@ rm -f "${NBXD}/my-notes.txt"
 check "remove deletes the empty folder"      '[ ! -d "${NBXD}" ]'
 OUT="$("${XS}" status)"
 check "status lists everything as missing"   '[ "$(echo "${OUT}" | grep -c "^missing:")" -eq 3 ]'
-unset NBX_BASE_URL PXE_DIR DNSMASQ_D RN_PXE_NO_RESTART
+unset NBX_BASE_URL PXE_DIR DNSMASQ_D RN_PXE_NO_RESTART LANDISC_PXE_ENV LANDISC_COMPOSE LANDISC_ENABLED LANDISC_HTTP_PORT
 
 echo "== extras: install order and missing pieces"
 "${X}/scripts/pxe-rebuild-menu.sh" -d "${XPXE}" >/dev/null 2>&1

@@ -47,3 +47,24 @@ control:
   share_watch: true
   poll_interval: 2s
   stable_for: 1s
+
+iscsi:
+  enabled: {{ 'true' if landisc_iscsi_enabled | bool else 'false' }}
+  listen: "{{ landisc_iscsi_listen }}"
+  target_iqn: iqn.2026-12.productions.crazyp.landisc
+  eject_delay: 2s
+
+# v0.2.0 network boot: dedicated install slot, iPXE, and Mac picker.
+# Live lookup stays off unless /etc/retronas/ai-lookup.env sets
+# RETRONAS_AI_LOOKUP_ENABLED=1 (LanDisc then reads the shared RetroNAS URLs).
+boot:
+  install_slot: install
+  hardware_db_path: ""
+  clients: []
+  lookup:
+    enabled: false
+    searxng_url: ""
+    llm_url: ""
+    llm_api_key: ""
+    llm_model: ""
+    timeout: 8s
