@@ -429,7 +429,7 @@ def main():
     parser.add_argument("--root", default=os.environ.get("VITA_PKGJ_ROOT", "."))
     parser.add_argument("--base-url", default=os.environ.get("VITA_PKGJ_BASE_URL", ""))
     parser.add_argument("--host", default=os.environ.get("VITA_PKGJ_ADVERTISE", ""))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8100")))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8101")))
     args = parser.parse_args()
 
     base_url = args.base_url.strip()

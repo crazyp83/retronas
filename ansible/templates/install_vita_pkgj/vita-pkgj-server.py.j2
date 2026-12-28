@@ -182,7 +182,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def main():
     parser = argparse.ArgumentParser(description="RetroNAS PS Vita PKGj HTTP server")
     parser.add_argument("--host", default=os.environ.get("VITA_PKGJ_HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8100")))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8101")))
     parser.add_argument("--root", default=os.environ.get("VITA_PKGJ_ROOT", "."))
     args = parser.parse_args()
 

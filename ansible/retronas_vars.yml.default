@@ -148,7 +148,7 @@ retronas_macip_interface: ""              # empty = default-route interface
 
 # PS3 PKGi / FPKGi+ / ezRemote HTTP package server (optional)
 #retronas_ps3_pkg_host: "0.0.0.0"
-#retronas_ps3_pkg_port: 8100
+#retronas_ps3_pkg_port: 8102
 
 # Floppy Disk Manager (optional), see the Floppy Disk Manager section of README.md
 #retronas_floppy_path: "/data/retronas/floppy"
@@ -250,7 +250,7 @@ retronas_macip_interface: ""              # empty = default-route interface
 # PS Vita PKGj custom repo (optional), see the PS Vita PKGj section of README.md
 # Serves your own .pkg backups. RetroNAS does not include packages or zRIF licenses.
 #retronas_vita_pkgj_host: "0.0.0.0"
-#retronas_vita_pkgj_port: 8100
+#retronas_vita_pkgj_port: 8101
 #retronas_vita_pkgj_path: "/data/retronas/vita/pkgj"
 #retronas_vita_pkgj_advertise: ""              # empty = detect LAN IP for TSV URLs
 

@@ -61,24 +61,36 @@ host_ip() {
   echo "${ip:-<retronas-ip>}"
 }
 
-auth_enabled() {
-  local user="" pass=""
+# Print the value of KEY from the env file. An empty assignment stays empty:
+# awk index($0, "") is 1, which would otherwise return the whole "KEY=" line.
+env_value() {
+  local key="$1" value=""
   if [ -r "${ENV_FILE}" ]; then
-    user="$(awk -F= '/^SWITCH_NUT_USER=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
-    pass="$(awk -F= '/^SWITCH_NUT_PASS=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
+    value="$(awk -v key="${key}" '
+      index($0, key "=") == 1 {
+        print substr($0, length(key) + 2)
+        exit
+      }
+    ' "${ENV_FILE}")"
   fi
-  user="${user%\"}"; user="${user#\"}"
-  pass="${pass%\"}"; pass="${pass#\"}"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  # Surrounding whitespace does not count as a credential.
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%s' "${value}"
+}
+
+auth_enabled() {
+  local user pass
+  user="$(env_value SWITCH_NUT_USER)"
+  pass="$(env_value SWITCH_NUT_PASS)"
   [ -n "${user}" ] && [ -n "${pass}" ]
 }
 
 auth_user() {
-  local user=""
-  if [ -r "${ENV_FILE}" ]; then
-    user="$(awk -F= '/^SWITCH_NUT_USER=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
-  fi
-  user="${user%\"}"; user="${user#\"}"
-  echo "${user}"
+  env_value SWITCH_NUT_USER
+  echo
 }
 
 print_status() {
