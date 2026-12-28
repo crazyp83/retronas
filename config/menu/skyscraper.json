@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "Skyscraper",
+    "description": "ROM artwork and metadata scraper for EmulationStation, RetroPie, Pegasus and AttractMode.||Gathers covers and game info into skyscraper-cache, then writes gamelist.xml and artwork next to the ROMs.||ScreenScraper, TheGamesDB and IGDB credentials stay in a user-only 0600 file and are never printed.",
+    "id": "skyscraper",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Build Skyscraper and write the default ROM and cache config",
+        "id": "skyscraper",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "skyscraper",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Binary, cache stats, configured platforms and credential check",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check",
+        "description": "Same as Status, and fail if the binary, cache, config or 0600 credentials file is missing",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "check pause"
+      },
+      {
+        "index": "05",
+        "title": "List Platforms",
+        "description": "Map RetroNAS ROM folders to Skyscraper platform names",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "list-platforms pause"
+      },
+      {
+        "index": "06",
+        "title": "Scrape",
+        "description": "Gather metadata and artwork into the cache (asks for platform and source)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "scrape pause"
+      },
+      {
+        "index": "07",
+        "title": "Generate",
+        "description": "Write gamelist.xml and artwork from the cache (asks for platform and frontend)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "generate pause"
+      },
+      {
+        "index": "08",
+        "title": "Set Credentials",
+        "description": "Save ScreenScraper, TheGamesDB or IGDB credentials in a 0600 file",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "set-credentials pause"
+      },
+      {
+        "index": "09",
+        "title": "Write Config",
+        "description": "Rewrite config.ini with RetroNAS ROM folders and the persistent cache",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "skyscraper",
+        "args": "write-config pause"
+      }
+    ]
+  }
+}

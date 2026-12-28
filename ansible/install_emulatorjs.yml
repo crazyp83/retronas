@@ -1,0 +1,115 @@
+# EmulatorJS browser frontend for RetroNAS ROM folders.
+#
+# Serves <retronas_path>/roms to any modern browser on the LAN with a
+# lightweight Python 3 HTTP server (retronas-emulatorjs.service, default TCP 8088).
+# EmulatorJS assets can be self-hosted (offline LAN) or loaded from the
+# official CDN. RetroNAS does not include or download game ROMs or BIOS files.
+#
+#   ansible-playbook ansible/install_emulatorjs.yml
+#
+# After a change to retronas_emulatorjs_* in retronas_vars.yml, run the
+# installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "emulatorjs"
+    my_file: "install_emulatorjs"
+    module_name: "emulatorjs"
+
+    emulatorjs_host: "{{ retronas_emulatorjs_host | default('0.0.0.0') }}"
+    emulatorjs_port: "{{ retronas_emulatorjs_port | default(8088) }}"
+    emulatorjs_asset_mode: "{{ retronas_emulatorjs_asset_mode | default('local') }}"
+    emulatorjs_cdn: "{{ retronas_emulatorjs_cdn | default('https://cdn.emulatorjs.org/stable/data/') }}"
+    emulatorjs_version: "{{ retronas_emulatorjs_version | default('4.2.3') }}"
+    emulatorjs_assets_dir: "{{ retronas_root }}/share/emulatorjs/data"
+    emulatorjs_saves_dir: "{{ retronas_path }}/saves/emulatorjs"
+    emulatorjs_roms_dir: "{{ retronas_path }}/roms"
+    emulatorjs_bios_dir: "{{ retronas_path }}/bios"
+
+    packages:
+      - python3
+      - p7zip-full
+      - unzip
+      - curl
+      - ca-certificates
+
+    paths:
+      - { name: "emulatorjs", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "emulatorjs", dest: "{{ retronas_root }}/share", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "data", dest: "{{ retronas_root }}/share/emulatorjs", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "saves", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "emulatorjs", dest: "{{ retronas_path }}/saves", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "emulatorjs-server.py", dest: "{{ retronas_root }}/bin/{{ my_name }}", mode: "0755" }
+      - { name: "emulatorjs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-emulatorjs.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-emulatorjs }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-emulatorjs }
+      - { zone: modern, service: retronas-emulatorjs }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure ROM and BIOS folders exist"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ emulatorjs_roms_dir }}"
+        - "{{ emulatorjs_bios_dir }}"
+
+    - name: "{{ my_name }} - Download self-hosted EmulatorJS assets when missing"
+      ansible.builtin.shell: "{{ retronas_root }}/scripts/emulatorjs.sh sync-assets"
+      args:
+        executable: /bin/bash
+      register: emulatorjs_sync
+      failed_when: false
+      changed_when: "'synced' in (emulatorjs_sync.stdout | default(''))"
+      when: emulatorjs_asset_mode == 'local'
+
+    - name: "{{ my_name }} - Asset download note"
+      ansible.builtin.debug:
+        msg: "{{ emulatorjs_sync.stdout_lines | default(['sync-assets was not run']) }}"
+      when: emulatorjs_asset_mode == 'local'
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-emulatorjs.service"
+      ansible.builtin.systemd:
+        name: retronas-emulatorjs.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "EmulatorJS is running on TCP {{ emulatorjs_port }}."
+          - "Open http://<retronas-ip>:{{ emulatorjs_port }}/ from a browser on the LAN."
+          - "ROMs: {{ emulatorjs_roms_dir }}"
+          - "Asset mode: {{ emulatorjs_asset_mode }}"
+          - "Helper: {{ retronas_root }}/scripts/emulatorjs.sh status"

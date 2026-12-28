@@ -323,13 +323,14 @@ assert services["Start"]["command"] == "papd"
 install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in install]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], idx
-assert idx[-1] == "111"
+# entries added after this module extend the menu, so only require that 114 is still the last or later
+assert int(idx[-1]) >= 114, idx
 e = [i for i in install if i.get("id") == "appletalk_print"]
-assert len(e) == 1 and e[0]["index"] == "111" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "114" and e[0]["type"] == "dialog"
 assert e[0]["command"] == "appletalk_print"
 print("menu ok")
 PY
-check "AppleTalk Print submenu items and install.json 001..111 stay intact" '[ $? -eq 0 ]'
+check "AppleTalk Print submenu items and install.json indexes stay sequential from 001" '[ $? -eq 0 ]'
 check "README documents Chooser LaserWriter 8, PPD selection, and custom zone" \
   'grep -q "LaserWriter 8" "${REPO}/README.md" && grep -q "retronas_papd_zone" "${REPO}/README.md" && grep -q "cupsautoadd" "${REPO}/README.md" && grep -q "Generic" "${REPO}/README.md"'
 check "helper is listed in the playbook templates" 'grep -q "appletalk-print.sh" "${PLAY}"'

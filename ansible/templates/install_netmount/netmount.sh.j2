@@ -1,0 +1,385 @@
+#!/bin/bash
+#
+# RetroNAS helper for NetMount (MS-DOS UDP/IP network drive).
+#
+#   netmount.sh status     service, listen port, shares, last log lines
+#   netmount.sh check      same as status, exit 1 if the server or a share is missing
+#   netmount.sh start      start retronas-netmount
+#   netmount.sh stop       stop retronas-netmount
+#   netmount.sh restart    restart retronas-netmount
+#   netmount.sh share      list drive mappings from the config
+#   netmount.sh map L PATH [label]   add or replace a drive mapping (needs write access)
+#   netmount.sh unmap L    remove a drive mapping
+#   netmount.sh client     DOS client setup instructions
+#   netmount.sh run        foreground server (used by retronas-netmount.service)
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   netmount.sh status status pause
+#
+CONF="${NETMOUNT_CONF:-/etc/retronas/netmount.conf}"
+BIN="${NETMOUNT_BIN:-{{ netmount_prefix }}/netmount-server}"
+SERVICE="retronas-netmount"
+DEFAULT_PATH="{{ netmount_path }}"
+DEFAULT_PORT="{{ netmount_port }}"
+DEFAULT_BIND="{{ netmount_bind }}"
+DEFAULT_MAP="{{ netmount_prefix }}/netmount-u2a.map"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+die78() { echo "ERROR: $*" >&2; exit 78; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  BIND_ADDR="${DEFAULT_BIND}"
+  BIND_PORT="${DEFAULT_PORT}"
+  LOG_LEVEL="3"
+  TRANSLIT_MAP="${DEFAULT_MAP}"
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+}
+
+drive_lines() {
+  local letter
+  for letter in C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+    local var="DRIVE_${letter}"
+    local val="${!var:-}"
+    if [ -n "${val}" ]; then
+      printf '%s=%s\n' "${letter}" "${val}"
+    fi
+  done
+}
+
+share_path_of() {
+  # PATH is the first comma-separated field. A comma in the path is escaped as \,
+  local spec="$1" out="" i c prev=""
+  for ((i = 0; i < ${#spec}; i++)); do
+    c="${spec:i:1}"
+    if [ "${c}" = "," ] && [ "${prev}" != "\\" ]; then
+      break
+    fi
+    out+="${c}"
+    prev="${c}"
+  done
+  printf '%s' "${out}"
+}
+
+build_argv() {
+  ARGV=("${BIN}" "--bind-addr=${BIND_ADDR}" "--bind-port=${BIND_PORT}" "--log-level=${LOG_LEVEL}")
+  if [ -n "${TRANSLIT_MAP}" ]; then
+    ARGV+=("--translit-map-path=${TRANSLIT_MAP}")
+  else
+    ARGV+=("--translit-map-path=")
+  fi
+  local line letter spec
+  local count=0
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    letter="${line%%=*}"
+    spec="${line#*=}"
+    ARGV+=("${letter}=${spec}")
+    count=$((count + 1))
+  done < <(drive_lines)
+  [ "${count}" -gt 0 ] || return 1
+  return 0
+}
+
+port_listening() {
+  local port="$1"
+  if have_cmd ss; then
+    ss -lnu 2>/dev/null | grep -qE ":${port}\\b"
+    return $?
+  fi
+  if have_cmd netstat; then
+    netstat -lnu 2>/dev/null | grep -qE ":${port}\\b"
+    return $?
+  fi
+  python3 - "${port}" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("0.0.0.0", port))
+except OSError:
+    sys.exit(0)
+sys.exit(1)
+PY
+}
+
+cmd_run() {
+  load_conf
+  [ -x "${BIN}" ] || die78 "netmount-server is not installed: ${BIN}"
+  build_argv || die78 "no DRIVE_<letter> mapping in ${CONF}"
+  local line path
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    path="$(share_path_of "${line#*=}")"
+    [ -d "${path}" ] || die78 "share path does not exist: ${path}"
+  done < <(drive_lines)
+  exec "${ARGV[@]}"
+}
+
+print_shares() {
+  load_conf
+  echo "Config: ${CONF}"
+  echo "Listen: ${BIND_ADDR} UDP ${BIND_PORT}"
+  echo "Binary: ${BIN}"
+  local line letter spec path
+  local found=0
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    found=1
+    letter="${line%%=*}"
+    spec="${line#*=}"
+    path="$(share_path_of "${spec}")"
+    if [ -d "${path}" ]; then
+      echo "  ${letter}: ${spec}  (directory ok)"
+    else
+      echo "  ${letter}: ${spec}  (MISSING directory)"
+    fi
+  done < <(drive_lines)
+  if [ "${found}" -eq 0 ]; then
+    echo "  (no DRIVE_<letter> mappings)"
+    return 1
+  fi
+  return 0
+}
+
+cmd_status() {
+  echo "=== NetMount (MS-DOS UDP/IP network drive) ==="
+  echo "EtherDFS is layer 2 and needs the DOS PC on the same Ethernet segment."
+  echo "NetMount uses UDP/IP, so a client on another VLAN or routed subnet can mount"
+  echo "the share when UDP ${DEFAULT_PORT} (or the configured port) can reach this host."
+  echo
+  print_shares || true
+  echo
+  echo "=== ${SERVICE}.service ==="
+  if have_cmd systemctl; then
+    systemctl status "${SERVICE}" --no-pager 2>&1 | head -n 20 || true
+  else
+    echo "systemctl not available"
+  fi
+  echo
+  load_conf
+  if port_listening "${BIND_PORT}"; then
+    echo "UDP ${BIND_PORT}: listening"
+  else
+    echo "UDP ${BIND_PORT}: not listening"
+  fi
+  echo
+  echo "=== last log lines ==="
+  if have_cmd journalctl; then
+    journalctl --no-pager -o cat -n 15 -u "${SERVICE}" 2>/dev/null || true
+  fi
+}
+
+cmd_check() {
+  local rc=0
+  load_conf
+  if [ ! -x "${BIN}" ]; then
+    echo "ERROR: netmount-server is not installed: ${BIN}"
+    rc=1
+  else
+    echo "binary: ${BIN}"
+  fi
+  if [ ! -r "${CONF}" ]; then
+    echo "ERROR: config missing: ${CONF}"
+    rc=1
+  fi
+  if ! print_shares; then
+    rc=1
+  fi
+  local line path
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    path="$(share_path_of "${line#*=}")"
+    if [ ! -d "${path}" ]; then
+      echo "ERROR: share path missing: ${path}"
+      rc=1
+    fi
+  done < <(drive_lines)
+  if [ "${NETMOUNT_SKIP_SYSTEMD:-0}" != "1" ] && have_cmd systemctl; then
+    if systemctl is-active --quiet "${SERVICE}"; then
+      echo "service: active"
+    else
+      echo "ERROR: ${SERVICE}.service is not active"
+      rc=1
+    fi
+  fi
+  if [ "${NETMOUNT_SKIP_LISTEN:-0}" != "1" ]; then
+    if port_listening "${BIND_PORT}"; then
+      echo "UDP ${BIND_PORT}: listening"
+    else
+      echo "ERROR: UDP ${BIND_PORT} is not listening"
+      rc=1
+    fi
+  fi
+  return "${rc}"
+}
+
+need_root_systemctl() {
+  have_cmd systemctl || die "systemctl is not available"
+}
+
+cmd_start() {
+  need_root_systemctl
+  systemctl start "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service"
+}
+
+cmd_stop() {
+  need_root_systemctl
+  systemctl stop "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service" || true
+}
+
+cmd_restart() {
+  need_root_systemctl
+  systemctl restart "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service"
+}
+
+rewrite_drive() {
+  local letter="$1" value="$2"
+  local tmp
+  [ -f "${CONF}" ] || die "config missing: ${CONF}"
+  [ -w "${CONF}" ] || die "cannot write ${CONF} (run as root)"
+  tmp="$(mktemp)"
+  grep -vE "^DRIVE_${letter}=" "${CONF}" > "${tmp}" || true
+  if [ -n "${value}" ]; then
+    printf 'DRIVE_%s="%s"\n' "${letter}" "${value}" >> "${tmp}"
+  fi
+  cat "${tmp}" > "${CONF}"
+  rm -f "${tmp}"
+}
+
+cmd_map() {
+  local letter path label spec
+  letter="$(printf '%s' "${REST[0]:-}" | tr 'a-z' 'A-Z')"
+  path="${REST[1]:-}"
+  label="${REST[2]:-}"
+  [[ "${letter}" =~ ^[C-Z]$ ]] || die "drive letter must be C-Z"
+  [ -n "${path}" ] || die "usage: netmount.sh map L PATH [label]"
+  [ -d "${path}" ] || die "share path does not exist: ${path}"
+  spec="${path}"
+  if [ -n "${label}" ]; then
+    spec="${path},label=${label}"
+  fi
+  rewrite_drive "${letter}" "${spec}"
+  echo "Mapped ${letter}: ${spec}"
+  echo "Restart the service to apply: netmount.sh restart"
+}
+
+cmd_unmap() {
+  local letter
+  letter="$(printf '%s' "${REST[0]:-}" | tr 'a-z' 'A-Z')"
+  [[ "${letter}" =~ ^[C-Z]$ ]] || die "drive letter must be C-Z"
+  rewrite_drive "${letter}" ""
+  echo "Unmapped ${letter}:"
+  echo "Restart the service to apply: netmount.sh restart"
+}
+
+cmd_client() {
+  load_conf
+  local server_ip
+  server_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [ -n "${server_ip}" ] || server_ip="RETRO NAS_IP"
+  cat <<EOF
+=== DOS client setup (NetMount) ===
+
+NetMount needs a DOS Packet Driver class 1 (Ethernet II) and a TCP/IP address
+on the DOS PC. Unlike EtherDFS it is not limited to the local Ethernet segment:
+set /GW to your router when the server is on another VLAN or subnet.
+
+1. Load the packet driver for the NIC, for example:
+     rtspkt.com 0x60
+
+2. Install the NetMount TSR (replace addresses with yours):
+     netmount install /IP:192.168.1.50 /MASK:255.255.255.0 /GW:192.168.1.1
+
+   Same LAN as RetroNAS, no gateway needed:
+     netmount install /IP:10.99.1.150 /MASK:255.255.254.0
+
+3. Mount a share (server UDP ${BIND_PORT}):
+EOF
+  local line letter
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    letter="${line%%=*}"
+    echo "     netmount mount ${server_ip}:${BIND_PORT}/${letter} ${letter}"
+  done < <(drive_lines)
+  cat <<EOF
+
+4. Unmount and unload:
+     netmount umount /ALL
+     netmount uninstall
+
+Client files: NETMOUNT.EXE from https://github.com/jrohel/NetMount/releases
+Optional loader: NINSTALL and NMMANAGE from the same release.
+CONFIG.SYS: LASTDRIVE=Z if you mount letters past the default.
+
+The protocol has no encryption and no client login. Use it on a trusted LAN
+or behind a VPN. Default share on this machine: ${DEFAULT_PATH}
+EOF
+}
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  run)     cmd_run ;;
+  status)  cmd_status ;;
+  check)   cmd_check || RC=$? ;;
+  start)   cmd_start || RC=$? ;;
+  stop)    cmd_stop || RC=$? ;;
+  restart) cmd_restart || RC=$? ;;
+  share|shares|drives) print_shares || RC=$? ;;
+  map)     cmd_map ;;
+  unmap)   cmd_unmap ;;
+  client|dos) cmd_client ;;
+  help|-h|--help) usage ;;
+  *)       usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

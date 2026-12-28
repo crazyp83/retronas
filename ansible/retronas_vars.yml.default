@@ -144,6 +144,13 @@ retronas_papd_printers: []
 #retronas_serial_mouse_protocol: "microsoft"   # microsoft, logitech, wheel, mousesystems
 #retronas_serial_mouse_device: ""              # empty = first USB serial adapter
 
+# Munt UDP Network-MIDI (optional), see the Munt section of README.md.
+# Raw MIDI bytes over UDP, same port as mt32-pi and MiSTer MidiLink. The installer
+# writes {{ retronas_root }}/etc/retronas-munt-udp.conf once from these values.
+#retronas_munt_udp_port: 1999
+#retronas_munt_udp_bind: "0.0.0.0"
+#retronas_munt_udp_sysex_reassembly: true
+
 # Mac OS 9 NetBoot (optional, see the Mac OS 9 NetBoot section of README.md)
 # Off until you choose Enable. Drop YOUR OWN Mac OS ROM and NetBoot HD.img into
 # {{ retronas_path }}/apple/netboot. RetroNAS does not include Apple files.
@@ -156,3 +163,29 @@ retronas_papd_printers: []
 #retronas_macos9_bootp_end: ""
 #retronas_macos9_image_proto: "afp"            # afp (Mac OS 9) or nfs
 #retronas_macos9_nfs_root: ""                  # example: 192.168.1.10:/data/retronas/apple/netboot
+
+# EmulatorJS browser frontend (optional), see the EmulatorJS section of README.md
+#retronas_emulatorjs_host: "0.0.0.0"
+#retronas_emulatorjs_port: 8088
+#retronas_emulatorjs_asset_mode: "local"      # local (self-hosted, offline LAN) or cdn
+#retronas_emulatorjs_cdn: "https://cdn.emulatorjs.org/stable/data/"
+#retronas_emulatorjs_version: "4.2.3"
+
+# Skyscraper ROM artwork and metadata scraper (optional), see the Skyscraper section of README.md
+# Credentials are NOT stored here. Use Skyscraper > Set Credentials, which writes a 0600 file.
+#retronas_skyscraper_roms: "/data/retronas/roms"
+#retronas_skyscraper_cache: "/data/retronas/skyscraper-cache"
+#retronas_skyscraper_home: "/data/retronas/skyscraper-home"
+#retronas_skyscraper_conf_dir: "/etc/retronas/skyscraper"
+#retronas_skyscraper_frontend: "emulationstation"
+#retronas_skyscraper_source: "screenscraper"
+
+# NetMount MS-DOS UDP/IP network drive (optional, see the NetMount section of README.md)
+# Companion to EtherDFS that works across routed VLANs. Default UDP port 12200.
+#retronas_netmount_port: 12200
+#retronas_netmount_bind: "0.0.0.0"
+#retronas_netmount_drive: "R"
+#retronas_netmount_path: "/data/retronas/dos"
+#retronas_netmount_label: "RETRONAS"
+#retronas_netmount_log_level: 3
+#retronas_netmount_readonly: 0

@@ -1,0 +1,20 @@
+# RetroNAS Munt UDP Network-MIDI settings.
+# Written once by install_munt.yml and NOT overwritten when you run the installer again.
+# Plain KEY="value" lines, no spaces around the = sign.
+#
+# Restart after a change:  systemctl restart retronas-munt-udp
+# After changing UDP_PORT also run the Munt installer again, it opens the port
+# in the RetroNAS firewalld retro zone.
+
+# Raw MIDI over UDP. Default 1999 is the mt32-pi / MiSTer MidiLink port.
+# Compatible clients send raw MIDI bytes in each datagram, no handshake.
+UDP_PORT="{{ munt_udp_listen_port }}"
+UDP_BIND="{{ munt_udp_listen_bind }}"
+
+# yes = hold F0 ... F7 until the SysEx is complete, even when it is split
+# across UDP packets from the same sender. no = feed every datagram at once
+# (the ALSA encoder still joins a split message while the sender stays the same).
+SYSEX_REASSEMBLY="{% if munt_udp_sysex_reassembly %}yes{% else %}no{% endif %}"
+
+# Drop an unfinished SysEx after this many milliseconds.
+SYSEX_TIMEOUT_MS="2000"

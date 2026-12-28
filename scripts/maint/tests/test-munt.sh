@@ -37,7 +37,9 @@ ctx = dict(
     retronas_path="/data/retronas", retronas_user="retronas", retronas_group="retronas", retronas_root="/opt/retronas",
     munt_rom_dir="/data/retronas/bios/mt32", munt_conf="/opt/retronas/etc/munt.conf", munt_udp_port="1999",
     munt_prefix="/opt/retronas/bin/munt", munt_commit=commit, munt_src=munt_src, munt_midi_src=tmp + "/munt-midi.c",
-)
+    munt_udp_src=tmp + "/retronas-munt-udp.c", munt_udp_listen_port="1999", munt_udp_listen_bind="0.0.0.0",
+    munt_udp_sysex_reassembly=True, munt_udp_firewall_port="1999",
+    )
 if src.endswith("install_munt.sh.j2"):
     ctx["munt_prefix"] = tmp + "/prefix"
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
@@ -46,7 +48,8 @@ PY
 }
 
 echo "== render"
-for NAME in munt.conf munt.sh munt-midi.c munt.service munt-midi.service install_munt.sh retronas-munt.xml
+for NAME in munt.conf munt.sh munt-udp.sh munt-midi.c retronas-munt-udp.c munt.service munt-midi.service \
+  retronas-munt-udp.service retronas-munt-udp.conf install_munt.sh retronas-munt.xml retronas-munt-udp.xml
 do
   check "${NAME} renders" 'render "${NAME}"'
 done
@@ -56,28 +59,31 @@ C="${T}/munt.conf"
 check "bash can source it"                'bash -n "${C}"'
 check "only KEY=\"value\" lines (also read by systemd)" '! grep -vE "^(#.*|[A-Z0-9_]+=\"[^\"]*\"|)$" "${C}"'
 check "ROMs come from the bios folder"    'grep -q "^ROM_DIR=\"/data/retronas/bios/mt32\"$" "${C}"'
-check "UDP on, serial off by default"     'grep -q "^UDP_PORT=\"1999\"$" "${C}" && grep -q "^SERIAL_DEVICE=\"\"$" "${C}"'
+check "serial off by default, UDP moved to the bridge conf" 'grep -q "^SERIAL_DEVICE=\"\"$" "${C}" && grep -q "retronas-munt-udp" "${C}"'
+check "UDP bridge conf defaults to port 1999" 'grep -q "^UDP_PORT=\"1999\"$" "${T}/retronas-munt-udp.conf" && grep -q "^SYSEX_REASSEMBLY=\"yes\"$" "${T}/retronas-munt-udp.conf"'
+check "UDP bridge conf is KEY=value"      'bash -n "${T}/retronas-munt-udp.conf" && ! grep -vE "^(#.*|[A-Z0-9_]+=\"[^\"]*\"|)$" "${T}/retronas-munt-udp.conf"'
 
 echo "== systemd units"
-U="${T}/munt.service"; M="${T}/munt-midi.service"
+U="${T}/munt.service"; M="${T}/munt-midi.service"; UDP_UNIT="${T}/retronas-munt-udp.service"
 check "munt starts the checks, then mt32d" 'grep -q "^ExecStart=/opt/retronas/scripts/munt.sh start$" "${U}" && grep -q "^ExecStartPost=/opt/retronas/scripts/munt.sh wait \$MAINPID$" "${U}"'
-check "missing ROMs do not restart in a loop" 'grep -q "^RestartPreventExitStatus=78$" "${U}" && grep -q "^RestartPreventExitStatus=78$" "${M}"'
-check "neither service runs as root"      'grep -q "^User=retronas$" "${U}" && grep -q "^User=retronas$" "${M}"'
+check "missing ROMs do not restart in a loop" 'grep -q "^RestartPreventExitStatus=78$" "${U}" && grep -q "^RestartPreventExitStatus=78$" "${M}" && grep -q "^RestartPreventExitStatus=78$" "${UDP_UNIT}"'
+check "neither service runs as root"      'grep -q "^User=retronas$" "${U}" && grep -q "^User=retronas$" "${M}" && grep -q "^User=retronas$" "${UDP_UNIT}"'
 check "the MIDI inputs follow the synth"  'grep -q "^BindsTo=munt.service$" "${M}" && grep -q "^WantedBy=munt.service$" "${M}"'
+check "the UDP bridge follows the synth"  'grep -q "^BindsTo=munt.service$" "${UDP_UNIT}" && grep -q "^WantedBy=munt.service$" "${UDP_UNIT}" && grep -q "retronas-munt-udp$" "${UDP_UNIT}"'
 check "starts at boot"                    'grep -q "^WantedBy=multi-user.target$" "${U}"'
 if command -v systemd-analyze >/dev/null 2>&1
 then
-  check "systemd-analyze verify (no unit syntax errors)" '! systemd-analyze verify "${U}" "${M}" 2>&1 | grep -iE "unknown (key|section)|bad|invalid|failed to parse"'
+  check "systemd-analyze verify (no unit syntax errors)" '! systemd-analyze verify "${U}" "${M}" "${UDP_UNIT}" 2>&1 | grep -iE "unknown (key|section)|bad|invalid|failed to parse"'
 else
   skip "systemd-analyze not installed"
 fi
 
 echo "== munt.sh, ROMs"
 S="${T}/munt.sh"
-check "passes bash -n"                    'bash -n "${S}" && bash -n "${T}/install_munt.sh"'
+check "passes bash -n"                    'bash -n "${S}" && bash -n "${T}/install_munt.sh" && bash -n "${T}/munt-udp.sh"'
 if command -v shellcheck >/dev/null 2>&1
 then
-  check "shellcheck"                      'shellcheck -S warning "${S}" "${T}/install_munt.sh"'
+  check "shellcheck"                      'shellcheck -S warning "${S}" "${T}/install_munt.sh" "${T}/munt-udp.sh"'
 else
   skip "shellcheck not installed"
 fi
@@ -159,6 +165,7 @@ echo "== munt-midi"
 if command -v cc >/dev/null 2>&1 && [ -f /usr/include/alsa/asoundlib.h ]
 then
   check "compiles without warnings"               'cc -O2 -Wall -Wextra -Werror -o "${T}/munt-midi" "${T}/munt-midi.c" -lasound'
+  check "UDP bridge compiles without warnings"    'cc -O2 -Wall -Wextra -Werror -o "${T}/retronas-munt-udp" "${T}/retronas-munt-udp.c" -lasound'
 else
   skip "cc or libasound2-dev not installed (munt-midi)"
 fi
@@ -167,7 +174,7 @@ echo "== mt32d build (optional, MUNT_SRC)"
 if [ -n "${MUNT_SRC:-}" ]
 then
   check "MUNT_SRC is the pinned commit"           '[ "$(git -C "${MUNT_SRC}" rev-parse HEAD)" = "${COMMIT}" ]'
-  check "build script builds both programs"       'bash "${T}/install_munt.sh" >"${T}/build.log" 2>&1 && [ -x "${T}/prefix/mt32d" ] && [ -x "${T}/prefix/munt-midi" ] || { tail -20 "${T}/build.log"; false; }'
+  check "build script builds both programs"       'bash "${T}/install_munt.sh" >"${T}/build.log" 2>&1 && [ -x "${T}/prefix/mt32d" ] && [ -x "${T}/prefix/munt-midi" ] && [ -x "${T}/prefix/retronas-munt-udp" ] || { tail -20 "${T}/build.log"; false; }'
   check "libmt32emu is linked statically"         'ldd "${T}/prefix/mt32d" > "${T}/ldd" && ! grep -q mt32emu "${T}/ldd"'
   check "second run builds nothing"               'bash "${T}/install_munt.sh" > "${T}/build2.log" 2>&1 && ! grep -q BUILT "${T}/build2.log"'
 else
@@ -207,9 +214,17 @@ assert v["munt_commit"] == commit
 for t in v["templates"] :
     assert os.path.exists("%s/%s.j2" % (tpl, t["name"])), t
 assert os.path.exists(tpl + "/retronas-munt.xml.j2")
+assert os.path.exists(tpl + "/retronas-munt-udp.xml.j2")
 conf = [t for t in v["templates"] if t["name"] == "munt.conf"][0]
 assert conf["force"] == "no", "munt.conf would be overwritten"
-assert [r["zone"] for r in v["firewalld_rules"]] == ["retro"], "only the retro zone"
+udp_conf = [t for t in v["templates"] if t["name"] == "retronas-munt-udp.conf"][0]
+assert udp_conf["force"] == "no", "retronas-munt-udp.conf would be overwritten"
+assert [r["zone"] for r in v["firewalld_rules"]] == ["retro", "retro"], "only the retro zone"
+assert v["munt_udp_listen_port"] == "{{ retronas_munt_udp_port | default(1999) }}"
+# playbook vars must not refer to themselves
+for key, value in v.items():
+    if isinstance(value, str):
+        assert "{{ " + key + " " not in value and "{{" + key + " " not in value and "{{ " + key + "|" not in value, (key, value)
 git = [t["ansible.builtin.git"] for t in pb["tasks"] if "ansible.builtin.git" in t]
 assert len(git) == 1 and git[0]["version"] == "{{ munt_commit }}", git
 assert not any("get_url" in k for t in pb["tasks"] for k in t), "downloads something"
@@ -226,8 +241,107 @@ else
 fi
 check "menu entries"                      t_menu
 check "firewalld service opens the UDP port" '"${PYTHON}" -c "import sys, xml.etree.ElementTree as e; p = e.parse(sys.argv[1]).getroot().findall(\"port\"); assert [(i.get(\"protocol\"), i.get(\"port\")) for i in p] == [(\"udp\", \"1999\")]" "${T}/retronas-munt.xml"'
+check "UDP firewalld service opens port 1999" '"${PYTHON}" -c "import sys, xml.etree.ElementTree as e; p = e.parse(sys.argv[1]).getroot().findall(\"port\"); assert [(i.get(\"protocol\"), i.get(\"port\")) for i in p] == [(\"udp\", \"1999\")]" "${T}/retronas-munt-udp.xml"'
 check "no ROM files in the repository"    '[ -z "$(git -C "${REPO}" ls-files | grep -iE "(mt32|cm32l)[^/]*[.](rom|bin)$")" ]'
-check "documented in the README"          'grep -q "^## Optional: Munt" "${REPO}/README.md" && grep -q "bios/mt32" "${REPO}/README.md"'
+check "documented in the README"          'grep -q "^## Optional: Munt" "${REPO}/README.md" && grep -q "bios/mt32" "${REPO}/README.md" && grep -q "retronas-munt-udp" "${REPO}/README.md" && grep -q "DOSBox-X" "${REPO}/README.md" && grep -q "MiSTer MidiLink" "${REPO}/README.md"'
+check "install menu still has a single munt entry" '"${PYTHON}" -c "import json; items=json.load(open(\"${REPO}/config/menu/install.json\"))[\"menu\"][\"items\"]; munt=[i for i in items if i[\"id\"]==\"munt\"]; assert len(munt)==1 and munt[0][\"index\"]==\"103\""'
+check "default Ansible vars document the UDP port" 'grep -q "retronas_munt_udp_port: 1999" "${REPO}/ansible/retronas_vars.yml.default"'
+
+t_default_vars() {
+  "${PYTHON}" - "${REPO}" "${TPL}" "${T}/udp-from-defaults.conf" <<'PY'
+import re, sys, jinja2
+repo, tpl, dest = sys.argv[1:]
+text = open(repo + "/ansible/retronas_vars.yml.default").read()
+def default_of(name, fallback):
+    match = re.search(r"^#?%s:\s*(.+)$" % re.escape(name), text, re.M)
+    if not match:
+        return fallback
+    raw = match.group(1).split("#", 1)[0].strip().strip("\"'")
+    if raw in ("true", "True"):
+        return True
+    if raw in ("false", "False"):
+        return False
+    return raw
+ctx = dict(
+    retronas_root="/opt/retronas",
+    munt_udp_listen_port=default_of("retronas_munt_udp_port", "1999"),
+    munt_udp_listen_bind=default_of("retronas_munt_udp_bind", "0.0.0.0"),
+    munt_udp_sysex_reassembly=default_of("retronas_munt_udp_sysex_reassembly", True),
+)
+env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
+open(dest, "w").write(env.from_string(open(tpl + "/retronas-munt-udp.conf.j2").read()).render(**ctx))
+body = open(dest).read()
+assert 'UDP_PORT="1999"' in body and 'UDP_BIND="0.0.0.0"' in body and 'SYSEX_REASSEMBLY="yes"' in body, body
+PY
+}
+
+echo "== default Ansible var rendering"
+check "UDP conf renders from retronas_vars.yml.default" t_default_vars
+
+echo "== UDP Network-MIDI bridge"
+UDP_BIN="${T}/retronas-munt-udp"
+if [ -x "${UDP_BIN}" ]
+then
+  UDP_PORT="$("${PYTHON}" -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  "${UDP_BIN}" --dry-run --once --bind 127.0.0.1 --port "${UDP_PORT}" --timeout-ms 3000 --output "${T}/udp-midi.hex" >"${T}/udp-daemon.log" 2>&1 &
+  UDP_PID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10
+  do
+    grep -q "Listening for MIDI on UDP" "${T}/udp-daemon.log" && break
+    sleep 0.1
+  done
+  "${PYTHON}" - "${UDP_PORT}" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.sendto(bytes([0x91, 0x3C, 0x40]), ("127.0.0.1", port))
+sock.close()
+PY
+  wait "${UDP_PID}"
+  UDP_RC=$?
+  check "dry-run loopback receives a real UDP MIDI packet" '[ "${UDP_RC}" = "0" ] && grep -q "91 3c 40" "${T}/udp-midi.hex"'
+
+  UDP_PORT="$("${PYTHON}" -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  "${UDP_BIN}" --dry-run --once --bind 127.0.0.1 --port "${UDP_PORT}" --sysex-reassembly yes --timeout-ms 3000 --output "${T}/udp-sysex.hex" >"${T}/udp-sysex.log" 2>&1 &
+  UDP_PID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10
+  do
+    grep -q "Listening for MIDI on UDP" "${T}/udp-sysex.log" && break
+    sleep 0.1
+  done
+  "${PYTHON}" - "${UDP_PORT}" <<'PY'
+import socket, sys, time
+port = int(sys.argv[1])
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.sendto(bytes([0xF0, 0x41, 0x10]), ("127.0.0.1", port))
+time.sleep(0.05)
+sock.sendto(bytes([0x16, 0x12, 0xF7]), ("127.0.0.1", port))
+sock.close()
+PY
+  wait "${UDP_PID}"
+  UDP_RC=$?
+  check "SysEx split across UDP packets is reassembled" '[ "${UDP_RC}" = "0" ] && grep -q "f0 41 10 16 12 f7" "${T}/udp-sysex.hex"'
+else
+  skip "UDP bridge binary was not built"
+fi
+
+echo "== munt-udp helper, duplicated menu args"
+UH="${T}/munt-udp.sh"
+udp_helper() {
+  MUNT_UDP_CONF="${T}/retronas-munt-udp.conf" MUNT_UDP_BIN="${UDP_BIN}" MUNT_UDP_SKIP_SYSTEMD=1 \
+    bash "${UH}" "$@"
+}
+OUT="$(printf '\n' | udp_helper status status pause 2>&1)" || true
+check "status status pause runs status" 'echo "${OUT}" | grep -q "UDP Network-MIDI"'
+check "status status pause waits for Enter" 'echo "${OUT}" | grep -q "Press \[Enter\] to continue"'
+OUT="$(udp_helper status status 2>&1)" || true
+check "status status without pause does not wait" '! echo "${OUT}" | grep -q "Press \[Enter\] to continue"'
+OUT="$(printf '\n' | udp_helper enable enable pause 2>&1)" || true
+check "enable enable pause runs enable" 'echo "${OUT}" | grep -q "UDP Network-MIDI enabled"'
+OUT="$(printf '\n' | udp_helper disable disable pause 2>&1)" || true
+check "disable disable pause leaves USB/serial alone" 'echo "${OUT}" | grep -q "USB and serial MIDI keep running"'
+OUT="$(printf '\n' | bash "${S}" status status pause 2>&1)" || true
+check "munt.sh status status pause waits for Enter" 'echo "${OUT}" | grep -q "Press \[Enter\] to continue"'
 
 echo
 echo "MUNT TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"

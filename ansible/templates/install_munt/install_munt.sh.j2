@@ -1,7 +1,8 @@
 #!/bin/bash
 #
-# Build mt32d (Munt's ALSA synth daemon) from the pinned source in {{ munt_src }}
-# and the RetroNAS MIDI input helper munt-midi. Prints BUILT when something was compiled.
+# Build mt32d (Munt's ALSA synth daemon) from the pinned source in {{ munt_src }},
+# the RetroNAS MIDI input helper munt-midi, and the UDP Network-MIDI bridge.
+# Prints BUILT when something was compiled.
 #
 set -eu
 
@@ -9,6 +10,7 @@ SRCDIR="{{ munt_src }}"
 PREFIX="{{ munt_prefix }}"
 STAMP="${PREFIX}/.built-{{ munt_commit }}"
 MIDISRC="{{ munt_midi_src }}"
+UDPSRC="{{ munt_udp_src }}"
 
 mkdir -p "${PREFIX}"
 
@@ -41,4 +43,11 @@ then
   cc -O2 -Wall -Wextra -o "${PREFIX}/munt-midi.new" "${MIDISRC}" -lasound
   mv -f "${PREFIX}/munt-midi.new" "${PREFIX}/munt-midi"
   echo "BUILT munt-midi"
+fi
+
+if [ ! -x "${PREFIX}/retronas-munt-udp" ] || [ "${UDPSRC}" -nt "${PREFIX}/retronas-munt-udp" ]
+then
+  cc -O2 -Wall -Wextra -o "${PREFIX}/retronas-munt-udp.new" "${UDPSRC}" -lasound
+  mv -f "${PREFIX}/retronas-munt-udp.new" "${PREFIX}/retronas-munt-udp"
+  echo "BUILT retronas-munt-udp"
 fi
