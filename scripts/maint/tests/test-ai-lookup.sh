@@ -370,7 +370,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "ai_lookup"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "124", matches[0]
+assert matches[0]["index"] == "126", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "ai_lookup", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -386,7 +386,7 @@ got = {i["args"] for i in scripts}
 assert wanted <= got, got
 PY
 }
-check "install.json index 124 and ai_lookup.json" t_menu
+check "install.json index 126 and ai_lookup.json" t_menu
 check "docs describe the shared CLI and env contract" \
   'grep -q "retronas-ai-lookup query" "${REPO}/doc/ai_lookup.md" && grep -q "RETRONAS_AI_LOOKUP_ENABLED" "${REPO}/doc/ai_lookup.md" && grep -q "LanDisc" "${REPO}/doc/ai_lookup.md"'
 check "README documents AI lookup" \

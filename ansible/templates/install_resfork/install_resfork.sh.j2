@@ -84,7 +84,7 @@ already_installed() {
     grep -qx "method=release" "${STAMP}" || return 1
     grep -qx "sha256=${ASSET_SHA256}" "${STAMP}" || return 1
   fi
-  "${DEST}" version 2>/dev/null | grep -q "${VERSION}"
+  "${DEST}" version 2>/dev/null | grep "${VERSION}" >/dev/null
 }
 
 write_stamp() {
@@ -128,7 +128,7 @@ if [ "${BUILD_FROM_SOURCE}" != "true" ]; then
   tar -xzf "${WORK}/${ASSET_NAME}" -C "${WORK}"
   [ -f "${WORK}/resfork" ] || die "release tarball did not contain resfork"
   chmod 0755 "${WORK}/resfork"
-  "${WORK}/resfork" version | grep -q "${VERSION}" || die "downloaded resfork is not ${VERSION}"
+  "${WORK}/resfork" version | grep "${VERSION}" >/dev/null || die "downloaded resfork is not ${VERSION}"
   install_binary "${WORK}/resfork"
   write_stamp release "${ASSET_SHA256}"
   echo "INSTALLED resfork ${VERSION} from ${ASSET_NAME}"
@@ -168,7 +168,7 @@ mkdir -p "${GOPATH}" "${GOCACHE}" "${GOTMPDIR}"
   "${GOROOT}/bin/go" build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${WORK}/resfork" ./cmd/resfork
 )
 [ -x "${WORK}/resfork" ] || die "go build did not produce resfork"
-"${WORK}/resfork" version | grep -q "${VERSION}" || die "built resfork is not ${VERSION}"
+"${WORK}/resfork" version | grep "${VERSION}" >/dev/null || die "built resfork is not ${VERSION}"
 install_binary "${WORK}/resfork"
 write_stamp source "${COMMIT}"
 echo "BUILT resfork ${VERSION} from ${COMMIT}"

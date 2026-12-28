@@ -225,7 +225,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "gamecube_swiss"]
-assert len(e) == 1 and e[0]["index"] == "124" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "127" and e[0]["type"] == "dialog"
 play = yaml.safe_load(open(repo + "/ansible/install_gamecube_swiss.yml"))[0]
 have = {f[:-3] for f in os.listdir(repo + "/ansible/templates/install_gamecube_swiss")}
 need = {t["name"] for t in play["vars"]["templates"]}
@@ -239,7 +239,7 @@ assert "swiss-share" in text
 assert "retronas-gamecube-swiss-http" in text
 print("menu+playbook ok")
 PY
-check "menu JSON, install index 124, templates, ROM path" '[ $? -eq 0 ]'
+check "menu JSON, install index 127, templates, ROM path" '[ $? -eq 0 ]'
 check "docs describe Swiss SMB2, rvz, and the helper" \
   'grep -q "GameCube Swiss" "${REPO}/doc/gamecube_swiss.md" && grep -q "libsmb2" "${REPO}/doc/gamecube_swiss.md" && grep -q ".rvz" "${REPO}/doc/gamecube_swiss.md" && grep -q "swiss-share" "${REPO}/doc/gamecube_swiss.md"'
 check "README documents the GameCube Swiss module" \

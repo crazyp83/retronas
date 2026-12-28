@@ -236,8 +236,8 @@ menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in menu]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], "indexes are not 001..NNN"
 assert len(idx) == len(set(idx))
-entry = [i for i in menu if i["index"] == "124"]
-assert len(entry) == 1 and entry[0]["command"] == "ipxbox" and entry[0]["type"] == "dialog"
+entry = [i for i in menu if i.get("command") == "ipxbox"]
+assert len(entry) == 1 and entry[0]["index"] == "128" and entry[0]["type"] == "dialog"
 sub = json.load(open(repo + "/config/menu/ipxbox.json"))["menu"]
 assert sub["id"] == "ipxbox" and sub["items"][0]["command"] == "EXIT_OK"
 for i in sub["items"]:

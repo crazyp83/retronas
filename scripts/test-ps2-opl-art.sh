@@ -332,7 +332,7 @@ items = menu("install")["items"]
 ix = [i["index"] for i in items]
 assert len(ix) == len(set(ix)), "duplicate install index"
 entry = [i for i in items if i["id"] == "ps2_opl_art"]
-assert len(entry) == 1 and entry[0]["index"] == "124" and entry[0]["type"] == "dialog"
+assert len(entry) == 1 and entry[0]["index"] == "125" and entry[0]["type"] == "dialog"
 assert entry[0]["command"] == "ps2_opl_art"
 assert os.path.exists(repo + "/ansible/install_ps2_opl_art.yml")
 sub = menu("ps2_opl_art")
@@ -355,7 +355,7 @@ for i in sub["items"]:
         assert os.path.exists(repo + "/ansible/templates/install_ps2_opl_art/opl-art.sh.j2")
 print("menu ok")
 PY
-check "menu JSON: install index 124, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
+check "menu JSON: install index 125, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
 
 echo
 echo "PS2 OPL ART TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"

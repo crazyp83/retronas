@@ -255,8 +255,8 @@ menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in menu]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], "indexes are not 001..NNN"
 assert len(idx) == len(set(idx))
-entry = [i for i in menu if i["index"] == "124"]
-assert len(entry) == 1 and entry[0]["command"] == "resfork" and entry[0]["type"] == "dialog"
+entry = [i for i in menu if i.get("command") == "resfork"]
+assert len(entry) == 1 and entry[0]["index"] == "129" and entry[0]["type"] == "dialog"
 assert int(entry[0]["index"]) >= 118
 sub = json.load(open(repo + "/config/menu/resfork.json"))["menu"]
 assert sub["id"] == "resfork" and sub["items"][0]["command"] == "EXIT_OK"
