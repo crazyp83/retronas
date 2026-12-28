@@ -105,3 +105,8 @@ retronas_netatalk_samba_interop: false
 #retronas_wsdd2_netbios_name: ""
 #retronas_wsdd2_hostname: ""
 #retronas_wsdd2_interface: ""                 # empty = every interface wsdd2 normally uses
+
+# Serial mouse emulator (optional). Settings also live in /etc/retronas/serial-mouse.conf
+#retronas_serial_mouse_protocol: "microsoft"   # microsoft, logitech, wheel, mousesystems
+#retronas_serial_mouse_device: ""              # empty = first USB serial adapter
+

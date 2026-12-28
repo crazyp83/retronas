@@ -1,0 +1,88 @@
+{
+  "menu": {
+    "title": "Serial Mouse Emulator",
+    "description": "Use a USB mouse on this machine as a classic serial mouse for DOS and vintage PCs.||Hardware: USB mouse, a serial port or USB-to-RS232 adapter, and a null-modem cable to the PC COM port.||Protocols: Microsoft 2-button (default), Logitech 3-button, Microsoft wheel, Mouse Systems. Settings: /etc/retronas/serial-mouse.conf",
+    "id": "serial_mouse",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the serial mouse emulator (USB mouse to RS-232)",
+        "id": "serial_mouse",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "serial_mouse",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Devices",
+        "description": "List USB mice, serial ports, config and the service log",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "serial-mouse-status",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check Hardware",
+        "description": "Verify that a mouse and a serial port are present",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "serial-mouse-status",
+        "args": "check pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the emulator after plugging in hardware or editing serial-mouse.conf",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-serial-mouse",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the serial mouse emulator service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-serial-mouse",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the serial mouse emulator",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-serial-mouse",
+        "args": ""
+      }
+    ]
+  }
+}
