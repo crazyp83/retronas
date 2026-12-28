@@ -113,6 +113,15 @@
 
 .rn-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
+.pf-v5-c-button {
+  border: 1px solid var(--rn-line);
+  background: #fff;
+  color: var(--rn-text);
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  font: inherit;
+}
+
 .rn-filters button,
 .rn-btn {
   border: 1px solid var(--rn-line);

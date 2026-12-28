@@ -30,7 +30,7 @@ class CatalogTests(unittest.TestCase):
     def test_catalog_check(self):
         proc = run([sys.executable, str(CATALOG), "--check"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("164 modules", proc.stdout)
+        self.assertIn("163 modules", proc.stdout)
 
     def test_new_menu_appears_automatically(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,7 +73,7 @@ class CatalogTests(unittest.TestCase):
             ids = {m["id"] for m in catalog["modules"]}
             self.assertIn("brandnew", ids)
             self.assertIn("brandnew", catalog["menus"])
-            self.assertEqual(catalog["module_count"], 165)
+            self.assertEqual(catalog["module_count"], 164)
 
     def test_pages_cover_required_admin_views(self):
         proc = run([sys.executable, str(CATALOG)])
@@ -101,7 +101,8 @@ class ManifestTests(unittest.TestCase):
             self.assertTrue((PLUGIN / name).is_file(), name)
         html = (PLUGIN / "index.html").read_text(encoding="utf-8")
         self.assertIn("../base1/cockpit.js", html)
-        self.assertIn("patternfly.css", html)
+        self.assertNotIn("patternfly.css", html)
+        self.assertNotIn("../base1/patternfly.css", html)
         js = (PLUGIN / "retronas.js").read_text(encoding="utf-8")
         self.assertIn("superuser: \"try\"", js)
         self.assertIn("cockpit.spawn", js)
@@ -328,11 +329,138 @@ class InstallAndDocsTests(unittest.TestCase):
         self.assertIn("cockpit-retronas", commands)
 
     def test_docs_exist(self):
-        self.assertTrue((ROOT / "doc" / "Cockpit.md").is_file())
+        self.assertTrue((ROOT / "doc" / "cockpit-admin.md").is_file())
+        self.assertFalse((ROOT / "doc" / "Cockpit.md").exists())
         self.assertTrue((ROOT / "docs" / "cockpit.html").is_file())
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cockpit", readme)
         self.assertIn("9090", readme)
+        self.assertIn("doc/cockpit-admin.md", readme)
+
+
+class VmRegressionTests(unittest.TestCase):
+    def setUp(self):
+        HelperTests.setUp(self)
+
+    def tearDown(self):
+        HelperTests.tearDown(self)
+
+    def helper(self, *args):
+        return HelperTests.helper(self, *args)
+
+    def test_every_install_action_maps_to_a_playbook(self):
+        proc = self.helper("catalog")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        catalog = json.loads(proc.stdout)
+        ids = [module["id"] for module in catalog["modules"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(ids.count("netmount"), 1)
+        missing = []
+        for module in catalog["modules"]:
+            actions = module.get("install_actions") or []
+            if module["id"] == "local-module":
+                self.assertEqual(actions, [])
+                self.assertEqual(module.get("playbook"), "")
+                continue
+            self.assertTrue(actions, module["id"])
+            for action in actions:
+                for part in action.split(":"):
+                    stems = (part, part.replace("-", "_"), part.replace("_", "-"))
+                    if not any((ROOT / "ansible" / f"install_{stem}.yml").is_file() for stem in stems):
+                        missing.append((module["id"], action))
+        self.assertEqual(missing, [])
+
+    def test_install_resolves_menu_names_to_real_playbooks(self):
+        expected = {
+            "netatalk": "netatalk4",
+            "netatalk4": "netatalk4",
+            "3ds_qr": "3ds_qr_codes",
+            "dexdrive": "linux-dexdrive",
+            "hbstorecdn": "hb-store-cdn",
+            "xlinkkai": "xlink-kai",
+            "mars-nwe": "mars_nwe",
+            "dialin-ppp": "dialin_ppp",
+            "timelord-macip": "timelord_macip",
+            "open-oscar-server": "open_oscar_server",
+        }
+        for requested, playbook in expected.items():
+            proc = self.helper("install", requested)
+            self.assertEqual(proc.returncode, 0, requested + proc.stderr)
+            self.assertIn(f"DRY RUN install {playbook}", proc.stdout)
+
+    def test_config_strips_comments_and_keeps_types(self):
+        proc = self.helper("config-get")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertIs(payload["values"]["retronas_macip_nat"], True)
+        self.assertNotIn("#", str(payload["values"]["retronas_macip_nat"]))
+        commented = [
+            key for key, value in payload["values"].items()
+            if isinstance(value, str) and " #" in value
+        ]
+        self.assertEqual(commented, [])
+
+        self.env["RN_HELPER_DRY_RUN"] = "0"
+        proc = self.helper("config-set", "retronas_macip_nat", "true")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = (self.root / "ansible" / "retronas_vars.yml").read_text(encoding="utf-8")
+        line = next(item for item in text.splitlines() if item.startswith("retronas_macip_nat:"))
+        self.assertRegex(line, r"^retronas_macip_nat:\s+true\b")
+        self.assertIn("# IPv4 forward + MASQUERADE", line)
+        self.assertNotIn('"true', line)
+
+        proc = self.helper("config-set", "retronas_macip_nat", "false")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        proc = self.helper("config-get")
+        payload = json.loads(proc.stdout)
+        self.assertIs(payload["values"]["retronas_macip_nat"], False)
+
+    def test_wep_key_is_masked(self):
+        path = self.root / "ansible" / "retronas_vars.yml"
+        text = path.read_text(encoding="utf-8")
+        text = text.replace('retronas_wfc_wep_key: ""', 'retronas_wfc_wep_key: "abcde"')
+        path.write_text(text, encoding="utf-8")
+        proc = self.helper("config-get")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["values"]["retronas_wfc_wep_key"], "********")
+        self.assertNotIn("abcde", proc.stdout)
+
+    def test_installed_count_matches_modules(self):
+        ini = self.root / "retronas_packages.ini"
+        ini.write_text(
+            "[package]\n"
+            "mars_nwe = present\n"
+            "dialin_ppp = present\n"
+            "timelord_macip = present\n"
+            "netmount = present\n"
+            "netatalk4 = present\n",
+            encoding="utf-8",
+        )
+        dash = self.helper("dashboard")
+        self.assertEqual(dash.returncode, 0, dash.stderr)
+        modules = self.helper("modules")
+        self.assertEqual(modules.returncode, 0, modules.stderr)
+        dash_payload = json.loads(dash.stdout)
+        module_payload = json.loads(modules.stdout)
+        installed = [row for row in module_payload["modules"] if row["installed"]]
+        self.assertEqual(dash_payload["installed_count"], len(installed))
+        ids = {row["id"] for row in installed}
+        self.assertTrue({"mars-nwe", "dialin-ppp", "timelord-macip", "netmount", "netatalk4"} <= ids)
+        self.assertEqual(sum(1 for row in module_payload["modules"] if row["id"] == "netmount"), 1)
+
+    def test_remove_dedupes_repeated_units(self):
+        proc = self.helper("remove", "cockpit")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("units=cockpit", proc.stdout)
+        self.assertNotIn("cockpit,cockpit", proc.stdout)
+
+    def test_dashboard_does_not_fetch(self):
+        source = HELPER.read_text(encoding="utf-8")
+        dash = source.split("def cmd_dashboard", 1)[1].split("def cmd_modules", 1)[0]
+        self.assertNotIn('"fetch"', dash)
+        self.assertNotIn("git fetch", dash)
+        self.assertIn("fetch=False", dash)
 
 
 if __name__ == "__main__":

@@ -131,7 +131,8 @@
         "<article class=\"rn-card\"><h2>RetroNAS</h2><p>Branch <strong>" + escapeHtml(git.branch) +
           "</strong><br>Commit <code>" + escapeHtml(git.commit) + "</code></p>" +
           "<p>" + (update.available ? "<span class=\"rn-warn\">Update available (" + update.behind + " commits)</span>" :
-            "<span class=\"rn-ok\">Up to date with the tracked branch</span>") + "</p></article>" +
+            "<span class=\"rn-ok\">Up to date with the last fetched branch</span>") + "</p>" +
+          "<button type=\"button\" class=\"rn-btn\" id=\"rn-check-updates\">Check for updates</button></article>" +
         "<article class=\"rn-card\"><h2>Data path</h2><p><code>" + escapeHtml(disk.path) + "</code></p>" +
           "<p>" + bytes(disk.used) + " used of " + bytes(disk.total) + " (" + escapeHtml(disk.percent) + "%)</p></article>" +
         "<article class=\"rn-card\"><h2>Modules</h2><p>" + escapeHtml(data.installed_count) +
@@ -144,18 +145,31 @@
       "<article class=\"rn-card\" style=\"margin-top:1rem\"><h2>Service status</h2>" +
       "<table class=\"rn-table\"><thead><tr><th>Unit</th><th>Active</th><th>Enabled</th></tr></thead><tbody>" +
       rows + "</tbody></table></article>";
+    var check = $("rn-check-updates");
+    if (check) {
+      check.addEventListener("click", function () {
+        spawnJson(["update-check", "--fetch"]).then(function (payload) {
+          data.update = { available: payload.available, behind: payload.behind };
+          renderDashboard(data);
+        }).catch(function (err) { window.alert(err.message); });
+      });
+    }
   }
 
   function moduleCard(mod) {
     var installed = mod.installed ? "<span class=\"rn-ok\">Installed</span>" : "<span class=\"rn-muted\">Not installed</span>";
+    var playbook = mod.playbook || "";
+    var installButtons = playbook
+      ? "<button type=\"button\" class=\"rn-btn primary\" data-install=\"" + escapeHtml(playbook) + "\">Install</button>" +
+        "<button type=\"button\" class=\"rn-btn\" data-reinstall=\"" + escapeHtml(playbook) + "\">Reinstall</button>"
+      : "";
     return "<article class=\"rn-card rn-module\">" +
       "<h3>" + escapeHtml(mod.title) + "</h3>" +
       "<p class=\"rn-muted\">" + escapeHtml(mod.category) + " · " + escapeHtml(mod.id) + "</p>" +
       "<p>" + escapeHtml(mod.description) + "</p>" +
       "<p>" + installed + "</p>" +
       "<div class=\"rn-actions\">" +
-        "<button type=\"button\" class=\"rn-btn primary\" data-install=\"" + escapeHtml(mod.command) + "\">Install</button>" +
-        "<button type=\"button\" class=\"rn-btn\" data-reinstall=\"" + escapeHtml(mod.command) + "\">Reinstall</button>" +
+        installButtons +
         "<button type=\"button\" class=\"rn-btn danger\" data-remove=\"" + escapeHtml(mod.id) + "\">Remove</button>" +
         "<button type=\"button\" class=\"rn-btn\" data-open-module=\"" + escapeHtml(mod.menu || mod.command) + "\">Actions</button>" +
       "</div></article>";
@@ -313,10 +327,11 @@
     var values = cfg.values || {};
     var keys = Object.keys(values).sort();
     var fields = keys.map(function (key) {
-      var secret = values[key] === "********";
+      var shown = values[key] == null ? "" : String(values[key]);
+      var secret = shown === "********";
       return "<label>" + escapeHtml(key) +
         "<input name=\"" + escapeHtml(key) + "\" type=\"" + (secret ? "password" : "text") +
-        "\" value=\"" + escapeHtml(values[key]) + "\"></label>";
+        "\" value=\"" + escapeHtml(shown) + "\"></label>";
     }).join("");
     var aiValues = (ai && ai.values) || {};
     var aiFields = Object.keys(aiValues).sort().map(function (key) {
@@ -340,7 +355,7 @@
       ev.preventDefault();
       var chain = Promise.resolve();
       Array.prototype.forEach.call(ev.target.elements, function (el) {
-        if (!el.name || el.value === values[el.name]) return;
+        if (!el.name || el.value === String(values[el.name] == null ? "" : values[el.name])) return;
         chain = chain.then(function () { return spawn(["config-set", el.name, el.value]); });
       });
       chain.then(loadConfig).catch(function (err) { window.alert(err.message); });
@@ -468,7 +483,7 @@
     else if (page === "services") task = loadServices();
     else if (page === "configuration") task = loadCatalog().then(loadConfig);
     else if (page === "tools") task = spawnJson(["tools"]).then(renderTools);
-    else if (page === "updates") task = spawnJson(["update-check"]).then(renderUpdates);
+    else if (page === "updates") task = spawnJson(["update-check", "--fetch"]).then(renderUpdates);
     else if (page === "logs") task = spawn(["logs", "--name", "ansible"]).then(renderLogs);
     else if (page === "menus") task = loadCatalog().then(loadMenu);
     if (task) {

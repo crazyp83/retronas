@@ -80,7 +80,7 @@ The plugin pages are generated from `config/menu/*.json`:
 
 Refresh only the plugin with
 `sudo ansible-playbook /opt/retronas/ansible/install_cockpit-retronas.yml`.
-Details: [doc/Cockpit.md](doc/Cockpit.md) and
+Details: [doc/cockpit-admin.md](doc/cockpit-admin.md) and
 [the Cockpit docs page](https://crazyp83.github.io/retronas/cockpit.html).
 Cockpit remains on the existing firewalld rules, including `retronas-mgmt`.
 

@@ -285,10 +285,56 @@ def install_modules(menu_dir: Path) -> list[dict[str, Any]]:
             "command": command,
             "args": item.get("args") or "",
             "category": docs.classify(item),
-            "menu": command if (item.get("type") == "dialog" and command) else ident,
+            "menu": command if (item.get("type") in {"dialog", "modal"} and command) else ident,
             "playbook": command,
+            "install_actions": [],
         })
     return modules
+
+
+def _menu_for_module(menus: dict[str, Any], module: dict[str, Any]) -> dict[str, Any] | None:
+    for key in (module.get("menu"), module.get("command"), module.get("id")):
+        if key and key in menus:
+            return menus[key]
+        if key:
+            swapped = key.replace("_", "-") if "_" in key else key.replace("-", "_")
+            if swapped in menus:
+                return menus[swapped]
+    return None
+
+
+def install_actions_for(module: dict[str, Any], menus: dict[str, Any]) -> list[str]:
+    """Return the install playbook commands the terminal menu actually runs."""
+    if module.get("type") == "install" and module.get("command"):
+        return [module["command"]]
+    menu = _menu_for_module(menus, module)
+    if not menu:
+        return []
+    actions: list[str] = []
+    sections = [menu]
+    sections.extend((menu.get("sections") or {}).values())
+    for section in sections:
+        for item in section.get("items") or []:
+            if item.get("type") == "install" and item.get("command"):
+                command = str(item["command"]).strip()
+                if command and command not in actions:
+                    actions.append(command)
+    return actions
+
+
+def attach_playbooks(modules: list[dict[str, Any]], menus: dict[str, Any]) -> list[dict[str, Any]]:
+    unique: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for module in modules:
+        ident = module["id"]
+        if ident in seen:
+            continue
+        seen.add(ident)
+        actions = install_actions_for(module, menus)
+        module["install_actions"] = actions
+        module["playbook"] = actions[0] if actions else ""
+        unique.append(module)
+    return unique
 
 
 def collect_services(menus: dict[str, Any]) -> list[dict[str, Any]]:
@@ -381,7 +427,7 @@ def collect_config_actions(menus: dict[str, Any]) -> list[dict[str, Any]]:
 def build_catalog(menu_dir: Path | None = None) -> dict[str, Any]:
     menu_dir = Path(menu_dir) if menu_dir else DEFAULT_MENU_DIR
     menus = load_menus(menu_dir)
-    modules = install_modules(menu_dir)
+    modules = attach_playbooks(install_modules(menu_dir), menus)
     docs = _load_docs_catalog()
     categories = []
     for module in modules:

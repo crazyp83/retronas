@@ -29,9 +29,9 @@ if str(HERE) not in sys.path:
 from menu_catalog import build_catalog  # noqa: E402
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,80}$")
-SAFE_UNIT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,120}$")
+SAFE_UNIT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+*?-]{0,120}$")
 SAFE_KEY = re.compile(r"^retronas_[A-Za-z0-9_]+$")
-SECRET_KEY = re.compile(r"(pass|secret|token|api[_-]?key|psk)", re.I)
+SECRET_KEY = re.compile(r"(pass|secret|token|psk|wep|key)", re.I)
 MASK = "********"
 
 SERVICE_ACTIONS = {
@@ -81,7 +81,8 @@ class Paths:
             return ""
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith(f"{key}:"):
-                return line.split(":", 1)[1].strip().strip('"').strip("'")
+                scalar, _comment = split_yaml_comment(line.split(":", 1)[1])
+                return scalar
         return ""
 
 
@@ -135,8 +136,62 @@ def stream(cmd: list[str], env: dict[str, str] | None = None) -> int:
     return proc.wait()
 
 
-def parse_yaml_map(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
+def split_yaml_comment(raw: str) -> tuple[str, str]:
+    """Split a YAML scalar from an inline comment. Comments stay on write."""
+    text = raw.rstrip()
+    if not text:
+        return "", ""
+    stripped = text.lstrip()
+    if stripped[:1] in {'"', "'"}:
+        quote = stripped[0]
+        index = 1
+        while index < len(stripped):
+            if stripped[index] == "\\" and quote == '"':
+                index += 2
+                continue
+            if stripped[index] == quote:
+                value = stripped[1:index]
+                rest = stripped[index + 1:]
+                comment = ""
+                hash_at = rest.find("#")
+                if hash_at >= 0 and (hash_at == 0 or rest[hash_at - 1].isspace()):
+                    comment = rest[hash_at:]
+                return value, comment
+            index += 1
+        return stripped.strip(quote), ""
+    hash_at = None
+    for index, char in enumerate(stripped):
+        if char == "#" and (index == 0 or stripped[index - 1].isspace()):
+            hash_at = index
+            break
+    if hash_at is None:
+        return stripped.strip(), ""
+    return stripped[:hash_at].strip(), stripped[hash_at:]
+
+
+def coerce_yaml_value(text: str) -> Any:
+    if text.lower() in {"true", "false"}:
+        return text.lower() == "true"
+    if re.fullmatch(r"-?\d+", text or ""):
+        return int(text)
+    if re.fullmatch(r"-?\d+\.\d+", text or ""):
+        return float(text)
+    return text
+
+
+def render_yaml_value(value: str) -> str:
+    if value.lower() in {"true", "false"}:
+        return value.lower()
+    if re.fullmatch(r"-?\d+", value) or re.fullmatch(r"-?\d+\.\d+", value):
+        return value
+    if value.startswith("[") or value.startswith("{"):
+        return value
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def parse_yaml_map(path: Path) -> dict[str, Any]:
+    values: dict[str, Any] = {}
     if not path.is_file():
         return values
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -147,7 +202,8 @@ def parse_yaml_map(path: Path) -> dict[str, str]:
         key = key.strip()
         if not key.startswith("retronas_"):
             continue
-        values[key] = value.strip().strip('"').strip("'")
+        scalar, _comment = split_yaml_comment(value)
+        values[key] = coerce_yaml_value(scalar)
     return values
 
 
@@ -161,26 +217,28 @@ def write_yaml_key(path: Path, key: str, value: str) -> None:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     out = []
     written = False
-    rendered = f'{key}: "{value}"' if not value.startswith("[") else f"{key}: {value}"
-    if value.lower() in {"true", "false"} or value.isdigit():
-        rendered = f"{key}: {value}"
+    rendered_value = render_yaml_value(value)
     for line in lines:
         if line.startswith(f"{key}:"):
             if not written:
+                _old, comment = split_yaml_comment(line.split(":", 1)[1])
+                rendered = f"{key}: {rendered_value}"
+                if comment:
+                    rendered = f"{rendered}  {comment}"
                 out.append(rendered)
                 written = True
             continue
         out.append(line)
     if not written:
-        out.append(rendered)
+        out.append(f"{key}: {rendered_value}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def mask_map(values: dict[str, str]) -> dict[str, str]:
+def mask_map(values: dict[str, Any]) -> dict[str, Any]:
     masked = {}
     for key, value in values.items():
-        if SECRET_KEY.search(key) and value:
+        if SECRET_KEY.search(key) and value not in ("", None):
             masked[key] = MASK
         else:
             masked[key] = value
@@ -254,17 +312,122 @@ def installed_modules(paths: Paths) -> set[str]:
     return found
 
 
-def playbook_exists(paths: Paths, command: str) -> bool:
+def playbook_stem(paths: Paths, command: str) -> str | None:
+    """Return the install_*.yml stem ansible_runner.sh will open."""
     if not command:
-        return False
+        return None
+    stems = []
     for part in command.split(":"):
-        candidate = paths.ansible_dir / f"install_{part}.yml"
-        if candidate.is_file():
-            return True
-        alt = paths.ansible_dir / f"install_{part.replace('-', '_')}.yml"
-        if alt.is_file():
-            return True
-    return False
+        part = part.strip()
+        if not part:
+            continue
+        found = None
+        for candidate in (part, part.replace("-", "_"), part.replace("_", "-")):
+            if (paths.ansible_dir / f"install_{candidate}.yml").is_file():
+                found = candidate
+                break
+        if not found:
+            return None
+        stems.append(found)
+    return ":".join(stems) if stems else None
+
+
+def playbook_exists(paths: Paths, command: str) -> bool:
+    return playbook_stem(paths, command) is not None
+
+
+def module_aliases(module: dict[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for key in (
+        module.get("id") or "",
+        module.get("command") or "",
+        module.get("playbook") or "",
+        *(module.get("install_actions") or []),
+    ):
+        if not key:
+            continue
+        names.add(key)
+        names.add(key.replace("-", "_"))
+        names.add(key.replace("_", "-"))
+    return names
+
+
+def module_is_installed(module: dict[str, Any], installed: set[str]) -> bool:
+    return bool(module_aliases(module) & installed)
+
+
+def installed_module_count(paths: Paths, catalog: dict[str, Any] | None = None) -> int:
+    catalog = catalog or catalog_for(paths)
+    installed = installed_modules(paths)
+    return sum(1 for module in catalog["modules"] if module_is_installed(module, installed))
+
+
+def resolve_playbook(paths: Paths, requested: str) -> str:
+    direct = playbook_stem(paths, requested)
+    if direct:
+        return direct
+    catalog = catalog_for(paths)
+    for module in catalog["modules"]:
+        if requested not in module_aliases(module) and requested != module.get("title"):
+            continue
+        actions = module.get("install_actions") or []
+        if not actions and module.get("playbook"):
+            actions = [module["playbook"]]
+        stems = []
+        for action in actions:
+            stem = playbook_stem(paths, action)
+            if not stem:
+                die(f"no playbook for {action}")
+            stems.append(stem)
+        if not stems:
+            die(f"no playbook for {requested}")
+        return ":".join(stems)
+    die(f"no playbook for {requested}")
+    raise AssertionError
+
+
+def expand_units(unit: str) -> list[str]:
+    if "*" not in unit and "?" not in unit:
+        return [unit]
+    if not shutil.which("systemctl"):
+        return [unit]
+    proc = run(
+        ["systemctl", "list-units", "--all", "--no-legend", "--plain", unit],
+        timeout=15,
+    )
+    found = []
+    for line in (proc.stdout or "").splitlines():
+        name = line.split()[0] if line.split() else ""
+        if name and name not in found:
+            found.append(name)
+    return found or [unit]
+
+
+def update_status(paths: Paths, git: dict[str, str], fetch: bool = False) -> dict[str, Any]:
+    update = {"available": False, "behind": 0, "remote_commit": "", "fetched": False}
+    git_bin = shutil.which("git")
+    if not git_bin or not (paths.root / ".git").exists():
+        return update
+    if fetch and os.environ.get("RN_HELPER_DRY_RUN") != "1":
+        run([git_bin, "-C", str(paths.root), "fetch", "--quiet", "origin"], timeout=40)
+        update["fetched"] = True
+    branch = git.get("branch") or "HEAD"
+    proc = run(
+        [git_bin, "-C", str(paths.root), "rev-list", "--count", f"HEAD..origin/{branch}"],
+        timeout=15,
+    )
+    try:
+        behind = int((proc.stdout or "0").strip() or "0")
+    except ValueError:
+        behind = 0
+    update["behind"] = behind
+    update["available"] = behind > 0
+    remote = run(
+        [git_bin, "-C", str(paths.root), "rev-parse", "--short", f"origin/{branch}"],
+        timeout=10,
+    )
+    update["remote_commit"] = (remote.stdout or "").strip()
+    return update
 
 
 def git_info(paths: Paths) -> dict[str, str]:
@@ -341,13 +504,8 @@ def cmd_catalog(paths: Paths, _args: argparse.Namespace) -> int:
     catalog = catalog_for(paths)
     installed = installed_modules(paths)
     for module in catalog["modules"]:
-        names = {module["id"], module["command"], module["command"].replace("-", "_")}
-        module["installed"] = bool(names & installed) or (
-            playbook_exists(paths, module["command"]) and module["command"] in installed
-        )
-        if not module["installed"]:
-            module["installed"] = module["id"] in installed or module["command"] in installed
-        module["playbook_present"] = playbook_exists(paths, module["command"])
+        module["installed"] = module_is_installed(module, installed)
+        module["playbook_present"] = playbook_exists(paths, module.get("playbook") or "")
     emit(catalog)
     return 0
 
@@ -357,35 +515,29 @@ def cmd_dashboard(paths: Paths, _args: argparse.Namespace) -> int:
     if not values:
         values = parse_yaml_map(paths.root / "ansible" / "retronas_vars.yml.default")
     git = git_info(paths)
-    update = {"available": False, "behind": 0, "remote_commit": ""}
-    git_bin = shutil.which("git")
-    if git_bin and (paths.root / ".git").exists() and os.environ.get("RN_HELPER_DRY_RUN") != "1":
-        run([git_bin, "-C", str(paths.root), "fetch", "--quiet", "origin"], timeout=30)
-        branch = git["branch"]
-        proc = run([git_bin, "-C", str(paths.root), "rev-list", "--count",
-                    f"HEAD..origin/{branch}"], timeout=15)
-        try:
-            behind = int((proc.stdout or "0").strip() or "0")
-        except ValueError:
-            behind = 0
-        update["behind"] = behind
-        update["available"] = behind > 0
-        update["remote_commit"] = run(
-            [git_bin, "-C", str(paths.root), "rev-parse", "--short", f"origin/{branch}"],
-            timeout=10,
-        ).stdout.strip()
+    update = update_status(paths, git, fetch=False)
     catalog = catalog_for(paths)
     services = []
-    for entry in catalog["services"][:40]:
-        services.append(unit_state(entry["unit"]))
+    seen_units: set[str] = set()
+    for entry in catalog["services"]:
+        for unit in expand_units(entry["unit"]):
+            if unit in seen_units:
+                continue
+            seen_units.add(unit)
+            services.append(unit_state(unit))
+            if len(services) >= 40:
+                break
+        if len(services) >= 40:
+            break
+    disk_path = values.get("retronas_path") or "/data/retronas"
     emit({
         "git": git,
         "update": update,
         "config": mask_map(values),
-        "disk": disk_usage(values.get("retronas_path") or "/data/retronas"),
+        "disk": disk_usage(str(disk_path)),
         "services": services,
         "module_count": catalog["module_count"],
-        "installed_count": len(installed_modules(paths)),
+        "installed_count": installed_module_count(paths, catalog),
         "cockpit": unit_state("cockpit"),
         "ai_lookup_configured": paths.ai_env.is_file(),
     })
@@ -399,7 +551,7 @@ def cmd_modules(paths: Paths, args: argparse.Namespace) -> int:
     category = (args.category or "").strip()
     rows = []
     for module in catalog["modules"]:
-        module["installed"] = module["id"] in installed or module["command"] in installed
+        module["installed"] = module_is_installed(module, installed)
         hay = " ".join([
             module["id"], module["title"], module["description"],
             module["category"], module["command"],
@@ -435,12 +587,7 @@ def ansible_runner(paths: Paths) -> Path:
 
 def cmd_install(paths: Paths, args: argparse.Namespace) -> int:
     module = require_name(args.module, "module")
-    catalog = catalog_for(paths)
-    match = next((m for m in catalog["modules"]
-                  if module in {m["id"], m["command"], m["title"]}), None)
-    playbook = match["command"] if match else module
-    if not playbook_exists(paths, playbook) and os.environ.get("RN_HELPER_DRY_RUN") != "1":
-        die(f"no playbook for {playbook}")
+    playbook = resolve_playbook(paths, module)
     if os.environ.get("RN_HELPER_DRY_RUN") == "1":
         print(f"DRY RUN install {playbook}")
         return 0
@@ -450,13 +597,20 @@ def cmd_install(paths: Paths, args: argparse.Namespace) -> int:
 
 def module_units(paths: Paths, module: str) -> list[str]:
     catalog = catalog_for(paths)
-    menu = catalog["menus"].get(module) or catalog["menus"].get(module.replace("_", "-"))
-    units = []
+    match = next((item for item in catalog["modules"]
+                  if module in module_aliases(item)), None)
+    menu_name = (match or {}).get("menu") or module
+    menu = catalog["menus"].get(menu_name) or catalog["menus"].get(module)
+    if menu is None:
+        menu = catalog["menus"].get(module.replace("_", "-"))
+    units: list[str] = []
     if not menu:
         return units
     for item in menu.get("items") or []:
         if item.get("type", "").startswith("service_") and item.get("command"):
-            units.append(item["command"])
+            for unit in expand_units(item["command"]):
+                if unit not in units:
+                    units.append(unit)
     return units
 
 
@@ -502,11 +656,14 @@ def cmd_services(paths: Paths, _args: argparse.Namespace) -> int:
                 extra.append(unit[:-8])
     seen = set()
     for entry in catalog["services"]:
-        unit = entry["unit"]
-        seen.add(unit)
-        row = dict(entry)
-        row.update(unit_state(unit))
-        rows.append(row)
+        for unit in expand_units(entry["unit"]):
+            if unit in seen:
+                continue
+            seen.add(unit)
+            row = dict(entry)
+            row["unit"] = unit
+            row.update(unit_state(unit))
+            rows.append(row)
     for unit in extra:
         if unit in seen:
             continue
@@ -527,16 +684,21 @@ def cmd_service(paths: Paths, args: argparse.Namespace) -> int:
     action = args.action
     if action not in SERVICE_ACTIONS and action not in {"enable-start", "disable-stop"}:
         die(f"unsupported service action {action}")
+    units = expand_units(unit)
     if os.environ.get("RN_HELPER_DRY_RUN") == "1":
-        print(f"DRY RUN systemctl {action} {unit}")
+        print(f"DRY RUN systemctl {action} {','.join(units)}")
         return 0
-    if action == "enable-start":
-        rc = stream(["systemctl", "enable", "--now", unit])
-        return rc
-    if action == "disable-stop":
-        rc = stream(["systemctl", "disable", "--now", unit])
-        return rc
-    return stream(SERVICE_ACTIONS[action] + [unit])
+    rc = 0
+    for concrete in units:
+        if action == "enable-start":
+            current = stream(["systemctl", "enable", "--now", concrete])
+        elif action == "disable-stop":
+            current = stream(["systemctl", "disable", "--now", concrete])
+        else:
+            current = stream(SERVICE_ACTIONS[action] + [concrete])
+        if current != 0:
+            rc = current
+    return rc
 
 
 def cmd_journal(paths: Paths, args: argparse.Namespace) -> int:
@@ -544,7 +706,10 @@ def cmd_journal(paths: Paths, args: argparse.Namespace) -> int:
     lines = str(max(10, min(int(args.lines), 2000)))
     if not shutil.which("journalctl"):
         die("journalctl is not available")
-    return stream(["journalctl", "--no-pager", "-n", lines, "-u", unit])
+    cmd = ["journalctl", "--no-pager", "-n", lines]
+    for concrete in expand_units(unit):
+        cmd.extend(["-u", concrete])
+    return stream(cmd)
 
 
 def cmd_config_get(paths: Paths, _args: argparse.Namespace) -> int:
@@ -816,20 +981,13 @@ def cmd_tools(paths: Paths, _args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_update_check(paths: Paths, _args: argparse.Namespace) -> int:
+def cmd_update_check(paths: Paths, args: argparse.Namespace) -> int:
     git = git_info(paths)
     changelog = ""
     git_bin = shutil.which("git")
-    behind = 0
+    status = update_status(paths, git, fetch=bool(getattr(args, "fetch", False)))
+    behind = int(status.get("behind") or 0)
     if git_bin and (paths.root / ".git").exists():
-        if os.environ.get("RN_HELPER_DRY_RUN") != "1":
-            run([git_bin, "-C", str(paths.root), "fetch", "--quiet", "origin"], timeout=40)
-        proc = run([git_bin, "-C", str(paths.root), "rev-list", "--count",
-                    f"HEAD..origin/{git['branch']}"], timeout=15)
-        try:
-            behind = int((proc.stdout or "0").strip() or "0")
-        except ValueError:
-            behind = 0
         log = run([git_bin, "-C", str(paths.root), "log", "--oneline", "-20",
                    f"HEAD..origin/{git['branch']}"], timeout=15)
         changelog = log.stdout or ""
@@ -937,7 +1095,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("docs")
     p.add_argument("name")
     sub.add_parser("tools")
-    sub.add_parser("update-check")
+    p = sub.add_parser("update-check")
+    p.add_argument("--fetch", action="store_true")
     sub.add_parser("update")
     sub.add_parser("changelog")
     p = sub.add_parser("logs")
