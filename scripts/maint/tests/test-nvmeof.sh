@@ -5,7 +5,7 @@
 # connected, mounted or changed. No root, no nvme-cli and no kernel module are needed.
 #
 # Needs python3 with jinja2 and pyyaml (the ansible virtualenv has both). Optional extras that are used when found:
-# shellcheck, systemd-analyze, jq.
+# ShellCheck, systemd-analyze, jq.
 #
 #   PYTHON=/path/to/python3 ANSIBLE_PLAYBOOK=/path/to/ansible-playbook scripts/maint/tests/test-nvmeof.sh
 #

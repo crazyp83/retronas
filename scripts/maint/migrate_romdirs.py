@@ -38,7 +38,9 @@ def read_yaml(ydata):
             _log(e)
             return None
 
-def process_dir(dirname, tree=[]):
+def process_dir(dirname, tree=None):
+    if tree is None:
+        tree = []
     # loop over the old dir files
     _log("Building entries for %s" % dirname)
     dir_contents = os.listdir(dirname)
@@ -52,8 +54,6 @@ def process_dir(dirname, tree=[]):
     return tree
 
 def main(args):
-    yaml_data = None
-
     if not os.path.exists(RN_VARS):
         _log("vars file not found did you start retronas yet?", 2)
         exit(1)
@@ -128,7 +128,6 @@ def main(args):
                                 _log("Found %d file(s) for %s" % ( len(entries), last))
                                 for entry in entries:
                                     # dirs
-                                    last_dirname = os.path.dirname(entry)
                                     dest_dirname = os.path.dirname(entry).replace(last, dest)
 
                                     if not os.path.exists(dest_dirname):
