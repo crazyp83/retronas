@@ -7,12 +7,12 @@ source ${LIBDIR}/common.sh
 CHECK_USER_EXISTS() {
     local NEWRNUSER=$1
     local OLDRNUSER=$2
-
+    :
 }
 
 
 UPDATE_USERNAME() {
-
+    :
 }
 
 

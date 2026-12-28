@@ -7,12 +7,12 @@ source ${LIBDIR}/common.sh
 CHECK_GROUP_EXISTS() {
     local NEWRNGROUP=$1
     local OLDRNGROUP=$2
-
+    :
 }
 
 
 UPDATE_GROUP() {
-
+    :
 }
 
 
