@@ -54,7 +54,27 @@ retronas_net_mgmt_exclusive: false
 # SMB client caching (oplocks/leases) is turned off for the share when enabled,
 # that is required for safe sharing but is slower. Do not share Time Machine
 # volumes over both protocols.
+# Prefer the Install > smb-afp-interop preset: it writes the drop-ins, checks
+# xattr support, and refuses a silent ea conversion when the share has files.
 retronas_netatalk_samba_interop: false
+
+# Samba + Netatalk 4 shared-folder interop preset (Install > smb-afp-interop).
+# retronas_smb_afp_ea: auto    default. Keep ea = sys when the share already
+#                             has files and Netatalk is using ea = sys, so
+#                             existing Finder metadata is preserved. Use
+#                             ea = samba on an empty/fresh share, or when
+#                             Netatalk already sets ea = samba.
+# retronas_smb_afp_ea: samba   matches Samba streams_xattr. Refused on a
+#                             populated ea = sys share unless
+#                             retronas_smb_afp_allow_ea_convert is true.
+# retronas_smb_afp_ea: sys     AFP-style xattrs; Finder/._ forks can still line
+#                             up with vfs_fruit, generic xattrs may not
+# retronas_smb_afp_allow_ea_convert: true lets the installer switch an existing
+#                             ea = sys volume to ea = samba (unsafe if it has data)
+retronas_smb_afp_interop: false
+retronas_smb_afp_path: "/data/retronas"
+retronas_smb_afp_ea: "auto"
+retronas_smb_afp_allow_ea_convert: false
 
 # Netatalk 4 AppleTalk / Chooser zone (optional, see the README).
 # Default Chooser zone is RetroNAS. Leave retronas_appletalk_vlans empty for a
@@ -76,6 +96,35 @@ retronas_appletalk_vlans: []
 #  - { interface: "eth0.20", zone: "RetroNAS VLAN20", net_start: 21, net_end: 30, node: 142 }
 # Optional AURP / jrouter fallback (UDP 387). Leave false unless you run AURP.
 retronas_appletalk_aurp: false
+
+# AppleTalk Print Server (papd -> CUPS), optional, see the README.
+# Install Netatalk 4 first. Empty retronas_papd_zone uses retronas_appletalk_zone.
+# cupsautoadd exports every CUPS queue as an NBP LaserWriter name in that zone.
+retronas_papd_cupsautoadd: true
+retronas_papd_zone: ""
+retronas_papd_nbp_type: "LaserWriter"
+retronas_papd_operator: "root"
+retronas_papd_ppd: ""
+retronas_papd_printers: []
+# Explicit Chooser names (override cupsautoadd for that queue):
+#retronas_papd_printers:
+#  - { name: "RetroNAS PDF", queue: "RetroNAS-PDF", zone: "RetroNAS", type: "LaserWriter", ppd: "" }
+
+# TimeLord / Tardis and MacIP Gateway (optional, see the README).
+# TimeLord syncs Classic Mac clocks over AppleTalk. MacIP Gateway gives
+# LocalTalk / EtherTalk Macs TCP/IP through a TUN interface and NAT.
+# Both need Netatalk 4 AppleTalk. Enable TimeLord and MacIP independently.
+# The MacIP subnet must not overlap any other RetroNAS interface.
+retronas_timelord_enable: true
+retronas_timelord_localtime: true         # -l: serve local time, not GMT
+retronas_timelord_nbp_name: ""            # empty = hostname
+retronas_macip_enable: true
+retronas_macip_network: "192.168.151.0"
+retronas_macip_netmask: "255.255.255.0"
+retronas_macip_nameserver: "8.8.8.8"
+retronas_macip_zone: ""                   # empty = retronas_appletalk_zone
+retronas_macip_nat: true                  # IPv4 forward + MASQUERADE
+retronas_macip_interface: ""              # empty = default-route interface
 
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
@@ -176,6 +225,15 @@ retronas_appletalk_aurp: false
 #retronas_netmount_label: "RETRONAS"
 #retronas_netmount_log_level: 3
 #retronas_netmount_readonly: 0
+
+# Apple II / IIGS NetBoot (optional, see the Apple II NetBoot section of README.md)
+# Drop YOUR OWN boot blocks and GS/OS files into {{ retronas_path }}/apple2.
+# RetroNAS does not include Apple ROMs, ProDOS, GS/OS, or AppleShare boot blocks.
+# a2boot needs Netatalk 4 built with AppleTalk and a kernel with CONFIG_ATALK.
+#retronas_apple2_path: ""                      # empty = {{ retronas_path }}/apple2
+#retronas_apple2_afp_volume: "A2FILES"
+#retronas_apple2_afp_boot_volume: "A2BOOT"     # keep this volume last in afp.conf
+#retronas_apple2_nbp_name: ""                  # empty = hostname, passed to a2boot -n
 
 # 3DS CIAServer (optional), see the 3DS CIAServer section of README.md
 # Complements 3DS QR Codes (nginx on port 80). Default HTTP port 8100.

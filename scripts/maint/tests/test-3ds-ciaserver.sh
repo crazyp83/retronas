@@ -187,7 +187,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "3ds_ciaserver"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "114", matches[0]
+assert matches[0]["index"] == "118", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "3ds_ciaserver", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -212,7 +212,7 @@ for i in sub["items"]:
 print("menu ok")
 PY
 }
-check "install.json index 114 and 3ds_ciaserver.json" t_menu
+check "install.json index 118 and 3ds_ciaserver.json" t_menu
 
 echo "== live HTTP server"
 PORT="$("${PYTHON}" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"

@@ -1,0 +1,629 @@
+#!/bin/bash
+#
+# RetroNAS TimeLord / Tardis and MacIP Gateway helper.
+#
+#   timelord-macip.sh status       kernel AppleTalk, TUN, services, NBP, MacIP subnet
+#   timelord-macip.sh check        validate binaries, subnet, zone, TUN, CONFIG_ATALK
+#   timelord-macip.sh preview      print macipgw.conf, systemd units, NAT rules
+#   timelord-macip.sh guide        Classic Mac Tardis / TimeLord and MacTCP / Open Transport
+#   timelord-macip.sh apply-net    enable IPv4 forwarding and NAT for the MacIP subnet
+#   timelord-macip.sh teardown-net remove the MacIP NAT rules
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   timelord-macip.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_VARS="{{ retronas_root }}/ansible/retronas_vars.yml"
+DEFAULT_PREFIX="{{ netatalk4_prefix }}"
+DEFAULT_MACIP_CONF="{{ netatalk4_prefix }}/etc/macipgw.conf"
+DEFAULT_ZONE="{{ macip_zone }}"
+DEFAULT_NETWORK="{{ macip_network }}"
+DEFAULT_NETMASK="{{ macip_netmask }}"
+DEFAULT_NAMESERVER="{{ macip_nameserver }}"
+DEFAULT_IFACE="{{ macip_iface }}"
+DEFAULT_NAT="{{ 'false' if macip_nat in [false, 'false', 'False', 'no', '0', 0] else 'true' }}"
+DEFAULT_TIMELORD="{{ 'false' if timelord_enable in [false, 'false', 'False', 'no', '0', 0] else 'true' }}"
+DEFAULT_MACIP="{{ 'false' if macip_enable in [false, 'false', 'False', 'no', '0', 0] else 'true' }}"
+DEFAULT_LOCALTIME="{{ 'false' if timelord_localtime in [false, 'false', 'False', 'no', '0', 0] else 'true' }}"
+DEFAULT_NBP="{{ timelord_nbp_name }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+VARS_FILE="${VARS_FILE:-${DEFAULT_VARS}}"
+NETATALK_PREFIX="${NETATALK_PREFIX:-${DEFAULT_PREFIX}}"
+MACIPGW_CONF="${MACIPGW_CONF:-${DEFAULT_MACIP_CONF}}"
+SKIP_SYSTEMD="${SKIP_SYSTEMD:-0}"
+SKIP_MODPROBE="${SKIP_MODPROBE:-0}"
+SKIP_NAT="${SKIP_NAT:-0}"
+NAT_COMMENT="retronas-macip"
+
+if [ -n "${ATALK_PROC:-}" ]; then
+  ATALK_PROC_EXPLICIT=1
+else
+  ATALK_PROC_EXPLICIT=0
+fi
+ATALK_PROC="${ATALK_PROC:-/proc/net/atalk}"
+TUN_DEV="${TUN_DEV:-/dev/net/tun}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+yaml_value() {
+  local key="$1"
+  local file="$2"
+  [ -f "${file}" ] || return 1
+  python3 - "${key}" "${file}" <<'PY'
+import sys
+key, path = sys.argv[1], sys.argv[2]
+try:
+    import yaml
+    data = yaml.safe_load(open(path)) or {}
+except Exception:
+    data = {}
+    for line in open(path):
+        line = line.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        data[k.strip()] = v.strip().strip('"').strip("'")
+if key not in data or data[key] is None:
+    sys.exit(1)
+val = data[key]
+if isinstance(val, bool):
+    print("true" if val else "false")
+else:
+    print(val)
+PY
+}
+
+env_or() {
+  local env_name="$1" yaml_key="$2" fallback="$3"
+  if [ -n "${!env_name:-}" ]; then
+    printf '%s\n' "${!env_name}"
+    return
+  fi
+  local got=""
+  got="$(yaml_value "${yaml_key}" "${VARS_FILE}" 2>/dev/null || true)"
+  if [ -n "${got}" ]; then
+    printf '%s\n' "${got}"
+  else
+    printf '%s\n' "${fallback}"
+  fi
+}
+
+truthy() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+load_settings() {
+  TIMELORD_ENABLE="$(env_or TIMELORD_ENABLE retronas_timelord_enable "${DEFAULT_TIMELORD}")"
+  TIMELORD_LOCALTIME="$(env_or TIMELORD_LOCALTIME retronas_timelord_localtime "${DEFAULT_LOCALTIME}")"
+  TIMELORD_NBP_NAME="$(env_or TIMELORD_NBP_NAME retronas_timelord_nbp_name "${DEFAULT_NBP}")"
+  MACIP_ENABLE="$(env_or MACIP_ENABLE retronas_macip_enable "${DEFAULT_MACIP}")"
+  MACIP_NETWORK="$(env_or MACIP_NETWORK retronas_macip_network "${DEFAULT_NETWORK}")"
+  MACIP_NETMASK="$(env_or MACIP_NETMASK retronas_macip_netmask "${DEFAULT_NETMASK}")"
+  MACIP_NAMESERVER="$(env_or MACIP_NAMESERVER retronas_macip_nameserver "${DEFAULT_NAMESERVER}")"
+  MACIP_ZONE="$(env_or MACIP_ZONE retronas_macip_zone "")"
+  if [ -z "${MACIP_ZONE}" ]; then
+    MACIP_ZONE="$(env_or APPLETALK_ZONE retronas_appletalk_zone "${DEFAULT_ZONE}")"
+  fi
+  MACIP_NAT="$(env_or MACIP_NAT retronas_macip_nat "${DEFAULT_NAT}")"
+  MACIP_INTERFACE="$(env_or MACIP_INTERFACE retronas_macip_interface "${DEFAULT_IFACE}")"
+}
+
+atalk_proc_present() {
+  if [ -d "${ATALK_PROC}" ]; then
+    return 0
+  fi
+  if [ "${ATALK_PROC_EXPLICIT}" = "0" ] && [ -d /proc/net/appletalk ]; then
+    ATALK_PROC=/proc/net/appletalk
+    return 0
+  fi
+  return 1
+}
+
+appletalk_available() {
+  if atalk_proc_present; then
+    return 0
+  fi
+  if [ "${SKIP_MODPROBE}" != "1" ] && have_cmd modprobe; then
+    modprobe appletalk >/dev/null 2>&1 || true
+  fi
+  atalk_proc_present
+}
+
+tun_available() {
+  if [ -c "${TUN_DEV}" ]; then
+    return 0
+  fi
+  if [ "${SKIP_MODPROBE}" != "1" ] && have_cmd modprobe; then
+    modprobe tun >/dev/null 2>&1 || true
+  fi
+  [ -c "${TUN_DEV}" ]
+}
+
+kernel_config_atalk() {
+  local cfg=""
+  if [ -r /boot/config-"$(uname -r)" ]; then
+    cfg=/boot/config-"$(uname -r)"
+  elif [ -r /proc/config.gz ]; then
+    cfg="gz"
+  fi
+  if [ "${cfg}" = "gz" ]; then
+    zgrep -E '^CONFIG_ATALK=' /proc/config.gz 2>/dev/null || echo "CONFIG_ATALK=unknown"
+  elif [ -n "${cfg}" ]; then
+    grep -E '^CONFIG_ATALK=' "${cfg}" || echo "CONFIG_ATALK=not set"
+  else
+    echo "CONFIG_ATALK=unknown (no kernel config file)"
+  fi
+}
+
+kernel_too_old_for_macip() {
+  python3 - <<'PY'
+import os, sys
+rel = os.uname().release.split("-")[0]
+parts = []
+for bit in rel.split("."):
+    try:
+        parts.append(int(bit))
+    except ValueError:
+        break
+while len(parts) < 2:
+    parts.append(0)
+# IPDDP was removed in Linux 6.7. Earlier kernels filter MacIP DDP traffic
+# unless IPDDP is disabled.
+sys.exit(0 if (parts[0], parts[1]) < (6, 7) else 1)
+PY
+}
+
+prefix_bin() {
+  local name="$1"
+  if [ -x "${NETATALK_PREFIX}/sbin/${name}" ]; then
+    echo "${NETATALK_PREFIX}/sbin/${name}"
+  elif [ -x "${NETATALK_PREFIX}/bin/${name}" ]; then
+    echo "${NETATALK_PREFIX}/bin/${name}"
+  elif have_cmd "${name}"; then
+    command -v "${name}"
+  fi
+}
+
+svc_state() {
+  local svc="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped / skipped"
+    return
+  fi
+  if have_cmd systemctl; then
+    printf '%s / %s\n' \
+      "$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)" \
+      "$(systemctl is-enabled "${svc}" 2>/dev/null || echo unknown)"
+  else
+    echo "systemctl not found"
+  fi
+}
+
+macip_cidr() {
+  python3 - "${MACIP_NETWORK}" "${MACIP_NETMASK}" <<'PY'
+import ipaddress, sys
+print(ipaddress.IPv4Network("%s/%s" % (sys.argv[1], sys.argv[2]), strict=False))
+PY
+}
+
+macip_gateway() {
+  python3 - "${MACIP_NETWORK}" "${MACIP_NETMASK}" <<'PY'
+import ipaddress, sys
+net = ipaddress.IPv4Network("%s/%s" % (sys.argv[1], sys.argv[2]), strict=False)
+print(net.network_address + 1)
+PY
+}
+
+validate_settings() {
+  python3 - "${MACIP_NETWORK}" "${MACIP_NETMASK}" "${MACIP_NAMESERVER}" <<'PY'
+import ipaddress, sys
+net, mask, dns = sys.argv[1:4]
+try:
+    network = ipaddress.IPv4Network("%s/%s" % (net, mask), strict=False)
+    ipaddress.IPv4Address(dns)
+except Exception as exc:
+    print(exc)
+    sys.exit(1)
+if network.prefixlen < 8 or network.prefixlen > 30:
+    print("MacIP prefix length must be between /8 and /30")
+    sys.exit(1)
+print("ok")
+PY
+}
+
+overlap_with_host() {
+  python3 - "${MACIP_NETWORK}" "${MACIP_NETMASK}" <<'PY'
+import ipaddress, os, subprocess, sys
+macip = ipaddress.IPv4Network("%s/%s" % (sys.argv[1], sys.argv[2]), strict=False)
+out = ""
+try:
+    out = subprocess.check_output(["ip", "-4", "-o", "addr", "show"], text=True)
+except Exception:
+    sys.exit(0)
+hits = []
+for line in out.splitlines():
+    parts = line.split()
+    if "inet" not in parts:
+        continue
+    iface = parts[1]
+    cidr = parts[parts.index("inet") + 1]
+    try:
+        other = ipaddress.IPv4Interface(cidr).network
+    except Exception:
+        continue
+    if iface.startswith("tun"):
+        continue
+    if macip.overlaps(other):
+        hits.append("%s %s" % (iface, other))
+if hits:
+    print("MacIP subnet %s overlaps host address(es): %s" % (macip, ", ".join(hits)))
+    sys.exit(1)
+PY
+}
+
+iptables_bin() {
+  if have_cmd iptables; then
+    echo iptables
+  elif have_cmd iptables-nft; then
+    echo iptables-nft
+  fi
+}
+
+apply_nat_rules() {
+  load_settings
+  if [ "${SKIP_NAT}" = "1" ]; then
+    echo "NAT skipped (SKIP_NAT=1)"
+    return 0
+  fi
+  if ! truthy "${MACIP_ENABLE}" || ! truthy "${MACIP_NAT}"; then
+    echo "MacIP NAT is disabled"
+    return 0
+  fi
+  local cidr ipt
+  cidr="$(macip_cidr)"
+  if have_cmd sysctl; then
+    sysctl -w net.ipv4.ip_forward=1 >/dev/null || true
+  fi
+  ipt="$(iptables_bin)"
+  if [ -z "${ipt}" ]; then
+    echo "WARN: iptables not found; enable IPv4 forwarding and NAT yourself" >&2
+    return 0
+  fi
+  "${ipt}" -t nat -C POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE >/dev/null 2>&1 \
+    || "${ipt}" -t nat -A POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE
+  "${ipt}" -C FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 \
+    || "${ipt}" -A FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT
+  "${ipt}" -C FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 \
+    || "${ipt}" -A FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT
+  if have_cmd firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --zone=retronas-modern --add-masquerade >/dev/null 2>&1 || true
+    firewall-cmd --zone=retronas-retro --add-masquerade >/dev/null 2>&1 || true
+  fi
+  echo "MacIP NAT applied for ${cidr} (forward + MASQUERADE)"
+}
+
+teardown_nat_rules() {
+  load_settings
+  if [ "${SKIP_NAT}" = "1" ]; then
+    echo "NAT teardown skipped (SKIP_NAT=1)"
+    return 0
+  fi
+  local cidr ipt
+  cidr="$(macip_cidr)"
+  ipt="$(iptables_bin)"
+  [ -n "${ipt}" ] || return 0
+  "${ipt}" -t nat -D POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE >/dev/null 2>&1 || true
+  "${ipt}" -D FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 || true
+  "${ipt}" -D FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 || true
+  echo "MacIP NAT rules removed for ${cidr}"
+}
+
+cmd_status() {
+  load_settings
+  echo "=== AppleTalk kernel ==="
+  echo "$(kernel_config_atalk)"
+  if appletalk_available; then
+    echo "appletalk: available (${ATALK_PROC})"
+  else
+    echo "appletalk: NOT available (cloud kernels often omit CONFIG_ATALK)"
+    echo "TimeLord and MacIP stay stopped until the kernel can load appletalk"
+  fi
+
+  echo
+  echo "=== TUN ==="
+  if tun_available; then
+    echo "tun: available (${TUN_DEV})"
+  else
+    echo "tun: NOT available (${TUN_DEV})"
+    echo "MacIP Gateway needs /dev/net/tun"
+  fi
+  if kernel_too_old_for_macip; then
+    echo "note: kernels before 6.7 may filter MacIP unless IPDDP is disabled"
+  fi
+
+  echo
+  echo "=== binaries ==="
+  for name in atalkd timelord macipgw nbplkup; do
+    local path
+    path="$(prefix_bin "${name}" || true)"
+    if [ -n "${path}" ]; then
+      echo "${name}: ${path}"
+    else
+      echo "${name}: missing"
+    fi
+  done
+
+  echo
+  echo "=== services ==="
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "(systemd checks skipped)"
+  else
+    printf 'atalkd: %s\n' "$(svc_state atalkd)"
+    printf 'timelord: %s\n' "$(svc_state timelord)"
+    printf 'macipgw: %s\n' "$(svc_state macipgw)"
+  fi
+
+  echo
+  echo "=== settings ==="
+  echo "TimeLord enabled: ${TIMELORD_ENABLE} (localtime ${TIMELORD_LOCALTIME})"
+  echo "MacIP enabled: ${MACIP_ENABLE}"
+  echo "MacIP subnet: $(macip_cidr) gateway $(macip_gateway)"
+  echo "MacIP DNS: ${MACIP_NAMESERVER}"
+  echo "MacIP zone: ${MACIP_ZONE}"
+  echo "MacIP NAT: ${MACIP_NAT} via ${MACIP_INTERFACE}"
+  if [ -f "${MACIPGW_CONF}" ]; then
+    echo "macipgw.conf: ${MACIPGW_CONF}"
+  else
+    echo "macipgw.conf: missing (${MACIPGW_CONF})"
+  fi
+
+  echo
+  echo "=== NBP ==="
+  local nbp
+  nbp="$(prefix_bin nbplkup || true)"
+  if [ -n "${nbp}" ] && appletalk_available; then
+    "${nbp}" 2>/dev/null | grep -E 'TimeLord|IPGATEWAY|IPADDRESS' || echo "(no TimeLord / IPGATEWAY names yet)"
+  else
+    echo "(nbplkup skipped)"
+  fi
+
+  echo
+  echo "=== TUN addresses ==="
+  if have_cmd ip; then
+    ip -4 -o addr show 2>/dev/null | awk '/ tun[0-9]+ / { print }' || true
+  fi
+}
+
+cmd_check() {
+  load_settings
+  local rc=0
+  echo "=== TimeLord / MacIP check ==="
+
+  if appletalk_available; then
+    echo "ok      AppleTalk kernel (${ATALK_PROC})"
+  else
+    echo "warn    AppleTalk kernel is missing; services should stay stopped"
+  fi
+
+  if tun_available; then
+    echo "ok      TUN device (${TUN_DEV})"
+  else
+    echo "warn    TUN device is missing; macipgw should stay stopped"
+  fi
+
+  local missing=0
+  for name in atalkd timelord macipgw; do
+    if [ -n "$(prefix_bin "${name}" || true)" ]; then
+      echo "ok      ${name} binary"
+    else
+      echo "FAIL    ${name} binary missing under ${NETATALK_PREFIX}"
+      missing=1
+      rc=1
+    fi
+  done
+
+  if validate_settings >/dev/null; then
+    echo "ok      MacIP subnet $(macip_cidr) DNS ${MACIP_NAMESERVER}"
+  else
+    echo "FAIL    MacIP network / netmask / DNS is invalid"
+    rc=1
+  fi
+
+  if overlap_with_host; then
+    echo "ok      MacIP subnet does not overlap host IPv4 addresses"
+  else
+    echo "FAIL    MacIP subnet overlaps a host interface"
+    rc=1
+  fi
+
+  if [ -n "${MACIP_ZONE}" ]; then
+    echo "ok      AppleTalk zone ${MACIP_ZONE}"
+  else
+    echo "FAIL    AppleTalk zone is empty"
+    rc=1
+  fi
+
+  if [ -f "${MACIPGW_CONF}" ]; then
+    if grep -q "^network = ${MACIP_NETWORK}$" "${MACIPGW_CONF}" \
+      && grep -q "^netmask = ${MACIP_NETMASK}$" "${MACIPGW_CONF}" \
+      && grep -q "^nameserver = ${MACIP_NAMESERVER}$" "${MACIPGW_CONF}"; then
+      echo "ok      macipgw.conf matches the configured subnet and DNS"
+    else
+      echo "warn    macipgw.conf does not match retronas_macip_* (re-run Install)"
+    fi
+  else
+    echo "warn    ${MACIPGW_CONF} is missing"
+  fi
+
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    if [ -f /etc/systemd/system/timelord.service ] && grep -q "atalkd.service" /etc/systemd/system/timelord.service; then
+      echo "ok      timelord.service starts after atalkd"
+    else
+      echo "warn    timelord.service is missing or does not mention atalkd"
+    fi
+    if [ -f /etc/systemd/system/macipgw.service ] && grep -q "atalkd.service" /etc/systemd/system/macipgw.service; then
+      echo "ok      macipgw.service starts after atalkd"
+    else
+      echo "warn    macipgw.service is missing or does not mention atalkd"
+    fi
+  fi
+
+  if kernel_too_old_for_macip; then
+    echo "warn    kernel $(uname -r) is older than 6.7; disable IPDDP for MacIP"
+  fi
+
+  if [ "${rc}" -eq 0 ]; then
+    echo "TimeLord / MacIP check passed"
+  else
+    echo "TimeLord / MacIP check failed"
+  fi
+  return "${rc}"
+}
+
+cmd_preview() {
+  load_settings
+  echo "# macipgw.conf"
+  if [ -f "${MACIPGW_CONF}" ]; then
+    cat "${MACIPGW_CONF}"
+  else
+    cat <<EOF
+[Global]
+network = ${MACIP_NETWORK}
+netmask = ${MACIP_NETMASK}
+nameserver = ${MACIP_NAMESERVER}
+zone = ${MACIP_ZONE}
+EOF
+  fi
+  echo
+  echo "# timelord command"
+  printf '%s/sbin/timelord' "${NETATALK_PREFIX}"
+  truthy "${TIMELORD_LOCALTIME}" && printf ' -l'
+  [ -n "${TIMELORD_NBP_NAME}" ] && printf ' -n %s' "${TIMELORD_NBP_NAME}"
+  echo
+  echo
+  echo "# macipgw command"
+  echo "${NETATALK_PREFIX}/sbin/macipgw -f ${MACIPGW_CONF}"
+  echo
+  echo "# systemd order"
+  echo "atalkd.service -> timelord.service"
+  echo "atalkd.service -> macipgw.service"
+  echo
+  echo "# NAT for $(macip_cidr) (gateway $(macip_gateway), outbound ${MACIP_INTERFACE})"
+  echo "sysctl -w net.ipv4.ip_forward=1"
+  echo "iptables -t nat -A POSTROUTING -s $(macip_cidr) ! -d $(macip_cidr) -j MASQUERADE"
+  echo "iptables -A FORWARD -s $(macip_cidr) -j ACCEPT"
+  echo "iptables -A FORWARD -d $(macip_cidr) -j ACCEPT"
+}
+
+cmd_guide() {
+  load_settings
+  cat <<EOF
+Classic Mac TimeLord / Tardis and MacIP setup
+=============================================
+
+RetroNAS serves two AppleTalk helpers for System 6 / 7 / 8 / 9 Macs:
+
+  TimeLord   sets the Mac clock (dead PRAM batteries boot to 1904 or 1956)
+  MacIP      gives TCP/IP over LocalTalk or EtherTalk through a TUN gateway
+
+Both need AppleTalk on the same LAN as the Macs. Install Netatalk 4 first if
+Chooser zones are not already working. Current zone: ${MACIP_ZONE}
+
+TimeLord / Tardis
+-----------------
+1. Copy the Tardis (or TimeLord) Chooser extension into the System Folder.
+   Tardis 1.4 can sync at boot and on a timer; older Tardis syncs from Chooser.
+2. Restart the Mac so the extension loads.
+3. Open Chooser, click the Tardis / TimeLord icon, select the RetroNAS
+   TimeLord server, and set the time. After that, Tardis syncs at boot.
+4. Confirm the clock is no longer 1904 / 1956.
+
+On RetroNAS, TimeLord registers as <hostname>:TimeLord. Check with:
+  ${NETATALK_PREFIX}/bin/nbplkup
+  ${RN_ROOT}/scripts/timelord-macip.sh status
+
+MacTCP (System 6 / 7)
+---------------------
+1. Install MacTCP if it is not already in Control Panels.
+2. Open MacTCP and select the MacIP icon (AppleTalk), not Ethernet.
+3. Click More / Admin. Choose "Server" addressing so the gateway assigns
+   an address from $(macip_cidr).
+4. Set the DNS server to ${MACIP_NAMESERVER} if MacTCP asks for one.
+5. Close MacTCP, restart if asked, then try MacTCP Ping or Fetch.
+
+Open Transport TCP/IP (System 7.5.3 through Mac OS 9)
+----------------------------------------------------
+1. Open the TCP/IP control panel.
+2. Connect via: AppleTalk (MacIP).
+3. Configure: Using MacIP Manually or Using MacIP Server.
+   Prefer the server so RetroNAS assigns an address from $(macip_cidr).
+4. AppleTalk zone: ${MACIP_ZONE}
+5. Name server: ${MACIP_NAMESERVER}
+6. Close and save, then open a TCP/IP app (Fetch, Netscape, IE).
+
+The gateway appears in NBP as $(macip_gateway):IPGATEWAY. Each Mac that
+takes a lease appears as <address>:IPADDRESS.
+
+Notes
+-----
+- MacIP subnet $(macip_cidr) must not overlap the RetroNAS LAN.
+- Linux kernels before 6.7 need IPDDP disabled; Debian 13 (6.12) is fine.
+- AppleTalk is layer 2: Macs and RetroNAS must share a LAN or a VLAN trunk.
+- Change subnet, DNS, zone, and enable flags in ansible/retronas_vars.yml,
+  then re-run Install > timelord-macip.
+EOF
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  check) cmd_check; rc=$?; maybe_pause; exit "${rc}" ;;
+  preview|render) cmd_preview ;;
+  guide|client-guide) cmd_guide ;;
+  apply-net) apply_nat_rules; exit $? ;;
+  teardown-net) teardown_nat_rules; exit $? ;;
+  *)
+    echo "Usage: $0 status|check|preview|guide|apply-net|teardown-net [pause]"
+    maybe_pause
+    exit 1
+    ;;
+esac
+
+maybe_pause
+exit 0
+{% endraw %}

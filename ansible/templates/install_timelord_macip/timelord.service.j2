@@ -1,0 +1,20 @@
+# RetroNAS TimeLord AppleTalk time server (Tardis / TimeLord clients)
+[Unit]
+Description=AppleTalk TimeLord time server (Tardis)
+Documentation=man:timelord(8)
+Documentation=https://netatalk.io/
+After=network-online.target atalkd.service
+Requires=atalkd.service
+Wants=network-online.target
+
+[Service]
+Type=forking
+GuessMainPID=no
+ExecStartPre=-/sbin/modprobe appletalk
+ExecStart={{ netatalk4_prefix }}/sbin/timelord{% if timelord_localtime not in [false, 'false', 'False', 'no', '0', 0] %} -l{% endif %}{% if timelord_nbp_name | length > 0 %} -n {{ timelord_nbp_name }}{% endif %}
+
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
