@@ -1,0 +1,20 @@
+## Automatically created by RetroNAS
+## Changes will be lost. Settings are in /etc/retronas/plip.conf
+[Unit]
+Description=RetroNAS PLIP (IP over Parallel Port)
+Documentation=file://{{ retronas_root }}/doc/plip.md
+After=network-pre.target systemd-modules-load.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ retronas_root }}/bin/retronas-plip up
+ExecStop={{ retronas_root }}/bin/retronas-plip down
+# Missing parport0 (typical of a VM) is reported by the helper and is not a crash.
+Restart=no
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

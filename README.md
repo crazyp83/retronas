@@ -2258,4 +2258,30 @@ Helper: `/opt/retronas/bin/retronas-tashtalk` (`status`, `list-serial`,
 
 Tests (no root): `scripts/maint/tests/test-tashtalk-router.sh`.
 
+## Optional: PLIP (IP over Parallel Port)
+
+The *Install* menu entry *plip* (index `130`) gives a DOS or Linux laptop
+without Ethernet an IPv4 link to RetroNAS over a **LapLink parallel cable**.
+The installer loads the Linux `parport_pc` and `plip` modules, brings up
+point-to-point `plip0` (default `192.168.77.1` peer `192.168.77.2`), and
+enables IPv4 forwarding plus NAT masquerade so the laptop can reach RetroNAS
+shares and LAN services.
+
+You need a bidirectional parallel port and a LapLink / InterLink cable. A
+straight-through printer cable will not work. Most VMs have no `parport0`;
+the installer still writes configs, `/opt/retronas/bin/retronas-plip`, and
+`retronas-plip.service`, leaves the service disabled, and does not fail.
+
+DOS clients use Crynwr `PLIP.COM` plus mTCP. Print the exact packet-driver
+and `MTCP.CFG` settings with `retronas-plip dos-config`. Full cable pinout,
+DOS, and Linux client notes are in [doc/plip.md](doc/plip.md).
+
+```
+retronas_plip_local_ip: "192.168.77.1"
+retronas_plip_peer_ip: "192.168.77.2"
+retronas_plip_nat: true
+```
+
+Tests: `tests/test-plip.sh` (no root or physical parallel port required).
+
 

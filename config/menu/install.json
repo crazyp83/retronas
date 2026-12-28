@@ -1624,6 +1624,17 @@
         "group": "",
         "command": "tashtalk_router",
         "args": ""
+      },
+      {
+        "index": "149",
+        "title": "plip",
+        "description": "IP over Parallel Port for DOS / Linux laptops without Ethernet (LapLink, Crynwr PLIP.COM, mTCP)",
+        "id": "plip",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "plip",
+        "args": ""
       }
     ]
   }

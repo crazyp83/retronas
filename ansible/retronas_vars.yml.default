@@ -593,3 +593,18 @@ retronas_retrobridgebbs_default_protocol: "zmodem"
 #retronas_browservice_shm_size: "2gb"
 #retronas_browservice_mem_limit: "4g"
 #retronas_browservice_window_limit: 4
+
+# PLIP (IP over Parallel Port) for DOS / Linux laptops without Ethernet.
+# See doc/plip.md. Needs a LapLink cable and a bidirectional parallel port.
+retronas_plip_local_ip: "192.168.77.1"
+retronas_plip_peer_ip: "192.168.77.2"
+retronas_plip_prefix: 30
+retronas_plip_iface: "plip0"
+retronas_plip_parport: "parport0"
+retronas_plip_irq: 7
+retronas_plip_ioaddr: "0x378"
+retronas_plip_packetint: "0x60"
+retronas_plip_nat: true
+retronas_plip_dns: "8.8.8.8"
+retronas_plip_mtu: 1500
+retronas_plip_wan_iface: ""

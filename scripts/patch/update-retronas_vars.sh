@@ -261,3 +261,11 @@ update_config_literal "retronas_retrobridgebbs_telnet_enabled"
 update_config_literal "retronas_retrobridgebbs_telnet_host"
 update_config_literal "retronas_retrobridgebbs_telnet_port"
 update_config_literal "retronas_retrobridgebbs_default_protocol"
+
+# PLIP (IP over Parallel Port)
+update_config_literal "retronas_plip_local_ip"
+update_config_literal "retronas_plip_peer_ip"
+update_config_literal "retronas_plip_prefix"
+update_config_literal "retronas_plip_iface"
+update_config_literal "retronas_plip_parport"
+update_config_literal "retronas_plip_nat"
