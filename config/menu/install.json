@@ -1459,6 +1459,17 @@
         "group": "",
         "command": "aol_p3ol",
         "args": ""
+      },
+      {
+        "index": "134",
+        "title": "web-exploits",
+        "description": "LAN HTTP host for user-provided console browser exploit pages",
+        "id": "web_exploits",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "web_exploits",
+        "args": ""
       }
     ]
   }

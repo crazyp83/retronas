@@ -1897,5 +1897,18 @@ Helper: `/opt/retronas/bin/retronas-aol` (`status`, `start`, `stop`,
 [doc/aol_p3ol.md](doc/aol_p3ol.md).
 
 Tests: `scripts/maint/tests/test-aol-p3ol.sh`.
+## Optional: Local Web Exploit Host
+
+The *Install* menu entry *web-exploits* (index `124`) serves **your own**
+console browser pages from a dedicated LAN HTTP server. RetroNAS does not
+include, download, or generate exploit payloads. See `doc/web_exploits.md`
+for the folder layout, cache populate steps, and console browser URLs.
+
+Install it from *Install* > *web-exploits* > *Install*, or run
+`ansible-playbook ansible/install_web_exploits.yml`. Default URL:
+`http://<retronas-ip>:8110/`. Helper:
+`/opt/retronas/bin/retronas-exploits status|list|add|rebuild-index|client-info`.
+
+Tests: `scripts/maint/tests/test-web-exploits.sh`.
 
 

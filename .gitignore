@@ -13,6 +13,7 @@ doc
 !doc/
 !doc/*.md
 !doc/aol_p3ol.md
+!doc/web_exploits.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

@@ -189,3 +189,7 @@ update_config_literal "retronas_aol_p3ol_data_dir"
 update_config_literal "retronas_aol_p3ol_conf_dir"
 update_config_literal "retronas_aol_p3ol_image"
 update_config_literal "retronas_aol_p3ol_network_mode"
+# Local web-exploit host
+update_config_literal "retronas_web_exploits_host"
+update_config_literal "retronas_web_exploits_port"
+update_config_literal "retronas_web_exploits_path"
