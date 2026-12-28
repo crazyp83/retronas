@@ -132,7 +132,7 @@ that zone is present). Multi-NIC and VLAN layouts use the same service
 file that `install_firewalld-zones.yml` reinstalls.
 
 Transfers are **outbound** from RetroNAS to the cabinet on TCP **10703**.
-The installer adds the firewalld policy `retronas-arcade-netboot-out`
+The installer adds the firewalld policy `rn-arcade-out`
 (HOST to ANY, TCP 10703) so a later egress filter still allows the push.
 
 ## Transfer sequence

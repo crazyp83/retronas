@@ -2381,7 +2381,7 @@ A zero-key PIC lets the sender disconnect after the transfer. Without
 that PIC, keep-alive holds the session and refreshes the DIMM time limit
 so the cabinet does not raise Gateway Error 33. TCP 8124 is opened in
 the retro and modern firewalld zones. Outbound TCP 10703 is allowed by
-the `retronas-arcade-netboot-out` policy.
+the `rn-arcade-out` policy.
 
 Helper: `/opt/retronas/bin/retronas-arcade-netboot` with `status`,
 `list`, `add-cabinet`, `send`, and `client-info`.

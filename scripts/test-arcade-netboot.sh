@@ -98,7 +98,7 @@ check "every installer template exists" '"${PYTHON}" -c "
 import os, yaml
 v = yaml.safe_load(open(\"${PB}\"))[0][\"vars\"]
 need = [t[\"name\"] for t in v[\"templates\"]] + [n[\"name\"] + \".xml\" for n in v[\"firewalld_templates\"]]
-need += [\"cabinets.json\", \"retronas-arcade-netboot-out.xml\"]
+need += [\"cabinets.json\", \"rn-arcade-out.xml\"]
 missing = [n for n in need if not os.path.exists(\"${TPL}/\" + n + \".j2\")]
 assert not missing, missing
 "'
@@ -137,7 +137,7 @@ check "service unit renders" 'render "${TPL}/retronas-arcade-netboot.service.j2"
 check "firewalld service renders" 'render "${TPL}/retronas-arcade-netboot.xml.j2" "${T}/retronas-arcade-netboot.xml"'
 check "zones firewalld service renders" \
   'render "${REPO}/ansible/templates/install_firewalld-zones/services/retronas-arcade-netboot.xml.j2" "${T}/retronas-arcade-netboot-zones.xml"'
-check "outbound policy renders" 'render "${TPL}/retronas-arcade-netboot-out.xml.j2" "${T}/retronas-arcade-netboot-out.xml"'
+check "outbound policy renders" 'render "${TPL}/rn-arcade-out.xml.j2" "${T}/rn-arcade-out.xml"'
 check "README.txt renders" 'render "${TPL}/README.txt.j2" "${NB_ROOT}/README.txt"'
 check "empty cabinets json renders" 'render "${TPL}/cabinets.json.j2" "${T}/cabinets.json"'
 check "no unrendered jinja left" \
@@ -163,7 +163,7 @@ check "zones firewalld XML opens TCP 8124" \
   'grep -q "protocol=\"tcp\"" "${T}/retronas-arcade-netboot-zones.xml" && grep -q "port=\"8124\"" "${T}/retronas-arcade-netboot-zones.xml"'
 check "firewalld XML does not open a UDP port" '! grep -q "protocol=\"udp\"" "${T}/retronas-arcade-netboot.xml"'
 check "outbound policy allows HOST to ANY TCP 10703" \
-  'grep -q "ingress-zone name=\"HOST\"" "${T}/retronas-arcade-netboot-out.xml" && grep -q "egress-zone name=\"ANY\"" "${T}/retronas-arcade-netboot-out.xml" && grep -q "port=\"10703\"" "${T}/retronas-arcade-netboot-out.xml"'
+  'grep -q "ingress-zone name=\"HOST\"" "${T}/rn-arcade-out.xml" && grep -q "egress-zone name=\"ANY\"" "${T}/rn-arcade-out.xml" && grep -q "port=\"10703\"" "${T}/rn-arcade-out.xml"'
 if command -v systemd-analyze >/dev/null 2>&1
 then
   check "systemd-analyze verify (no unit syntax errors)" \
@@ -333,7 +333,7 @@ helper = [t for t in v["templates"] if t["name"] == "retronas-arcade-netboot"][0
 assert helper["dest"] == "{{ retronas_root }}/bin" or helper["dest"].endswith("/bin")
 text = open(repo + "/ansible/install_arcade_netboot.yml").read()
 assert "10703" in text and "8124" in text
-assert "retronas-arcade-netboot-out" in text
+assert "rn-arcade-out" in text
 assert "/healthz" in text
 for folder in ("naomi", "naomi2", "atomiswave", "chihiro", "triforce"):
     assert folder in text, folder

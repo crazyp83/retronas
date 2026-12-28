@@ -640,14 +640,14 @@ retronas_install_hub_landisc_netdrive_port: 2002
 
 # Classic Mac and legacy macOS Software Update server (optional, see doc/mac_updates.md)
 # Serves System 1 through macOS 10.15 updaters you provide. Apple files are not included.
-#retronas_mac_updates_host: "0.0.0.0"
-#retronas_mac_updates_port: 8116
-#retronas_mac_updates_path: "/data/retronas/apple/updates"
-#retronas_mac_updates_advertise: ""            # empty = detect LAN IP for CatalogURL helpers
-#retronas_mac_updates_afp_share: "Mac Updates"
-#retronas_mac_updates_port80: false            # optional TCP 80 for Mac OS 9 Software Update
-#retronas_mac_updates_storage_mode: "link"     # link (default, no local bloat), cache, or mirror
-#retronas_mac_updates_max_cache_mb: 2048       # LRU cache cap when storage mode is cache
+retronas_mac_updates_host: "0.0.0.0"
+retronas_mac_updates_port: 8116
+retronas_mac_updates_path: "/data/retronas/apple/updates"
+retronas_mac_updates_advertise: ""            # empty = detect LAN IP for CatalogURL helpers
+retronas_mac_updates_afp_share: "Mac Updates"
+retronas_mac_updates_port80: false            # optional TCP 80 for Mac OS 9 Software Update
+retronas_mac_updates_storage_mode: "link"     # link (default, no local bloat), cache, or mirror
+retronas_mac_updates_max_cache_mb: 2048       # LRU cache cap when storage mode is cache
 
 # Legacy Windows Update Mirror (optional), see doc/legacy_winupdate.md
 # Local HTTP/1.0 patch cache for DOS, Windows 3.x, 95-8.1. Default TCP 8115.
@@ -761,16 +761,16 @@ retronas_arcade_netboot_connect_timeout: 8
 
 # NeXT Legacy bootpd / NFSv2 NetBoot and PDP-11 TU58FS (optional, see doc/next_pdp11.md)
 # NeXT BOOTP stays off until Enable. TU58FS listens on TCP 8125 by default.
-#retronas_next_netboot_path: ""               # empty = {{ retronas_path }}/next/netboot
-#retronas_pdp11_tu58_path: ""                 # empty = {{ retronas_path }}/pdp11/tu58
-#retronas_next_server_ip: ""                  # empty = detect from a local IPv4 address
-#retronas_next_subnet: "255.255.255.0"
-#retronas_next_gateway: ""
-#retronas_next_bootfile: "mach"
-#retronas_tu58_port: 8125
-#retronas_tu58_bind: "0.0.0.0"
-#retronas_tu58_serial: ""                     # example: /dev/ttyUSB0
-#retronas_tu58_baud: 38400
+retronas_next_netboot_path: ""               # empty = {{ retronas_path }}/next/netboot
+retronas_pdp11_tu58_path: ""                 # empty = {{ retronas_path }}/pdp11/tu58
+retronas_next_server_ip: ""                  # empty = detect from a local IPv4 address
+retronas_next_subnet: "255.255.255.0"
+retronas_next_gateway: ""
+retronas_next_bootfile: "mach"
+retronas_tu58_port: 8125
+retronas_tu58_bind: "0.0.0.0"
+retronas_tu58_serial: ""                     # example: /dev/ttyUSB0
+retronas_tu58_baud: 38400
 
 # Amiga Fizz / Fitz and amiga-smbfs (optional), see doc/amiga_net.md
 # Fizz (Fitz) default TCP 8123. Samba share [amiga] for SMBv1 smbfs; SMB2 stays available.
