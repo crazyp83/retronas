@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "mergerfs",
+        "description": "Pool multiple drives or datasets into one mountpoint (mergerfs)",
+        "id": "mergerfs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "mergerfs",
+        "args": ""
       }
     ]
   }

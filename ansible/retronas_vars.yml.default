@@ -288,3 +288,22 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# mergerfs storage pool (optional), see doc/mergerfs.md
+# Combine existing directories into one mountpoint. Never mounts over
+# retronas_path unless retronas_mergerfs_allow_retronas_path is true.
+# Example branches: local disks, TrueNAS NFS mounts, virtiofs shares.
+retronas_mergerfs_branches: []
+#retronas_mergerfs_branches:
+#  - /mnt/disk1
+#  - /mnt/disk2
+retronas_mergerfs_mountpoint: "/mnt/retronas-pool"
+retronas_mergerfs_create_policy: "epmfs"
+retronas_mergerfs_minfreespace: "4G"
+retronas_mergerfs_ignorepponrename: true
+retronas_mergerfs_cache_files: "partial"
+retronas_mergerfs_dropcacheonclose: true
+retronas_mergerfs_allow_other: true
+retronas_mergerfs_persist: "systemd"          # systemd (.mount unit) or fstab
+retronas_mergerfs_allow_retronas_path: false
+retronas_mergerfs_fsname: "retronas-pool"

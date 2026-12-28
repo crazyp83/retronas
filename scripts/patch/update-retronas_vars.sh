@@ -128,3 +128,16 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# mergerfs storage pool
+update_config_literal "retronas_mergerfs_branches"
+update_config_literal "retronas_mergerfs_mountpoint"
+update_config_literal "retronas_mergerfs_create_policy"
+update_config_literal "retronas_mergerfs_minfreespace"
+update_config_literal "retronas_mergerfs_ignorepponrename"
+update_config_literal "retronas_mergerfs_cache_files"
+update_config_literal "retronas_mergerfs_dropcacheonclose"
+update_config_literal "retronas_mergerfs_allow_other"
+update_config_literal "retronas_mergerfs_persist"
+update_config_literal "retronas_mergerfs_allow_retronas_path"
+update_config_literal "retronas_mergerfs_fsname"

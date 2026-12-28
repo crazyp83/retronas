@@ -1598,4 +1598,23 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: mergerfs storage pooling
+
+The *Install* menu entry *mergerfs* (index 124) pools two or more existing
+directories into one mountpoint. The default mountpoint is
+`/mnt/retronas-pool`, so `retronas_path` is left unchanged. Typical branches
+are extra local disks, TrueNAS NFS mounts, or virtiofs shares.
+
+Set `retronas_mergerfs_branches` in `ansible/retronas_vars.yml`, then run
+the installer. Defaults are `category.create=epmfs`, `minfreespace=4G`,
+`ignorepponrename=true`, `cache.files=partial`, `dropcacheonclose=true`,
+and `allow_other`. The installer enables `user_allow_other` in
+`/etc/fuse.conf` without rewriting the rest of the file, and persists the
+pool with a systemd `.mount` unit (or a managed `/etc/fstab` block).
+
+Helper: `/opt/retronas/bin/retronas-mergerfs` (`status`, `branches`,
+`add-branch`, `remove-branch`, `remount`, `check-space`).
+Docs: `doc/mergerfs.md`. Tests: `tests/test-mergerfs.sh`.
+
+
 

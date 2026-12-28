@@ -1,0 +1,746 @@
+#!/bin/bash
+#
+# retronas-mergerfs
+#
+# RetroNAS mergerfs storage pool helper.
+#
+#   retronas-mergerfs [-n] [-c FILE] <command> [args] [pause]
+#
+#   status            pool mount, persist method, branches, and free space
+#   branches          list configured source branches
+#   add-branch PATH   add a source branch after validation
+#   remove-branch PATH
+#   remount           unmount and mount the pool again
+#   check-space       report free space on the pool and each branch
+#   validate          check branches, mountpoint, and recursion guards
+#   apply             write persist files and mount when branches are set
+#   write-unit        print or write the systemd .mount unit
+#   write-fstab       print or update the managed /etc/fstab block
+#   ensure-fuse       enable user_allow_other in fuse.conf
+#
+#   -n           dry run: print actions, change nothing
+#   -c FILE      use another config file
+#   pause        wait for Enter (RetroNAS menu)
+#
+# SAFETY: never formats a disk, never deletes files on a branch, never
+# overwrites unrelated fstab entries, and refuses a pool that would recurse
+# into its own mountpoint.
+#
+# Environment overrides used by the tests:
+#   MERGERFS_CONF MERGERFS_NO_ROOT_CHECK MERGERFS_BIN MOUNT_BIN UMOUNT_BIN
+#   MOUNTPOINT_BIN SYSTEMCTL_BIN SYSTEMD_ESCAPE_BIN FUSE_CONF FSTAB_FILE
+#   UNIT_DIR DF_BIN REALPATH_BIN MERGERFS_SKIP_MOUNT
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_MOUNTPOINT="{{ mergerfs_mountpoint }}"
+DEFAULT_RETRONAS_PATH="{{ retronas_path }}"
+{% raw %}
+set -u
+
+MERGERFS_CONF="${MERGERFS_CONF:-/etc/retronas/mergerfs.conf}"
+MERGERFS_BIN="${MERGERFS_BIN:-mergerfs}"
+MOUNT_BIN="${MOUNT_BIN:-mount}"
+UMOUNT_BIN="${UMOUNT_BIN:-umount}"
+MOUNTPOINT_BIN="${MOUNTPOINT_BIN:-mountpoint}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+SYSTEMD_ESCAPE_BIN="${SYSTEMD_ESCAPE_BIN:-systemd-escape}"
+FUSE_CONF="${FUSE_CONF:-/etc/fuse.conf}"
+FSTAB_FILE="${FSTAB_FILE:-/etc/fstab}"
+UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
+DF_BIN="${DF_BIN:-df}"
+REALPATH_BIN="${REALPATH_BIN:-realpath}"
+
+DRYRUN=0
+PAUSE_AT_END=0
+CMD=""
+CMD_ARGS=()
+
+FSTAB_BEGIN="# BEGIN retronas-mergerfs"
+FSTAB_END="# END retronas-mergerfs"
+
+say()  { echo "mergerfs: $*"; }
+warn() { echo "mergerfs: WARNING: $*" >&2; }
+err()  { echo "mergerfs: ERROR: $*" >&2; }
+
+run() {
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: $*"
+    return 0
+  fi
+  "$@"
+}
+
+need_root() {
+  if [ "${MERGERFS_NO_ROOT_CHECK:-0}" = "1" ]; then
+    return 0
+  fi
+  if [ "$(id -u)" -ne 0 ]; then
+    err "this command needs root"
+    return 1
+  fi
+}
+
+reset_conf() {
+  MERGERFS_BRANCHES=""
+  MERGERFS_MOUNTPOINT="${DEFAULT_MOUNTPOINT:-/mnt/retronas-pool}"
+  MERGERFS_CREATE_POLICY="epmfs"
+  MERGERFS_MINFREESPACE="4G"
+  MERGERFS_IGNOREPPONRENAME="true"
+  MERGERFS_CACHE_FILES="partial"
+  MERGERFS_DROPCACHEONCLOSE="true"
+  MERGERFS_ALLOW_OTHER="true"
+  MERGERFS_PERSIST="systemd"
+  MERGERFS_RETRONAS_PATH="${DEFAULT_RETRONAS_PATH:-/data/retronas}"
+  MERGERFS_ALLOW_RETRONAS_PATH="false"
+  MERGERFS_FSNAME="retronas-pool"
+}
+
+CONF_KEYS="MERGERFS_BRANCHES MERGERFS_MOUNTPOINT MERGERFS_CREATE_POLICY MERGERFS_MINFREESPACE MERGERFS_IGNOREPPONRENAME MERGERFS_CACHE_FILES MERGERFS_DROPCACHEONCLOSE MERGERFS_ALLOW_OTHER MERGERFS_PERSIST MERGERFS_RETRONAS_PATH MERGERFS_ALLOW_RETRONAS_PATH MERGERFS_FSNAME"
+
+load_conf() {
+  reset_conf
+  if [ ! -f "${MERGERFS_CONF}" ]; then
+    return 0
+  fi
+  local line key val
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    case "${val}" in
+      \"*\") val="${val#\"}"; val="${val%\"}" ;;
+      \'*\') val="${val#\'}"; val="${val%\'}" ;;
+    esac
+    case " ${CONF_KEYS} " in
+      *" ${key} "*)
+        printf -v "${key}" '%s' "${val}"
+        ;;
+    esac
+  done < "${MERGERFS_CONF}"
+}
+
+write_conf() {
+  local dest="${MERGERFS_CONF}"
+  local dir
+  dir="$(dirname "${dest}")"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: write ${dest}"
+    return 0
+  fi
+  mkdir -p "${dir}"
+  cat > "${dest}" <<EOF
+# RetroNAS mergerfs pool. Edit, then run: retronas-mergerfs remount
+MERGERFS_BRANCHES="${MERGERFS_BRANCHES}"
+MERGERFS_MOUNTPOINT="${MERGERFS_MOUNTPOINT}"
+MERGERFS_CREATE_POLICY="${MERGERFS_CREATE_POLICY}"
+MERGERFS_MINFREESPACE="${MERGERFS_MINFREESPACE}"
+MERGERFS_IGNOREPPONRENAME="${MERGERFS_IGNOREPPONRENAME}"
+MERGERFS_CACHE_FILES="${MERGERFS_CACHE_FILES}"
+MERGERFS_DROPCACHEONCLOSE="${MERGERFS_DROPCACHEONCLOSE}"
+MERGERFS_ALLOW_OTHER="${MERGERFS_ALLOW_OTHER}"
+MERGERFS_PERSIST="${MERGERFS_PERSIST}"
+MERGERFS_RETRONAS_PATH="${MERGERFS_RETRONAS_PATH}"
+MERGERFS_ALLOW_RETRONAS_PATH="${MERGERFS_ALLOW_RETRONAS_PATH}"
+MERGERFS_FSNAME="${MERGERFS_FSNAME}"
+EOF
+  chmod 0644 "${dest}"
+}
+
+canon() {
+  local p="$1"
+  if command -v "${REALPATH_BIN}" >/dev/null 2>&1; then
+    "${REALPATH_BIN}" -m "${p}"
+  else
+    python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${p}"
+  fi
+}
+
+split_branches() {
+  BRANCH_LIST=()
+  local raw="${MERGERFS_BRANCHES}"
+  local IFS=':'
+  local item
+  # shellcheck disable=SC2086
+  for item in ${raw}; do
+    [ -n "${item}" ] || continue
+    BRANCH_LIST+=("${item}")
+  done
+}
+
+join_branches() {
+  local out="" b
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    MERGERFS_BRANCHES=""
+    return 0
+  fi
+  for b in "${BRANCH_LIST[@]}"; do
+    if [ -z "${out}" ]; then
+      out="${b}"
+    else
+      out="${out}:${b}"
+    fi
+  done
+  MERGERFS_BRANCHES="${out}"
+}
+
+is_within() {
+  # is_within CHILD PARENT  -> 0 if CHILD is PARENT or inside PARENT
+  local child="$1" parent="$2"
+  [ "${child}" = "${parent}" ] && return 0
+  case "${child}" in
+    "${parent}"/*) return 0 ;;
+  esac
+  return 1
+}
+
+validate_paths() {
+  local mp rp b other bc oc
+  split_branches
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    err "no source branches configured (set retronas_mergerfs_branches)"
+    return 1
+  fi
+  case "${MERGERFS_MOUNTPOINT}" in
+    /*) ;;
+    *) err "mountpoint must be an absolute path: ${MERGERFS_MOUNTPOINT}"; return 1 ;;
+  esac
+  mp="$(canon "${MERGERFS_MOUNTPOINT}")"
+  rp="$(canon "${MERGERFS_RETRONAS_PATH}")"
+  if [ "${mp}" = "${rp}" ] && [ "${MERGERFS_ALLOW_RETRONAS_PATH}" != "true" ]; then
+    err "mountpoint ${mp} is retronas_path; refusing to hide the existing RetroNAS tree"
+    err "choose another mountpoint, or set retronas_mergerfs_allow_retronas_path: true"
+    return 1
+  fi
+  for b in "${BRANCH_LIST[@]}"; do
+    case "${b}" in
+      /*) ;;
+      *) err "branch must be an absolute path: ${b}"; return 1 ;;
+    esac
+    case "${b}" in
+      *:*) err "branch path cannot contain ':': ${b}"; return 1 ;;
+    esac
+    if [ ! -d "${b}" ]; then
+      err "branch does not exist or is not a directory: ${b}"
+      return 1
+    fi
+    bc="$(canon "${b}")"
+    if [ "${bc}" = "${mp}" ]; then
+      err "branch ${bc} is the mountpoint; that would recurse"
+      return 1
+    fi
+    if is_within "${mp}" "${bc}"; then
+      err "mountpoint ${mp} is inside branch ${bc}; that would recurse"
+      return 1
+    fi
+    if is_within "${bc}" "${mp}"; then
+      err "branch ${bc} is inside mountpoint ${mp}; that would recurse"
+      return 1
+    fi
+    if [ "${bc}" = "${rp}" ] && [ "${MERGERFS_ALLOW_RETRONAS_PATH}" != "true" ]; then
+      warn "branch ${bc} is retronas_path; files stay on that filesystem and also appear in the pool"
+    fi
+  done
+  for b in "${BRANCH_LIST[@]}"; do
+    bc="$(canon "${b}")"
+    for other in "${BRANCH_LIST[@]}"; do
+      oc="$(canon "${other}")"
+      [ "${bc}" = "${oc}" ] && continue
+      if is_within "${bc}" "${oc}" || is_within "${oc}" "${bc}"; then
+        err "branches overlap: ${bc} and ${oc}"
+        return 1
+      fi
+    done
+  done
+  return 0
+}
+
+mount_options() {
+  local opts=""
+  opts="category.create=${MERGERFS_CREATE_POLICY}"
+  opts="${opts},minfreespace=${MERGERFS_MINFREESPACE}"
+  opts="${opts},ignorepponrename=${MERGERFS_IGNOREPPONRENAME}"
+  opts="${opts},cache.files=${MERGERFS_CACHE_FILES}"
+  opts="${opts},dropcacheonclose=${MERGERFS_DROPCACHEONCLOSE}"
+  if [ "${MERGERFS_ALLOW_OTHER}" = "true" ]; then
+    opts="${opts},allow_other"
+  fi
+  opts="${opts},fsname=${MERGERFS_FSNAME}"
+  opts="${opts},defaults,nofail"
+  echo "${opts}"
+}
+
+unit_name() {
+  local mp="$1"
+  if command -v "${SYSTEMD_ESCAPE_BIN}" >/dev/null 2>&1; then
+    "${SYSTEMD_ESCAPE_BIN}" --path --suffix=mount "${mp}"
+  else
+    python3 -c '
+import sys
+p = sys.argv[1].strip("/")
+out = []
+for ch in p:
+    if ch == "/":
+        out.append("-")
+    elif ch.isalnum() or ch in ":_.":
+        out.append(ch)
+    else:
+        out.append("\\x%02x" % ord(ch))
+print(("".join(out) or "-") + ".mount")
+' "${mp}"
+  fi
+}
+
+unit_body() {
+  local mp what opts b req
+  mp="$(canon "${MERGERFS_MOUNTPOINT}")"
+  split_branches
+  what="${MERGERFS_BRANCHES}"
+  opts="$(mount_options)"
+  req=""
+  for b in "${BRANCH_LIST[@]}"; do
+    req="${req} ${b}"
+  done
+  cat <<EOF
+[Unit]
+Description=RetroNAS mergerfs storage pool
+Documentation=file://${RN_ROOT}/doc/mergerfs.md
+After=local-fs.target
+RequiresMountsFor=${req# }
+
+[Mount]
+What=${what}
+Where=${mp}
+Type=fuse.mergerfs
+Options=${opts}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+fstab_line() {
+  local mp opts
+  mp="$(canon "${MERGERFS_MOUNTPOINT}")"
+  opts="$(mount_options)"
+  echo "${MERGERFS_BRANCHES}  ${mp}  fuse.mergerfs  ${opts}  0  0"
+}
+
+ensure_fuse_conf() {
+  local conf="${FUSE_CONF}"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: ensure user_allow_other in ${conf}"
+    return 0
+  fi
+  mkdir -p "$(dirname "${conf}")"
+  if [ ! -f "${conf}" ]; then
+    printf '# RetroNAS mergerfs\nuser_allow_other\n' > "${conf}"
+    chmod 0644 "${conf}"
+    say "created ${conf} with user_allow_other"
+    return 0
+  fi
+  if grep -Eq '^[[:space:]]*user_allow_other[[:space:]]*$' "${conf}"; then
+    say "${conf} already has user_allow_other"
+    return 0
+  fi
+  if grep -Eq '^[[:space:]]*#[[:space:]]*user_allow_other[[:space:]]*$' "${conf}"; then
+    sed -i -E 's/^[[:space:]]*#[[:space:]]*user_allow_other[[:space:]]*$/user_allow_other/' "${conf}"
+    say "enabled user_allow_other in ${conf}"
+    return 0
+  fi
+  printf '\n# added by RetroNAS mergerfs\nuser_allow_other\n' >> "${conf}"
+  say "appended user_allow_other to ${conf}"
+}
+
+write_unit_file() {
+  local name dest
+  name="$(unit_name "${MERGERFS_MOUNTPOINT}")"
+  dest="${UNIT_DIR}/${name}"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: write ${dest}"
+    unit_body
+    return 0
+  fi
+  mkdir -p "${UNIT_DIR}"
+  unit_body > "${dest}"
+  chmod 0644 "${dest}"
+  say "wrote ${dest}"
+}
+
+remove_managed_units() {
+  local f
+  [ -d "${UNIT_DIR}" ] || return 0
+  for f in "${UNIT_DIR}"/*.mount; do
+    [ -f "${f}" ] || continue
+    if grep -q 'RetroNAS mergerfs storage pool' "${f}" 2>/dev/null; then
+      if [ "${DRYRUN}" -eq 1 ]; then
+        echo "dry-run: remove ${f}"
+      else
+        rm -f "${f}"
+      fi
+    fi
+  done
+}
+
+write_fstab_block() {
+  local tmp line
+  tmp="$(mktemp)"
+  if [ -f "${FSTAB_FILE}" ]; then
+    awk -v begin="${FSTAB_BEGIN}" -v end="${FSTAB_END}" '
+      $0 == begin { skip=1; next }
+      $0 == end { skip=0; next }
+      skip != 1 { print }
+    ' "${FSTAB_FILE}" > "${tmp}"
+  else
+    : > "${tmp}"
+  fi
+  {
+    cat "${tmp}"
+    echo "${FSTAB_BEGIN}"
+    echo "# Managed by RetroNAS mergerfs. Unrelated entries above are left alone."
+    fstab_line
+    echo "${FSTAB_END}"
+  } > "${tmp}.new"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: update managed block in ${FSTAB_FILE}"
+    cat "${tmp}.new"
+    rm -f "${tmp}" "${tmp}.new"
+    return 0
+  fi
+  mkdir -p "$(dirname "${FSTAB_FILE}")"
+  mv "${tmp}.new" "${FSTAB_FILE}"
+  rm -f "${tmp}"
+  say "updated managed mergerfs block in ${FSTAB_FILE}"
+}
+
+remove_fstab_block() {
+  local tmp
+  [ -f "${FSTAB_FILE}" ] || return 0
+  tmp="$(mktemp)"
+  awk -v begin="${FSTAB_BEGIN}" -v end="${FSTAB_END}" '
+    $0 == begin { skip=1; next }
+    $0 == end { skip=0; next }
+    skip != 1 { print }
+  ' "${FSTAB_FILE}" > "${tmp}"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: remove managed block from ${FSTAB_FILE}"
+    rm -f "${tmp}"
+    return 0
+  fi
+  mv "${tmp}" "${FSTAB_FILE}"
+}
+
+is_mounted() {
+  "${MOUNTPOINT_BIN}" -q "${MERGERFS_MOUNTPOINT}" 2>/dev/null
+}
+
+do_mount() {
+  local opts
+  if [ "${MERGERFS_SKIP_MOUNT:-0}" = "1" ]; then
+    say "skipping live mount (MERGERFS_SKIP_MOUNT=1)"
+    return 0
+  fi
+  mkdir -p "${MERGERFS_MOUNTPOINT}"
+  if is_mounted; then
+    say "${MERGERFS_MOUNTPOINT} is already mounted"
+    return 0
+  fi
+  opts="$(mount_options)"
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: ${MERGERFS_BIN} -o ${opts} ${MERGERFS_BRANCHES} ${MERGERFS_MOUNTPOINT}"
+    return 0
+  fi
+  if command -v "${MERGERFS_BIN}" >/dev/null 2>&1; then
+    "${MERGERFS_BIN}" -o "${opts}" "${MERGERFS_BRANCHES}" "${MERGERFS_MOUNTPOINT}"
+  else
+    "${MOUNT_BIN}" -t fuse.mergerfs -o "${opts}" "${MERGERFS_BRANCHES}" "${MERGERFS_MOUNTPOINT}"
+  fi
+}
+
+do_umount() {
+  if [ "${MERGERFS_SKIP_MOUNT:-0}" = "1" ]; then
+    return 0
+  fi
+  if ! is_mounted; then
+    return 0
+  fi
+  if [ "${DRYRUN}" -eq 1 ]; then
+    echo "dry-run: umount ${MERGERFS_MOUNTPOINT}"
+    return 0
+  fi
+  "${UMOUNT_BIN}" "${MERGERFS_MOUNTPOINT}" || fusermount -u "${MERGERFS_MOUNTPOINT}" || fusermount3 -u "${MERGERFS_MOUNTPOINT}"
+}
+
+persist_pool() {
+  case "${MERGERFS_PERSIST}" in
+    fstab)
+      remove_managed_units
+      write_fstab_block
+      ;;
+    systemd|*)
+      remove_fstab_block
+      write_unit_file
+      if [ "${DRYRUN}" -eq 0 ] && [ "${MERGERFS_SKIP_MOUNT:-0}" != "1" ]; then
+        "${SYSTEMCTL_BIN}" daemon-reload >/dev/null 2>&1 || true
+        "${SYSTEMCTL_BIN}" enable --now "$(unit_name "${MERGERFS_MOUNTPOINT}")" >/dev/null 2>&1 || true
+      elif [ "${DRYRUN}" -eq 1 ]; then
+        echo "dry-run: systemctl enable --now $(unit_name "${MERGERFS_MOUNTPOINT}")"
+      fi
+      ;;
+  esac
+}
+
+cmd_validate() {
+  load_conf
+  validate_paths
+}
+
+cmd_status() {
+  load_conf
+  split_branches
+  echo "config:      ${MERGERFS_CONF}"
+  echo "mountpoint:  ${MERGERFS_MOUNTPOINT}"
+  echo "persist:     ${MERGERFS_PERSIST}"
+  echo "policy:      category.create=${MERGERFS_CREATE_POLICY}"
+  echo "minfreespace:${MERGERFS_MINFREESPACE}"
+  echo "branches:    ${#BRANCH_LIST[@]}"
+  local b
+  for b in "${BRANCH_LIST[@]}"; do
+    echo "  - ${b}"
+  done
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    echo "state:       not configured"
+    return 0
+  fi
+  if is_mounted; then
+    echo "state:       mounted"
+  else
+    echo "state:       not mounted"
+  fi
+  if command -v "${MERGERFS_BIN}" >/dev/null 2>&1; then
+    echo "binary:      $("${MERGERFS_BIN}" -v 2>/dev/null | head -n1)"
+  else
+    echo "binary:      mergerfs is not installed"
+  fi
+}
+
+cmd_branches() {
+  load_conf
+  split_branches
+  local b
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    echo "(no branches)"
+    return 0
+  fi
+  for b in "${BRANCH_LIST[@]}"; do
+    echo "${b}"
+  done
+}
+
+cmd_add_branch() {
+  local path="${1:-}"
+  if [ -z "${path}" ]; then
+    err "add-branch needs a path"
+    return 2
+  fi
+  load_conf
+  split_branches
+  local b
+  for b in "${BRANCH_LIST[@]}"; do
+    if [ "$(canon "${b}")" = "$(canon "${path}")" ]; then
+      say "branch already present: ${path}"
+      return 0
+    fi
+  done
+  BRANCH_LIST+=("${path}")
+  join_branches
+  validate_paths || return 1
+  write_conf
+  persist_pool
+  do_umount || true
+  do_mount
+}
+
+cmd_remove_branch() {
+  local path="${1:-}"
+  if [ -z "${path}" ]; then
+    err "remove-branch needs a path"
+    return 2
+  fi
+  load_conf
+  split_branches
+  local b found=0
+  local keep=()
+  for b in "${BRANCH_LIST[@]}"; do
+    if [ "$(canon "${b}")" = "$(canon "${path}")" ]; then
+      found=1
+      continue
+    fi
+    keep+=("${b}")
+  done
+  if [ "${found}" -eq 0 ]; then
+    err "branch is not in the pool: ${path}"
+    return 1
+  fi
+  BRANCH_LIST=("${keep[@]}")
+  join_branches
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    write_conf
+    do_umount || true
+    remove_managed_units
+    remove_fstab_block
+    say "last branch removed; pool unmounted"
+    return 0
+  fi
+  validate_paths || return 1
+  write_conf
+  persist_pool
+  do_umount || true
+  do_mount
+}
+
+cmd_remount() {
+  load_conf
+  validate_paths || return 1
+  persist_pool
+  do_umount || true
+  do_mount
+}
+
+parse_size() {
+  python3 -c '
+import sys
+s = sys.argv[1].strip().upper()
+mult = 1
+if s.endswith("K"):
+    mult = 1024; s = s[:-1]
+elif s.endswith("M"):
+    mult = 1024**2; s = s[:-1]
+elif s.endswith("G"):
+    mult = 1024**3; s = s[:-1]
+elif s.endswith("T"):
+    mult = 1024**4; s = s[:-1]
+print(int(float(s) * mult))
+' "$1"
+}
+
+cmd_check_space() {
+  load_conf
+  split_branches
+  local min_bytes path avail line rc=0
+  min_bytes="$(parse_size "${MERGERFS_MINFREESPACE}")"
+  echo "minfreespace ${MERGERFS_MINFREESPACE} (${min_bytes} bytes)"
+  if is_mounted; then
+    "${DF_BIN}" -h "${MERGERFS_MOUNTPOINT}" || true
+  else
+    echo "pool ${MERGERFS_MOUNTPOINT} is not mounted"
+  fi
+  for path in "${BRANCH_LIST[@]}"; do
+    if [ ! -d "${path}" ]; then
+      err "missing branch ${path}"
+      rc=1
+      continue
+    fi
+    line="$("${DF_BIN}" -B1 --output=avail,target "${path}" 2>/dev/null | tail -n1)"
+    avail="$(echo "${line}" | awk '{print $1}')"
+    echo "branch ${path}: $("${DF_BIN}" -h "${path}" | tail -n1)"
+    if [ -n "${avail}" ] && [ "${avail}" -lt "${min_bytes}" ] 2>/dev/null; then
+      warn "branch ${path} is below minfreespace"
+      rc=1
+    fi
+  done
+  return "${rc}"
+}
+
+cmd_apply() {
+  load_conf
+  ensure_fuse_conf
+  split_branches
+  if [ "${#BRANCH_LIST[@]}" -eq 0 ]; then
+    say "no branches configured yet; package and helper are installed"
+    say "set retronas_mergerfs_branches and run the installer again"
+    return 0
+  fi
+  validate_paths || return 1
+  mkdir -p "${MERGERFS_MOUNTPOINT}"
+  persist_pool
+  do_mount
+}
+
+cmd_write_unit() {
+  load_conf
+  validate_paths || return 1
+  write_unit_file
+}
+
+cmd_write_fstab() {
+  load_conf
+  validate_paths || return 1
+  write_fstab_block
+}
+
+usage() {
+  cat <<'EOF'
+Usage: retronas-mergerfs [-n] [-c FILE] <command> [args] [pause]
+
+  status
+  branches
+  add-branch PATH
+  remove-branch PATH
+  remount
+  check-space
+  validate
+  apply
+  write-unit
+  write-fstab
+  ensure-fuse
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n|--dry-run) DRYRUN=1; shift ;;
+    -c) MERGERFS_CONF="$2"; shift 2 ;;
+    pause) PAUSE_AT_END=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      if [ -z "${CMD}" ]; then
+        CMD="$1"
+      elif [ "$1" = "${CMD}" ]; then
+        :
+      else
+        CMD_ARGS+=("$1")
+      fi
+      shift
+      ;;
+  esac
+done
+
+CMD="${CMD:-status}"
+RC=0
+case "${CMD}" in
+  status) cmd_status || RC=$? ;;
+  branches) cmd_branches || RC=$? ;;
+  add-branch) need_root && cmd_add_branch "${CMD_ARGS[0]:-}" || RC=$? ;;
+  remove-branch) need_root && cmd_remove_branch "${CMD_ARGS[0]:-}" || RC=$? ;;
+  remount) need_root && cmd_remount || RC=$? ;;
+  check-space) cmd_check_space || RC=$? ;;
+  validate) cmd_validate || RC=$? ;;
+  apply) need_root && cmd_apply || RC=$? ;;
+  write-unit) cmd_write_unit || RC=$? ;;
+  write-fstab) need_root && cmd_write_fstab || RC=$? ;;
+  ensure-fuse) need_root && ensure_fuse_conf || RC=$? ;;
+  *) usage; RC=2 ;;
+esac
+
+if [ "${PAUSE_AT_END}" -eq 1 ]; then
+  printf 'Press [Enter] to continue...'
+  read -r _ || true
+fi
+exit "${RC}"
+{% endraw %}
