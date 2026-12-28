@@ -1,0 +1,6 @@
+#!/bin/bash
+#
+# RetroNAS menu wrapper for the mergerfs helper.
+# script_runner looks in /opt/retronas/scripts and appends .sh.
+#
+exec "{{ retronas_root }}/bin/retronas-mergerfs" "$@"

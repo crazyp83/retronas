@@ -18,11 +18,42 @@
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
+    - name: "{{ my_name }} - remember module docs already stored in doc/"
+      ansible.builtin.slurp:
+        src: "{{ retronas_root }}/doc/mergerfs.md"
+      register: retronas_module_mergerfs_doc
+      failed_when: false
+
+    - name: "{{ my_name }} - inspect the documentation directory"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/doc/.git"
+      register: retronas_docs_git
+
+    - name: "{{ my_name }} - move a non-wiki doc directory aside before cloning"
+      ansible.builtin.command: "mv {{ retronas_root }}/doc {{ retronas_root }}/doc.retronas-module"
+      when:
+        - not retronas_docs_git.stat.exists
+        - retronas_module_mergerfs_doc.content is defined
+      args:
+        creates: "{{ retronas_root }}/doc.retronas-module"
+
     - name: "{{ my_name }} - Clone local copy of RetroNAS wiki"
       ansible.builtin.git:
         repo: https://github.com/retronas/retronas.wiki.git
         dest: "{{ retronas_root }}/doc"
         update: false
+
+    - name: "{{ my_name }} - restore module documentation after the wiki clone"
+      ansible.builtin.copy:
+        dest: "{{ retronas_root }}/doc/mergerfs.md"
+        content: "{{ retronas_module_mergerfs_doc.content | b64decode }}"
+        mode: "0644"
+      when: retronas_module_mergerfs_doc.content is defined
+
+    - name: "{{ my_name }} - remove the temporary module doc directory"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/doc.retronas-module"
+        state: absent
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config

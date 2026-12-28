@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "mergerfs",
+        "description": "Pool multiple drives or datasets into one mountpoint (mergerfs)",
+        "id": "mergerfs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "mergerfs",
+        "args": ""
       }
     ]
   }

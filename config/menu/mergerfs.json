@@ -1,0 +1,88 @@
+{
+  "menu": {
+    "title": "mergerfs storage pool",
+    "description": "Pool two or more directories into one mountpoint with mergerfs.||Default mountpoint is /mnt/retronas-pool so the existing RetroNAS path is left alone.||Set retronas_mergerfs_branches in retronas_vars.yml, then Install. Works with local disks, TrueNAS NFS mounts, and virtiofs shares.",
+    "id": "mergerfs",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install mergerfs, enable user_allow_other, and mount the pool when branches are set",
+        "id": "mergerfs",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "mergerfs",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the pool mount, persist method, branches, and mergerfs version",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mergerfs",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Branches",
+        "description": "List the configured source branch paths",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mergerfs",
+        "args": "branches pause"
+      },
+      {
+        "index": "05",
+        "title": "Check space",
+        "description": "Report free space on the pool and each branch against minfreespace",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mergerfs",
+        "args": "check-space pause"
+      },
+      {
+        "index": "06",
+        "title": "Remount",
+        "description": "Validate branches and remount the pool",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-mergerfs",
+        "args": "remount pause"
+      },
+      {
+        "index": "07",
+        "title": "Documentation",
+        "description": "Read the mergerfs pooling notes",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "mergerfs.md",
+        "args": ""
+      }
+    ]
+  }
+}
