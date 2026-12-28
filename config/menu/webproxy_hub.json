@@ -73,6 +73,39 @@
         "args": "test pause"
       },
       {
+        "index": "07",
+        "title": "WPAD Info",
+        "description": "Show UniFi, pfSense, OpenWrt, Pi-hole, and fallback WPAD setup",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "wpad-info pause"
+      },
+      {
+        "index": "08",
+        "title": "Enable WPAD port 80",
+        "description": "Serve /wpad.dat on TCP 80 without replacing nginx or lighttpd",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "enable-wpad pause"
+      },
+      {
+        "index": "09",
+        "title": "Disable WPAD port 80",
+        "description": "Stop the port 80 WPAD listener and remove RetroNAS WPAD snippets",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-webproxy",
+        "args": "disable-wpad pause"
+      },
+      {
         "index": "20",
         "title": "Start",
         "description": "Start retronas-webproxy-hub service",

@@ -43,6 +43,65 @@ already installed.
 `/switch` on the hub is read-only unless `retronas_webproxy_hub_switch` is
 true. Switching is limited to LAN clients.
 
+```
+/opt/retronas/bin/retronas-webproxy wpad-info
+/opt/retronas/bin/retronas-webproxy enable-wpad
+/opt/retronas/bin/retronas-webproxy disable-wpad
+```
+
+The hub page `/wpad-setup` shows the same router steps with the detected
+RetroNAS IP filled in.
+
+## Zero-Config WPAD Auto-Discovery (UniFi / DHCP Option 252)
+
+IE 5+, Windows 98 SE / ME / 2000 / XP, and Mac OS X can use
+**Automatically detect settings** when the LAN publishes
+`http://wpad/wpad.dat`.
+
+Port 80 WPAD is **off by default** (`retronas_webproxy_wpad_port80: false`)
+so it never collides with nginx or lighttpd. Enable it with
+`retronas-webproxy enable-wpad` or set the Ansible var to true and re-run
+the installer.
+
+When port 80 is free, RetroNAS starts `retronas-wpad.service` and serves
+only `/wpad.dat` and `/proxy.pac`. When nginx or lighttpd already owns
+port 80, RetroNAS adds a small snippet for those two URLs and leaves the
+existing site alone. Any other program on port 80 is left untouched.
+
+Replace `<retronas-ip>` with the address printed by `wpad-info`.
+
+**UniFi**
+
+1. Local DNS A record: `wpad` -> `<retronas-ip>`
+2. DHCP Option 252 string: `http://<retronas-ip>/wpad.dat`
+   (use `http://<retronas-ip>:8085/wpad.dat` if port 80 WPAD is off)
+
+**pfSense / OPNsense**
+
+1. Unbound Host Override: `wpad` -> `<retronas-ip>`
+2. DHCP Additional BOOTP/DHCP Option 252, type String:
+   `http://<retronas-ip>/wpad.dat`
+
+**OpenWrt / dnsmasq**
+
+```
+address=/wpad/<retronas-ip>
+dhcp-option=252,"http://<retronas-ip>/wpad.dat"
+```
+
+**Pi-hole / AdGuard Home**
+
+Local DNS record: `wpad` -> `<retronas-ip>`
+
+**Basic ISP / consumer router**
+
+If the router cannot add DNS or DHCP option 252, paste this PAC URL into
+IE, Netscape, Classilla, iCab, or Firefox:
+
+```
+http://<retronas-ip>:8085/proxy.pac
+```
+
 ## Windows 3.1 / 95 / 98: Internet Explorer
 
 1. Start the TCP/IP stack and confirm the machine can ping RetroNAS.
@@ -102,6 +161,7 @@ retronas_webproxy_hub_host: "0.0.0.0"
 retronas_webproxy_hub_advertise: ""
 retronas_webproxy_hub_default: "auto"
 retronas_webproxy_hub_switch: false
+retronas_webproxy_wpad_port80: false
 ```
 
 `retronas_webproxy_hub_advertise` is the host name or IP printed in PAC and

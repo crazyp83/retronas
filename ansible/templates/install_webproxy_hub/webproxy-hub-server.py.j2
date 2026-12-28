@@ -32,6 +32,8 @@ HUB_SWITCH = "{% if webproxy_hub_switch %}1{% else %}0{% endif %}"
 HUB_CONF = "{{ webproxy_hub_conf }}"
 HUB_DEFAULT_FILE = "{{ webproxy_hub_default_file }}"
 HUB_CATALOG_FILE = "{{ webproxy_hub_catalog }}"
+HUB_WPAD_PORT80 = "{% if webproxy_hub_wpad_port80 %}1{% else %}0{% endif %}"
+HUB_WPAD_STATE = "{{ webproxy_hub_wpad_state }}"
 RETRONAS_PATH = "{{ retronas_path }}"
 RETRONAS_ROOT = "{{ retronas_root }}"
 
@@ -225,6 +227,23 @@ def load_settings(conf_path=None, default_file=None):
     catalog_file = os.environ.get(
         "WEBPROXY_HUB_CATALOG", kv.get("CATALOG_FILE", HUB_CATALOG_FILE)
     )
+    wpad_state = os.environ.get(
+        "WEBPROXY_HUB_WPAD_STATE", kv.get("WPAD_STATE", HUB_WPAD_STATE)
+    )
+    wpad_port80 = truthy(
+        os.environ.get(
+            "WEBPROXY_HUB_WPAD_PORT80", kv.get("WPAD_PORT80", HUB_WPAD_PORT80)
+        ),
+        False,
+    )
+    if wpad_state and os.path.isfile(wpad_state):
+        try:
+            with open(wpad_state, "r", encoding="utf-8") as fh:
+                state_text = fh.read().strip().splitlines()
+            if state_text:
+                wpad_port80 = truthy(state_text[0], wpad_port80)
+        except OSError:
+            pass
     return {
         "host": host,
         "port": port,
@@ -236,6 +255,9 @@ def load_settings(conf_path=None, default_file=None):
         "default_file": default_file,
         "catalog_file": catalog_file,
         "port_overrides": kv,
+        "wpad_port80": wpad_port80,
+        "wpad_state": wpad_state,
+        "wpad_only": False,
     }
 
 
@@ -586,6 +608,7 @@ def render_landing(settings, rows, request_host=None):
         parts.append("<P>No HTTP proxy is installed yet. PAC returns DIRECT.</P>")
     parts.append('<P><A HREF="/proxy.pac">Open proxy.pac</A> | ')
     parts.append('<A HREF="/wpad.dat">Open wpad.dat</A> | ')
+    parts.append('<A HREF="/wpad-setup">WPAD auto-discovery</A> | ')
     parts.append('<A HREF="/switch">Default proxy</A> | ')
     parts.append('<A HREF="/client-info">Client settings</A></P>')
 
@@ -702,6 +725,430 @@ def render_landing(settings, rows, request_host=None):
     return html_page("RetroNAS Web Proxy Hub", "\n".join(parts))
 
 
+def wpad_urls(settings, request_host=None):
+    host = advertise_host(settings, request_host)
+    hub_pac = "http://%s/proxy.pac" % hostport(host, settings["port"])
+    hub_wpad = "http://%s/wpad.dat" % hostport(host, settings["port"])
+    if settings.get("wpad_port80"):
+        port80_wpad = "http://%s/wpad.dat" % host
+        port80_pac = "http://%s/proxy.pac" % host
+        discover = "http://wpad/wpad.dat"
+    else:
+        port80_wpad = ""
+        port80_pac = ""
+        discover = hub_wpad
+    option252 = port80_wpad or hub_wpad
+    return {
+        "host": host,
+        "hub_pac": hub_pac,
+        "hub_wpad": hub_wpad,
+        "port80_wpad": port80_wpad,
+        "port80_pac": port80_pac,
+        "discover": discover,
+        "option252": option252,
+    }
+
+
+def render_wpad_setup(settings, request_host=None):
+    urls = wpad_urls(settings, request_host)
+    host = urls["host"]
+    parts = [
+        "<H1>WPAD auto-discovery setup</H1>",
+        "<P>RetroNAS address used below: <B>%s</B></P>" % html.escape(host),
+        "<P>IE 5 and later, Windows 98 SE / ME / 2000 / XP, and many later "
+        "browsers can use <B>Automatically detect settings</B> when the LAN "
+        "publishes <TT>http://wpad/wpad.dat</TT> or DHCP option 252.</P>",
+    ]
+    if settings.get("wpad_port80"):
+        parts.append(
+            "<P>Port 80 WPAD is enabled. Discovery URL: <TT>%s</TT></P>"
+            % html.escape(urls["discover"])
+        )
+    else:
+        parts.append(
+            "<P>Port 80 WPAD is off. Enable it with "
+            "<TT>retronas-webproxy enable-wpad</TT> if you want "
+            "<TT>http://wpad/wpad.dat</TT>. Until then, use DHCP option 252 "
+            "or the hub URL on port %s.</P>" % html.escape(str(settings["port"]))
+        )
+    parts.append("<P>DHCP option 252 string: <TT>%s</TT></P>" % html.escape(urls["option252"]))
+    parts.append("<P>Manual PAC URL: <TT>%s</TT></P>" % html.escape(urls["hub_pac"]))
+
+    parts.append("<H2>UniFi</H2>")
+    parts.append("<OL>")
+    parts.append("<LI>Settings, Networks, edit the LAN, DHCP.</LI>")
+    parts.append(
+        "<LI>Local DNS A record: host <TT>wpad</TT> address <TT>%s</TT>.</LI>"
+        % html.escape(host)
+    )
+    parts.append(
+        "<LI>DHCP Option 252, custom string: <TT>%s</TT></LI>"
+        % html.escape(urls["option252"])
+    )
+    parts.append("</OL>")
+    parts.append(
+        "<PRE>wpad  A  %s\noption 252  \"%s\"</PRE>"
+        % (html.escape(host), html.escape(urls["option252"]))
+    )
+
+    parts.append("<H2>pfSense / OPNsense</H2>")
+    parts.append("<OL>")
+    parts.append(
+        "<LI>Services, DNS Resolver or Unbound: Host Override "
+        "<TT>wpad</TT> -&gt; <TT>%s</TT>.</LI>" % html.escape(host)
+    )
+    parts.append(
+        "<LI>Services, DHCP Server, LAN, Additional BOOTP/DHCP Options: "
+        "number 252, type String, value <TT>%s</TT>.</LI>"
+        % html.escape(urls["option252"])
+    )
+    parts.append("</OL>")
+    parts.append(
+        "<PRE>Host Override: wpad -> %s\nDHCP option 252 string: %s</PRE>"
+        % (html.escape(host), html.escape(urls["option252"]))
+    )
+
+    parts.append("<H2>OpenWrt / dnsmasq</H2>")
+    parts.append("<P>Add these lines to dnsmasq, then restart dnsmasq:</P>")
+    parts.append(
+        "<PRE>address=/wpad/%s\ndhcp-option=252,\"%s\"</PRE>"
+        % (html.escape(host), html.escape(urls["option252"]))
+    )
+
+    parts.append("<H2>Pi-hole / AdGuard Home</H2>")
+    parts.append(
+        "<P>Add a local DNS record <TT>wpad</TT> -&gt; <TT>%s</TT>. "
+        "If the DHCP server can send option 252, also set <TT>%s</TT>.</P>"
+        % (html.escape(host), html.escape(urls["option252"]))
+    )
+    parts.append("<PRE>wpad  %s</PRE>" % html.escape(host))
+
+    parts.append("<H2>Basic ISP / consumer router</H2>")
+    parts.append(
+        "<P>Many ISP routers cannot add a <TT>wpad</TT> DNS name or DHCP "
+        "option 252. In that case type this one PAC URL into the browser:</P>"
+    )
+    parts.append("<PRE>%s</PRE>" % html.escape(urls["hub_pac"]))
+    parts.append(
+        "<P>IE: Tools, Internet Options, Connections, LAN Settings, "
+        "Use automatic configuration script.<BR>"
+        "Netscape: Preferences, Advanced, Proxies, Automatic proxy configuration.<BR>"
+        "Classilla / iCab: Preferences, Proxies, automatic configuration URL.<BR>"
+        "Firefox: Settings, Network Settings, Automatic proxy configuration URL.</P>"
+    )
+    parts.append('<P><A HREF="/">Back to the hub</A></P>')
+    return html_page("RetroNAS WPAD setup", "\n".join(parts))
+
+
+def render_wpad_info(settings, request_host=None):
+    urls = wpad_urls(settings, request_host)
+    host = urls["host"]
+    owner = detect_port80_owner()
+    lines = [
+        "RetroNAS WPAD auto-discovery",
+        "RetroNAS IP: %s" % host,
+        "Port 80 WPAD: %s" % ("enabled" if settings.get("wpad_port80") else "disabled"),
+        "Port 80 owner: %s" % owner,
+        "Discovery URL: %s" % urls["discover"],
+        "DHCP option 252: %s" % urls["option252"],
+        "Manual PAC URL: %s" % urls["hub_pac"],
+        "Hub WPAD URL: %s" % urls["hub_wpad"],
+        "",
+        "UniFi:",
+        "  Local DNS A record: wpad -> %s" % host,
+        "  DHCP Option 252 string: %s" % urls["option252"],
+        "",
+        "pfSense / OPNsense:",
+        "  Unbound Host Override: wpad -> %s" % host,
+        "  Additional BOOTP/DHCP Option 252 string: %s" % urls["option252"],
+        "",
+        "OpenWrt / dnsmasq:",
+        "  address=/wpad/%s" % host,
+        '  dhcp-option=252,"%s"' % urls["option252"],
+        "",
+        "Pi-hole / AdGuard Home:",
+        "  Local DNS record: wpad -> %s" % host,
+        "",
+        "Basic ISP / consumer router (no DNS or DHCP 252):",
+        "  Use this PAC URL in IE / Netscape / Classilla / iCab / Firefox:",
+        "  %s" % urls["hub_pac"],
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def wpad_root():
+    return os.environ.get("WEBPROXY_WPAD_ROOT", "")
+
+
+def wpad_path(path):
+    root = wpad_root()
+    if not root:
+        return path
+    return os.path.join(root, path.lstrip("/"))
+
+
+def systemd_unit_active(name):
+    if os.environ.get("WEBPROXY_HUB_SKIP_SYSTEMD") == "1":
+        return False
+    try:
+        rc = subprocess.call(
+            ["systemctl", "is-active", "--quiet", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return rc == 0
+
+
+def detect_port80_owner():
+    forced = os.environ.get("WEBPROXY_WPAD_FORCE_OWNER", "").strip().lower()
+    if forced in ("free", "nginx", "lighttpd", "other", "retronas-wpad"):
+        return forced
+    listening = port_listening(80)
+    wpad_on = systemd_unit_active("retronas-wpad")
+    if wpad_on and listening:
+        return "retronas-wpad"
+    if not listening:
+        return "free"
+    if systemd_unit_active("nginx"):
+        return "nginx"
+    if systemd_unit_active("lighttpd"):
+        return "lighttpd"
+    # Tests can present a fake tree without systemd.
+    if wpad_root():
+        if os.path.isdir(wpad_path("/etc/nginx")):
+            return "nginx"
+        if os.path.isdir(wpad_path("/etc/lighttpd")):
+            return "lighttpd"
+    return "other"
+
+
+def write_text(path, text, mode=0o644):
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder)
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(text)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
+
+def nginx_wpad_snippet(settings, host):
+    hub_port = int(settings["port"])
+    names = ["wpad"]
+    if host and host not in names:
+        names.append(host)
+    return (
+        "# RetroNAS WPAD. Managed by retronas-webproxy enable-wpad.\n"
+        "# Does not replace the default nginx site.\n"
+        "server {\n"
+        "    listen 80;\n"
+        "    listen [::]:80;\n"
+        "    server_name %s;\n"
+        "    location = /wpad.dat {\n"
+        "        proxy_pass http://127.0.0.1:%s/wpad.dat;\n"
+        "        proxy_set_header Host $host;\n"
+        "        add_header Content-Type application/x-ns-proxy-autoconfig;\n"
+        "    }\n"
+        "    location = /proxy.pac {\n"
+        "        proxy_pass http://127.0.0.1:%s/proxy.pac;\n"
+        "        proxy_set_header Host $host;\n"
+        "        add_header Content-Type application/x-ns-proxy-autoconfig;\n"
+        "    }\n"
+        "}\n"
+    ) % (" ".join(names), hub_port, hub_port)
+
+
+def lighttpd_wpad_snippet(settings, host):
+    hub_port = int(settings["port"])
+    host_re = "wpad|wpad\\..*"
+    if host:
+        host_re += "|" + host.replace(".", "\\.")
+    return (
+        "# RetroNAS WPAD. Managed by retronas-webproxy enable-wpad.\n"
+        "# Only /wpad.dat and /proxy.pac are proxied; other URLs stay with lighttpd.\n"
+        'server.modules += ( "mod_proxy" )\n'
+        '$HTTP["url"] =~ "^/(wpad\\.dat|proxy\\.pac)$" {\n'
+        '    $HTTP["host"] =~ "^(%s)(:[0-9]+)?$" {\n'
+        '        proxy.server = ( "" => ( ( "host" => "127.0.0.1", "port" => %s ) ) )\n'
+        "    }\n"
+        "}\n"
+    ) % (host_re, hub_port)
+
+
+def set_wpad_state(settings, enabled):
+    path = settings.get("wpad_state") or HUB_WPAD_STATE
+    write_text(path, "1\n" if enabled else "0\n")
+    settings["wpad_port80"] = bool(enabled)
+    conf = settings.get("conf_path")
+    if conf and os.path.isfile(conf):
+        try:
+            with open(conf, "r", encoding="utf-8") as fh:
+                lines = fh.readlines()
+        except OSError:
+            lines = []
+        out = []
+        found = False
+        for line in lines:
+            if line.startswith("WPAD_PORT80="):
+                out.append("WPAD_PORT80=%s\n" % ("1" if enabled else "0"))
+                found = True
+            else:
+                out.append(line)
+        if not found:
+            out.append("WPAD_PORT80=%s\n" % ("1" if enabled else "0"))
+        write_text(conf, "".join(out))
+
+
+def run_quiet(argv):
+    if os.environ.get("WEBPROXY_WPAD_SKIP_SYSTEMD") == "1":
+        return 0
+    try:
+        return subprocess.call(
+            argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+    except OSError:
+        return 1
+
+
+def open_firewall_port80():
+    if os.environ.get("WEBPROXY_WPAD_SKIP_FIREWALL") == "1":
+        return
+    for zone in ("retronas-retro", "retronas-modern"):
+        run_quiet(
+            [
+                "firewall-cmd",
+                "--zone",
+                zone,
+                "--add-port=80/tcp",
+                "--permanent",
+            ]
+        )
+        run_quiet(["firewall-cmd", "--zone", zone, "--add-port=80/tcp"])
+
+
+def close_firewall_port80_if_ours():
+    if os.environ.get("WEBPROXY_WPAD_SKIP_FIREWALL") == "1":
+        return
+    owner = detect_port80_owner()
+    if owner in ("nginx", "lighttpd"):
+        return
+    for zone in ("retronas-retro", "retronas-modern"):
+        run_quiet(
+            [
+                "firewall-cmd",
+                "--zone",
+                zone,
+                "--remove-port=80/tcp",
+                "--permanent",
+            ]
+        )
+        run_quiet(["firewall-cmd", "--zone", zone, "--remove-port=80/tcp"])
+
+
+def remove_if_exists(path):
+    try:
+        if os.path.islink(path) or os.path.isfile(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def cmd_enable_wpad(settings):
+    owner = detect_port80_owner()
+    host = advertise_host(settings)
+    nginx_snip = wpad_path("/etc/nginx/sites-enabled/00-retronas-wpad.conf")
+    light_avail = wpad_path("/etc/lighttpd/conf-available/98-retronas-wpad.conf")
+    light_enabled = wpad_path("/etc/lighttpd/conf-enabled/98-retronas-wpad.conf")
+    mode_file = wpad_path("/etc/retronas/webproxy-wpad.mode")
+
+    if owner == "other":
+        print(
+            "Port 80 is already in use by a service that is not nginx or lighttpd.",
+            file=sys.stderr,
+        )
+        print(
+            "Refusing to bind port 80. WPAD stays on http://%s/wpad.dat"
+            % hostport(host, settings["port"]),
+            file=sys.stderr,
+        )
+        return 1
+
+    if owner in ("free", "retronas-wpad"):
+        remove_if_exists(nginx_snip)
+        remove_if_exists(light_enabled)
+        write_text(mode_file, "dedicated\n")
+        run_quiet(["systemctl", "daemon-reload"])
+        run_quiet(["systemctl", "enable", "--now", "retronas-wpad.service"])
+        print("Port 80 is free. Enabled retronas-wpad.service on TCP 80.")
+    elif owner == "nginx":
+        if not os.path.isdir(wpad_path("/etc/nginx")):
+            print("nginx owns port 80 but /etc/nginx is missing.", file=sys.stderr)
+            return 1
+        write_text(nginx_snip, nginx_wpad_snippet(settings, host))
+        write_text(mode_file, "nginx\n")
+        run_quiet(["systemctl", "disable", "--now", "retronas-wpad.service"])
+        run_quiet(["systemctl", "reload", "nginx"])
+        print("nginx already owns port 80. Installed WPAD server_name snippet.")
+        print("Existing nginx sites were left unchanged.")
+    elif owner == "lighttpd":
+        if not os.path.isdir(wpad_path("/etc/lighttpd")):
+            print("lighttpd owns port 80 but /etc/lighttpd is missing.", file=sys.stderr)
+            return 1
+        write_text(light_avail, lighttpd_wpad_snippet(settings, host))
+        enabled_dir = os.path.dirname(light_enabled)
+        if enabled_dir and not os.path.isdir(enabled_dir):
+            os.makedirs(enabled_dir)
+        if os.path.lexists(light_enabled):
+            os.remove(light_enabled)
+        os.symlink(light_avail, light_enabled)
+        write_text(mode_file, "lighttpd\n")
+        run_quiet(["systemctl", "disable", "--now", "retronas-wpad.service"])
+        run_quiet(["systemctl", "reload", "lighttpd"])
+        print("lighttpd already owns port 80. Installed WPAD proxy snippet.")
+        print("Existing lighttpd sites were left unchanged.")
+
+    set_wpad_state(settings, True)
+    open_firewall_port80()
+    print("WPAD port 80 is enabled.")
+    print("Discovery URL: http://wpad/wpad.dat")
+    print("DHCP option 252: %s" % wpad_urls(settings)["option252"])
+    return 0
+
+
+def cmd_disable_wpad(settings):
+    nginx_snip = wpad_path("/etc/nginx/sites-enabled/00-retronas-wpad.conf")
+    light_avail = wpad_path("/etc/lighttpd/conf-available/98-retronas-wpad.conf")
+    light_enabled = wpad_path("/etc/lighttpd/conf-enabled/98-retronas-wpad.conf")
+    mode_file = wpad_path("/etc/retronas/webproxy-wpad.mode")
+    remove_if_exists(nginx_snip)
+    remove_if_exists(light_enabled)
+    remove_if_exists(light_avail)
+    remove_if_exists(mode_file)
+    run_quiet(["systemctl", "disable", "--now", "retronas-wpad.service"])
+    if os.path.isdir(wpad_path("/etc/nginx")):
+        run_quiet(["systemctl", "reload", "nginx"])
+    if os.path.isdir(wpad_path("/etc/lighttpd")):
+        run_quiet(["systemctl", "reload", "lighttpd"])
+    set_wpad_state(settings, False)
+    close_firewall_port80_if_ours()
+    print("WPAD port 80 is disabled.")
+    print(
+        "Browsers can still use http://%s/wpad.dat"
+        % hostport(advertise_host(settings), settings["port"])
+    )
+    return 0
+
+
+def cmd_wpad_info(settings):
+    sys.stdout.write(render_wpad_info(settings))
+    return 0
+
+
 def render_switch(settings, rows, request_host=None, message="", error=""):
     host = advertise_host(settings, request_host)
     chosen = resolve_default(settings, rows)
@@ -787,6 +1234,9 @@ def render_client_info(settings, rows, request_host=None):
     lines.append("")
     lines.append("IE / Netscape / Classilla / iCab: automatic configuration URL = PAC")
     lines.append("Windows 9x / Mac OS 7-9 fallback: HTTP proxy host and port above")
+    urls = wpad_urls(settings)
+    lines.append("WPAD setup page: http://%s/wpad-setup" % hostport(host, settings["port"]))
+    lines.append("DHCP option 252: %s" % urls["option252"])
     lines.append("")
     return "\n".join(lines)
 
@@ -824,6 +1274,7 @@ class HubState(object):
         env_catalog = os.environ.get("WEBPROXY_HUB_CATALOG")
         if env_catalog:
             fresh["catalog_file"] = env_catalog
+        fresh["wpad_only"] = bool(self.settings.get("wpad_only"))
         self.settings = fresh
         return self.settings
 
@@ -876,11 +1327,21 @@ class HubHandler(http.server.BaseHTTPRequestHandler):
         rows = state.rows()
         req_host = self._host_header()
 
+        if path in ("/proxy.pac", "/wpad.dat", "/proxy.pac/", "/wpad.dat/"):
+            self._send(200, PAC_CONTENT_TYPE, render_pac(settings, rows, req_host))
+            return
+        if settings.get("wpad_only"):
+            self._send(
+                404,
+                HTML_CONTENT_TYPE,
+                html_page("Not found", "<H1>Not found</H1><P>WPAD listener only serves /wpad.dat and /proxy.pac.</P>"),
+            )
+            return
         if path in ("/", "/index.html", "/index.htm"):
             self._send(200, HTML_CONTENT_TYPE, render_landing(settings, rows, req_host))
             return
-        if path in ("/proxy.pac", "/wpad.dat", "/proxy.pac/", "/wpad.dat/"):
-            self._send(200, PAC_CONTENT_TYPE, render_pac(settings, rows, req_host))
+        if path in ("/wpad-setup", "/wpad-setup.html"):
+            self._send(200, HTML_CONTENT_TYPE, render_wpad_setup(settings, req_host))
             return
         if path in ("/client-info", "/client-info.txt"):
             self._send(
@@ -992,6 +1453,7 @@ def cmd_status(settings):
     print("advertise: %s" % host)
     print("PAC default: %s" % (chosen["id"] if chosen else "(none)"))
     print("switch: %s" % ("enabled" if settings["switch_enabled"] else "read-only"))
+    print("wpad port 80: %s" % ("enabled" if settings.get("wpad_port80") else "disabled"))
     print("")
     print("%-14s %-8s %-10s %-8s %-8s %-21s %s" % (
         "ID", "KIND", "INSTALLED", "RUNNING", "PORT", "HOST:PORT", "SERVICE"
@@ -1107,9 +1569,10 @@ def serve(settings):
     state = HubState(settings)
     httpd = ThreadingHTTPServer((settings["host"], int(settings["port"])), HubHandler)
     httpd.hub_state = state
+    role = "WPAD" if settings.get("wpad_only") else "Web Proxy Hub"
     print(
-        "RetroNAS Web Proxy Hub listening on http://%s:%s/"
-        % (settings["host"], settings["port"]),
+        "RetroNAS %s listening on http://%s:%s/"
+        % (role, settings["host"], settings["port"]),
         flush=True,
     )
     try:
@@ -1131,10 +1594,15 @@ def build_parser():
     parser.add_argument("--default-file", default=None)
     parser.add_argument("--catalog", default=None)
     parser.add_argument(
+        "--wpad-only",
+        action="store_true",
+        help="Serve only /wpad.dat and /proxy.pac (port 80 WPAD listener)",
+    )
+    parser.add_argument(
         "command",
         nargs="?",
         default=None,
-        help="serve, status, set-default, pac, test, client-info",
+        help="serve, status, set-default, pac, test, client-info, wpad-info, enable-wpad, disable-wpad",
     )
     parser.add_argument("rest", nargs="*")
     return parser
@@ -1163,6 +1631,8 @@ def apply_cli_overrides(settings, args):
             settings["port"] = args.port
     if args.catalog:
         settings["catalog_file"] = args.catalog
+    if args.wpad_only:
+        settings["wpad_only"] = True
     return settings
 
 
@@ -1192,6 +1662,12 @@ def main(argv=None):
         return cmd_test(settings)
     if command in ("client-info", "client_info"):
         return cmd_client_info(settings)
+    if command in ("wpad-info", "wpad_info"):
+        return cmd_wpad_info(settings)
+    if command in ("enable-wpad", "enable_wpad"):
+        return cmd_enable_wpad(settings)
+    if command in ("disable-wpad", "disable_wpad"):
+        return cmd_disable_wpad(settings)
     print("Unknown command: %s" % command, file=sys.stderr)
     return 1
 

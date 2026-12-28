@@ -34,6 +34,8 @@
     webproxy_hub_conf: "{{ retronas_webproxy_hub_conf | default('/etc/retronas/webproxy-hub.conf') }}"
     webproxy_hub_default_file: "{{ retronas_webproxy_hub_default_file | default('/etc/retronas/webproxy-hub.default') }}"
     webproxy_hub_catalog: "{{ retronas_webproxy_hub_catalog | default('') }}"
+    webproxy_hub_wpad_port80: "{{ retronas_webproxy_wpad_port80 | default(false) }}"
+    webproxy_hub_wpad_state: "{{ retronas_webproxy_hub_wpad_state | default('/etc/retronas/webproxy-wpad.enabled') }}"
 
     packages:
       - python3
@@ -49,6 +51,7 @@
       - { name: "retronas-webproxy", dest: "{{ retronas_root }}/bin", mode: "0755" }
       - { name: "retronas-webproxy.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "retronas-webproxy-hub.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-wpad.service", dest: "/etc/systemd/system" }
       - { name: "webproxy-hub.conf", dest: "/etc/retronas" }
       - { name: "webproxy_hub.md", dest: "{{ retronas_root }}/doc", mode: "0644" }
 
@@ -73,6 +76,8 @@
         webproxy_hub_conf: "{{ retronas_webproxy_hub_conf | default('/etc/retronas/webproxy-hub.conf') }}"
         webproxy_hub_default_file: "{{ retronas_webproxy_hub_default_file | default('/etc/retronas/webproxy-hub.default') }}"
         webproxy_hub_catalog: "{{ retronas_webproxy_hub_catalog | default('') }}"
+        webproxy_hub_wpad_port80: "{{ retronas_webproxy_wpad_port80 | default(false) | bool }}"
+        webproxy_hub_wpad_state: "{{ retronas_webproxy_hub_wpad_state | default('/etc/retronas/webproxy-wpad.enabled') }}"
 
     - name: "{{ my_name }} - Check host, port, and default proxy"
       ansible.builtin.assert:
@@ -127,6 +132,19 @@
         enabled: true
         daemon_reload: true
 
+    - name: "{{ my_name }} - Apply optional port-80 WPAD"
+      ansible.builtin.command:
+        argv:
+          - "{{ retronas_root }}/bin/retronas-webproxy"
+          - "{{ 'enable-wpad' if webproxy_hub_wpad_port80 | bool else 'disable-wpad' }}"
+      register: webproxy_hub_wpad
+      changed_when: true
+      failed_when: false
+
+    - name: "{{ my_name }} - Report WPAD port-80 result"
+      ansible.builtin.debug:
+        var: webproxy_hub_wpad.stdout_lines
+
     - ansible.builtin.import_role:
         name: retronas.role.system-config
 
@@ -136,5 +154,6 @@
           - "Web Proxy Hub: http://<retronas-ip>:{{ webproxy_hub_port }}/"
           - "PAC: http://<retronas-ip>:{{ webproxy_hub_port }}/proxy.pac"
           - "WPAD: http://<retronas-ip>:{{ webproxy_hub_port }}/wpad.dat"
-          - "Helper: {{ retronas_root }}/bin/retronas-webproxy status"
+          - "WPAD setup: http://<retronas-ip>:{{ webproxy_hub_port }}/wpad-setup"
+          - "Helper: {{ retronas_root }}/bin/retronas-webproxy wpad-info"
           - "Docs: {{ retronas_root }}/doc/webproxy_hub.md"

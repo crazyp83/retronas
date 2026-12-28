@@ -60,6 +60,8 @@ ctx = dict(
     webproxy_hub_conf="/etc/retronas/webproxy-hub.conf",
     webproxy_hub_default_file="/etc/retronas/webproxy-hub.default",
     webproxy_hub_catalog="",
+    webproxy_hub_wpad_port80=False,
+    webproxy_hub_wpad_state="/etc/retronas/webproxy-wpad.enabled",
 )
 ctx.update(json.loads(extra))
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
@@ -77,8 +79,12 @@ check "menu wrapper renders" \
   'render "${TPL}/retronas-webproxy.sh.j2" "${T}/retronas-webproxy.sh"'
 check "service unit renders" \
   'render "${TPL}/retronas-webproxy-hub.service.j2" "${T}/retronas-webproxy-hub.service"'
+check "wpad service unit renders" \
+  'render "${TPL}/retronas-wpad.service.j2" "${T}/retronas-wpad.service"'
 check "firewalld xml renders" \
   'render "${TPL}/retronas-webproxy-hub.xml.j2" "${T}/retronas-webproxy-hub.xml"'
+check "firewalld xml with WPAD port 80 renders" \
+  'render "${TPL}/retronas-webproxy-hub.xml.j2" "${T}/retronas-webproxy-hub-wpad.xml" "{\"webproxy_hub_wpad_port80\": true}"'
 check "hub config renders" \
   'render "${TPL}/webproxy-hub.conf.j2" "${T}/webproxy-hub.conf"'
 check "default file renders" \
@@ -133,6 +139,16 @@ check "service default port 8085" 'grep -q -- "--port 8085" "${U}"'
 check "WantedBy multi-user.target" 'grep -q "^WantedBy=multi-user.target$" "${U}"'
 check "firewall xml opens 8085/tcp" \
   'grep -q "port=\"8085\"" "${T}/retronas-webproxy-hub.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-webproxy-hub.xml"'
+check "default firewall xml does not open port 80" \
+  '! grep -q "port=\"80\"" "${T}/retronas-webproxy-hub.xml"'
+check "WPAD firewall xml opens 80/tcp" \
+  'grep -q "port=\"80\"" "${T}/retronas-webproxy-hub-wpad.xml" && grep -q "port=\"8085\"" "${T}/retronas-webproxy-hub-wpad.xml"'
+check "wpad unit binds only the PAC listener on port 80" \
+  'grep -q -- "--wpad-only" "${T}/retronas-wpad.service" && grep -q -- "--port 80" "${T}/retronas-wpad.service"'
+check "defaults keep WPAD port 80 off" \
+  'grep -q "retronas_webproxy_wpad_port80: false" "${REPO}/ansible/retronas_vars.yml.default"'
+check "documentation covers WPAD auto-discovery" \
+  'grep -q "Zero-Config WPAD Auto-Discovery" "${T}/webproxy_hub.md" && grep -q "UniFi" "${T}/webproxy_hub.md" && grep -q "dhcp-option=252" "${T}/webproxy_hub.md" && grep -q "Pi-hole" "${T}/webproxy_hub.md"'
 check "zones firewall xml opens 8085/tcp" \
   'grep -q "port=\"8085\"" "${T}/retronas-webproxy-hub-zones.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-webproxy-hub-zones.xml"'
 check "playbook uses firewalld service retronas-webproxy-hub" \
@@ -190,7 +206,7 @@ assert inst and inst[0]["command"] == "webproxy_hub"
 assert os.path.exists(repo + "/ansible/install_webproxy_hub.yml")
 scripts = [i for i in sub["items"] if i["type"] == "script"]
 cmds = {i["args"].split()[0] for i in scripts}
-for needed in ("status", "client-info", "pac", "test"):
+for needed in ("status", "client-info", "pac", "test", "wpad-info", "enable-wpad", "disable-wpad"):
     assert needed in cmds, needed
 for i in scripts:
     assert i["command"] == "retronas-webproxy"
@@ -295,6 +311,12 @@ check "landing page has IE, Netscape, Classilla, and iCab notes" \
 check "landing page links the running WRP portal" 'grep -q "192.168.7.10:${WRP_PORT}" "${T}/landing.out" && grep -q "WRP" "${T}/landing.out"'
 check "landing page mentions Windows and Mac OS setup" \
   'grep -q "Windows 3.1" "${T}/landing.out" && grep -q "Mac OS 7-9" "${T}/landing.out"'
+check "landing page links WPAD setup" 'grep -q "/wpad-setup" "${T}/landing.out"'
+http_get "http://127.0.0.1:${HUB_PORT}/wpad-setup" "${T}/wpad-setup.out" >/dev/null
+check "wpad-setup is HTML 3.2 with the detected IP" \
+  'grep -q "HTML 3.2" "${T}/wpad-setup.out" && grep -q "192.168.7.10" "${T}/wpad-setup.out" && ! grep -qi "<script" "${T}/wpad-setup.out"'
+check "wpad-setup includes UniFi, pfSense, OpenWrt, Pi-hole, and fallback sections" \
+  'grep -q "UniFi" "${T}/wpad-setup.out" && grep -q "pfSense" "${T}/wpad-setup.out" && grep -q "OpenWrt" "${T}/wpad-setup.out" && grep -q "Pi-hole" "${T}/wpad-setup.out" && grep -q "Basic ISP" "${T}/wpad-setup.out" && grep -q "192.168.7.10:${HUB_PORT}/proxy.pac" "${T}/wpad-setup.out"'
 
 "${PYTHON}" - "http://127.0.0.1:${HUB_PORT}/proxy.pac" "${T}/pac.hdr" "${T}/proxy.pac" <<'PY'
 import sys, urllib.request
@@ -410,6 +432,74 @@ WEBPROXY_HUB_DEFAULT_FILE="${T}/hub.default" \
 WEBPROXY_HUB_CATALOG="${T}/catalog.json" \
   bash "${T}/retronas-webproxy" status status >"${T}/wrap.out"
 check "menu wrapper accepts duplicated status args" 'grep -q "macproxy" "${T}/wrap.out"'
+
+echo "== WPAD port 80 option, MIME type, and conflict-safe handling"
+WPAD_PORT="$("${PYTHON}" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+"${PYTHON}" "${T}/webproxy-hub-server.py" --serve --wpad-only --host 127.0.0.1 --port "${WPAD_PORT}" \
+  --conf "${T}/hub.conf" --default-file "${T}/hub.default" --catalog "${T}/catalog.json" \
+  >"${T}/wpad.log" 2>&1 &
+WPAD_PID=$!
+PROXY_PIDS="${PROXY_PIDS} ${WPAD_PID}"
+for _ in $(seq 1 50); do
+  if "${PYTHON}" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${WPAD_PORT}/wpad.dat', timeout=1)" 2>/dev/null; then
+    break
+  fi
+  sleep 0.1
+done
+"${PYTHON}" - "http://127.0.0.1:${WPAD_PORT}/wpad.dat" "${T}/wpad80.hdr" "${T}/wpad80.dat" <<'PY'
+import sys, urllib.request
+url, hdr, dest = sys.argv[1:4]
+with urllib.request.urlopen(url, timeout=3) as resp:
+    open(hdr, "w").write((resp.getheader("Content-Type") or "") + "\n")
+    open(dest, "wb").write(resp.read())
+PY
+check "port-80 style WPAD listener serves wpad.dat as application/x-ns-proxy-autoconfig" \
+  'grep -q "application/x-ns-proxy-autoconfig" "${T}/wpad80.hdr" && grep -q "function FindProxyForURL" "${T}/wpad80.dat"'
+WPAD_ROOT_CODE="$("${PYTHON}" - "http://127.0.0.1:${WPAD_PORT}/" <<'PY'
+import sys, urllib.error, urllib.request
+try:
+    urllib.request.urlopen(sys.argv[1], timeout=3)
+    print(200)
+except urllib.error.HTTPError as exc:
+    print(exc.code)
+PY
+)"
+check "WPAD-only listener does not serve the hub landing page" '[ "${WPAD_ROOT_CODE}" = "404" ]'
+
+WPAD_ROOT="${T}/wpad-root"
+mkdir -p "${WPAD_ROOT}/etc/retronas" "${WPAD_ROOT}/etc/nginx/sites-enabled" \
+  "${WPAD_ROOT}/etc/lighttpd/conf-available" "${WPAD_ROOT}/etc/lighttpd/conf-enabled"
+export WEBPROXY_WPAD_ROOT="${WPAD_ROOT}"
+export WEBPROXY_WPAD_SKIP_SYSTEMD=1
+export WEBPROXY_WPAD_SKIP_FIREWALL=1
+export WEBPROXY_HUB_WPAD_STATE="${WPAD_ROOT}/etc/retronas/webproxy-wpad.enabled"
+
+check "CLI wpad-info prints router setup with the detected IP" \
+  '"${CLI[@]}" wpad-info >"${T}/wpad-info.out" && grep -q "192.168.7.10" "${T}/wpad-info.out" && grep -q "UniFi" "${T}/wpad-info.out" && grep -q "address=/wpad/192.168.7.10" "${T}/wpad-info.out" && grep -q "dhcp-option=252" "${T}/wpad-info.out" && grep -q "192.168.7.10:${HUB_PORT}/proxy.pac" "${T}/wpad-info.out"'
+
+WEBPROXY_WPAD_FORCE_OWNER=free "${CLI[@]}" enable-wpad >"${T}/enable-free.out"
+check "enable-wpad on a free port 80 records dedicated mode" \
+  'grep -q "dedicated" "${WPAD_ROOT}/etc/retronas/webproxy-wpad.mode" && grep -q "^1$" "${WEBPROXY_HUB_WPAD_STATE}" && [ ! -e "${WPAD_ROOT}/etc/nginx/sites-enabled/00-retronas-wpad.conf" ]'
+
+WEBPROXY_WPAD_FORCE_OWNER=nginx "${CLI[@]}" enable-wpad >"${T}/enable-nginx.out"
+check "enable-wpad with nginx writes a snippet and leaves other sites alone" \
+  'grep -q "server_name wpad" "${WPAD_ROOT}/etc/nginx/sites-enabled/00-retronas-wpad.conf" && grep -q "application/x-ns-proxy-autoconfig" "${WPAD_ROOT}/etc/nginx/sites-enabled/00-retronas-wpad.conf" && grep -q "nginx" "${WPAD_ROOT}/etc/retronas/webproxy-wpad.mode"'
+echo "keep-me" > "${WPAD_ROOT}/etc/nginx/sites-enabled/10-retronas.conf"
+WEBPROXY_WPAD_FORCE_OWNER=nginx "${CLI[@]}" enable-wpad >"${T}/enable-nginx2.out"
+check "nginx enable-wpad does not clobber an existing site file" \
+  'grep -q "keep-me" "${WPAD_ROOT}/etc/nginx/sites-enabled/10-retronas.conf"'
+
+WEBPROXY_WPAD_FORCE_OWNER=other "${CLI[@]}" enable-wpad >"${T}/enable-other.out" 2>"${T}/enable-other.err" || true
+check "enable-wpad refuses an unknown port-80 owner" \
+  'grep -q "Refusing to bind port 80" "${T}/enable-other.err" && grep -q "keep-me" "${WPAD_ROOT}/etc/nginx/sites-enabled/10-retronas.conf"'
+
+"${CLI[@]}" disable-wpad >"${T}/disable.out"
+check "disable-wpad removes RetroNAS snippets and clears the enable flag" \
+  '[ ! -e "${WPAD_ROOT}/etc/nginx/sites-enabled/00-retronas-wpad.conf" ] && grep -q "^0$" "${WEBPROXY_HUB_WPAD_STATE}" && grep -q "keep-me" "${WPAD_ROOT}/etc/nginx/sites-enabled/10-retronas.conf"'
+
+WEBPROXY_WPAD_FORCE_OWNER=lighttpd "${CLI[@]}" enable-wpad >"${T}/enable-light.out"
+check "enable-wpad with lighttpd installs a proxy snippet" \
+  'grep -q "mod_proxy" "${WPAD_ROOT}/etc/lighttpd/conf-available/98-retronas-wpad.conf" && [ -L "${WPAD_ROOT}/etc/lighttpd/conf-enabled/98-retronas-wpad.conf" ]'
 
 if command -v shellcheck >/dev/null 2>&1; then
   check "shellcheck CLI" 'shellcheck -S warning -e SC2034 -x "${T}/retronas-webproxy"'

@@ -296,3 +296,4 @@ retronas_webproxy_hub_port: 8085
 retronas_webproxy_hub_advertise: ""         # empty = detect a LAN address
 retronas_webproxy_hub_default: "auto"       # auto, macproxy, waybackproxy, webone
 retronas_webproxy_hub_switch: false         # true lets LAN clients change the PAC default at /switch
+retronas_webproxy_wpad_port80: false        # true serves /wpad.dat on TCP 80 when that is safe

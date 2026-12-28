@@ -1610,6 +1610,7 @@ Default hub URL: `http://<retronas-ip>:8085/`
 * Landing page: `/` (HTML 3.2, no JavaScript)
 * PAC: `/proxy.pac` and `/wpad.dat` (`application/x-ns-proxy-autoconfig`)
 * Default proxy form: `/switch` (read-only unless `retronas_webproxy_hub_switch` is true)
+* WPAD setup: `/wpad-setup` (UniFi, pfSense, OpenWrt, Pi-hole, and fallback PAC URL)
 
 Known RetroNAS proxies:
 
@@ -1627,7 +1628,12 @@ or iCab at `http://<retronas-ip>:8085/proxy.pac`. Manual fallback is the
 RetroNAS IP plus the default proxy port.
 
 Helper: `/opt/retronas/bin/retronas-webproxy` with `status`, `set-default`,
-`pac`, `test`, and `client-info`.
+`pac`, `test`, `client-info`, `wpad-info`, `enable-wpad`, and `disable-wpad`.
+
+Optional port-80 WPAD is off by default. `enable-wpad` serves
+`http://wpad/wpad.dat` when TCP 80 is free, or adds a nginx/lighttpd
+snippet when one of those already owns port 80. It never replaces an
+existing port-80 site.
 
 Step-by-step Windows 3.1/95/98, Classic Mac OS 7-9, Linux, and DOS notes
 are in `doc/webproxy_hub.md`. The installer also copies that guide to
@@ -1639,6 +1645,7 @@ Optional settings in `ansible/retronas_vars.yml`:
 retronas_webproxy_hub_port: 8085
 retronas_webproxy_hub_default: "auto"
 retronas_webproxy_hub_switch: false
+retronas_webproxy_wpad_port80: false
 ```
 
 Tests: `scripts/maint/tests/test-webproxy-hub.sh`.
