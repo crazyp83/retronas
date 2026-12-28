@@ -268,7 +268,11 @@ retronas_macip_interface: ""              # empty = default-route interface
 # native Samba on TCP 445, native Netatalk on TCP 548, EmulatorJS on TCP 8088, and
 # Cockpit on TCP 9090. Docker Engine and `docker compose` must already be installed.
 #retronas_landisc_repo: "https://github.com/CraZyP-industries/landisc"
-#retronas_landisc_version: "main"
+#retronas_landisc_version: "v0.2.0"          # git tag used when image_mode is source
+#retronas_landisc_image_mode: "ghcr"         # ghcr (public multi-arch images) or source
+#retronas_landisc_image_tag: "0.2.0"
+#retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"
+#retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"
 #retronas_landisc_install_path: "/opt/retronas/bin/landisc"
 #retronas_landisc_library: "/data/retronas/isos"
 #retronas_landisc_data_dir: "/var/lib/landisc"
@@ -280,6 +284,8 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_landisc_smb_port: 4455             # not 445 while native Samba is running
 #retronas_landisc_afp_enabled: false         # optional Netatalk sidecar; native Netatalk already uses 548
 #retronas_landisc_afp_port: 5480
+#retronas_landisc_iscsi_enabled: true        # iPXE sanboot of the install slot needs iSCSI
+#retronas_landisc_iscsi_port: 3260           # remap if the RetroNAS iSCSI Target module also uses 3260
 #retronas_landisc_name: "LANDISC"
 #retronas_landisc_workgroup: "WORKGROUP"
 #retronas_landisc_slots: 8

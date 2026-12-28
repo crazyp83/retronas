@@ -31,6 +31,11 @@
 #   ipxe.pxe                    BIOS: iPXE native NIC drivers
 #   ipxe.efi / snponly.efi      UEFI x64: extra dnsmasq boot choices
 #
+# LanDisc (optional) is detected from /etc/retronas/landisc/pxe.env or compose.yml.
+# When it is installed, the iPXE menu chainloads
+#   http://<retronas-ip>:<landisc-http-port>/boot/landisc.ipxe
+# PXE keeps working when LanDisc is not installed.
+#
 # A file called <image>.opts (for example freedos.img.opts) next to an image is added to that entry's
 # APPEND line, for example "floppy" or "harddisk" or "raw" (see memdisk in the syslinux documentation).
 # File names must not contain spaces or special characters (PXELINUX cannot quote them), such files are skipped.
@@ -45,6 +50,10 @@ DRYRUN=0
 TFTP_ROOT="${TFTP_ROOT:-{{ retronas_path }}}"
 DNSMASQ_D="${DNSMASQ_D:-/etc/dnsmasq.d}"
 PXE_HTTP_PORT="${PXE_HTTP_PORT:-{{ pxe_http_port | default(8099) }}}"
+LANDISC_PXE_ENV="${LANDISC_PXE_ENV:-/etc/retronas/landisc/pxe.env}"
+LANDISC_COMPOSE="${LANDISC_COMPOSE:-/etc/retronas/landisc/compose.yml}"
+LANDISC_HTTP_PORT="${LANDISC_HTTP_PORT:-}"
+LANDISC_ENABLED="${LANDISC_ENABLED:-}"
 
 usage() {
   cat <<EOF
@@ -78,6 +87,30 @@ if [ ! -d "${IMG_DIR}" ]
 then
   echo "ERROR: ${IMG_DIR} does not exist, install PXE boot first" >&2
   exit 1
+fi
+
+# LanDisc is optional. A missing env file or compose file must not break PXE.
+# Environment values already set by the caller win over pxe.env.
+_LANDISC_HTTP_PORT_ENV="${LANDISC_HTTP_PORT}"
+_LANDISC_ENABLED_ENV="${LANDISC_ENABLED}"
+if [ -f "${LANDISC_PXE_ENV}" ]
+then
+  # shellcheck disable=SC1090
+  . "${LANDISC_PXE_ENV}"
+fi
+[ -n "${_LANDISC_HTTP_PORT_ENV}" ] && LANDISC_HTTP_PORT="${_LANDISC_HTTP_PORT_ENV}"
+[ -n "${_LANDISC_ENABLED_ENV}" ] && LANDISC_ENABLED="${_LANDISC_ENABLED_ENV}"
+LANDISC_ON=0
+if [ "${LANDISC_ENABLED}" = "0" ]
+then
+  LANDISC_ON=0
+elif [ "${LANDISC_ENABLED}" = "1" ] || [ -f "${LANDISC_COMPOSE}" ]
+then
+  LANDISC_ON=1
+fi
+if [ -z "${LANDISC_HTTP_PORT}" ]
+then
+  LANDISC_HTTP_PORT=8089
 fi
 
 TMP="$(mktemp)"
@@ -333,6 +366,7 @@ write_ipxe_scripts() {
     [ "${PLOP_PCMCIA}" -eq 1 ] && echo "item ploppcmcia PLOP Boot Manager (PCMCIA)"
     [ "${PLOP_USB4K}" -eq 1 ] && echo "item plopusb4k PLOP Boot Manager (USB 4K-sector)"
     [ "${NBX_BIOS}" -eq 1 ] && echo "item netbootxyz netboot.xyz"
+    [ "${LANDISC_ON}" -eq 1 ] && echo "item landisc LanDisc network installers"
     echo "item shell iPXE shell"
     echo "item --gap Floppy images (HTTP, then TFTP)"
 
@@ -400,6 +434,12 @@ write_ipxe_scripts() {
       echo ""
       echo ":netbootxyz"
       echo "chain \${http}/netboot.xyz/netboot.xyz.kpxe || chain \${tftp}/netboot.xyz/netboot.xyz.kpxe || goto failed"
+    fi
+    if [ "${LANDISC_ON}" -eq 1 ]
+    then
+      echo ""
+      echo ":landisc"
+      echo "chain http://\${next-server}:${LANDISC_HTTP_PORT}/boot/landisc.ipxe?arch=\${arch}&platform=\${platform}&manufacturer=\${manufacturer}&product=\${product}&mac=\${mac}&return=tftp://\${next-server}/pxe/ipxe/menu.ipxe || chain http://\${next-server}:${LANDISC_HTTP_PORT}/boot/landisc.ipxe || goto failed"
     fi
 
     if [ -d "${FLP_DIR}" ]
@@ -611,6 +651,7 @@ fi
 [ "${PLOP_PCMCIA}" -eq 1 ] && echo "PXE menu: PLOP PCMCIA BIOS entry added"
 [ "${PLOP_USB4K}" -eq 1 ] && echo "PXE menu: PLOP USB 4K-sector BIOS entry added"
 [ "${IPXE_BIOS}" -eq 1 ] && echo "PXE menu: iPXE BIOS entries added"
+[ "${LANDISC_ON}" -eq 1 ] && echo "PXE menu: LanDisc iPXE chainload added (port ${LANDISC_HTTP_PORT})"
 [ -n "${IPXE_NOTE}" ] && echo "PXE menu: ${IPXE_NOTE}"
 
 # a changed drop-in only takes effect after dnsmasq is restarted (RN_PXE_NO_RESTART=1 skips this)

@@ -49,12 +49,18 @@ ctx = dict(
     landisc_data_dir="/var/lib/landisc",
     landisc_conf_dir="/etc/retronas/landisc",
     landisc_network_mode="bridge",
+    landisc_image_mode="ghcr",
+    landisc_image="ghcr.io/crazyp-industries/landisc:0.2.0",
+    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.2.0",
     landisc_http_port=8089,
     landisc_telnet_port=2323,
     landisc_smb_enabled=True,
     landisc_smb_port=4455,
     landisc_afp_enabled=False,
     landisc_afp_port=5480,
+    landisc_iscsi_enabled=True,
+    landisc_iscsi_port=3260,
+    landisc_iscsi_listen=":3260",
     landisc_name="LANDISC",
     landisc_workgroup="WORKGROUP",
     landisc_slots=8,
@@ -102,12 +108,13 @@ check "landisc.yaml renders"              'render "${TPL}/landisc.yaml.j2" "${T}
 check "compose.yml renders"               'render "${TPL}/compose.yml.j2" "${T}/compose.yml"'
 check "docker-compose.override.yml renders" 'render "${TPL}/docker-compose.override.yml.j2" "${T}/docker-compose.override.yml"'
 check "afp.conf renders"                  'render "${TPL}/afp.conf.j2" "${T}/afp.conf"'
+check "pxe.env renders"                   'render "${TPL}/pxe.env.j2" "${T}/pxe.env"'
 check "landisc.sh renders"                'render "${TPL}/landisc.sh.j2" "${T}/landisc.sh"'
 check "service unit renders"              'render "${TPL}/retronas-landisc.service.j2" "${T}/retronas-landisc.service"'
 check "firewalld xml renders"             'render "${TPL}/retronas-landisc.xml.j2" "${T}/retronas-landisc.xml"'
 check "zones firewalld xml renders"       'render "${REPO}/ansible/templates/install_firewalld-zones/services/retronas-landisc.xml.j2" "${T}/retronas-landisc-zones.xml"'
 check "default vars mention safe ports" \
-  'grep -q "retronas_landisc_http_port: 8089" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_smb_port: 4455" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_port: 5480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_enabled: false" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_network_mode: \"bridge\"" "${REPO}/ansible/retronas_vars.yml.default"'
+  'grep -q "retronas_landisc_http_port: 8089" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_smb_port: 4455" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_port: 5480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_enabled: false" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_network_mode: \"bridge\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_mode: \"ghcr\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_tag: \"0.2.0\"" "${REPO}/ansible/retronas_vars.yml.default"'
 check "playbook uses distinct local var names" \
   '! grep -E "retronas_landisc_[a-z_]+: \"\{\{ retronas_landisc_" "${PLAY}" && grep -q "landisc_http_port:" "${PLAY}"'
 
@@ -127,10 +134,20 @@ check "cache volume is /var/lib/landisc" 'grep -q "/var/lib/landisc:/var/lib/lan
 check "healthcheck uses landiscd healthcheck" 'grep -q "landiscd" "${T}/compose.yml" && grep -q "healthcheck" "${T}/compose.yml" && grep -q "127.0.0.1:8080/healthz" "${T}/compose.yml"'
 check "landisc.yaml keeps container HTTP on 8080 in bridge mode" 'grep -q "listen: \":8080\"" "${T}/landisc.yaml"'
 check "landisc.yaml enables SMB by default" 'grep -q "enabled: true" "${T}/landisc.yaml"'
-check "service unit manages docker compose" 'grep -q "docker compose -f /etc/retronas/landisc/compose.yml" "${T}/retronas-landisc.service" && grep -q "up -d --build" "${T}/retronas-landisc.service" && grep -q "^ExecStop=.* down" "${T}/retronas-landisc.service"'
+check "default compose pulls GHCR landisc 0.2.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc:0.2.0" "${T}/compose.yml" && ! grep -q "^    build:" "${T}/compose.yml"'
+check "default compose pulls GHCR landisc-afp 0.2.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc-afp:0.2.0" "${T}/compose.yml"'
+check "compose loads optional ai-lookup.env" 'grep -q "path: /etc/retronas/ai-lookup.env" "${T}/compose.yml" && grep -q "required: false" "${T}/compose.yml"'
+check "override loads optional ai-lookup.env" 'grep -q "path: /etc/retronas/ai-lookup.env" "${T}/docker-compose.override.yml" && grep -q "required: false" "${T}/docker-compose.override.yml"'
+check "bridge compose publishes iSCSI 3260" 'grep -q "\"3260:3260\"" "${T}/compose.yml"'
+check "landisc.yaml pins the install slot" 'grep -q "install_slot: install" "${T}/landisc.yaml"'
+check "landisc.yaml enables iSCSI for PXE sanboot" 'grep -A2 "^iscsi:" "${T}/landisc.yaml" | grep -q "enabled: true"'
+check "pxe.env enables LanDisc on HTTP 8089" 'grep -q "^LANDISC_ENABLED=1$" "${T}/pxe.env" && grep -q "^LANDISC_HTTP_PORT=8089$" "${T}/pxe.env"'
+check "service unit manages docker compose" 'grep -q "docker compose -f /etc/retronas/landisc/compose.yml" "${T}/retronas-landisc.service" && grep -q "up -d --remove-orphans" "${T}/retronas-landisc.service" && grep -q "^ExecStop=.* down" "${T}/retronas-landisc.service"'
+check "GHCR service pulls images and does not --build" 'grep -q "compose.yml pull" "${T}/retronas-landisc.service" && ! grep -q -- "--build" "${T}/retronas-landisc.service"'
+check "service loads optional ai-lookup.env" 'grep -q "^EnvironmentFile=-/etc/retronas/ai-lookup.env$" "${T}/retronas-landisc.service"'
 check "service Requires docker.service" 'grep -q "Requires=docker.service" "${T}/retronas-landisc.service"'
-check "firewall xml opens 8089, 2323, 4455 and not 445/548/8088/9090" \
-  'grep -q "port=\"8089\"" "${T}/retronas-landisc.xml" && grep -q "port=\"2323\"" "${T}/retronas-landisc.xml" && grep -q "port=\"4455\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"445\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"548\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"8088\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"9090\"" "${T}/retronas-landisc.xml"'
+check "firewall xml opens 8089, 2323, 4455, 3260 and not 445/548/8088/9090" \
+  'grep -q "port=\"8089\"" "${T}/retronas-landisc.xml" && grep -q "port=\"2323\"" "${T}/retronas-landisc.xml" && grep -q "port=\"4455\"" "${T}/retronas-landisc.xml" && grep -q "port=\"3260\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"445\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"548\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"8088\"" "${T}/retronas-landisc.xml" && ! grep -q "port=\"9090\"" "${T}/retronas-landisc.xml"'
 check "zones firewall xml uses the same safe defaults" \
   'grep -q "port=\"8089\"" "${T}/retronas-landisc-zones.xml" && grep -q "port=\"4455\"" "${T}/retronas-landisc-zones.xml" && ! grep -q "port=\"5480\"" "${T}/retronas-landisc-zones.xml"'
 check "landisc.sh bash -n" 'bash -n "${T}/landisc.sh"'
@@ -167,6 +184,10 @@ check "playbook uses ansible.builtin.shell for docker checks" \
 check "playbook fails cleanly when Docker is missing" \
   'grep -q "docker compose" "${PLAY}" && grep -q "Install Docker" "${PLAY}" && grep -q "ansible_check_mode" "${PLAY}"'
 check "playbook clones CraZyP-industries/landisc" 'grep -q "https://github.com/CraZyP-industries/landisc" "${PLAY}"'
+check "playbook defaults to GHCR image mode" 'grep -q "retronas_landisc_image_mode | default('\''ghcr'\'')" "${PLAY}" && grep -q "ghcr.io/crazyp-industries/landisc:" "${PLAY}"'
+check "playbook defaults git version to v0.2.0" 'grep -q "default('\''v0.2.0'\'')" "${PLAY}"'
+check "playbook writes pxe.env for the iPXE menu" 'grep -q "name: \"pxe.env\"" "${PLAY}"'
+check "playbook rebuilds the PXE menu when the helper exists" 'grep -q "pxe-rebuild-menu.sh" "${PLAY}"'
 check "playbook git clone disables submodules" \
   '"${PYTHON}" -c "
 import yaml
@@ -204,9 +225,14 @@ ctx = dict(
     landisc_telnet_port=2323,
     landisc_smb_port=4455,
     landisc_afp_port=5480,
+    landisc_iscsi_enabled=True,
+    landisc_iscsi_port=3260,
     landisc_smb_enabled=True,
     landisc_afp_enabled=False,
     landisc_network_mode="bridge",
+    landisc_image_mode="ghcr",
+    landisc_image="ghcr.io/crazyp-industries/landisc:0.2.0",
+    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.2.0",
     landisc_name="LANDISC",
 )
 def ansible_bool(value):
@@ -228,10 +254,15 @@ helper() {
   LANDISC_DATA_DIR="${T}/cache" \
   LANDISC_COMPOSE="${T}/conf/compose.yml" \
   LANDISC_HTTP_PORT=18089 \
+  LANDISC_AI_LOOKUP_ENV="${T}/no-ai-lookup.env" \
     bash "${RN_ROOT}/scripts/landisc.sh" "$@"
 }
 OUT="$(helper status status 2>&1)" || true
 check "status status runs status" 'echo "${OUT}" | grep -q "RetroNAS LanDisc"'
+check "status prints GHCR image mode" 'echo "${OUT}" | grep -q "Image mode:" && echo "${OUT}" | grep -q "ghcr.io/crazyp-industries/landisc:0.2.0"'
+check "status prints iPXE and Mac boot URLs" 'echo "${OUT}" | grep -q "/boot/landisc.ipxe" && echo "${OUT}" | grep -q "/boot/ipxe-load" && echo "${OUT}" | grep -q "/boot/mac"'
+check "status prints co-located view paths" 'echo "${OUT}" | grep -q "views/{disc1..disc4,install,_LANDISC}" && echo "${OUT}" | grep -q "views-mac"'
+check "status reports missing optional ai-lookup.env" 'echo "${OUT}" | grep -q "ai-lookup.env"'
 check "status status without pause does not wait" '! echo "${OUT}" | grep -q "Press Enter to continue"'
 OUT="$(printf '\n' | helper status status pause 2>&1)" || true
 check "status status pause waits for Enter" 'echo "${OUT}" | grep -q "Press Enter to continue"'
@@ -241,6 +272,8 @@ check "guide prints Windows, Classic Mac, and macOS notes" \
   'echo "${OUT}" | grep -q "Windows 9x" && echo "${OUT}" | grep -q "Windows 10" && echo "${OUT}" | grep -q "Classic Mac OS" && echo "${OUT}" | grep -q "macOS"'
 check "guide documents port collisions" \
   'echo "${OUT}" | grep -q "445" && echo "${OUT}" | grep -q "548" && echo "${OUT}" | grep -q "8088" && echo "${OUT}" | grep -q "9090"'
+check "guide documents PXE, Mac NetBoot, views, and AI lookup" \
+  'echo "${OUT}" | grep -q "/boot/landisc.ipxe" && echo "${OUT}" | grep -q "/boot/mac" && echo "${OUT}" | grep -q "views-mac" && echo "${OUT}" | grep -q "ai-lookup.env"'
 OUT="$(helper slots slots 2>&1)" || true
 check "slots prints endpoint URLs when the API is down" 'echo "${OUT}" | grep -q "/api/v1/slots"'
 OUT="$(printf '\n' | helper check check pause 2>&1)" || true
@@ -260,6 +293,20 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif self.path.startswith("/boot/landisc.ipxe"):
+            body = b"#!ipxe\nmenu LanDisc\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path.startswith("/boot/mac"):
+            body = b"<html>LanDisc Mac installers</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         else:
             self.send_error(404)
     def log_message(self, fmt, *args):
@@ -275,6 +322,10 @@ for _ in $(seq 1 40); do
 done
 OUT="$(helper slots 2>&1)" || true
 check "slots queries the live /api/v1/slots API" 'echo "${OUT}" | grep -q "doom2.iso"'
+mkdir -p "${T}/cache/views" "${T}/cache/views-mac"
+OUT="$(helper check 2>&1)" || true
+check "check reports boot endpoints when HTTP answers" 'echo "${OUT}" | grep -q "GET /boot/landisc.ipxe" && echo "${OUT}" | grep -q "GET /boot/mac"'
+check "check treats missing ai-lookup.env as optional" 'echo "${OUT}" | grep -q "ai-lookup.env absent"'
 
 echo "== menu JSON"
 t_menu() {
@@ -309,6 +360,18 @@ PY
 }
 check "install.json index 122 and landisc.json" t_menu
 check "README documents LanDisc" 'grep -q "Optional: LanDisc" "${REPO}/README.md" && grep -q "test-landisc.sh" "${REPO}/README.md" && grep -q "4455" "${REPO}/README.md" && grep -q "8089" "${REPO}/README.md"'
+check "README documents GHCR 0.2.0, PXE boot URLs, and ai-lookup.env" \
+  'grep -q "ghcr.io/crazyp-industries/landisc:0.2.0" "${REPO}/README.md" && grep -q "/boot/landisc.ipxe" "${REPO}/README.md" && grep -q "/boot/mac" "${REPO}/README.md" && grep -q "ai-lookup.env" "${REPO}/README.md" && grep -q "views-mac" "${REPO}/README.md"'
+
+echo "== source image mode"
+printf '%s\n' '{"landisc_image_mode": "source", "landisc_image": "retronas-landisc:local", "landisc_afp_image": "retronas-landisc-afp:local"}' > "${T}/source.json"
+render_source() { render "$1" "$2" "$(cat "${T}/source.json")"; }
+check "source compose.yml renders" 'render_source "${TPL}/compose.yml.j2" "${T}/compose-source.yml"'
+check "source service renders" 'render_source "${TPL}/retronas-landisc.service.j2" "${T}/retronas-landisc-source.service"'
+check "source compose builds local images" 'grep -q "image: retronas-landisc:local" "${T}/compose-source.yml" && grep -q "build: /opt/retronas/bin/landisc" "${T}/compose-source.yml"'
+check "source AFP compose builds the sidecar" 'grep -q "dockerfile: docker/netatalk/Dockerfile" "${T}/compose-source.yml"'
+check "source service still builds" 'grep -q -- "--build" "${T}/retronas-landisc-source.service" && ! grep -q "compose.yml .*pull" "${T}/retronas-landisc-source.service"'
+check "source compose stays valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${T}/compose-source.yml"'
 check "playbook warns about Samba, Netatalk, EmulatorJS, and Cockpit ports" \
   'grep -q "8088" "${PLAY}" && grep -q "9090" "${PLAY}" && grep -q "445" "${PLAY}" && grep -q "548" "${PLAY}"'
 

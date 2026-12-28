@@ -12,7 +12,16 @@ RequiresMountsFor={{ retronas_path }}
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory={{ landisc_conf_dir }}
+# Optional shared RetroNAS AI lookup settings. The leading dash means a
+# missing file is not an error. Compose also loads the same file into the
+# LanDisc container with env_file required: false.
+EnvironmentFile=-/etc/retronas/ai-lookup.env
+{% if landisc_image_mode == 'ghcr' %}
+ExecStartPre=/usr/bin/docker compose -f {{ landisc_conf_dir }}/compose.yml {% if landisc_afp_enabled | bool %}--profile afp {% endif %}pull
+ExecStart=/usr/bin/docker compose -f {{ landisc_conf_dir }}/compose.yml {% if landisc_afp_enabled | bool %}--profile afp {% endif %}up -d --remove-orphans
+{% else %}
 ExecStart=/usr/bin/docker compose -f {{ landisc_conf_dir }}/compose.yml {% if landisc_afp_enabled | bool %}--profile afp {% endif %}up -d --build --remove-orphans
+{% endif %}
 ExecStop=/usr/bin/docker compose -f {{ landisc_conf_dir }}/compose.yml {% if landisc_afp_enabled | bool %}--profile afp {% endif %}down
 TimeoutStartSec=0
 TimeoutStopSec=60
