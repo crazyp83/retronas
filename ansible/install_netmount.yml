@@ -1,76 +1,188 @@
----
+# NetMount: MS-DOS / FreeDOS UDP/IP network drive server.
+#
+# Companion to EtherDFS. EtherDFS is Ethernet layer 2 and needs the DOS PC on the
+# same LAN segment. NetMount speaks UDP/IP, so a client can sit on another VLAN
+# or routed subnet as long as UDP 12200 (or the configured port) can reach this
+# machine. The DOS client needs a Packet Driver class 1 and its own IP address.
+#
+# Upstream: https://github.com/jrohel/NetMount (GPLv2)
+#   netmount         DOS TSR client
+#   netmount-server  POSIX / Windows directory server (C++20)
+#
+# This playbook builds netmount-server from a pinned source commit. It does not
+# download a prebuilt binary. Default share: {{ retronas_path }}/dos as drive R.
+
 - hosts: localhost
-  gather_facts: true
+  gather_facts: false
 
   vars:
     my_name: "netmount"
     my_file: "install_netmount"
     module_name: "netmount"
+    service_name: "retronas-netmount"
+
+    netmount_repo: "https://github.com/jrohel/NetMount"
+    netmount_commit: "a41e0a6227d6203b8c25875cda1a3103a19b15a8"
+    netmount_version: "1.8.1"
+
+    netmount_src: "{{ retronas_root }}/src/NetMount"
+    netmount_prefix: "{{ retronas_root }}/bin/netmount"
+    netmount_conf: "/etc/retronas/netmount.conf"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    netmount_port: "{{ retronas_netmount_port | default(12200) }}"
+    netmount_bind: "{{ retronas_netmount_bind | default('0.0.0.0') }}"
+    netmount_drive: "{{ retronas_netmount_drive | default('R') }}"
+    netmount_path: "{{ retronas_netmount_path | default(retronas_path + '/dos') }}"
+    netmount_label: "{{ retronas_netmount_label | default('RETRONAS') }}"
+    netmount_log_level: "{{ retronas_netmount_log_level | default(3) }}"
+    netmount_readonly: "{{ retronas_netmount_readonly | default(0) }}"
 
     packages:
-      - bzip2
-      - python3
-      - python3-yaml
+      - build-essential
+      - g++
+      - git
+      - make
 
     paths:
-      - { name: "dos", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2755" }
-      - { name: "netmount", dest: "{{ retronas_path }}/config", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2755" }
-
-    systemd_units:
-      - { name: "netmount-drives-retronas", type: 'service', state: "started", enabled: "yes", restart: "yes", instance: "no" }
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "netmount", dest: "{{ retronas_root }}/bin" }
+      - { name: "dos", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
 
     templates:
-      - { name: "{{ my_file }}.sh",         dest: "{{ retronas_root }}/scripts",         mode: "0755" }
-      - { name: "netmount-confman.py",      dest: "{{ retronas_root }}/scripts",         mode: "0755" }
-      - { name: "netmount-confman.sh",      dest: "{{ retronas_root }}/scripts",         mode: "0755" }
-      - { name: "retronas.yaml",            dest: "{{ retronas_path }}/config/netmount", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "install_netmount.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "netmount.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "netmount.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-netmount.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-netmount }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-netmount }
+      - { zone: modern, service: retronas-netmount }
 
   tasks:
 
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Check port, bind address, drive letter and share path"
+      ansible.builtin.assert:
+        that:
+          - netmount_port | int >= 1
+          - netmount_port | int <= 65535
+          - netmount_bind is match('^[0-9.]+$')
+          - netmount_drive is match('^[C-Zc-z]$')
+          - netmount_path | length > 0
+          - netmount_label is match('^[A-Za-z0-9._ -]{0,11}$')
+          - netmount_log_level | int >= 0
+          - netmount_log_level | int <= 7
+          - netmount_readonly | int in [0, 1]
+        fail_msg: >-
+          retronas_netmount_port must be 1-65535, retronas_netmount_bind an IPv4 address,
+          retronas_netmount_drive a letter C-Z, retronas_netmount_label at most 11 characters,
+          retronas_netmount_log_level 0-7, and retronas_netmount_readonly 0 or 1.
+
     - ansible.builtin.include_role:
         name: "{{ iroles }}"
       loop:
-        - retronas.role.romdir
-        - retronas.role.paths
         - retronas.role.package.latest
+        - retronas.role.paths
         - retronas.role.templates
-        - retronas.role.update-user
       loop_control:
         loop_var: "iroles"
 
-    - name: "{{ my_name }} - Install from git"
-      ansible.builtin.shell: "{{ retronas_root }}/scripts/{{ my_file }}.sh"
-      args:
-        creates: "/opt/netmount/netmount"
+    - name: "{{ my_name }} - Share directory"
+      ansible.builtin.file:
+        path: "{{ netmount_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
 
-    - name: "{{ my_name }} - Build service files"
-      ansible.builtin.shell: "python3 {{ retronas_root }}/scripts/netmount-confman.py"
+    - name: "{{ my_name }} - Check whether the NetMount source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ netmount_src }} rev-parse --verify HEAD"
+      register: netmount_git_check
+      changed_when: false
+      failed_when: false
 
-    - name: "{{ my_name }} - enable service(s)"
-      ansible.builtin.service:
-        name: "{{ item.name }}.{{ item.type }}"
-        state: "{{ item.state }}"
-        enabled: "{{ item.enabled }}"
+    - name: "{{ my_name }} - Remove an incomplete NetMount source folder"
+      ansible.builtin.file:
+        path: "{{ netmount_src }}"
+        state: absent
+      when: netmount_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the NetMount source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ netmount_repo }}"
+        dest: "{{ netmount_src }}"
+        version: "{{ netmount_commit }}"
+        force: true
+        recursive: false
+
+    - name: "{{ my_name }} - Build netmount-server from source"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_netmount.sh"
+      register: netmount_build
+      changed_when: "'BUILT' in netmount_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Stop the old netmount-drives-retronas unit if it is still around"
+      ansible.builtin.systemd:
+        name: netmount-drives-retronas.service
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
         daemon_reload: true
-      with_items: "{{ systemd_units }}"
-      when:
-        - item.instance == 'no'
-      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - Enable and start retronas-netmount"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: netmount_start
+      failed_when: false
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: netmount_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 20 -u {{ service_name }}.service"
+      register: netmount_log
+      changed_when: false
+      failed_when: false
+      when: netmount_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['NetMount is installed but retronas-netmount.service does not run:'] + (netmount_log.stdout_lines | default([])) }}"
+      when: netmount_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "NetMount {{ netmount_version }} is running on UDP {{ netmount_port }}."
+          - "Share {{ netmount_drive | upper }}: {{ netmount_path }} (label {{ netmount_label }})."
+          - "Config: {{ netmount_conf }}"
+          - "Status and DOS client notes: {{ retronas_root }}/scripts/netmount.sh status"
+          - "Pinned source: {{ netmount_repo }} {{ netmount_commit }}"
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config
-
-  handlers:
-
-    - name: "{{ my_name }} - Restart service"
-      ansible.builtin.service:
-        name: "{{ item.name }}.{{ item.type }}"
-        state: restarted
-        daemon_reload: true
-      with_items: "{{ systemd_units }}"
-      when:
-        - item.restart == 'yes'
-        - item.instance == 'no'

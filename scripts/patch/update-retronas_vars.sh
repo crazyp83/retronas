@@ -99,6 +99,14 @@ update_config_literal "retronas_appletalk_net_end"
 update_config_literal "retronas_appletalk_node"
 update_config_literal "retronas_appletalk_vlans"
 update_config_literal "retronas_appletalk_aurp"
+# AppleTalk Print Server / papd (copy the default lines as they are)
+update_config_literal "retronas_papd_cupsautoadd"
+update_config_literal "retronas_papd_zone"
+update_config_literal "retronas_papd_nbp_type"
+update_config_literal "retronas_papd_operator"
+update_config_literal "retronas_papd_ppd"
+update_config_literal "retronas_papd_printers"
+
 # TimeLord / Tardis and MacIP Gateway (copy the default lines as they are)
 update_config_literal "retronas_timelord_enable"
 update_config_literal "retronas_timelord_localtime"

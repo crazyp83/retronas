@@ -8,9 +8,12 @@
 #   munt.sh start    (munt.service) check everything, then run mt32d
 #   munt.sh wait PID (munt.service) wait until mt32d is up
 #
-# Add "pause" to wait for Enter at the end (used by the RetroNAS menu).
+# Add "pause" anywhere to wait for Enter (used by the RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   munt.sh status status pause
 #
 MUNT_CONF="${MUNT_CONF:-{{ retronas_root }}/etc/munt.conf}"
+MUNT_UDP_CONF="${MUNT_UDP_CONF:-{{ retronas_root }}/etc/retronas-munt-udp.conf}"
 MUNT_BIN="${MUNT_BIN:-{{ munt_prefix }}/mt32d}"
 ROM_DIR="{{ munt_rom_dir }}"
 {% raw %}
@@ -29,6 +32,9 @@ UDP_PORT="1999"
 UDP_BIND="0.0.0.0"
 # shellcheck disable=SC1090
 [ -r "${MUNT_CONF}" ] && . "${MUNT_CONF}"
+# UDP settings moved to retronas-munt-udp.conf; keep munt.conf values as a fallback.
+# shellcheck disable=SC1090
+[ -r "${MUNT_UDP_CONF}" ] && . "${MUNT_UDP_CONF}"
 
 die() { echo "ERROR: $1" >&2; exit "${EXIT_CONFIG}"; }
 
@@ -157,7 +163,7 @@ cmd_wait() {
 
 cmd_status() {
   echo "== Services"
-  systemctl --no-pager --lines=0 status munt.service munt-midi.service 2>&1 | grep -E '●|○|×|Active:'
+  systemctl --no-pager --lines=0 status munt.service munt-midi.service retronas-munt-udp.service 2>&1 | grep -E '●|○|×|Active:'
   echo
   echo "== ROMs (${ROM_DIR})"
   choose_model 2>&1
@@ -170,13 +176,13 @@ cmd_status() {
   aconnect -l 2>&1
   echo
   echo "== Last log lines"
-  journalctl --no-pager -n 15 -u munt.service -u munt-midi.service 2>/dev/null
+  journalctl --no-pager -n 15 -u munt.service -u munt-midi.service -u retronas-munt-udp.service 2>/dev/null
 }
 
 cmd_test() {
   local host="${UDP_BIND}" note
-  [ "${UDP_PORT}" != "0" ] || die "The test uses the UDP input, UDP_PORT is 0 in ${MUNT_CONF}"
-  systemctl is-active --quiet munt.service munt-midi.service || die "The munt service is not running, see: $0 status"
+  [ "${UDP_PORT}" != "0" ] || die "The test uses the UDP input, UDP_PORT is 0 in ${MUNT_UDP_CONF}"
+  systemctl is-active --quiet munt.service retronas-munt-udp.service || die "The munt UDP MIDI service is not running, see: $0 status"
   [ "${host}" = "0.0.0.0" ] && host="127.0.0.1"
   echo "Playing a chord on MIDI channel 2 (part 1 of the MT-32)..."
   for note in 3c 40 43 48
@@ -194,13 +200,34 @@ cmd_test() {
   echo "Nothing heard? Check the sound device and the volume with: $0 status"
 }
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
-COMMAND="${1:-}"
-[ $# -gt 0 ] && shift
-if [ "${!#}" = "pause" ]
+PAUSE=0
+COMMAND=""
+REST=()
+# Scan every argument. Ignore a duplicated leading subcommand from script_runner.sh.
+for arg in "$@"
+do
+  if [ "${arg}" = "pause" ]
+  then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${COMMAND}" ]
+  then
+    COMMAND="${arg}"
+    continue
+  fi
+  if [ "${#REST[@]}" -eq 0 ] && [ "${arg}" = "${COMMAND}" ]
+  then
+    continue
+  fi
+  REST+=("${arg}")
+done
+
+if [ "${PAUSE}" -eq 1 ]
 then
-  trap 'echo; read -r -p "Press [Enter] to continue..."' EXIT
+  trap 'echo; printf "Press [Enter] to continue..."; read -r _ || true; echo' EXIT
 fi
 
 case "${COMMAND}" in
@@ -208,7 +235,7 @@ case "${COMMAND}" in
   status) cmd_status ;;
   test)   cmd_test ;;
   start)  cmd_start ;;
-  wait)   cmd_wait "${1:-}" ;;
+  wait)   cmd_wait "${REST[0]:-}" ;;
   *)      usage ;;
 esac
 {% endraw %}

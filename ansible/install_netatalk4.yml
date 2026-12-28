@@ -28,6 +28,7 @@
       - libiniparser-dev
       - libio-socket-inet6-perl
       - libkrb5-dev
+      - libcups2-dev
       - libldap2-dev
       - libmptcpwrap0
       - libpam0g-dev

@@ -1,0 +1,17 @@
+# RetroNAS NetMount (MS-DOS UDP/IP network drive).
+# Edit this file, then restart: systemctl restart retronas-netmount
+# Or: {{ retronas_root }}/scripts/netmount.sh restart
+#
+# BIND_ADDR  IPv4 address to listen on. 0.0.0.0 = every interface.
+# BIND_PORT  UDP port. Default 12200. Open the same port on the firewall.
+# LOG_LEVEL  0 = off, 7 = trace.
+# TRANSLIT_MAP  Unicode-to-ASCII map used when converting long names to DOS 8.3.
+
+BIND_ADDR="{{ netmount_bind }}"
+BIND_PORT="{{ netmount_port }}"
+LOG_LEVEL="{{ netmount_log_level }}"
+TRANSLIT_MAP="{{ netmount_prefix }}/netmount-u2a.map"
+
+# Drive mappings. One DRIVE_<letter> line per share. Letter C-Z.
+# Value: PATH[,label=NAME][,readonly=0|1][,name_conversion=RAM|OFF]
+DRIVE_{{ netmount_drive | upper }}="{{ netmount_path }},label={{ netmount_label }}{% if netmount_readonly | int == 1 %},readonly=1{% endif %}"

@@ -26,6 +26,7 @@
       - { name: "retronas-wsdd2.xml",                 sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-netatalk.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-aurp.xml",                  sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-netmount.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -82,6 +83,11 @@
         rules:
           - { zone: "retro",  service: "retronas-netatalk" }
           - { zone: "modern", service: "retronas-netatalk" }
+      - name: "netmount"
+        path: "/opt/retronas/bin/netmount/netmount-server"
+        rules:
+          - { zone: "retro",  service: "retronas-netmount" }
+          - { zone: "modern", service: "retronas-netmount" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:
