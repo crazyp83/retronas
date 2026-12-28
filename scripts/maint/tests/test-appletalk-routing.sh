@@ -289,6 +289,13 @@ else
   check "playbook probe reports no when no AppleTalk proc dir exists" '[ "$(bash "${T}/probe.sh")" = no ]'
 fi
 
+cat > "${T}/order.py" <<'PY'
+import sys
+l = [x for x in open(sys.argv[1]) if "netatalk4_runtime_services:" in x][0]
+sys.exit(0 if 0 < l.find("['atalkd']") < l.rfind("['netatalk']") else 1)
+PY
+check "playbook starts and restarts atalkd before netatalk" '"${PYTHON}" "${T}/order.py" "${PLAY}"'
+
 echo "== menu, README, install.json"
 check "netatalk.json is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/netatalk.json"'
 check "install.json is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/install.json"'

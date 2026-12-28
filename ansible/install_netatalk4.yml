@@ -265,7 +265,9 @@
     - name: "{{ my_name }} - record whether AppleTalk is usable"
       ansible.builtin.set_fact:
         netatalk4_appletalk_ok: "{{ (netatalk4_atalk_probe.stdout | default('no') | trim) == 'yes' }}"
-        netatalk4_runtime_services: "{{ ['avahi-daemon', 'netatalk'] + (['atalkd'] if ((netatalk4_atalk_probe.stdout | default('no') | trim) == 'yes') else []) }}"
+        # atalkd before netatalk: restarting atalkd drops AFPServer's NBP
+        # registration, so netatalk must (re)start after atalkd is ready.
+        netatalk4_runtime_services: "{{ ['avahi-daemon'] + (['atalkd'] if ((netatalk4_atalk_probe.stdout | default('no') | trim) == 'yes') else []) + ['netatalk'] }}"
 
     - name: "{{ my_name }} - configure"
       ansible.builtin.ini_file:
