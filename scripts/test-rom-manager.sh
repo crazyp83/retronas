@@ -233,7 +233,7 @@ assert need <= have, (need, have)
 assert play["vars"]["module_name"] == "rom_manager"
 text = open(repo + "/ansible/install_rom_manager.yml").read()
 assert "retronas-rom-manager" in text
-assert "0600" in text
+assert "0640" in text and "retronas_group" in text
 zones = [p for p in yaml.safe_load(open(repo + "/ansible/install_firewalld-zones.yml")) if "vars" in p and "firewalld_installed_services" in p["vars"]][0]
 assert any(t["name"] == "retronas-rom-mgr.xml" for t in zones["vars"]["firewalld_templates_base"])
 z = [s for s in zones["vars"]["firewalld_installed_services"] if s["name"] == "rom_manager"]

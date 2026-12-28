@@ -67,7 +67,7 @@ MD5 plus SHA-256 for BIOS files in both RetroNAS `bios/` and RomM
 ## External RomM API
 
 Optional `ROMM_URL` plus token or username/password live in
-`/etc/retronas/rom-manager.conf` (mode 0600). `romm-scan --dry-run`
+`/etc/retronas/rom-manager.conf` (mode 0640, readable by root and the retronas group). `romm-scan --dry-run`
 prints the `POST /api/tasks/scan` request with the token redacted.
 
 Uncommon extensions such as Lynx `.o`, ColecoVision `.ce0`/`.cf0`, and

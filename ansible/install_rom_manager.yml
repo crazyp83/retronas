@@ -11,7 +11,7 @@
 # those installers.
 #
 # Web UI default TCP 8126. Secrets live in /etc/retronas/rom-manager.conf
-# (mode 0600) and are never committed.
+# (mode 0640, root:retronas, so the web UI service can read it) and are never committed.
 #
 #   ansible-playbook ansible/install_rom_manager.yml
 
@@ -46,7 +46,7 @@
     templates:
       - { name: "retronas-rom-manager", dest: "{{ retronas_root }}/bin", mode: "0755" }
       - { name: "retronas-rom-manager.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
-      - { name: "rom-manager.conf", dest: "/etc/retronas", mode: "0600", force: "no" }
+      - { name: "rom-manager.conf", dest: "/etc/retronas", mode: "0640", force: "no" }
       - { name: "retronas-rom-manager.service", dest: "/etc/systemd/system" }
 
     firewalld_templates:
@@ -125,12 +125,12 @@
     - ansible.builtin.include_role:
         name: retronas.role.templates
 
-    - name: "{{ my_name }} - keep secrets readable only by root"
+    - name: "{{ my_name }} - keep secrets readable by root and the retronas service group"
       ansible.builtin.file:
         path: /etc/retronas/rom-manager.conf
         owner: root
-        group: root
-        mode: "0600"
+        group: "{{ retronas_group }}"
+        mode: "0640"
 
     - ansible.builtin.include_role:
         name: retronas.role.firewalld.port
@@ -162,5 +162,5 @@
           - "ROM Manager web UI: http://<retronas-ip>:{{ rom_manager_web_port }}/"
           - "CLI: {{ retronas_root }}/bin/retronas-rom-manager status|sync|verify|bios-doctor|m3u"
           - "Library: {{ rom_manager_library_path }}"
-          - "Config: /etc/retronas/rom-manager.conf (mode 0600)"
+          - "Config: /etc/retronas/rom-manager.conf (mode 0640, root:retronas)"
           - "Existing RomM CIFS and Hasheous DAT import modules are unchanged."

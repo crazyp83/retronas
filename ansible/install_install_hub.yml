@@ -215,7 +215,7 @@
     - name: "{{ my_name }} - HTTP hub service"
       ansible.builtin.systemd:
         name: retronas-install-hub.service
-        state: "{{ 'started' if install_hub_http_enable else 'stopped' }}"
+        state: "{{ 'restarted' if install_hub_http_enable else 'stopped' }}"
         enabled: "{{ install_hub_http_enable }}"
         daemon_reload: true
       failed_when: false
