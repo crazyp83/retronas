@@ -288,3 +288,9 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Flash-Cart Packs (optional), see doc/flashcart_packs.md
+# Pack folders live under {{ retronas_path }}/flashcarts. Original ROMs stay in
+# {{ retronas_path }}/roms and are never moved or deleted.
+retronas_flashcart_path: "/data/retronas/flashcarts"
+retronas_flashcart_roms: "/data/retronas/roms"

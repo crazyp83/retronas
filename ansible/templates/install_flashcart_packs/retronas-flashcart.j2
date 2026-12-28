@@ -1,0 +1,768 @@
+#!/bin/bash
+#
+# RetroNAS Flash-Cart Packs helper.
+#
+#   retronas-flashcart list-profiles
+#   retronas-flashcart build <profile> [--dry-run]
+#   retronas-flashcart export <profile> <dest> [--symlink]
+#   retronas-flashcart verify <profile>
+#   retronas-flashcart ai-curate <profile>
+#   retronas-flashcart status
+#
+# Original ROMs under the RetroNAS ROM tree are never moved or deleted.
+# Pack folders use symbolic links. export copies files unless --symlink is set.
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   flashcart-packs.sh list-profiles list-profiles pause
+#
+DEFAULT_PATH="{{ flashcart_path }}"
+DEFAULT_ROMS="{{ flashcart_roms }}"
+DEFAULT_PROFILES="{{ flashcart_path }}/profiles.json"
+DEFAULT_USER="{{ retronas_user }}"
+DEFAULT_GROUP="{{ retronas_group }}"
+DEFAULT_AI_ENV="/etc/retronas/ai-lookup.env"
+DEFAULT_AI_BIN="{{ retronas_root }}/bin/retronas-ai-lookup"
+DEFAULT_CONF="/etc/retronas/flashcart-packs.conf"
+{% raw %}
+set -u
+
+PAUSE=0
+DRY_RUN=0
+EXPORT_SYMLINK=0
+ARGS=()
+
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    --dry-run|-n) DRY_RUN=1 ;;
+    --symlink) EXPORT_SYMLINK=1 ;;
+    --copy) EXPORT_SYMLINK=0 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  local env_path="${FLASHCART_PATH-}"
+  local env_roms="${FLASHCART_ROMS-}"
+  local env_profiles="${FLASHCART_PROFILES-}"
+  local env_user="${FLASHCART_USER-}"
+  local env_group="${FLASHCART_GROUP-}"
+  local env_ai_env="${FLASHCART_AI_ENV-}"
+  local env_ai_bin="${FLASHCART_AI_BIN-}"
+  FLASHCART_CONF="${FLASHCART_CONF:-${DEFAULT_CONF}}"
+  FLASHCART_PATH="${DEFAULT_PATH}"
+  FLASHCART_ROMS="${DEFAULT_ROMS}"
+  FLASHCART_PROFILES="${DEFAULT_PROFILES}"
+  FLASHCART_USER="${DEFAULT_USER}"
+  FLASHCART_GROUP="${DEFAULT_GROUP}"
+  FLASHCART_AI_ENV="${DEFAULT_AI_ENV}"
+  FLASHCART_AI_BIN="${DEFAULT_AI_BIN}"
+  if [ -r "${FLASHCART_CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${FLASHCART_CONF}"
+  fi
+  [ -n "${env_path}" ] && FLASHCART_PATH="${env_path}"
+  [ -n "${env_roms}" ] && FLASHCART_ROMS="${env_roms}"
+  [ -n "${env_profiles}" ] && FLASHCART_PROFILES="${env_profiles}"
+  [ -n "${env_user}" ] && FLASHCART_USER="${env_user}"
+  [ -n "${env_group}" ] && FLASHCART_GROUP="${env_group}"
+  [ -n "${env_ai_env}" ] && FLASHCART_AI_ENV="${env_ai_env}"
+  [ -n "${env_ai_bin}" ] && FLASHCART_AI_BIN="${env_ai_bin}"
+  FLASHCART_PATH="${FLASHCART_PATH:-${DEFAULT_PATH}}"
+  FLASHCART_ROMS="${FLASHCART_ROMS:-${DEFAULT_ROMS}}"
+  FLASHCART_PROFILES="${FLASHCART_PROFILES:-${DEFAULT_PROFILES}}"
+  FLASHCART_AI_ENV="${FLASHCART_AI_ENV:-${DEFAULT_AI_ENV}}"
+  FLASHCART_AI_BIN="${FLASHCART_AI_BIN:-${DEFAULT_AI_BIN}}"
+}
+
+need_python() {
+  have_cmd python3 || die "python3 is required for retronas-flashcart"
+}
+
+need_profiles() {
+  [ -r "${FLASHCART_PROFILES}" ] || die "profile list is missing: ${FLASHCART_PROFILES}"
+}
+
+profile_dir() {
+  echo "${FLASHCART_PATH}/$1"
+}
+
+pack_dir() {
+  echo "${FLASHCART_PATH}/$1/pack"
+}
+
+is_under() {
+  # is_under <path> <parent>
+  local path parent
+  path="$(readlink -f "$1" 2>/dev/null || echo "$1")"
+  parent="$(readlink -f "$2" 2>/dev/null || echo "$2")"
+  case "${path}" in
+    "${parent}"|"${parent}"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+refuse_rom_dest() {
+  local dest="$1"
+  if is_under "${dest}" "${FLASHCART_ROMS}"; then
+    die "refusing to write inside the ROM library: ${dest}"
+  fi
+}
+
+json_profiles() {
+  python3 - "${FLASHCART_PROFILES}" "$@" <<'PY'
+import json, sys
+path = sys.argv[1]
+cmd = sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+profiles = data.get("profiles") or []
+by_id = {p["id"]: p for p in profiles}
+
+if cmd == "list":
+    for p in profiles:
+        print("%s|%s|%s" % (p["id"], p.get("name", p["id"]), p.get("description", "")))
+    sys.exit(0)
+
+if cmd == "ids":
+    for p in profiles:
+        print(p["id"])
+    sys.exit(0)
+
+pid = sys.argv[3] if len(sys.argv) > 3 else ""
+if pid not in by_id:
+    sys.stderr.write("unknown profile: %s\n" % pid)
+    sys.exit(2)
+p = by_id[pid]
+
+if cmd == "exists":
+    sys.exit(0)
+
+if cmd == "layout":
+    print(p.get("layout") or "flat")
+    sys.exit(0)
+
+if cmd == "name":
+    print(p.get("name") or pid)
+    sys.exit(0)
+
+if cmd == "sources":
+    for src in p.get("sources") or []:
+        folder = src.get("folder") or ""
+        exts = ",".join(src.get("extensions") or [])
+        print("%s|%s|%s" % (src.get("path") or "", folder, exts))
+    sys.exit(0)
+
+sys.stderr.write("unknown json command\n")
+sys.exit(2)
+PY
+}
+
+require_profile() {
+  local pid="$1"
+  [ -n "${pid}" ] || die "profile name is required"
+  json_profiles exists "${pid}" || die "unknown profile: ${pid}"
+}
+
+lower_ext() {
+  local name="$1"
+  local base ext
+  base="$(basename "${name}")"
+  case "${base}" in
+    *.*) ext=".${base##*.}" ;;
+    *) ext="" ;;
+  esac
+  echo "${ext}" | tr '[:upper:]' '[:lower:]'
+}
+
+ext_allowed() {
+  local ext="$1"
+  local list="$2"
+  local IFS=','
+  local item
+  for item in ${list}; do
+    [ "${ext}" = "${item}" ] && return 0
+  done
+  return 1
+}
+
+safe_name() {
+  # Keep the original filename; reject path separators.
+  local name="$1"
+  case "${name}" in
+    *"/"*|*"\\"*|"."|"..") return 1 ;;
+  esac
+  return 0
+}
+
+collect_matches() {
+  # Prints: src_file<TAB>dest_rel
+  local pid="$1"
+  local layout src_rel folder exts src_root file ext dest_rel n
+  layout="$(json_profiles layout "${pid}")"
+  n=0
+  while IFS='|' read -r src_rel folder exts; do
+    [ -n "${src_rel}" ] || continue
+    src_root="${FLASHCART_ROMS}/${src_rel}"
+    [ -d "${src_root}" ] || continue
+    while IFS= read -r -d '' file; do
+      ext="$(lower_ext "${file}")"
+      ext_allowed "${ext}" "${exts}" || continue
+      safe_name "$(basename "${file}")" || continue
+      n=$((n + 1))
+      if [ "${layout}" = "numbered" ]; then
+        dest_rel="$(printf '%02d/%s' "${n}" "$(basename "${file}")")"
+      elif [ -n "${folder}" ]; then
+        dest_rel="${folder}/$(basename "${file}")"
+      else
+        dest_rel="$(basename "${file}")"
+      fi
+      printf '%s\t%s\n' "${file}" "${dest_rel}"
+    done < <(find "${src_root}" -type f -print0 | sort -z)
+  done < <(json_profiles sources "${pid}")
+}
+
+clear_pack_links() {
+  local pack="$1"
+  [ -d "${pack}" ] || return 0
+  refuse_rom_dest "${pack}"
+  # Only remove generated pack contents, never the ROM library.
+  find "${pack}" -mindepth 1 -maxdepth 3 \( -type l -o -type f -o -type d \) -print0 |
+    sort -zr |
+    while IFS= read -r -d '' item; do
+      if [ -L "${item}" ] || [ -f "${item}" ]; then
+        rm -f "${item}"
+      elif [ -d "${item}" ]; then
+        rmdir "${item}" 2>/dev/null || true
+      fi
+    done
+}
+
+cmd_list_profiles() {
+  need_python
+  need_profiles
+  printf '%-16s %-28s %s\n' "PROFILE" "NAME" "DESCRIPTION"
+  json_profiles list | while IFS='|' read -r id name desc; do
+    printf '%-16s %-28s %s\n' "${id}" "${name}" "${desc}"
+  done
+}
+
+cmd_status() {
+  need_python
+  echo "Flash-Cart Packs"
+  echo "  path:     ${FLASHCART_PATH}"
+  echo "  roms:     ${FLASHCART_ROMS}"
+  echo "  profiles: ${FLASHCART_PROFILES}"
+  if [ -d "${FLASHCART_PATH}" ]; then
+    echo "  layout:   present"
+  else
+    echo "  layout:   missing"
+  fi
+  if ai_lookup_available; then
+    echo "  ai-lookup: configured"
+  else
+    echo "  ai-lookup: not configured (ai-curate uses a local fallback)"
+  fi
+  if [ -r "${FLASHCART_PROFILES}" ]; then
+    echo "  profiles:"
+    json_profiles ids | sed 's/^/    /'
+  fi
+}
+
+cmd_build() {
+  local pid="${1:-}"
+  local pack src dest_rel dest count
+  need_python
+  need_profiles
+  require_profile "${pid}"
+  pack="$(pack_dir "${pid}")"
+  refuse_rom_dest "${pack}"
+  mkdir -p "${FLASHCART_PATH}/${pid}/curated"
+  if [ "${DRY_RUN}" -eq 0 ]; then
+    mkdir -p "${pack}"
+    clear_pack_links "${pack}"
+  fi
+  count=0
+  while IFS=$'\t' read -r src dest_rel; do
+    [ -n "${src}" ] || continue
+    dest="${pack}/${dest_rel}"
+    count=$((count + 1))
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      echo "DRY-RUN link ${dest} -> ${src}"
+      continue
+    fi
+    mkdir -p "$(dirname "${dest}")"
+    ln -sfn "${src}" "${dest}"
+    echo "link ${dest} -> ${src}"
+  done < <(collect_matches "${pid}")
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    echo "dry-run: ${count} file(s) would be linked for ${pid}"
+  else
+    python3 - "${pack}" "${pid}" "${FLASHCART_ROMS}" <<'PY'
+import json, os, sys, time
+pack, pid, roms = sys.argv[1:4]
+files = []
+for root, dirs, names in os.walk(pack):
+    dirs.sort()
+    for name in sorted(names):
+        path = os.path.join(root, name)
+        rel = os.path.relpath(path, pack)
+        target = os.path.realpath(path) if os.path.islink(path) or os.path.exists(path) else ""
+        files.append({
+            "path": rel,
+            "link": os.readlink(path) if os.path.islink(path) else "",
+            "target": target,
+            "exists": os.path.exists(path),
+        })
+manifest = {
+    "schema_version": 1,
+    "profile": pid,
+    "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "roms": roms,
+    "count": len(files),
+    "files": files,
+}
+tmp = os.path.join(pack, ".manifest.json.tmp")
+with open(tmp, "w", encoding="utf-8") as fh:
+    json.dump(manifest, fh, indent=2)
+    fh.write("\n")
+os.replace(tmp, os.path.join(pack, "manifest.json"))
+PY
+    echo "built ${pid}: ${count} symlink(s) in ${pack}"
+    echo "original ROMs were left unchanged in ${FLASHCART_ROMS}"
+  fi
+}
+
+cmd_export() {
+  local pid="${1:-}"
+  local dest="${2:-}"
+  local pack src dest_rel target count
+  need_python
+  need_profiles
+  require_profile "${pid}"
+  [ -n "${dest}" ] || die "export destination is required"
+  refuse_rom_dest "${dest}"
+  pack="$(pack_dir "${pid}")"
+  if [ ! -d "${pack}" ]; then
+    die "pack is missing for ${pid}; run: retronas-flashcart build ${pid}"
+  fi
+  mkdir -p "${dest}"
+  count=0
+  while IFS=$'\t' read -r src dest_rel; do
+    [ -n "${src}" ] || continue
+    target="${dest}/${dest_rel}"
+    count=$((count + 1))
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      if [ "${EXPORT_SYMLINK}" -eq 1 ]; then
+        echo "DRY-RUN symlink ${target} -> ${src}"
+      else
+        echo "DRY-RUN copy ${src} -> ${target}"
+      fi
+      continue
+    fi
+    mkdir -p "$(dirname "${target}")"
+    if [ "${EXPORT_SYMLINK}" -eq 1 ]; then
+      ln -sfn "${src}" "${target}"
+    else
+      cp -f -- "${src}" "${target}"
+    fi
+  done < <(collect_matches "${pid}")
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    echo "dry-run: ${count} file(s) would be exported for ${pid}"
+  else
+    if [ "${EXPORT_SYMLINK}" -eq 1 ]; then
+      echo "exported ${pid}: ${count} symlink(s) to ${dest}"
+    else
+      echo "exported ${pid}: ${count} copied file(s) to ${dest}"
+    fi
+    echo "original ROMs were left unchanged in ${FLASHCART_ROMS}"
+  fi
+}
+
+cmd_verify() {
+  local pid="${1:-}"
+  local pack item target missing broken originals
+  need_python
+  need_profiles
+  require_profile "${pid}"
+  pack="$(pack_dir "${pid}")"
+  [ -d "${pack}" ] || die "pack is missing for ${pid}; run: retronas-flashcart build ${pid}"
+  missing=0
+  broken=0
+  originals=0
+  while IFS= read -r -d '' item; do
+    if [ -L "${item}" ]; then
+      target="$(readlink -f "${item}" 2>/dev/null || true)"
+      if [ -z "${target}" ] || [ ! -e "${item}" ]; then
+        echo "BROKEN ${item}"
+        broken=$((broken + 1))
+        continue
+      fi
+      if is_under "${target}" "${FLASHCART_ROMS}"; then
+        originals=$((originals + 1))
+      else
+        echo "OUTSIDE ${item} -> ${target}"
+        missing=$((missing + 1))
+      fi
+    elif [ -f "${item}" ]; then
+      originals=$((originals + 1))
+    fi
+  done < <(find "${pack}" -mindepth 1 \( -type l -o -type f \) ! -name 'manifest.json' ! -name '.manifest.json.tmp' -print0)
+  echo "verify ${pid}: ${originals} ok, ${broken} broken, ${missing} outside library"
+  if [ ! -d "${FLASHCART_ROMS}" ]; then
+    echo "ROM library is missing: ${FLASHCART_ROMS}"
+    return 1
+  fi
+  if [ "${broken}" -ne 0 ] || [ "${missing}" -ne 0 ]; then
+    return 1
+  fi
+  echo "original ROM library is intact at ${FLASHCART_ROMS}"
+}
+
+# --- optional AI lookup (RET-78) -------------------------------------------
+
+ai_env_value() {
+  # Read KEY=value from the env file without exporting secrets into logs.
+  local key="$1"
+  local file="$2"
+  local line
+  [ -r "${file}" ] || return 1
+  line="$(grep -E "^${key}=" "${file}" | tail -n1 || true)"
+  [ -n "${line}" ] || return 1
+  line="${line#*=}"
+  line="${line%\"}"
+  line="${line#\"}"
+  line="${line%\'}"
+  line="${line#\'}"
+  printf '%s' "${line}"
+}
+
+truthy() {
+  case "$(echo "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on|enabled) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+ai_lookup_available() {
+  local enabled="" url=""
+  if [ -x "${FLASHCART_AI_BIN}" ]; then
+    if [ -r "${FLASHCART_AI_ENV}" ]; then
+      enabled="$(ai_env_value RETRONAS_AI_LOOKUP_ENABLED "${FLASHCART_AI_ENV}" || true)"
+      [ -z "${enabled}" ] && enabled="$(ai_env_value AI_LOOKUP_ENABLED "${FLASHCART_AI_ENV}" || true)"
+      if [ -n "${enabled}" ] && ! truthy "${enabled}"; then
+        return 1
+      fi
+    fi
+    return 0
+  fi
+  [ -r "${FLASHCART_AI_ENV}" ] || return 1
+  enabled="$(ai_env_value RETRONAS_AI_LOOKUP_ENABLED "${FLASHCART_AI_ENV}" || true)"
+  [ -z "${enabled}" ] && enabled="$(ai_env_value AI_LOOKUP_ENABLED "${FLASHCART_AI_ENV}" || true)"
+  truthy "${enabled}" || return 1
+  url="$(ai_env_value RETRONAS_LLM_URL "${FLASHCART_AI_ENV}" || true)"
+  [ -z "${url}" ] && url="$(ai_env_value LITELLM_URL "${FLASHCART_AI_ENV}" || true)"
+  [ -n "${url}" ] || return 1
+  return 0
+}
+
+ai_query() {
+  local prompt="$1"
+  local search="$2"
+  local out rc
+  if [ -x "${FLASHCART_AI_BIN}" ]; then
+    if out="$("${FLASHCART_AI_BIN}" query "${prompt}" --search "${search}" --json 2>/dev/null)"; then
+      printf '%s' "${out}"
+      return 0
+    fi
+    return 1
+  fi
+  have_cmd curl || return 1
+  have_cmd python3 || return 1
+  python3 - "${FLASHCART_AI_ENV}" "${prompt}" "${search}" <<'PY'
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+env_path, prompt, search = sys.argv[1:4]
+
+def load_env(path):
+    data = {}
+    if not os.path.isfile(path):
+        return data
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            data[key.strip()] = val.strip().strip('"').strip("'")
+    return data
+
+env = load_env(env_path)
+llm = env.get("RETRONAS_LLM_URL") or env.get("LITELLM_URL") or ""
+searx = env.get("RETRONAS_SEARXNG_URL") or env.get("SEARXNG_URL") or ""
+model = env.get("RETRONAS_LLM_MODEL") or env.get("LITELLM_MODEL") or "gpt-4o-mini"
+api_key = env.get("RETRONAS_LLM_API_KEY") or env.get("LITELLM_API_KEY") or ""
+if not llm:
+    sys.exit(1)
+
+hits = []
+if searx and search:
+    try:
+        q = urllib.parse.urlencode({"q": search, "format": "json"})
+        url = searx.rstrip("/") + "/search?" + q
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+        for item in (payload.get("results") or [])[:8]:
+            title = item.get("title") or ""
+            snippet = item.get("content") or item.get("snippet") or ""
+            hits.append((title + " " + snippet).strip())
+    except Exception:
+        hits = []
+
+user = prompt
+if hits:
+    user += "\n\nSearch hits:\n- " + "\n- ".join(hits)
+
+body = json.dumps({
+    "model": model,
+    "messages": [
+        {"role": "system", "content": "Return a short JSON object with keys top_games and genres. top_games is a list of game titles. genres is a list of genre pack names. No extra text."},
+        {"role": "user", "content": user},
+    ],
+    "temperature": 0.2,
+}).encode("utf-8")
+req = urllib.request.Request(llm.rstrip("/") + "/chat/completions", data=body, method="POST")
+req.add_header("Content-Type", "application/json")
+if api_key:
+    req.add_header("Authorization", "Bearer " + api_key)
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+except Exception:
+    sys.exit(1)
+answer = ""
+try:
+    answer = payload["choices"][0]["message"]["content"]
+except Exception:
+    answer = json.dumps(payload)
+print(json.dumps({"ok": True, "answer": answer, "model": model, "search": hits}))
+PY
+}
+
+normalize_title() {
+  echo "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/\.[^.]+$//; s/\([^)]*\)//g; s/\[[^]]*\]//g; s/[^a-z0-9]+/ /g; s/^ +//; s/ +$//'
+}
+
+write_local_curate() {
+  local pid="$1"
+  local curated="$2"
+  local src dest_rel title
+  mkdir -p "${curated}"
+  {
+    echo "# Local fallback pack list for ${pid}"
+    echo "# AI lookup was not configured or did not return a usable answer."
+    echo "# Titles come from ROM filenames already in the library."
+    echo
+    echo "## library"
+    collect_matches "${pid}" | while IFS=$'\t' read -r src dest_rel; do
+      title="$(basename "${src}")"
+      echo "${title}"
+    done
+  } > "${curated}/top-games.txt"
+  {
+    echo "# Genre packs are not generated without AI lookup."
+    echo "library"
+  } > "${curated}/genres.txt"
+  python3 - "${curated}" "${pid}" <<'PY'
+import json, os, sys
+curated, pid = sys.argv[1:3]
+titles = []
+path = os.path.join(curated, "top-games.txt")
+with open(path, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if line and not line.startswith("#") and not line.startswith("##"):
+            titles.append(line)
+out = {
+    "schema_version": 1,
+    "profile": pid,
+    "source": "local-fallback",
+    "ai_lookup": False,
+    "top_games": titles,
+    "genres": ["library"],
+    "matched": titles,
+}
+with open(os.path.join(curated, "suggestions.json"), "w", encoding="utf-8") as fh:
+    json.dump(out, fh, indent=2)
+    fh.write("\n")
+PY
+}
+
+cmd_ai_curate() {
+  local pid="${1:-}"
+  local curated name prompt search answer titles genre matched src dest_rel base norm
+  need_python
+  need_profiles
+  require_profile "${pid}"
+  curated="${FLASHCART_PATH}/${pid}/curated"
+  mkdir -p "${curated}"
+  name="$(json_profiles name "${pid}")"
+
+  if ! ai_lookup_available; then
+    echo "AI lookup is not configured. Writing a local pack list from ROMs already in the library."
+    write_local_curate "${pid}" "${curated}"
+    echo "wrote ${curated}/top-games.txt"
+    echo "wrote ${curated}/genres.txt"
+    echo "wrote ${curated}/suggestions.json"
+    return 0
+  fi
+
+  prompt="Suggest a short top-games list and a few genre pack names for the ${name} flash cartridge or ODE. Prefer well-known titles. Reply with JSON containing top_games and genres."
+  search="${name} best games list"
+  if ! answer="$(ai_query "${prompt}" "${search}")"; then
+    echo "AI lookup did not return a usable answer. Writing a local pack list from ROMs already in the library."
+    write_local_curate "${pid}" "${curated}"
+    echo "wrote ${curated}/suggestions.json"
+    return 0
+  fi
+
+  if ! python3 - "${curated}" "${pid}" "${answer}" <<'PY'
+import json, os, re, sys
+curated, pid, raw = sys.argv[1:4]
+answer = raw
+try:
+    payload = json.loads(raw)
+    if isinstance(payload, dict) and "answer" in payload:
+        answer = payload.get("answer") or ""
+except Exception:
+    payload = {}
+
+def extract_json(text):
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    match = re.search(r"\{.*\}", text, re.S)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except Exception:
+            return {}
+    return {}
+
+data = extract_json(answer if isinstance(answer, str) else json.dumps(answer))
+top = data.get("top_games") or data.get("games") or []
+genres = data.get("genres") or data.get("genre_packs") or []
+if isinstance(top, str):
+    top = [top]
+if isinstance(genres, str):
+    genres = [genres]
+top = [str(x).strip() for x in top if str(x).strip()]
+genres = [str(x).strip() for x in genres if str(x).strip()]
+if not top:
+    sys.exit(3)
+with open(os.path.join(curated, "top-games.txt"), "w", encoding="utf-8") as fh:
+    fh.write("# AI lookup suggestions for %s\n\n" % pid)
+    for title in top:
+        fh.write(title + "\n")
+with open(os.path.join(curated, "genres.txt"), "w", encoding="utf-8") as fh:
+    fh.write("# AI lookup genre packs for %s\n\n" % pid)
+    for genre in genres or ["unspecified"]:
+        fh.write(genre + "\n")
+out = {
+    "schema_version": 1,
+    "profile": pid,
+    "source": "ai-lookup",
+    "ai_lookup": True,
+    "top_games": top,
+    "genres": genres,
+}
+with open(os.path.join(curated, "suggestions.json"), "w", encoding="utf-8") as fh:
+    json.dump(out, fh, indent=2)
+    fh.write("\n")
+PY
+  then
+    echo "AI lookup did not return a usable answer. Writing a local pack list from ROMs already in the library."
+    write_local_curate "${pid}" "${curated}"
+    echo "wrote ${curated}/suggestions.json"
+    return 0
+  fi
+
+  # Match suggested titles against local ROM filenames.
+  : > "${curated}/matched.txt"
+  if [ -f "${curated}/top-games.txt" ]; then
+    while IFS= read -r titles; do
+      case "${titles}" in
+        ""|\#*) continue ;;
+      esac
+      norm="$(normalize_title "${titles}")"
+      [ -n "${norm}" ] || continue
+      collect_matches "${pid}" | while IFS=$'\t' read -r src dest_rel; do
+        base="$(normalize_title "$(basename "${src}")")"
+        case " ${base} " in
+          *" ${norm} "*|*"${norm}"*)
+            echo "$(basename "${src}")" >> "${curated}/matched.txt"
+            ;;
+        esac
+      done
+    done < "${curated}/top-games.txt"
+  fi
+  echo "AI lookup suggestions written for ${pid}"
+  echo "wrote ${curated}/top-games.txt"
+  echo "wrote ${curated}/genres.txt"
+  echo "wrote ${curated}/suggestions.json"
+  echo "wrote ${curated}/matched.txt"
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  retronas-flashcart list-profiles
+  retronas-flashcart build <profile> [--dry-run]
+  retronas-flashcart export <profile> <dest> [--symlink]
+  retronas-flashcart verify <profile>
+  retronas-flashcart ai-curate <profile>
+  retronas-flashcart status
+
+Original ROMs are never moved or deleted. build creates symbolic links.
+export copies files by default so an SD card receives real dumps.
+EOF
+}
+
+load_conf
+
+case "${COMMAND}" in
+  list-profiles|list) cmd_list_profiles ;;
+  build) cmd_build "${1:-}" ;;
+  export) cmd_export "${1:-}" "${2:-}" ;;
+  verify) cmd_verify "${1:-}" ;;
+  ai-curate|ai_curate) cmd_ai_curate "${1:-}" ;;
+  status) cmd_status ;;
+  help|-h|--help) usage ;;
+  *) usage; die "unknown command: ${COMMAND}" ;;
+esac
+rc=$?
+maybe_pause
+exit "${rc}"
+{% endraw %}

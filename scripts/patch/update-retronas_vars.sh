@@ -128,3 +128,7 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# Flash-Cart Packs
+update_config_literal "retronas_flashcart_path"
+update_config_literal "retronas_flashcart_roms"

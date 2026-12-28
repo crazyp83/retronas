@@ -1,0 +1,64 @@
+RetroNAS Flash-Cart Packs
+=========================
+
+This folder holds curated pack layouts for popular flash cartridges and
+optical-drive emulators. Original ROM and disc-image files stay in the
+RetroNAS ROM tree. Pack folders use symbolic links. Export copies files
+onto a destination such as an SD card.
+
+RetroNAS does not download, generate, or include ROM, BIOS, firmware, or
+disc-image files. Only add dumps you already own and are allowed to use.
+
+Root
+----
+
+{{ flashcart_path }}
+
+ROM library (never moved or deleted by this module)
+--------------------------------------------------
+
+{{ flashcart_roms }}
+
+Profiles
+--------
+
+everdrive-n8     EverDrive N8 (NES / Famicom / FDS)
+fxpak            FXPAK Pro / SD2SNES
+mega-everdrive   Mega EverDrive
+everdrive-64     EverDrive-64
+everdrive-gba    EverDrive GBA
+everdrive-gb     EverDrive GB / GBC
+ez-flash         EZ-Flash Omega / Jr
+r4-twilight      R4 flashcarts and TwilightMenu++
+saroo            Saroo Saturn
+mode             Terraonion MODE
+fenrir           Fenrir Saturn ODE
+gdemu            GDEMU Dreamcast (numbered folders)
+
+Each profile folder contains:
+
+  pack/       current symlink pack built from the ROM library
+  curated/    optional top-games / genre lists from ai-curate
+  README.txt  profile notes
+
+Helper
+------
+
+  {{ retronas_root }}/bin/retronas-flashcart list-profiles
+  {{ retronas_root }}/bin/retronas-flashcart build <profile>
+  {{ retronas_root }}/bin/retronas-flashcart export <profile> <dest>
+  {{ retronas_root }}/bin/retronas-flashcart verify <profile>
+  {{ retronas_root }}/bin/retronas-flashcart ai-curate <profile>
+
+build --dry-run prints the links it would create.
+export copies files by default so an SD card gets real dumps.
+export --symlink recreates the symlink tree at the destination.
+
+AI lookup (optional)
+--------------------
+
+ai-curate can ask the shared RetroNAS AI lookup service (RET-78) for
+top-games or genre pack suggestions when /etc/retronas/ai-lookup.env or
+{{ retronas_root }}/bin/retronas-ai-lookup is configured. If lookup is
+missing or disabled, the helper writes a local list from ROMs already in
+the library and exits successfully.

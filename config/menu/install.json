@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "flashcart-packs",
+        "description": "Curated flash-cart and ODE pack builders (EverDrive, FXPAK, EZ-Flash, R4, Saroo, MODE, Fenrir, GDEMU)",
+        "id": "flashcart_packs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "flashcart_packs",
+        "args": ""
       }
     ]
   }

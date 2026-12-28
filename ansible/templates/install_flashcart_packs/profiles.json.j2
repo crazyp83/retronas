@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "everdrive-n8",
+      "name": "EverDrive N8",
+      "family": "everdrive",
+      "description": "NES / Famicom / Famicom Disk System pack for Krikzz EverDrive N8",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/famicom", "folder": "NES", "extensions": [".nes", ".unf", ".unif", ".nsf"]},
+        {"path": "nintendo/nes", "folder": "NES", "extensions": [".nes", ".unf", ".unif", ".nsf"]},
+        {"path": "nintendo/famicom/disk", "folder": "FDS", "extensions": [".fds", ".qd"]}
+      ]
+    },
+    {
+      "id": "fxpak",
+      "name": "FXPAK Pro / SD2SNES",
+      "family": "fxpak",
+      "description": "SNES / Super Famicom pack for FXPAK Pro and SD2SNES",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/superfamicom", "folder": "SNES", "extensions": [".sfc", ".smc", ".fig", ".swc", ".bs"]},
+        {"path": "nintendo/snes", "folder": "SNES", "extensions": [".sfc", ".smc", ".fig", ".swc", ".bs"]},
+        {"path": "nintendo/satellaview", "folder": "Satellaview", "extensions": [".bs", ".sfc"]},
+        {"path": "nintendo/superfamicom/sufami", "folder": "Sufami", "extensions": [".sfc", ".smc"]},
+        {"path": "nintendo/superfamicom/msu1", "folder": "MSU1", "extensions": [".sfc", ".msu", ".pcm"]}
+      ]
+    },
+    {
+      "id": "mega-everdrive",
+      "name": "Mega EverDrive",
+      "family": "everdrive",
+      "description": "Mega Drive / Genesis / 32X / Master System / Game Gear pack for Mega EverDrive",
+      "layout": "flat",
+      "sources": [
+        {"path": "sega/megadrive", "folder": "MegaDrive", "extensions": [".md", ".gen", ".bin", ".smd", ".32x"]},
+        {"path": "sega/genesis", "folder": "MegaDrive", "extensions": [".md", ".gen", ".bin", ".smd", ".32x"]},
+        {"path": "sega/32x", "folder": "32X", "extensions": [".32x", ".bin", ".md"]},
+        {"path": "sega/mastersystem", "folder": "MasterSystem", "extensions": [".sms", ".bin"]},
+        {"path": "sega/gamegear", "folder": "GameGear", "extensions": [".gg", ".bin"]},
+        {"path": "sega/sg1000", "folder": "SG1000", "extensions": [".sg", ".bin"]}
+      ]
+    },
+    {
+      "id": "everdrive-64",
+      "name": "EverDrive-64",
+      "family": "everdrive",
+      "description": "Nintendo 64 pack for Krikzz EverDrive-64",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/nintendo64", "folder": "N64", "extensions": [".z64", ".n64", ".v64", ".ndd"]}
+      ]
+    },
+    {
+      "id": "everdrive-gba",
+      "name": "EverDrive GBA",
+      "family": "everdrive",
+      "description": "Game Boy Advance pack for Krikzz EverDrive GBA",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/gameboyadvance", "folder": "GBA", "extensions": [".gba", ".agb", ".mb"]}
+      ]
+    },
+    {
+      "id": "everdrive-gb",
+      "name": "EverDrive GB",
+      "family": "everdrive",
+      "description": "Game Boy / Game Boy Color pack for Krikzz EverDrive GB",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/gameboy", "folder": "GB", "extensions": [".gb", ".sgb"]},
+        {"path": "nintendo/gameboycolor", "folder": "GBC", "extensions": [".gbc", ".gb"]},
+        {"path": "nintendo/supergameboy", "folder": "SGB", "extensions": [".gb", ".sgb"]}
+      ]
+    },
+    {
+      "id": "ez-flash",
+      "name": "EZ-Flash",
+      "family": "ezflash",
+      "description": "GBA / GB / GBC pack for EZ-Flash Omega, EZ-Flash Jr, and related carts",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/gameboyadvance", "folder": "GBA", "extensions": [".gba", ".agb"]},
+        {"path": "nintendo/gameboy", "folder": "GB", "extensions": [".gb"]},
+        {"path": "nintendo/gameboycolor", "folder": "GBC", "extensions": [".gbc", ".gb"]}
+      ]
+    },
+    {
+      "id": "r4-twilight",
+      "name": "R4 / TwilightMenu++",
+      "family": "nds",
+      "description": "Nintendo DS / DSi pack for R4 flashcarts and TwilightMenu++",
+      "layout": "flat",
+      "sources": [
+        {"path": "nintendo/ds", "folder": "roms/nds", "extensions": [".nds", ".dsi", ".ids", ".srl", ".zip"]},
+        {"path": "nintendo/dsi", "folder": "roms/dsi", "extensions": [".nds", ".dsi", ".ids", ".srl"]}
+      ]
+    },
+    {
+      "id": "saroo",
+      "name": "Saroo",
+      "family": "ode",
+      "description": "Sega Saturn disc-image pack for Saroo. Firmware stays user-supplied.",
+      "layout": "flat",
+      "sources": [
+        {"path": "sega/saturn", "folder": "ISO", "extensions": [".iso", ".cue", ".bin", ".chd", ".mds", ".mdf", ".ccd", ".img"]}
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Terraonion MODE",
+      "family": "ode",
+      "description": "Saturn / Dreamcast / PlayStation disc-image pack for Terraonion MODE",
+      "layout": "flat",
+      "sources": [
+        {"path": "sega/saturn", "folder": "SATURN", "extensions": [".iso", ".cue", ".bin", ".chd", ".mds", ".mdf", ".ccd", ".gdi"]},
+        {"path": "sega/dreamcast", "folder": "DREAMCAST", "extensions": [".gdi", ".cdi", ".chd", ".cue", ".iso"]},
+        {"path": "sony/playstation", "folder": "PS1", "extensions": [".cue", ".bin", ".chd", ".iso", ".pbp", ".img"]}
+      ]
+    },
+    {
+      "id": "fenrir",
+      "name": "Fenrir",
+      "family": "ode",
+      "description": "Sega Saturn disc-image pack for Fenrir ODE",
+      "layout": "flat",
+      "sources": [
+        {"path": "sega/saturn", "folder": "iso", "extensions": [".iso", ".cue", ".bin", ".chd", ".mds", ".mdf", ".ccd"]}
+      ]
+    },
+    {
+      "id": "gdemu",
+      "name": "GDEMU",
+      "family": "ode",
+      "description": "Dreamcast disc-image pack for GDEMU, one numbered folder per game",
+      "layout": "numbered",
+      "sources": [
+        {"path": "sega/dreamcast", "folder": "", "extensions": [".gdi", ".cdi", ".chd", ".cue", ".iso"]}
+      ]
+    }
+  ]
+}
