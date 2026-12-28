@@ -1807,4 +1807,26 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: Install Media & Hardware/VM Optimizer Hub
+
+The *Install* menu entry *install-hub* (index `130`) creates
+`{{ retronas_path }}/install-media` for DOS, Windows, Classic Mac, Linux/BSD,
+OS/2, AmigaOS, and UNIX workstation installers. Media is served over HTTP/1.0
+on TCP **8118** (HTML 3.2, no JavaScript) and through Samba `install-media`,
+AFP `[Install Media]`, NFS, FTP, and LanDisc catalog pointers.
+
+Default storage is `link` (symlinks). `cache` is on-demand LRU with
+`retronas_install_hub_max_cache_mb`. `mirror` is opt-in.
+
+The same helper generates DOS `CONFIG.SYS` / `AUTOEXEC.BAT` conventional
+memory profiles, Windows/Mac/UNIX tuning notes, and Universal NetBoot
+bootstrap kits for machines without PXE or Open Firmware NetBoot.
+`/` and `/optimize` also link Post-Install Essentials to each Update Hub
+`/apps` page (`:8115`, `:8116`, `:8117`).
+LanDisc v0.2.1 endpoints (`/boot/landisc.ipxe`, `/boot/ipxe-load`,
+`/boot/mac`, iSCSI install IQN, Telnet 2323, `_LANDISC`) are wired into
+those kits.
+
+Full notes: `doc/install_hub.md`. Tests: `tests/test-install-hub.sh`.
+
 

@@ -1,0 +1,18 @@
+RetroNAS Install Media
+======================
+
+Copy OS install ISOs, boot floppies, and driver disks you own into:
+
+  dos/  win3x/  win9x/  winnt-xp/  classic-mac/
+  macosx/  linux-bsd/  os2/  amigaos/  unix-workstations/
+
+RetroNAS does not include operating system images or copyrighted binaries.
+
+Default storage is link (symlinks). cache is on-demand LRU. mirror is opt-in.
+
+HTTP/1.0 hub:  http://retronas:{{ install_hub_http_port }}/
+Optimizer:     http://retronas:{{ install_hub_http_port }}/optimize
+Boot media:    http://retronas:{{ install_hub_http_port }}/boot-media
+Samba:         install-media
+AFP:           [Install Media]
+LanDisc:       catalog pointers in landisc/

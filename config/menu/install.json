@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "install-hub",
+        "description": "Install media hub, DOS/VM optimizer, and NetBoot bootstrap kits",
+        "id": "install_hub",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "install_hub",
+        "args": ""
       }
     ]
   }

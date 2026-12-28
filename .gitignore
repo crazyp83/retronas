@@ -7,6 +7,7 @@ log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
 /doc/**
 !/doc/ipxbox.md
+!/doc/install_hub.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json
