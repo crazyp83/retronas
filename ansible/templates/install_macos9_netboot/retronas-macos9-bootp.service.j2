@@ -1,0 +1,13 @@
+[Unit]
+Description=RetroNAS Mac OS 9 NetBoot BOOTP/BSDP responder
+After=network.target
+ConditionPathExists=/var/lib/retronas/macos9-netboot/enabled
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 {{ retronas_root }}/scripts/macos9-netboot-bootp.py --config /etc/retronas/macos9-netboot.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,89 @@
+{
+    "menu":
+    {
+        "title": "Mac OS 9 NetBoot",
+        "description": "NetBoot Mac OS 9 on New World ROM Macs (BOOTP / BSDP + TFTP + AFP).||Drop YOUR OWN Mac OS ROM and NetBoot HD.img into apple/netboot. RetroNAS does not include Apple files.||Off until you choose Enable, so PXE and existing DHCP keep working.||tftpd-hpa reports Missing mode when Open Firmware asks for an empty boot file; Enable advertises apple/netboot/MacROM so the Mac sends a normal TFTP request.",
+        "id": "macos9_netboot",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install Mac OS 9 NetBoot (disabled until Enable)",
+                "id": "macos9_netboot",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "macos9_netboot",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Check",
+                "description": "Validate drop-folder files and BOOTP/BSDP/TFTP/AFP state",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "macos9-netboot",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Enable",
+                "description": "Advertise BOOTP/BSDP without replacing PXE or dnsmasq-retro configs",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "macos9-netboot",
+                "args": "enable pause"
+            },
+            {
+                "index": "05",
+                "title": "Disable",
+                "description": "Stop advertising NetBoot, leave PXE and Netatalk installed",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "macos9-netboot",
+                "args": "disable pause"
+            },
+            {
+                "index": "06",
+                "title": "Prepare folder",
+                "description": "Create apple/netboot and MacROM if you already copied Mac OS ROM",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "macos9-netboot",
+                "args": "prepare pause"
+            },
+            {
+                "index": "21",
+                "title": "TFTP Status",
+                "description": "Query the TFTP service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "tftpd-hpa",
+                "args": ""
+            }
+        ]
+    }
+}
