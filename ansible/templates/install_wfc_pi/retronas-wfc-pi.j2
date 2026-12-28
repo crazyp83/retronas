@@ -1,0 +1,571 @@
+#!/bin/bash
+#
+# RetroNAS WFC-pi helper: isolated 2.4 GHz Nintendo DS / Wii / vWii access point
+# with DHCP and revival DNS forwarding (Kaeru WFC / Wiimmfi / custom).
+#
+#   retronas-wfc-pi status
+#   retronas-wfc-pi start
+#   retronas-wfc-pi stop
+#   retronas-wfc-pi list-ifaces
+#   retronas-wfc-pi set-dns <primary> [secondary]
+#   retronas-wfc-pi client-info
+#   retronas-wfc-pi check          exit 0 when a dedicated Wi-Fi iface is ready, else 78
+#   retronas-wfc-pi prepare        bring the iface up, isolate, NAT (used by systemd)
+#   retronas-wfc-pi render         rewrite hostapd / dnsmasq configs from wfc-pi.conf
+#
+# Add "pause" to wait for Enter (RetroNAS menu). script_runner.sh repeats the
+# first argument, so the menu may invoke: wfc_pi.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+{% raw %}
+set -u
+
+EXIT_CONFIG=78
+WFC_PI_CONF="${WFC_PI_CONF:-/etc/retronas/wfc-pi.conf}"
+WFC_HOSTAPD_CONF="${WFC_HOSTAPD_CONF:-/etc/hostapd/retronas-wfc.conf}"
+WFC_DNSMASQ_CONF="${WFC_DNSMASQ_CONF:-/etc/retronas/wfc-pi-dnsmasq.conf}"
+WFC_MAC_ACCEPT="${WFC_MAC_ACCEPT:-/etc/hostapd/retronas-wfc.accept}"
+WFC_LEASES="${WFC_LEASES:-/var/lib/misc/retronas-wfc.leases}"
+SYS_CLASS_NET="${SYS_CLASS_NET:-/sys/class/net}"
+IW_BIN="${IW_BIN:-iw}"
+HOSTAPD_BIN="${HOSTAPD_BIN:-/usr/sbin/hostapd}"
+DNSMASQ_BIN="${DNSMASQ_BIN:-/usr/sbin/dnsmasq}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+NFT_BIN="${NFT_BIN:-nft}"
+FIREWALL_CMD="${FIREWALL_CMD:-firewall-cmd}"
+NMCLI_BIN="${NMCLI_BIN:-nmcli}"
+RFKILL_BIN="${RFKILL_BIN:-rfkill}"
+IP_BIN="${IP_BIN:-ip}"
+HOSTAPD_UNIT="${HOSTAPD_UNIT:-retronas-wfc-hostapd.service}"
+DNSMASQ_UNIT="${DNSMASQ_UNIT:-retronas-wfc-dnsmasq.service}"
+SKIP_SYSTEMD="${WFC_PI_SKIP_SYSTEMD:-0}"
+SKIP_NET="${WFC_PI_SKIP_NET:-0}"
+
+# Defaults match ansible/retronas_vars.yml.default. The conf file overrides them.
+WFC_IFACE=""
+WFC_SSID="WFC-pi"
+WFC_CHANNEL="6"
+WFC_COUNTRY="AU"
+WFC_HWMODE="g"
+WFC_SECURITY="open"
+WFC_WEP_KEY=""
+WFC_IP="10.99.3.1"
+WFC_PREFIX="24"
+WFC_DHCP_START="10.99.3.50"
+WFC_DHCP_END="10.99.3.150"
+WFC_DNS_PRIMARY="178.62.43.212"
+WFC_DNS_SECONDARY="95.217.77.181"
+WFC_MAC_FILTER=""
+WFC_RESERVED_IFACES=""
+WFC_ISOLATE="1"
+
+PAUSE=0
+CMD=""
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # script_runner repeats the command as the first VALUE
+  if [ "${#ARGS[@]}" -eq 0 ] && [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+[ -n "${CMD}" ] || CMD="status"
+
+die() { echo "ERROR: $1" >&2; exit 1; }
+config_die() { echo "ERROR: $1" >&2; exit "${EXIT_CONFIG}"; }
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    echo "Press Enter to continue"
+    read -r _ || true
+  fi
+}
+
+load_conf() {
+  # shellcheck disable=SC1090
+  [ -r "${WFC_PI_CONF}" ] && . "${WFC_PI_CONF}"
+}
+
+valid_iface_name() {
+  [[ "${1}" =~ ^[A-Za-z0-9._-]{1,15}$ ]]
+}
+
+valid_ipv4() {
+  [[ "${1}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local IFS=.
+  # shellcheck disable=SC2086
+  set -- $1
+  [ "$1" -le 255 ] && [ "$2" -le 255 ] && [ "$3" -le 255 ] && [ "$4" -le 255 ]
+}
+
+iface_exists() {
+  [ -d "${SYS_CLASS_NET}/${1}" ]
+}
+
+iface_is_wireless() {
+  [ -d "${SYS_CLASS_NET}/${1}/wireless" ] || [ -e "${SYS_CLASS_NET}/${1}/phy80211" ]
+}
+
+iface_is_bridged() {
+  local iface="$1"
+  [ -e "${SYS_CLASS_NET}/${iface}/master" ] && return 0
+  [ -d "${SYS_CLASS_NET}/${iface}/bridge" ] && return 0
+  [ -d "${SYS_CLASS_NET}/${iface}/brif" ] && return 0
+  return 1
+}
+
+iface_driver() {
+  local iface="$1"
+  if [ -L "${SYS_CLASS_NET}/${iface}/device/driver" ]; then
+    basename "$(readlink -f "${SYS_CLASS_NET}/${iface}/device/driver")"
+  else
+    echo "unknown"
+  fi
+}
+
+iface_phy() {
+  if [ -e "${SYS_CLASS_NET}/${1}/phy80211" ]; then
+    basename "$(readlink -f "${SYS_CLASS_NET}/${1}/phy80211")"
+  else
+    echo ""
+  fi
+}
+
+# 0 = 2.4 GHz present, 1 = not present, 2 = could not tell
+iface_24ghz() {
+  local iface="$1" phy info
+  phy="$(iface_phy "${iface}")"
+  if [ -z "${phy}" ] || ! command -v "${IW_BIN}" >/dev/null 2>&1; then
+    return 2
+  fi
+  info="$("${IW_BIN}" phy "${phy}" info 2>/dev/null || true)"
+  if printf '%s\n' "${info}" | grep -qE '[[:space:]]2[0-9]{3}(\.0)? MHz'; then
+    return 0
+  fi
+  if printf '%s\n' "${info}" | grep -qE '[[:space:]]5[0-9]{3}(\.0)? MHz'; then
+    return 1
+  fi
+  return 2
+}
+
+list_wireless() {
+  local d name
+  [ -d "${SYS_CLASS_NET}" ] || return 0
+  for d in "${SYS_CLASS_NET}"/*; do
+    [ -e "${d}" ] || continue
+    name="$(basename "${d}")"
+    [ "${name}" = "lo" ] && continue
+    if iface_is_wireless "${name}"; then
+      echo "${name}"
+    fi
+  done
+}
+
+have_physical_wifi() {
+  local n
+  n="$(list_wireless | wc -l | tr -d ' ')"
+  [ "${n}" -gt 0 ]
+}
+
+reserved_iface() {
+  local want="$1" x
+  for x in ${WFC_RESERVED_IFACES}; do
+    [ "${x}" = "${want}" ] && return 0
+  done
+  return 1
+}
+
+isolation_banner() {
+  echo "WARNING: Nintendo DS Wi-Fi is open or WEP only. That radio is not safe on a LAN."
+  echo "Keep the WFC-pi adapter dedicated and isolated. Never bridge it onto the main LAN,"
+  echo "never add it to a Linux bridge, and never reuse the RetroNAS modern/LAN Wi-Fi NIC."
+  echo "Optional MAC filter: set WFC_MAC_FILTER in ${WFC_PI_CONF} to the console MACs."
+}
+
+need_root() {
+  if [ "$(id -u)" -ne 0 ] && [ "${SKIP_NET}" != "1" ]; then
+    die "must run as root"
+  fi
+}
+
+check_ready() {
+  load_conf
+  if ! have_physical_wifi; then
+    echo "No physical Wi-Fi interface is present. Configs and the helper are installed;"
+    echo "hostapd is not started (typical in a VM). Plug in a 2.4 GHz USB adapter and set"
+    echo "WFC_IFACE in ${WFC_PI_CONF}."
+    return "${EXIT_CONFIG}"
+  fi
+  if [ -z "${WFC_IFACE}" ]; then
+    echo "WFC_IFACE is empty. Pick a dedicated 2.4 GHz adapter with: $0 list-ifaces"
+    echo "Then set retronas_wfc_wifi_iface / WFC_IFACE. Do not use the LAN Wi-Fi NIC."
+    return "${EXIT_CONFIG}"
+  fi
+  if ! valid_iface_name "${WFC_IFACE}"; then
+    echo "${WFC_IFACE} is not a valid Linux interface name"
+    return "${EXIT_CONFIG}"
+  fi
+  if ! iface_exists "${WFC_IFACE}"; then
+    echo "${WFC_IFACE} is not present"
+    return "${EXIT_CONFIG}"
+  fi
+  if ! iface_is_wireless "${WFC_IFACE}"; then
+    echo "${WFC_IFACE} is not a wireless adapter"
+    return "${EXIT_CONFIG}"
+  fi
+  if iface_is_bridged "${WFC_IFACE}"; then
+    echo "${WFC_IFACE} is a bridge or a bridge member. Open/WEP Wi-Fi must never be bridged onto the LAN."
+    return "${EXIT_CONFIG}"
+  fi
+  if reserved_iface "${WFC_IFACE}"; then
+    echo "${WFC_IFACE} is a RetroNAS LAN / retro / management interface (${WFC_RESERVED_IFACES})."
+    echo "Use a dedicated USB Wi-Fi dongle for the open/WEP WFC access point."
+    return "${EXIT_CONFIG}"
+  fi
+  local g24=0
+  iface_24ghz "${WFC_IFACE}" || g24=$?
+  if [ "${g24}" -eq 1 ]; then
+    echo "${WFC_IFACE} has no 2.4 GHz support. Nintendo DS / Wii WFC needs 2.4 GHz 802.11b/g."
+    return "${EXIT_CONFIG}"
+  fi
+  echo "OK: ${WFC_IFACE}"
+  return 0
+}
+
+write_mac_accept() {
+  local mac
+  : > "${WFC_MAC_ACCEPT}"
+  for mac in ${WFC_MAC_FILTER//,/ }; do
+    [ -n "${mac}" ] || continue
+    echo "${mac}" >> "${WFC_MAC_ACCEPT}"
+  done
+}
+
+render_configs() {
+  load_conf
+  mkdir -p "$(dirname "${WFC_HOSTAPD_CONF}")" "$(dirname "${WFC_DNSMASQ_CONF}")" "$(dirname "${WFC_MAC_ACCEPT}")"
+  write_mac_accept
+
+  local mac_lines=""
+  if [ -n "${WFC_MAC_FILTER}" ]; then
+    mac_lines="macaddr_acl=1
+accept_mac_file=${WFC_MAC_ACCEPT}"
+  else
+    mac_lines="macaddr_acl=0"
+  fi
+
+  local sec_lines
+  if [ "${WFC_SECURITY}" = "wep" ]; then
+    [ -n "${WFC_WEP_KEY}" ] || die "WFC_SECURITY=wep needs WFC_WEP_KEY (5 or 13 ASCII chars, or 10/26 hex digits)"
+    sec_lines="auth_algs=2
+wep_default_key=0
+wep_key0=${WFC_WEP_KEY}"
+  else
+    sec_lines="auth_algs=1"
+  fi
+
+  cat > "${WFC_HOSTAPD_CONF}" <<EOF
+# RetroNAS WFC-pi hostapd. Isolated 2.4 GHz AP for Nintendo DS / Wii / vWii.
+# Open or WEP only. Never bridge this interface onto the main LAN.
+interface=${WFC_IFACE:-wlan_wfc}
+driver=nl80211
+ssid=${WFC_SSID}
+hw_mode=${WFC_HWMODE}
+channel=${WFC_CHANNEL}
+country_code=${WFC_COUNTRY}
+ieee80211d=1
+ieee80211n=0
+wmm_enabled=0
+ignore_broadcast_ssid=0
+ap_isolate=1
+${sec_lines}
+${mac_lines}
+ctrl_interface=/var/run/hostapd
+ctrl_interface_group=0
+EOF
+
+  local listen_iface="${WFC_IFACE:-wlan_wfc}"
+  cat > "${WFC_DNSMASQ_CONF}" <<EOF
+# RetroNAS WFC-pi dedicated dnsmasq. Bound only to the WFC access point.
+# DHCP hands clients this AP as DNS; queries are forwarded to the revival DNS.
+interface=${listen_iface}
+bind-interfaces
+except-interface=lo
+listen-address=${WFC_IP}
+dhcp-range=${WFC_DHCP_START},${WFC_DHCP_END},12h
+dhcp-option=option:router,${WFC_IP}
+dhcp-option=option:dns-server,${WFC_IP}
+dhcp-leasefile=${WFC_LEASES}
+no-resolv
+no-hosts
+server=${WFC_DNS_PRIMARY}
+server=${WFC_DNS_SECONDARY}
+domain-needed
+bogus-priv
+EOF
+}
+
+apply_isolation() {
+  local iface="$1"
+  [ "${SKIP_NET}" = "1" ] && return 0
+  [ "${WFC_ISOLATE}" = "1" ] || return 0
+
+  if command -v "${NFT_BIN}" >/dev/null 2>&1; then
+    "${NFT_BIN}" delete table inet retronas_wfc 2>/dev/null || true
+    "${NFT_BIN}" -f - <<EOF
+table inet retronas_wfc {
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    iifname "${iface}" ip daddr 10.0.0.0/8 drop
+    iifname "${iface}" ip daddr 172.16.0.0/12 drop
+    iifname "${iface}" ip daddr 192.168.0.0/16 drop
+    iifname "${iface}" ip daddr 169.254.0.0/16 drop
+  }
+  chain postrouting {
+    type nat hook postrouting priority 100; policy accept;
+    ip saddr ${WFC_IP%.*}.0/${WFC_PREFIX} oifname != "${iface}" masquerade
+  }
+}
+EOF
+    return 0
+  fi
+
+  if command -v iptables >/dev/null 2>&1; then
+    iptables -C FORWARD -i "${iface}" -d 10.0.0.0/8 -j DROP 2>/dev/null || \
+      iptables -I FORWARD -i "${iface}" -d 10.0.0.0/8 -j DROP
+    iptables -C FORWARD -i "${iface}" -d 172.16.0.0/12 -j DROP 2>/dev/null || \
+      iptables -I FORWARD -i "${iface}" -d 172.16.0.0/12 -j DROP
+    iptables -C FORWARD -i "${iface}" -d 192.168.0.0/16 -j DROP 2>/dev/null || \
+      iptables -I FORWARD -i "${iface}" -d 192.168.0.0/16 -j DROP
+    iptables -t nat -C POSTROUTING -s "${WFC_IP%.*}.0/${WFC_PREFIX}" ! -o "${iface}" -j MASQUERADE 2>/dev/null || \
+      iptables -t nat -A POSTROUTING -s "${WFC_IP%.*}.0/${WFC_PREFIX}" ! -o "${iface}" -j MASQUERADE
+  fi
+}
+
+clear_isolation() {
+  [ "${SKIP_NET}" = "1" ] && return 0
+  if command -v "${NFT_BIN}" >/dev/null 2>&1; then
+    "${NFT_BIN}" delete table inet retronas_wfc 2>/dev/null || true
+  fi
+}
+
+bind_firewalld() {
+  local iface="$1"
+  [ "${SKIP_NET}" = "1" ] && return 0
+  command -v "${FIREWALL_CMD}" >/dev/null 2>&1 || return 0
+  "${FIREWALL_CMD}" --state >/dev/null 2>&1 || return 0
+  if "${FIREWALL_CMD}" --get-zones 2>/dev/null | grep -qw retronas-wfc; then
+    "${FIREWALL_CMD}" --zone=retronas-wfc --change-interface="${iface}" >/dev/null || true
+    "${FIREWALL_CMD}" --permanent --zone=retronas-wfc --change-interface="${iface}" >/dev/null || true
+  elif "${FIREWALL_CMD}" --get-zones 2>/dev/null | grep -qw retronas-retro; then
+    # Last resort: still keep the AP off the modern/LAN zone.
+    "${FIREWALL_CMD}" --zone=retronas-retro --change-interface="${iface}" >/dev/null || true
+  fi
+}
+
+prepare_iface() {
+  load_conf
+  check_ready >/dev/null || return $?
+  need_root
+  render_configs
+  [ "${SKIP_NET}" = "1" ] && return 0
+
+  if command -v "${RFKILL_BIN}" >/dev/null 2>&1; then
+    "${RFKILL_BIN}" unblock wifi >/dev/null 2>&1 || true
+  fi
+  if command -v "${NMCLI_BIN}" >/dev/null 2>&1; then
+    "${NMCLI_BIN}" device set "${WFC_IFACE}" managed no >/dev/null 2>&1 || true
+  fi
+  if command -v "${IP_BIN}" >/dev/null 2>&1; then
+    "${IP_BIN}" link set "${WFC_IFACE}" down >/dev/null 2>&1 || true
+    "${IP_BIN}" addr flush dev "${WFC_IFACE}" >/dev/null 2>&1 || true
+    "${IP_BIN}" addr add "${WFC_IP}/${WFC_PREFIX}" dev "${WFC_IFACE}"
+    "${IP_BIN}" link set "${WFC_IFACE}" up
+  fi
+  if [ -w /proc/sys/net/ipv4/ip_forward ]; then
+    echo 1 > /proc/sys/net/ipv4/ip_forward
+  fi
+  apply_isolation "${WFC_IFACE}"
+  bind_firewalld "${WFC_IFACE}"
+}
+
+cmd_list_ifaces() {
+  load_conf
+  isolation_banner
+  echo
+  printf '%-16s %-10s %-8s %-8s %s\n' "IFACE" "DRIVER" "2.4GHz" "BRIDGED" "NOTES"
+  local iface g24 bridged notes reserved
+  local found=0
+  while IFS= read -r iface; do
+    [ -n "${iface}" ] || continue
+    found=1
+    g24="?"
+    iface_24ghz "${iface}" && g24="yes" || {
+      case $? in
+        1) g24="no" ;;
+        *) g24="?" ;;
+      esac
+    }
+    bridged="no"
+    iface_is_bridged "${iface}" && bridged="YES"
+    notes=""
+    reserved_iface "${iface}" && notes="RESERVED LAN/retro/mgmt"
+    [ "${iface}" = "${WFC_IFACE}" ] && notes="${notes:+$notes }configured"
+    printf '%-16s %-10s %-8s %-8s %s\n' "${iface}" "$(iface_driver "${iface}")" "${g24}" "${bridged}" "${notes}"
+  done < <(list_wireless)
+  if [ "${found}" -eq 0 ]; then
+    echo "(no wireless interfaces found)"
+  fi
+}
+
+cmd_status() {
+  load_conf
+  echo "RetroNAS WFC-pi (DS / Wii / vWii Nintendo WFC revival AP)"
+  isolation_banner
+  echo
+  echo "Config:     ${WFC_PI_CONF}"
+  echo "Interface:  ${WFC_IFACE:-"(unset)"}"
+  echo "SSID:       ${WFC_SSID}  channel ${WFC_CHANNEL}  security ${WFC_SECURITY}"
+  echo "AP address: ${WFC_IP}/${WFC_PREFIX}  DHCP ${WFC_DHCP_START}-${WFC_DHCP_END}"
+  echo "DNS:        primary ${WFC_DNS_PRIMARY}  secondary ${WFC_DNS_SECONDARY}"
+  echo "MAC filter: ${WFC_MAC_FILTER:-"(off, any client can associate)"}"
+  echo "Reserved:   ${WFC_RESERVED_IFACES:-"(none)"}"
+  echo
+  if have_physical_wifi; then
+    echo "Physical Wi-Fi: present"
+  else
+    echo "Physical Wi-Fi: none (VM or no adapter). hostapd stays stopped."
+  fi
+  local rc=0
+  check_ready || rc=$?
+  echo
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v "${SYSTEMCTL_BIN}" >/dev/null 2>&1; then
+    echo "hostapd unit:  $("${SYSTEMCTL_BIN}" is-active "${HOSTAPD_UNIT}" 2>/dev/null || echo inactive)"
+    echo "dnsmasq unit:  $("${SYSTEMCTL_BIN}" is-active "${DNSMASQ_UNIT}" 2>/dev/null || echo inactive)"
+  fi
+  echo "Helper: ${RN_ROOT}/bin/retronas-wfc-pi"
+  # status always succeeds so a VM with no radio does not fail the menu.
+  return 0
+}
+
+cmd_start() {
+  load_conf
+  isolation_banner
+  local rc=0
+  check_ready || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    echo "Not starting hostapd."
+    return "${rc}"
+  fi
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    prepare_iface
+    echo "SKIP_SYSTEMD: configs rendered for ${WFC_IFACE}"
+    return 0
+  fi
+  need_root
+  prepare_iface
+  "${SYSTEMCTL_BIN}" start "${HOSTAPD_UNIT}"
+  "${SYSTEMCTL_BIN}" start "${DNSMASQ_UNIT}"
+  echo "Started ${HOSTAPD_UNIT} and ${DNSMASQ_UNIT} on ${WFC_IFACE} (${WFC_SSID})"
+}
+
+cmd_stop() {
+  load_conf
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v "${SYSTEMCTL_BIN}" >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ] || [ "${SKIP_NET}" = "1" ]; then
+      "${SYSTEMCTL_BIN}" stop "${DNSMASQ_UNIT}" >/dev/null 2>&1 || true
+      "${SYSTEMCTL_BIN}" stop "${HOSTAPD_UNIT}" >/dev/null 2>&1 || true
+    fi
+  fi
+  clear_isolation
+  echo "Stopped WFC-pi services"
+}
+
+cmd_set_dns() {
+  load_conf
+  local primary="${ARGS[0]:-}"
+  local secondary="${ARGS[1]:-${WFC_DNS_SECONDARY}}"
+  [ -n "${primary}" ] || die "usage: $0 set-dns <primary> [secondary]"
+  valid_ipv4 "${primary}" || die "primary DNS is not an IPv4 address: ${primary}"
+  valid_ipv4 "${secondary}" || die "secondary DNS is not an IPv4 address: ${secondary}"
+  mkdir -p "$(dirname "${WFC_PI_CONF}")"
+  if [ -f "${WFC_PI_CONF}" ]; then
+    if grep -q '^WFC_DNS_PRIMARY=' "${WFC_PI_CONF}"; then
+      sed -i "s/^WFC_DNS_PRIMARY=.*/WFC_DNS_PRIMARY=\"${primary}\"/" "${WFC_PI_CONF}"
+    else
+      echo "WFC_DNS_PRIMARY=\"${primary}\"" >> "${WFC_PI_CONF}"
+    fi
+    if grep -q '^WFC_DNS_SECONDARY=' "${WFC_PI_CONF}"; then
+      sed -i "s/^WFC_DNS_SECONDARY=.*/WFC_DNS_SECONDARY=\"${secondary}\"/" "${WFC_PI_CONF}"
+    else
+      echo "WFC_DNS_SECONDARY=\"${secondary}\"" >> "${WFC_PI_CONF}"
+    fi
+  else
+    cat > "${WFC_PI_CONF}" <<EOF
+WFC_IFACE="${WFC_IFACE}"
+WFC_SSID="${WFC_SSID}"
+WFC_DNS_PRIMARY="${primary}"
+WFC_DNS_SECONDARY="${secondary}"
+EOF
+  fi
+  WFC_DNS_PRIMARY="${primary}"
+  WFC_DNS_SECONDARY="${secondary}"
+  render_configs
+  if [ "${SKIP_SYSTEMD}" != "1" ] && [ "$(id -u)" -eq 0 ]; then
+    "${SYSTEMCTL_BIN}" restart "${DNSMASQ_UNIT}" >/dev/null 2>&1 || true
+  fi
+  echo "WFC DNS primary=${primary} secondary=${secondary}"
+  echo "Presets: Kaeru WFC 178.62.43.212   Wiimmfi 95.217.77.181"
+}
+
+cmd_client_info() {
+  load_conf
+  echo "WFC-pi clients on ${WFC_IFACE:-"(unset)"}"
+  echo
+  echo "== DHCP leases (${WFC_LEASES})"
+  if [ -r "${WFC_LEASES}" ]; then
+    if [ -s "${WFC_LEASES}" ]; then
+      cat "${WFC_LEASES}"
+    else
+      echo "(no leases)"
+    fi
+  else
+    echo "(lease file not present)"
+  fi
+  echo
+  echo "== associated stations"
+  if [ -n "${WFC_IFACE}" ] && command -v "${IW_BIN}" >/dev/null 2>&1 && iface_exists "${WFC_IFACE}"; then
+    "${IW_BIN}" dev "${WFC_IFACE}" station dump 2>/dev/null || echo "(iw station dump unavailable)"
+  else
+    echo "(no wireless interface to query)"
+  fi
+}
+
+case "${CMD}" in
+  status)      cmd_status; rc=$?; maybe_pause; exit "${rc}" ;;
+  start)       cmd_start; rc=$?; maybe_pause; exit "${rc}" ;;
+  stop)        cmd_stop; rc=$?; maybe_pause; exit "${rc}" ;;
+  list-ifaces) cmd_list_ifaces; rc=$?; maybe_pause; exit "${rc}" ;;
+  set-dns)     cmd_set_dns; rc=$?; maybe_pause; exit "${rc}" ;;
+  client-info) cmd_client_info; rc=$?; maybe_pause; exit "${rc}" ;;
+  check)       check_ready; exit $? ;;
+  prepare)     prepare_iface; exit $? ;;
+  render)      load_conf; render_configs; echo "Rendered ${WFC_HOSTAPD_CONF} and ${WFC_DNSMASQ_CONF}"; exit 0 ;;
+  help|-h|--help)
+    sed -n '2,20p' "$0"
+    exit 0
+    ;;
+  *)
+    die "unknown command: ${CMD} (status|start|stop|list-ifaces|set-dns|client-info|check)"
+    ;;
+esac
+{% endraw %}

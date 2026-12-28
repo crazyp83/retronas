@@ -1,0 +1,19 @@
+## RetroNAS WFC-pi hostapd. Isolated 2.4 GHz AP for Nintendo DS / Wii / vWii.
+## Settings: /etc/retronas/wfc-pi.conf
+[Unit]
+Description=RetroNAS WFC-pi hostapd (Nintendo DS / Wii revival AP)
+After=network-online.target
+Wants=network-online.target
+# Do not start the open/WEP radio when no physical Wi-Fi exists (VM installs).
+ConditionPathExistsGlob=/sys/class/net/*/wireless
+
+[Service]
+Type=simple
+ExecStartPre={{ retronas_root }}/bin/retronas-wfc-pi prepare
+ExecStart=/usr/sbin/hostapd /etc/hostapd/retronas-wfc.conf
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=multi-user.target

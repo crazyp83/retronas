@@ -1536,6 +1536,17 @@
         "group": "",
         "command": "segacd_transfer",
         "args": ""
+      },
+      {
+        "index": "141",
+        "title": "wfc-pi",
+        "description": "DS / Wii / vWii headless Nintendo WFC revival access point (isolated 2.4 GHz open/WEP AP)",
+        "id": "wfc_pi",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "wfc_pi",
+        "args": ""
       }
     ]
   }

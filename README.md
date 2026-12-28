@@ -2054,5 +2054,33 @@ Hardware, BRAM layout, and the share map are in
 [doc/segacd_transfer.md](doc/segacd_transfer.md). Test script:
 `tests/test-segacd-transfer.sh`.
 
+## Optional: WFC-pi Wi-Fi Revival AP
+
+The *Install* menu entry *wfc-pi* (index `124`) builds a headless Nintendo
+WFC revival access point for DS, Wii, and Wii U vWii. It installs
+`hostapd`, `dnsmasq`, and `iw`, then runs a dedicated 2.4 GHz open/WEP AP
+on `retronas_wfc_wifi_iface` with DHCP and Kaeru / Wiimmfi DNS forwarding.
+
+Nintendo DS Wi-Fi is open or WEP only. Keep that radio isolated: use a
+dedicated USB dongle, never the LAN Wi-Fi NIC, and never bridge the AP
+onto the main LAN. The installer refuses a reserved retro/modern/mgmt
+interface. On a VM with no Wi-Fi, configs and the helper still install
+and `hostapd` stays stopped.
+
+Default DNS is Kaeru WFC `178.62.43.212` (`retronas_wfc_dns_primary`),
+secondary Wiimmfi `95.217.77.181`. Change it with
+`/opt/retronas/bin/retronas-wfc-pi set-dns`.
+
+Full notes: `doc/wfc_pi.md`.
+
+```
+retronas_wfc_wifi_iface: ""                 # example: wlan1 USB dongle
+retronas_wfc_dns_primary: "178.62.43.212"
+retronas_wfc_dns_secondary: "95.217.77.181"
+```
+
+Helper: `/opt/retronas/bin/retronas-wfc-pi status|start|stop|list-ifaces|set-dns|client-info`.
+
+Tests: `scripts/maint/tests/test-wfc-pi.sh`.
 
 

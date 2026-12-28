@@ -1,0 +1,15 @@
+# RetroNAS WFC-pi dedicated dnsmasq. Bound only to the WFC access point.
+interface={{ wfc_wifi_iface | default('wlan_wfc', true) or 'wlan_wfc' }}
+bind-interfaces
+except-interface=lo
+listen-address={{ wfc_ip }}
+dhcp-range={{ wfc_dhcp_start }},{{ wfc_dhcp_end }},12h
+dhcp-option=option:router,{{ wfc_ip }}
+dhcp-option=option:dns-server,{{ wfc_ip }}
+dhcp-leasefile=/var/lib/misc/retronas-wfc.leases
+no-resolv
+no-hosts
+server={{ wfc_dns_primary }}
+server={{ wfc_dns_secondary }}
+domain-needed
+bogus-priv
