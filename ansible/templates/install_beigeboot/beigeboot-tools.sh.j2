@@ -1,0 +1,611 @@
+#!/bin/bash
+#
+# BeigeBoot Share & Discovery helper.
+#
+#   beigeboot-tools.sh manifest [--force]   SHA-256 index of installers and floppies
+#   beigeboot-tools.sh discovery            companion service JSON summary
+#   beigeboot-tools.sh refresh              manifest + discovery
+#   beigeboot-tools.sh status               folders, indexes, services
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   beigeboot-tools.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_PATH="{{ beigeboot_path }}"
+DEFAULT_SHARE="beigeboot"
+{% raw %}
+set -u
+
+PAUSE=0
+FORCE=0
+CMD=""
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ "${arg}" = "--force" ] || [ "${arg}" = "-f" ]; then
+    FORCE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+CONF="${BEIGEBOOT_CONF:-/etc/retronas/beigeboot.conf}"
+BEIGEBOOT_PATH="${BEIGEBOOT_PATH:-${DEFAULT_PATH}}"
+BEIGEBOOT_SHARE="${BEIGEBOOT_SHARE:-${DEFAULT_SHARE}}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+  BEIGEBOOT_PATH="${BEIGEBOOT_PATH:-${DEFAULT_PATH}}"
+  BEIGEBOOT_SHARE="${BEIGEBOOT_SHARE:-${DEFAULT_SHARE}}"
+fi
+
+MANIFEST_JSON="${BEIGEBOOT_MANIFEST:-${BEIGEBOOT_PATH}/manifest.json}"
+SERVICES_JSON="${BEIGEBOOT_SERVICES:-${BEIGEBOOT_PATH}/services.json}"
+LANDISC_CONF="${BEIGEBOOT_LANDISC_CONF:-/etc/retronas/landisc.conf}"
+PXE_CONF="${BEIGEBOOT_PXE_CONF:-/etc/retronas/pxe.conf}"
+PXE_HTTP_UNIT="${BEIGEBOOT_PXE_HTTP_UNIT:-/etc/systemd/system/retronas-pxe-http.service}"
+SMB_CONF="${BEIGEBOOT_SMB_CONF:-/etc/samba/smb.conf}"
+MUNT_UDP_CONF="${BEIGEBOOT_MUNT_UDP_CONF:-${RN_ROOT}/etc/retronas-munt-udp.conf}"
+WAYBACK_CONF="${BEIGEBOOT_WAYBACK_CONF:-/opt/waybackproxy/config.json}"
+SYSTEMCTL_BIN="${BEIGEBOOT_SYSTEMCTL:-systemctl}"
+PYTHON_BIN="${BEIGEBOOT_PYTHON:-python3}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+need_python() {
+  if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
+    echo "python3 is required for beigeboot-tools.sh" >&2
+    return 1
+  fi
+}
+
+need_share() {
+  if [ ! -d "${BEIGEBOOT_PATH}" ]; then
+    echo "BeigeBoot folder is missing: ${BEIGEBOOT_PATH}" >&2
+    echo "Run Install > beigeboot > Install/Configure first." >&2
+    return 1
+  fi
+}
+
+run_manifest() {
+  need_python || return 1
+  need_share || return 1
+  BEIGEBOOT_PATH="${BEIGEBOOT_PATH}" \
+  MANIFEST_JSON="${MANIFEST_JSON}" \
+  FORCE="${FORCE}" \
+  "${PYTHON_BIN}" - <<'PY'
+import hashlib, json, os, sys, tempfile, time
+
+root = os.environ["BEIGEBOOT_PATH"]
+dest = os.environ["MANIFEST_JSON"]
+force = os.environ.get("FORCE", "0") == "1"
+
+INSTALLER_EXT = {".iso", ".bin", ".cue", ".img", ".ima"}
+FLOPPY_EXT = {".img", ".ima", ".vfd", ".flp"}
+
+def utc_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+def load_cache():
+    cache = {}
+    if force or not os.path.isfile(dest):
+        return cache
+    try:
+        with open(dest, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return cache
+    for item in data.get("files") or []:
+        path = item.get("path")
+        sha = item.get("sha256")
+        if not path or not sha:
+            continue
+        try:
+            cache[path] = {
+                "size": int(item.get("size")),
+                "mtime": int(item.get("mtime")),
+                "sha256": str(sha),
+            }
+        except (TypeError, ValueError):
+            continue
+    return cache
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def os_from_rel(rel):
+    parts = rel.split("/")
+    if len(parts) >= 2 and parts[0] in ("installers", "games", "floppies"):
+        if parts[0] == "floppies":
+            return parts[1] if len(parts) >= 3 else ""
+        return parts[1]
+    return ""
+
+def scan(subdir, category, extensions, cache, files):
+    base = os.path.join(root, subdir)
+    if not os.path.isdir(base):
+        return
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            if name.startswith("."):
+                continue
+            ext = os.path.splitext(name)[1].lower()
+            if ext not in extensions:
+                continue
+            full = os.path.join(dirpath, name)
+            if not os.path.isfile(full) or os.path.islink(full):
+                continue
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            st = os.stat(full)
+            size = int(st.st_size)
+            mtime = int(st.st_mtime)
+            cached = cache.get(rel)
+            if cached and cached["size"] == size and cached["mtime"] == mtime:
+                sha = cached["sha256"]
+            else:
+                sha = sha256_file(full)
+            files.append({
+                "path": rel,
+                "category": category,
+                "os": os_from_rel(rel),
+                "size": size,
+                "mtime": mtime,
+                "sha256": sha,
+            })
+
+cache = load_cache()
+files = []
+scan("installers", "installer", INSTALLER_EXT, cache, files)
+scan("floppies", "floppy", FLOPPY_EXT, cache, files)
+files.sort(key=lambda item: item["path"])
+
+payload = {
+    "schema_version": 1,
+    "generated_at": utc_now(),
+    "root": "beigeboot",
+    "files": files,
+}
+
+directory = os.path.dirname(dest) or "."
+os.makedirs(directory, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".manifest.json.", dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, dest)
+except Exception:
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    raise
+
+print("Wrote %s (%d files)" % (dest, len(files)))
+PY
+}
+
+run_discovery() {
+  need_python || return 1
+  need_share || return 1
+  BEIGEBOOT_PATH="${BEIGEBOOT_PATH}" \
+  BEIGEBOOT_SHARE="${BEIGEBOOT_SHARE}" \
+  SERVICES_JSON="${SERVICES_JSON}" \
+  LANDISC_CONF="${LANDISC_CONF}" \
+  PXE_CONF="${PXE_CONF}" \
+  PXE_HTTP_UNIT="${PXE_HTTP_UNIT}" \
+  SMB_CONF="${SMB_CONF}" \
+  MUNT_UDP_CONF="${MUNT_UDP_CONF}" \
+  WAYBACK_CONF="${WAYBACK_CONF}" \
+  SYSTEMCTL_BIN="${SYSTEMCTL_BIN}" \
+  RN_ROOT="${RN_ROOT}" \
+  "${PYTHON_BIN}" - <<'PY'
+import json, os, re, socket, tempfile, time
+
+dest = os.environ["SERVICES_JSON"]
+share = os.environ.get("BEIGEBOOT_SHARE", "beigeboot")
+landisc_conf = os.environ["LANDISC_CONF"]
+pxe_conf = os.environ["PXE_CONF"]
+pxe_unit = os.environ["PXE_HTTP_UNIT"]
+smb_conf = os.environ["SMB_CONF"]
+munt_udp_conf = os.environ["MUNT_UDP_CONF"]
+wayback_conf = os.environ["WAYBACK_CONF"]
+systemctl = os.environ.get("SYSTEMCTL_BIN", "systemctl")
+rn_root = os.environ.get("RN_ROOT", "/opt/retronas")
+
+def utc_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+def read_kv(path):
+    values = {}
+    if not os.path.isfile(path):
+        return values
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                values[key.strip()] = val.strip().strip('"').strip("'")
+    except OSError:
+        return values
+    return values
+
+def first_int(values, keys, default):
+    for key in keys:
+        raw = values.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            return int(raw)
+        except ValueError:
+            continue
+    return default
+
+def unit_prop(unit, prop):
+    try:
+        import subprocess
+        out = subprocess.check_output(
+            [systemctl, "show", "-p", prop, "--value", unit],
+            stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+        )
+        return out.strip()
+    except Exception:
+        return ""
+
+def unit_installed(units, extra_paths=()):
+    for unit in units:
+        load = unit_prop(unit, "LoadState")
+        if load and load != "not-found":
+            return True
+        for prefix in (
+            "/etc/systemd/system",
+            "/lib/systemd/system",
+            "/usr/lib/systemd/system",
+        ):
+            if os.path.isfile(os.path.join(prefix, unit)):
+                return True
+    for path in extra_paths:
+        if path and os.path.exists(path):
+            return True
+    return False
+
+def unit_enabled(units):
+    for unit in units:
+        state = unit_prop(unit, "UnitFileState")
+        if state in ("enabled", "enabled-runtime", "static", "indirect"):
+            return True
+        try:
+            import subprocess
+            rc = subprocess.call(
+                [systemctl, "is-enabled", unit],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if rc == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+def unit_active(units):
+    for unit in units:
+        state = unit_prop(unit, "ActiveState")
+        if state == "active":
+            return True
+        try:
+            import subprocess
+            rc = subprocess.call(
+                [systemctl, "is-active", "--quiet", unit],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if rc == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+def service(installed, enabled, active, ports):
+    clean = []
+    for port in ports:
+        try:
+            value = int(port)
+        except (TypeError, ValueError):
+            continue
+        if value > 0 and value not in clean:
+            clean.append(value)
+    return {
+        "installed": bool(installed),
+        "enabled": bool(enabled),
+        "active": bool(active),
+        "ports": clean,
+    }
+
+def pxe_http_port():
+    values = read_kv(pxe_conf)
+    port = first_int(values, ("HTTP_PORT", "PXE_HTTP_PORT", "PORT"), None)
+    if port:
+        return port
+    if os.path.isfile(pxe_unit):
+        try:
+            with open(pxe_unit, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            match = re.search(r"--port\s+(\d+)", text)
+            if match:
+                return int(match.group(1))
+        except OSError:
+            pass
+    return 8081
+
+def landisc_ports():
+    values = read_kv(landisc_conf)
+    return [
+        first_int(values, ("HTTP_PORT", "LANDISC_HTTP_PORT"), 8080),
+        first_int(values, ("TELNET_PORT", "LANDISC_TELNET_PORT"), 2323),
+        first_int(values, ("ISCSI_PORT", "LANDISC_ISCSI_PORT"), 3260),
+    ]
+
+def munt_ports():
+    values = read_kv(munt_udp_conf)
+    port = first_int(values, ("UDP_PORT",), 1999)
+    return [port] if port else [1999]
+
+def wayback_ports():
+    if os.path.isfile(wayback_conf):
+        try:
+            with open(wayback_conf, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            port = int(data.get("LISTEN_PORT", 8888))
+            return [port]
+        except (OSError, ValueError, TypeError):
+            pass
+    return [8888]
+
+smb_units = ["smbd.service", "smbd"]
+smb_installed = unit_installed(smb_units, extra_paths=(smb_conf, "/usr/sbin/smbd"))
+services = {
+    "smb": service(
+        smb_installed,
+        unit_enabled(smb_units) or smb_installed,
+        unit_active(smb_units),
+        [445, 139],
+    ),
+    "landisc": service(
+        unit_installed(
+            ["retronas-landisc.service", "landisc.service", "landisc"],
+            extra_paths=(landisc_conf, rn_root + "/scripts/landisc.sh"),
+        ),
+        unit_enabled(["retronas-landisc.service", "landisc.service", "landisc"]),
+        unit_active(["retronas-landisc.service", "landisc.service", "landisc"]),
+        landisc_ports(),
+    ),
+    "pxe_http": service(
+        unit_installed(
+            ["retronas-pxe-http.service", "retronas-pxe-http"],
+            extra_paths=(pxe_unit, rn_root + "/scripts/pxe-http-server.py"),
+        ),
+        unit_enabled(["retronas-pxe-http.service", "retronas-pxe-http"]),
+        unit_active(["retronas-pxe-http.service", "retronas-pxe-http"]),
+        [pxe_http_port()],
+    ),
+    "floppy_manager": service(
+        unit_installed(
+            [],
+            extra_paths=(
+                rn_root + "/scripts/floppy-manager.sh",
+                rn_root + "/etc/floppy-manager.conf",
+            ),
+        ),
+        False,
+        False,
+        [],
+    ),
+    "mtcp_netdrive": service(
+        unit_installed(
+            ["mtcp-netdrive.service", "mtcp-netdrive"],
+            extra_paths=("/opt/mtcp-netdrive/netdrive", rn_root + "/scripts/mtcp-netdrive.sh"),
+        ),
+        unit_enabled(["mtcp-netdrive.service", "mtcp-netdrive"]),
+        unit_active(["mtcp-netdrive.service", "mtcp-netdrive"]),
+        [2002],
+    ),
+    "etherdfs": service(
+        unit_installed(
+            ["etherdfs.service", "etherdfs"],
+            extra_paths=(rn_root + "/bin/ethersrv-linux", rn_root + "/bin/ethersrv"),
+        ),
+        unit_enabled(["etherdfs.service", "etherdfs"]),
+        unit_active(["etherdfs.service", "etherdfs"]),
+        [],
+    ),
+    "munt": service(
+        unit_installed(
+            ["munt.service", "munt", "retronas-munt-udp.service"],
+            extra_paths=(rn_root + "/scripts/munt.sh", rn_root + "/bin/munt"),
+        ),
+        unit_enabled(["munt.service", "munt", "retronas-munt-udp.service"]),
+        unit_active(["munt.service", "munt", "retronas-munt-udp.service"]),
+        munt_ports(),
+    ),
+    "webone": service(
+        unit_installed(
+            ["webone.service", "webone"],
+            extra_paths=(rn_root + "/bin/webone/webone",),
+        ),
+        unit_enabled(["webone.service", "webone"]),
+        unit_active(["webone.service", "webone"]),
+        [8080],
+    ),
+    "waybackproxy": service(
+        unit_installed(
+            ["waybackproxy.service", "waybackproxy"],
+            extra_paths=("/opt/waybackproxy", wayback_conf),
+        ),
+        unit_enabled(["waybackproxy.service", "waybackproxy"]),
+        unit_active(["waybackproxy.service", "waybackproxy"]),
+        wayback_ports(),
+    ),
+}
+
+# floppy_manager is a helper, not a daemon: treat presence as enabled.
+if services["floppy_manager"]["installed"]:
+    services["floppy_manager"]["enabled"] = True
+
+try:
+    hostname = socket.gethostname()
+except Exception:
+    hostname = "retronas"
+
+payload = {
+    "schema_version": 1,
+    "generated_at": utc_now(),
+    "hostname": hostname,
+    "share": share,
+    "services": services,
+}
+
+directory = os.path.dirname(dest) or "."
+os.makedirs(directory, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".services.json.", dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, dest)
+except Exception:
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    raise
+
+print("Wrote %s" % dest)
+PY
+}
+
+run_refresh() {
+  run_manifest || return 1
+  run_discovery || return 1
+}
+
+run_status() {
+  echo "BeigeBoot Share & Discovery"
+  echo "  path:     ${BEIGEBOOT_PATH}"
+  echo "  share:    ${BEIGEBOOT_SHARE}"
+  if [ -d "${BEIGEBOOT_PATH}" ]; then
+    echo "  layout:   present"
+    local d
+    for d in installers/dos installers/win98 floppies games/dos games/win98 saves templates; do
+      if [ -d "${BEIGEBOOT_PATH}/${d}" ]; then
+        echo "    ${d}/"
+      else
+        echo "    ${d}/  (missing)"
+      fi
+    done
+  else
+    echo "  layout:   missing (run Install/Configure)"
+  fi
+  if [ -f "${MANIFEST_JSON}" ]; then
+    echo "  manifest: ${MANIFEST_JSON}"
+    if command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
+      "${PYTHON_BIN}" - "${MANIFEST_JSON}" <<'PY' || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    print("            schema %s, %d files, generated %s" % (
+        data.get("schema_version"), len(data.get("files") or []), data.get("generated_at")))
+except Exception as exc:
+    print("            unreadable: %s" % exc)
+PY
+    fi
+  else
+    echo "  manifest: missing"
+  fi
+  if [ -f "${SERVICES_JSON}" ]; then
+    echo "  services: ${SERVICES_JSON}"
+    if command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
+      "${PYTHON_BIN}" - "${SERVICES_JSON}" <<'PY' || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    print("            host %s, generated %s" % (data.get("hostname"), data.get("generated_at")))
+    for name, info in (data.get("services") or {}).items():
+        print("            %-16s installed=%s enabled=%s active=%s ports=%s" % (
+            name, info.get("installed"), info.get("enabled"), info.get("active"), info.get("ports")))
+except Exception as exc:
+    print("            unreadable: %s" % exc)
+PY
+    fi
+  else
+    echo "  services: missing"
+  fi
+  if [ -f /etc/samba/retronas_beigeboot.conf ]; then
+    echo "  samba:    /etc/samba/retronas_beigeboot.conf"
+  else
+    echo "  samba:    share config not installed"
+  fi
+}
+
+usage() {
+  echo "Usage: beigeboot-tools.sh {manifest [--force]|discovery|refresh|status}"
+}
+
+RC=0
+case "${CMD}" in
+  manifest)
+    run_manifest || RC=$?
+    ;;
+  discovery)
+    run_discovery || RC=$?
+    ;;
+  refresh)
+    run_refresh || RC=$?
+    ;;
+  status)
+    run_status || RC=$?
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    usage >&2
+    RC=2
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

@@ -283,3 +283,8 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_landisc_name: "LANDISC"
 #retronas_landisc_workgroup: "WORKGROUP"
 #retronas_landisc_slots: 8
+
+# BeigeBoot Share & Discovery (optional), see the BeigeBoot section of README.md
+# Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
+retronas_beigeboot_path: "/data/retronas/beigeboot"
+retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share

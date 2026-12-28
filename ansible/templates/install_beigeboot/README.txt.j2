@@ -1,0 +1,54 @@
+RetroNAS BeigeBoot share
+========================
+
+This folder is the standardized layout for DOS and Windows 98 install
+media, floppy images, games, and saves. Copy YOUR OWN files here.
+
+RetroNAS does not download, generate, or include operating-system images,
+install media, or game files. Only add media you already own and are
+allowed to use.
+
+Folders
+-------
+
+installers/dos
+    DOS install media you own: CD images (.iso, .bin/.cue) and disk
+    images (.img, .ima).
+
+installers/win98
+    Windows 98 / 98 SE install media you own (.iso, .bin/.cue, .img).
+
+floppies
+    Boot and utility floppy images (.img, .ima, .vfd, .flp).
+
+games/dos
+    DOS game installs or archives you want on the beige-box share.
+
+games/win98
+    Windows 98 game installs or archives.
+
+saves
+    Save games and configuration you want to keep with this share.
+
+templates
+    Blank disk images, answer files, or other templates you reuse.
+
+Indexes (written by the server)
+-------------------------------
+
+manifest.json
+    Read-only SHA-256 index of installer and floppy images. Rebuild with:
+      /opt/retronas/scripts/beigeboot-tools.sh manifest
+
+services.json
+    Which companion RetroNAS services are installed and which ports they
+    use. Rebuild with:
+      /opt/retronas/scripts/beigeboot-tools.sh discovery
+
+Samba
+-----
+
+When Samba is installed the folder is exported as \\retrosmb\beigeboot
+(or \\<server-ip>\beigeboot). DOS and Windows 98 use SMB1; modern PCs
+negotiate SMB2/3. Log in as the RetroNAS user, or as guest when guest
+access is enabled.

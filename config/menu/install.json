@@ -1338,6 +1338,17 @@
         "group": "",
         "command": "landisc",
         "args": ""
+      },
+      {
+        "index": "123",
+        "title": "beigeboot",
+        "description": "BeigeBoot Share & Discovery for DOS and Windows 98 (CIFS, SHA-256 manifest, services.json)",
+        "id": "beigeboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "beigeboot",
+        "args": ""
       }
     ]
   }
