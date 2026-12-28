@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS NetMount</short>
+  <description>MS-DOS UDP/IP network drive (NetMount). Default UDP {{ retronas_netmount_port | default(12200) }}. Works across routed VLANs, unlike EtherDFS.</description>
+  <port protocol="udp" port="{{ retronas_netmount_port | default(12200) }}"/>
+</service>

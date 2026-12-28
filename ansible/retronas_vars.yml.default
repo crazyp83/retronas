@@ -122,3 +122,13 @@ retronas_netatalk_samba_interop: false
 #retronas_macos9_bootp_end: ""
 #retronas_macos9_image_proto: "afp"            # afp (Mac OS 9) or nfs
 #retronas_macos9_nfs_root: ""                  # example: 192.168.1.10:/data/retronas/apple/netboot
+
+# NetMount MS-DOS UDP/IP network drive (optional, see the NetMount section of README.md)
+# Companion to EtherDFS that works across routed VLANs. Default UDP port 12200.
+#retronas_netmount_port: 12200
+#retronas_netmount_bind: "0.0.0.0"
+#retronas_netmount_drive: "R"
+#retronas_netmount_path: "/data/retronas/dos"
+#retronas_netmount_label: "RETRONAS"
+#retronas_netmount_log_level: 3
+#retronas_netmount_readonly: 0

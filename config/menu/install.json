@@ -565,7 +565,7 @@
       {
         "index": "052",
         "title": "netmount",
-        "description": "DOS NetMount service",
+        "description": "DOS NetMount UDP/IP network drive (works across routed VLANs)",
         "id": "netmount",
         "prompt": "",
         "type": "dialog",
@@ -1205,6 +1205,17 @@
         "type": "dialog",
         "group": "",
         "command": "macos9_netboot",
+        "args": ""
+      },
+      {
+        "index": "111",
+        "title": "netmount-server",
+        "description": "MS-DOS UDP/IP network drive server (NetMount, companion to EtherDFS)",
+        "id": "netmount",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "netmount",
         "args": ""
       }
     ]
