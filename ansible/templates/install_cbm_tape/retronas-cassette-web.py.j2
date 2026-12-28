@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Plain HTTP/1.0 cassette browser and player trigger for RetroNAS.
+
+Lists tape images under the Commodore and cassette folders and starts
+playback on the RetroNAS audio jack / USB DAC. Intended for a phone or
+browser while sitting at a vintage 8-bit computer. Python 3 stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import os
+import signal
+import subprocess
+import sys
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TAPE_EXTS = {".tap", ".t64", ".tzx", ".cas", ".wav", ".mp3"}
+PLAY_LOCK = threading.Lock()
+PLAY_PROC = None
+PLAY_FILE = ""
+
+
+def safe_under(roots, rel):
+    decoded = urllib.parse.unquote(rel or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/").lstrip("/")
+    parts = []
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        parts.append(segment)
+    if not parts:
+        return None
+    for root in roots:
+        candidate = os.path.abspath(os.path.join(root, *parts))
+        root_abs = os.path.abspath(root)
+        if candidate == root_abs or candidate.startswith(root_abs + os.sep):
+            if os.path.isfile(candidate):
+                return candidate
+    # Also allow root-name prefix: commodore/tapes/... or cassette/...
+    joined = os.path.join(*parts)
+    for root in roots:
+        base = os.path.basename(os.path.abspath(root))
+        parent = os.path.basename(os.path.dirname(os.path.abspath(root)))
+        for prefix in (base, os.path.join(parent, base), "commodore/tapes", "cassette"):
+            if joined == prefix or joined.startswith(prefix + "/"):
+                rest = joined[len(prefix):].lstrip("/")
+                candidate = os.path.abspath(os.path.join(root, rest) if rest else root)
+                root_abs = os.path.abspath(root)
+                if os.path.isfile(candidate) and (
+                    candidate == root_abs or candidate.startswith(root_abs + os.sep)
+                ):
+                    return candidate
+    return None
+
+
+def list_tapes(roots):
+    found = []
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for name in sorted(filenames):
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in TAPE_EXTS:
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root)
+                label = os.path.basename(root.rstrip(os.sep))
+                parent = os.path.basename(os.path.dirname(root.rstrip(os.sep)))
+                key = "%s/%s/%s" % (parent, label, rel) if parent else "%s/%s" % (label, rel)
+                found.append((key.replace("\\", "/"), full, os.path.getsize(full)))
+    return found
+
+
+def stop_playback():
+    global PLAY_PROC, PLAY_FILE
+    proc = PLAY_PROC
+    PLAY_PROC = None
+    PLAY_FILE = ""
+    if proc and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+
+def start_playback(helper, path, device):
+    global PLAY_PROC, PLAY_FILE
+    with PLAY_LOCK:
+        stop_playback()
+        cmd = [helper, "play", path]
+        if device:
+            cmd.extend(["--device", device])
+        PLAY_PROC = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        PLAY_FILE = path
+        return PLAY_PROC.pid
+
+
+class CassetteHTTPRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-Cassette/1.0"
+    roots = []
+    helper = "retronas-cassette"
+    device = "default"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send(self, code, body, content_type="text/plain; charset=utf-8"):
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path or "/"
+        query = urllib.parse.parse_qs(parsed.query)
+
+        if path in ("/health", "/healthz"):
+            self._send(200, "RetroNAS cassette ok\n")
+            return
+        if path == "/web-info":
+            host = self.headers.get("Host") or ("%s:%s" % self.server.server_address)
+            info = [
+                "RetroNAS cassette browser",
+                "url: http://%s/" % host,
+                "playing: %s" % (PLAY_FILE or "(idle)"),
+                "device: %s" % self.device,
+                "roots:",
+            ]
+            info.extend("  %s" % root for root in self.roots)
+            self._send(200, "\n".join(info) + "\n")
+            return
+        if path == "/list":
+            lines = []
+            for key, full, size in list_tapes(self.roots):
+                lines.append("%s\t%s\t%s" % (key, size, full))
+            self._send(200, "\n".join(lines) + ("\n" if lines else ""))
+            return
+        if path == "/stop":
+            with PLAY_LOCK:
+                stop_playback()
+            self._send(200, "stopped\n")
+            return
+        if path == "/play":
+            target = (query.get("file") or [""])[0]
+            resolved = safe_under(self.roots, target)
+            if not resolved:
+                # Allow absolute paths that still live under a root.
+                if target and os.path.isfile(target):
+                    abs_target = os.path.abspath(target)
+                    for root in self.roots:
+                        root_abs = os.path.abspath(root)
+                        if abs_target.startswith(root_abs + os.sep):
+                            resolved = abs_target
+                            break
+            if not resolved:
+                self._send(404, "tape not found\n")
+                return
+            pid = start_playback(self.helper, resolved, self.device)
+            self._send(200, "playing %s pid %s\n" % (resolved, pid))
+            return
+        if path in ("/", "/index.html"):
+            rows = []
+            for key, full, size in list_tapes(self.roots):
+                href = "/play?file=%s" % urllib.parse.quote(key)
+                rows.append(
+                    "<tr><td>%s</td><td>%s</td><td><a href=\"%s\">Play</a></td></tr>"
+                    % (html.escape(key), size, html.escape(href, quote=True))
+                )
+            playing = html.escape(PLAY_FILE or "(idle)")
+            body = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>RetroNAS Cassette</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: sans-serif; margin: 1.2em; }
+table { border-collapse: collapse; width: 100%%; }
+td, th { border-bottom: 1px solid #ccc; padding: 0.4em; text-align: left; }
+a.button { display: inline-block; margin-right: 1em; }
+</style></head><body>
+<h1>RetroNAS Cassette</h1>
+<p>Play a tape through the RetroNAS audio jack or USB DAC. Status: %s</p>
+<p><a class="button" href="/stop">Stop</a> <a class="button" href="/web-info">Info</a></p>
+<table><tr><th>Tape</th><th>Bytes</th><th></th></tr>
+%s
+</table>
+</body></html>
+""" % (playing, "\n".join(rows) if rows else "<tr><td colspan=3>No tapes found</td></tr>")
+            self._send(200, body, "text/html; charset=utf-8")
+            return
+        self._send(404, "not found\n")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS cassette HTTP/1.0 browser")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8121)
+    parser.add_argument("--helper", default="/opt/retronas/bin/retronas-cassette")
+    parser.add_argument("--device", default="default")
+    parser.add_argument("--root", action="append", dest="roots", default=[])
+    args = parser.parse_args(argv)
+    roots = args.roots or [
+        "/data/retronas/commodore/tapes",
+        "/data/retronas/cassette",
+    ]
+    handler = CassetteHTTPRequestHandler
+    handler.roots = roots
+    handler.helper = args.helper
+    handler.device = args.device
+    server = ThreadingHTTPServer((args.host, args.port), handler)
+    sys.stderr.write("cassette web listening on %s:%s\n" % (args.host, args.port))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_playback()
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

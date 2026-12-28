@@ -1,0 +1,99 @@
+{
+  "menu": {
+    "title": "CBM Tape Pi & Cassette Audio",
+    "description": "Commodore Datasette and 8-bit cassette audio tools.||Stores .tap .t64 .tzx .cas .wav .mp3, converts tape images to WAV, and plays them through the audio jack or a USB DAC.||Optional HTTP/1.0 browser on TCP 8121 so a phone can trigger playback.",
+    "id": "cbm_tape",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create tape folders, install sox/ALSA helpers, open TCP 8121, start the cassette web player",
+        "id": "cbm_tape",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "cbm_tape",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show tape folders, ALSA device, web player, and GPIO trigger state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "cbm_tape",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Tapes",
+        "description": "List .tap .t64 .tzx .cas .wav .mp3 files in the cassette folders",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "cbm_tape",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Web Info",
+        "description": "Print the phone/browser cassette player URL on TCP 8121",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "cbm_tape",
+        "args": "web-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start Web",
+        "description": "Start the cassette HTTP/1.0 browser and player",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-cassette-web",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Web Status",
+        "description": "Query the cassette web player service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-cassette-web",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop Web",
+        "description": "Stop the cassette HTTP/1.0 browser and player",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-cassette-web",
+        "args": ""
+      }
+    ]
+  }
+}

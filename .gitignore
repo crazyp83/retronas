@@ -6,6 +6,7 @@ scripts/*.sh
 !scripts/test-mac-updates.sh
 !scripts/test-meatloaf.sh
 !scripts/test-c64-netboot.sh
+!scripts/test-cbm-tape.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -32,6 +33,7 @@ doc
 !/doc/mac_updates.md
 !/doc/meatloaf.md
 !/doc/c64_netboot.md
+!/doc/cbm_tape.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

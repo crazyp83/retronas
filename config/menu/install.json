@@ -1701,6 +1701,17 @@
         "group": "",
         "command": "c64_netboot",
         "args": ""
+      },
+      {
+        "index": "156",
+        "title": "cbm-tape",
+        "description": "CBM Tape Pi and cassette audio tools (TAP/TZX/CAS to WAV, Datasette playback)",
+        "id": "cbm_tape",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "cbm_tape",
+        "args": ""
       }
     ]
   }

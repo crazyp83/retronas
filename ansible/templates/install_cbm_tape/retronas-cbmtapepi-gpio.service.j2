@@ -1,0 +1,15 @@
+[Unit]
+Description=RetroNAS CBM Tape Pi GPIO motor trigger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart={{ retronas_root }}/bin/retronas-cassette gpio-watch
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

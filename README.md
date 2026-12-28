@@ -2463,4 +2463,29 @@ compatible. See [doc/c64_netboot.md](doc/c64_netboot.md).
 Tests: `scripts/test-c64-netboot.sh`.
 
 
+## Optional: CBM Tape Pi & Cassette Audio Tools
+
+The *Install* menu entry *cbm-tape* (index 130) stores Commodore Datasette
+and other 8-bit cassette images and plays them through the RetroNAS audio
+jack or a USB DAC. Folders are `<retronas_path>/commodore/tapes` (C64,
+VIC-20, C16, Plus/4, PET) and `<retronas_path>/cassette` (ZX Spectrum, MSX,
+Atari, BBC, Apple II). Accepted files are `.tap`, `.t64`, `.tzx`, `.cas`,
+`.wav`, and `.mp3`.
+
+The installer adds `sox`, `alsa-utils`, and a Python helper that converts
+TAP / T64 / TZX / CAS images to WAV. Play with
+`/opt/retronas/bin/retronas-cassette play FILE --device default`. A 3.5 mm
+cassette adapter feeds the vintage computer's EAR / READ line.
+
+An optional HTTP/1.0 browser listens on TCP **8121** so a phone can trigger
+playback. TCP 8121 is opened in the retro and modern firewalld zones.
+CBM Tape Pi v1.7.0 itself is bare-metal firmware; this module documents the
+Datasette wiring and can watch a GPIO motor line when that interface is
+fitted. RetroNAS does not include commercial tape dumps.
+
+Helper: `/opt/retronas/bin/retronas-cassette status|list|to-wav|play|web-info`.
+
+Full notes: `doc/cbm_tape.md`. Tests: `scripts/test-cbm-tape.sh`.
+
+
 

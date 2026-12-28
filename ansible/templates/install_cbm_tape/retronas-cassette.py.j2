@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""Cassette tape conversion and playback helper for RetroNAS.
+
+Converts Commodore TAP/T64, ZX Spectrum TZX, and MSX CAS images to WAV,
+and plays WAV/MP3 through ALSA (audio jack or USB DAC). Python 3 standard
+library only; sox/ffmpeg are used when present for MP3 decode.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import struct
+import subprocess
+import sys
+import wave
+
+SAMPLE_RATE = 44100
+AMPLITUDE = 96
+C64_PAL_CLOCK = 985248
+C64_NTSC_CLOCK = 1022727
+ZX_CLOCK = 3500000
+MSX_BAUD = 1200
+
+# C64 KERNAL pulse lengths in TAP v0 units (cycles / 8).
+C64_SHORT = 0x30
+C64_MEDIUM = 0x42
+C64_LONG = 0x56
+
+
+def _die(msg, code=1):
+    sys.stderr.write(msg.rstrip() + "\n")
+    raise SystemExit(code)
+
+
+def write_wav(path, samples, sample_rate=SAMPLE_RATE):
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    with wave.open(path, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(1)
+        wav.setframerate(sample_rate)
+        wav.writeframes(bytes(samples))
+
+
+def pulses_to_samples(pulses, clock, sample_rate=SAMPLE_RATE):
+    """Each pulse is the time the square wave stays at one level, then invert."""
+    samples = bytearray()
+    level_high = False
+    for cycles in pulses:
+        if cycles <= 0:
+            continue
+        count = max(1, int(round(cycles * float(sample_rate) / float(clock))))
+        value = 128 + AMPLITUDE if level_high else 128 - AMPLITUDE
+        samples.extend([value] * count)
+        level_high = not level_high
+    if not samples:
+        samples.extend([128] * sample_rate // 10)
+    return samples
+
+
+def parse_c64_tap(data):
+    if len(data) < 20 or data[:12] not in (b"C64-TAPE-RAW", b"C16-TAPE-RAW"):
+        _die("not a Commodore TAP file")
+    version = data[12]
+    machine = data[13] if version >= 2 else 0
+    video = data[14] if version >= 2 else 0
+    length = struct.unpack_from("<I", data, 16)[0]
+    payload = data[20:20 + length]
+    pulses = []
+    i = 0
+    while i < len(payload):
+        byte = payload[i]
+        i += 1
+        if version >= 1 and byte == 0:
+            if i + 3 > len(payload):
+                break
+            cycles = payload[i] | (payload[i + 1] << 8) | (payload[i + 2] << 16)
+            i += 3
+            pulses.append(cycles)
+        else:
+            pulses.append(byte * 8)
+    clock = C64_NTSC_CLOCK if video == 1 else C64_PAL_CLOCK
+    if machine == 2:  # C16 / Plus/4 PAL is close enough for playback
+        clock = 886724 if video != 1 else 894886
+    return pulses, clock
+
+
+def tap_to_wav(src, dest, sample_rate=SAMPLE_RATE):
+    with open(src, "rb") as fh:
+        data = fh.read()
+    pulses, clock = parse_c64_tap(data)
+    write_wav(dest, pulses_to_samples(pulses, clock, sample_rate), sample_rate)
+
+
+def _cbm_encode_byte(pulses, value):
+    # New-data marker then 8 data bits LSB first, then odd parity.
+    pulses.extend((C64_LONG, C64_MEDIUM))
+    parity = 1
+    for bit in range(8):
+        if value & (1 << bit):
+            pulses.extend((C64_MEDIUM, C64_SHORT))
+            parity ^= 1
+        else:
+            pulses.extend((C64_SHORT, C64_MEDIUM))
+    if parity:
+        pulses.extend((C64_MEDIUM, C64_SHORT))
+    else:
+        pulses.extend((C64_SHORT, C64_MEDIUM))
+
+
+def _cbm_block(pulses, payload, leader):
+    pulses.extend([C64_SHORT] * leader)
+    for countdown in range(9, 0, -1):
+        _cbm_encode_byte(pulses, countdown)
+    checksum = 0
+    for byte in payload:
+        _cbm_encode_byte(pulses, byte)
+        checksum ^= byte
+    _cbm_encode_byte(pulses, checksum)
+    pulses.extend((C64_LONG, C64_SHORT))
+    pulses.extend([C64_SHORT] * 80)
+
+
+def prg_to_tap_pulses(prg, name="RETRO"):
+    if len(prg) < 2:
+        _die("PRG is too short")
+    start = prg[0] | (prg[1] << 8)
+    body = prg[2:]
+    end = start + len(body)
+    header = bytearray(192)
+    header[0] = 1  # relocatable BASIC/PRG
+    header[1] = start & 0xFF
+    header[2] = (start >> 8) & 0xFF
+    header[3] = end & 0xFF
+    header[4] = (end >> 8) & 0xFF
+    label = (name.upper() + " " * 16)[:16].encode("ascii", "replace")
+    header[5:21] = label
+    pulses = []
+    _cbm_block(pulses, header, 20000)
+    _cbm_block(pulses, header, 80)
+    data = bytes(body)
+    _cbm_block(pulses, data, 5000)
+    _cbm_block(pulses, data, 80)
+    return pulses
+
+
+def parse_t64(data):
+    if len(data) < 64:
+        _die("not a T64 file")
+    sig = data[:32]
+    if not (sig.startswith(b"C64S tape file") or sig.startswith(b"C64 tape image file")
+            or sig.startswith(b"C64S tape image file")):
+        # Some dumps pad with 0x00 after the signature text.
+        if b"tape" not in sig.lower() and b"C64" not in sig:
+            _die("not a T64 file")
+    used = struct.unpack_from("<H", data, 0x24)[0]
+    entries = []
+    offset = 64
+    for _ in range(max(used, 1) if used else 0):
+        if offset + 32 > len(data):
+            break
+        entry = data[offset:offset + 32]
+        offset += 32
+        etype = entry[0]
+        if etype == 0:
+            continue
+        start = entry[2] | (entry[3] << 8)
+        end = entry[4] | (entry[5] << 8)
+        file_off = struct.unpack_from("<I", entry, 8)[0]
+        name = entry[16:32].split(b"\x00", 1)[0].decode("latin-1", "replace").strip()
+        size = max(0, end - start)
+        blob = data[file_off:file_off + size]
+        prg = bytes([start & 0xFF, (start >> 8) & 0xFF]) + blob
+        entries.append((name or "FILE", prg))
+    if not entries:
+        _die("T64 contains no files")
+    return entries
+
+
+def t64_to_wav(src, dest, sample_rate=SAMPLE_RATE):
+    with open(src, "rb") as fh:
+        data = fh.read()
+    entries = parse_t64(data)
+    name, prg = entries[0]
+    pulses = prg_to_tap_pulses(prg, name)
+    write_wav(dest, pulses_to_samples(pulses, C64_PAL_CLOCK, sample_rate), sample_rate)
+
+
+def _tzx_pulses_from_data(data, pilot_len, sync1, sync2, zero, one, pause_ms, used_bits=8):
+    pulses = []
+    pulses.extend([pilot_len] * (8063 if data and data[0] < 128 else 3223))
+    pulses.extend((sync1, sync2))
+    bit_count = len(data) * 8
+    if used_bits and used_bits < 8 and data:
+        bit_count = (len(data) - 1) * 8 + used_bits
+    bit_index = 0
+    for byte in data:
+        for bit in range(7, -1, -1):
+            if bit_index >= bit_count:
+                break
+            length = one if (byte & (1 << bit)) else zero
+            pulses.extend((length, length))
+            bit_index += 1
+    if pause_ms:
+        # Pause is silence; represent as a long mid-level stretch via zero-length skip
+        # by inserting a pair of very long low/high pulses at rest later.
+        pulses.append(int(ZX_CLOCK * pause_ms / 1000.0))
+    return pulses
+
+
+def parse_tzx(data):
+    if len(data) < 10 or data[:7] != b"ZXTape!" or data[7] != 0x1A:
+        _die("not a TZX file")
+    pulses = []
+    i = 10
+    while i < len(data):
+        block_id = data[i]
+        i += 1
+        if block_id == 0x10:  # standard speed
+            if i + 4 > len(data):
+                break
+            pause = struct.unpack_from("<H", data, i)[0]
+            length = struct.unpack_from("<H", data, i + 2)[0]
+            i += 4
+            payload = data[i:i + length]
+            i += length
+            pulses.extend(_tzx_pulses_from_data(payload, 2168, 667, 735, 855, 1710, pause))
+        elif block_id == 0x11:  # turbo
+            if i + 18 > len(data):
+                break
+            pilot = struct.unpack_from("<H", data, i)[0]
+            sync1 = struct.unpack_from("<H", data, i + 2)[0]
+            sync2 = struct.unpack_from("<H", data, i + 4)[0]
+            zero = struct.unpack_from("<H", data, i + 6)[0]
+            one = struct.unpack_from("<H", data, i + 8)[0]
+            pilot_len = struct.unpack_from("<H", data, i + 10)[0]
+            used = data[i + 12]
+            pause = struct.unpack_from("<H", data, i + 13)[0]
+            length = data[i + 15] | (data[i + 16] << 8) | (data[i + 17] << 16)
+            i += 18
+            payload = data[i:i + length]
+            i += length
+            block = []
+            block.extend([pilot] * pilot_len)
+            block.extend((sync1, sync2))
+            bit_count = length * 8
+            if used and used < 8 and payload:
+                bit_count = (len(payload) - 1) * 8 + used
+            bit_index = 0
+            for byte in payload:
+                for bit in range(7, -1, -1):
+                    if bit_index >= bit_count:
+                        break
+                    plen = one if (byte & (1 << bit)) else zero
+                    block.extend((plen, plen))
+                    bit_index += 1
+            if pause:
+                block.append(int(ZX_CLOCK * pause / 1000.0))
+            pulses.extend(block)
+        elif block_id == 0x12:  # pure tone
+            if i + 4 > len(data):
+                break
+            plen = struct.unpack_from("<H", data, i)[0]
+            count = struct.unpack_from("<H", data, i + 2)[0]
+            i += 4
+            pulses.extend([plen] * count)
+        elif block_id == 0x13:  # pulse sequence
+            if i + 1 > len(data):
+                break
+            count = data[i]
+            i += 1
+            for _ in range(count):
+                if i + 2 > len(data):
+                    break
+                pulses.append(struct.unpack_from("<H", data, i)[0])
+                i += 2
+        elif block_id == 0x14:  # pure data
+            if i + 10 > len(data):
+                break
+            zero = struct.unpack_from("<H", data, i)[0]
+            one = struct.unpack_from("<H", data, i + 2)[0]
+            used = data[i + 4]
+            pause = struct.unpack_from("<H", data, i + 5)[0]
+            length = data[i + 7] | (data[i + 8] << 8) | (data[i + 9] << 16)
+            i += 10
+            payload = data[i:i + length]
+            i += length
+            bit_count = length * 8
+            if used and used < 8 and payload:
+                bit_count = (len(payload) - 1) * 8 + used
+            bit_index = 0
+            for byte in payload:
+                for bit in range(7, -1, -1):
+                    if bit_index >= bit_count:
+                        break
+                    plen = one if (byte & (1 << bit)) else zero
+                    pulses.extend((plen, plen))
+                    bit_index += 1
+            if pause:
+                pulses.append(int(ZX_CLOCK * pause / 1000.0))
+        elif block_id == 0x20:  # pause / stop
+            if i + 2 > len(data):
+                break
+            pause = struct.unpack_from("<H", data, i)[0]
+            i += 2
+            pulses.append(int(ZX_CLOCK * max(pause, 1) / 1000.0))
+        elif block_id == 0x21:  # group start
+            if i >= len(data):
+                break
+            n = data[i]
+            i += 1 + n
+        elif block_id == 0x22:  # group end
+            pass
+        elif block_id == 0x30:  # text
+            if i >= len(data):
+                break
+            n = data[i]
+            i += 1 + n
+        elif block_id == 0x31:  # message
+            if i + 1 > len(data):
+                break
+            n = data[i + 1]
+            i += 2 + n
+        elif block_id == 0x32:  # archive info
+            if i + 2 > len(data):
+                break
+            n = struct.unpack_from("<H", data, i)[0]
+            i += 2 + n
+        elif block_id == 0x33:  # hardware type
+            if i >= len(data):
+                break
+            n = data[i]
+            i += 1 + n * 3
+        elif block_id == 0x35:  # custom info
+            if i + 20 > len(data):
+                break
+            n = struct.unpack_from("<I", data, i + 16)[0]
+            i += 20 + n
+        elif block_id == 0x5A:  # glue
+            i += 9
+        else:
+            # Unknown block: stop rather than guess a length.
+            break
+    if not pulses:
+        _die("TZX contains no playable pulses")
+    return pulses
+
+
+def tzx_to_wav(src, dest, sample_rate=SAMPLE_RATE):
+    with open(src, "rb") as fh:
+        data = fh.read()
+    pulses = parse_tzx(data)
+    write_wav(dest, pulses_to_samples(pulses, ZX_CLOCK, sample_rate), sample_rate)
+
+
+CAS_HEADER = bytes([0x1F, 0xA6, 0xDE, 0xBA, 0xCC, 0x13, 0x7D, 0x74])
+
+
+def _msx_byte_pulses(byte, sample_rate=SAMPLE_RATE):
+    """Kansas City / MSX: start 0, 8 data bits LSB first, two stop 1 bits. 1200 baud."""
+    bits = [0]
+    for i in range(8):
+        bits.append((byte >> i) & 1)
+    bits.extend((1, 1))
+    pulses = []
+    # Represent FSK as TAP-like half-cycles at MSX CPU-independent audio rates.
+    # 1200 Hz = one cycle per bit 0; 2400 Hz = two cycles per bit 1.
+    # Pulse unit: one half-cycle of 2400 Hz.
+    half_2400 = int(round(ZX_CLOCK / 4800.0))  # reuse a high clock; caller uses ZX_CLOCK
+    for bit in bits:
+        if bit:
+            pulses.extend((half_2400, half_2400, half_2400, half_2400))
+        else:
+            pulses.extend((half_2400 * 2, half_2400 * 2))
+    return pulses
+
+
+def parse_cas(data):
+    if CAS_HEADER not in data:
+        _die("not an MSX CAS file")
+    pulses = []
+    # Long header tone (~ pilot) then every byte after each CAS header.
+    i = 0
+    while True:
+        pos = data.find(CAS_HEADER, i)
+        if pos < 0:
+            break
+        i = pos + len(CAS_HEADER)
+        # Header tone: 2400 Hz for a short burst.
+        half = int(round(ZX_CLOCK / 4800.0))
+        pulses.extend([half] * 4000)
+        while i < len(data) and data[i:i + 8] != CAS_HEADER:
+            pulses.extend(_msx_byte_pulses(data[i]))
+            i += 1
+    if not pulses:
+        _die("CAS contains no data")
+    return pulses
+
+
+def cas_to_wav(src, dest, sample_rate=SAMPLE_RATE):
+    with open(src, "rb") as fh:
+        data = fh.read()
+    pulses = parse_cas(data)
+    write_wav(dest, pulses_to_samples(pulses, ZX_CLOCK, sample_rate), sample_rate)
+
+
+def audio_to_wav(src, dest, sample_rate=SAMPLE_RATE):
+    ext = os.path.splitext(src)[1].lower()
+    if ext == ".wav":
+        # Re-encode to mono 8-bit cassette WAV when possible; otherwise copy.
+        try:
+            with wave.open(src, "rb") as inp:
+                channels = inp.getnchannels()
+                width = inp.getsampwidth()
+                rate = inp.getframerate()
+                frames = inp.readframes(inp.getnframes())
+            if channels == 1 and width == 1:
+                write_wav(dest, frames, rate)
+                return
+        except wave.Error:
+            pass
+    sox = _which("sox")
+    ffmpeg = _which("ffmpeg")
+    if sox:
+        subprocess.check_call(
+            [sox, src, "-c", "1", "-r", str(sample_rate), "-b", "8", dest],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    if ffmpeg:
+        subprocess.check_call(
+            [ffmpeg, "-y", "-i", src, "-ac", "1", "-ar", str(sample_rate), dest],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    if ext == ".wav":
+        with open(src, "rb") as inf, open(dest, "wb") as out:
+            out.write(inf.read())
+        return
+    _die("need sox or ffmpeg to convert %s" % src)
+
+
+def _which(name):
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def convert_to_wav(src, dest=None, sample_rate=SAMPLE_RATE):
+    if not os.path.isfile(src):
+        _die("file not found: %s" % src)
+    ext = os.path.splitext(src)[1].lower()
+    if dest is None:
+        dest = os.path.splitext(src)[0] + ".wav"
+        if os.path.abspath(dest) == os.path.abspath(src):
+            dest = src + ".converted.wav"
+    if ext == ".tap":
+        tap_to_wav(src, dest, sample_rate)
+    elif ext == ".t64":
+        t64_to_wav(src, dest, sample_rate)
+    elif ext == ".tzx":
+        tzx_to_wav(src, dest, sample_rate)
+    elif ext == ".cas":
+        cas_to_wav(src, dest, sample_rate)
+    elif ext in (".wav", ".mp3"):
+        audio_to_wav(src, dest, sample_rate)
+    else:
+        _die("unsupported cassette type: %s" % ext)
+    return dest
+
+
+def play_wav(path, device=None):
+    device = device or os.environ.get("CASSETTE_ALSA_DEVICE") or "default"
+    aplay = _which("aplay")
+    sox = _which("sox")
+    if aplay:
+        cmd = [aplay, "-q"]
+        if device and device != "default":
+            cmd.extend(["-D", device])
+        cmd.append(path)
+        return subprocess.call(cmd)
+    if sox:
+        cmd = [sox, path, "-t", "alsa", device or "default"]
+        return subprocess.call(cmd)
+    _die("need alsa-utils (aplay) or sox to play audio")
+
+
+def cmd_to_wav(args):
+    dest = convert_to_wav(args.file, args.output, args.rate)
+    print(dest)
+    return 0
+
+
+def cmd_play(args):
+    src = args.file
+    ext = os.path.splitext(src)[1].lower()
+    wav = src
+    tmp = None
+    if ext != ".wav":
+        tmp = os.path.join(
+            os.environ.get("CASSETTE_TMP", "/tmp"),
+            "retronas-cassette-%s.wav" % os.getpid(),
+        )
+        wav = convert_to_wav(src, tmp, args.rate)
+    try:
+        return play_wav(wav, args.device)
+    finally:
+        if tmp and os.path.isfile(tmp) and not args.keep:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS cassette conversion helper")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_wav = sub.add_parser("to-wav", help="convert a tape image to WAV")
+    p_wav.add_argument("file")
+    p_wav.add_argument("-o", "--output")
+    p_wav.add_argument("--rate", type=int, default=SAMPLE_RATE)
+    p_wav.set_defaults(func=cmd_to_wav)
+
+    p_play = sub.add_parser("play", help="convert if needed and play through ALSA")
+    p_play.add_argument("file")
+    p_play.add_argument("--device", default=None)
+    p_play.add_argument("--rate", type=int, default=SAMPLE_RATE)
+    p_play.add_argument("--keep", action="store_true")
+    p_play.set_defaults(func=cmd_play)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)
