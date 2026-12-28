@@ -306,3 +306,18 @@ retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 sh
 #retronas_dialin_pap_secret: ""
 #retronas_dialin_nat: true
 #retronas_dialin_dnsmasq: false                # optional dnsmasq listener on the PPP local IP
+
+# PS2 OPL Artwork & Config Manager (optional), see doc/ps2_opl_art.md
+# Scans DVD/, CD/ and ul.cfg on the Open PS2 Loader share and manages ART/CFG/CHT/VMC/THM.
+#retronas_opl_art_root: "/data/retronas/ps2/OpenPS2Loader"
+#retronas_opl_art_rom_dvd: "/data/retronas/roms/sony/playstation2/dvd"
+#retronas_opl_art_rom_cd: "/data/retronas/roms/sony/playstation2/cd"
+#retronas_opl_art_base_url: "https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/main"
+#retronas_opl_art_rate_limit: "0.5"
+#retronas_opl_art_timeout: "30"
+#retronas_opl_art_types: "COV,COV2,BG,ICO,LGO,SCR,SCR2"
+#retronas_opl_art_timer_enabled: false
+#retronas_opl_art_timer_calendar: "daily"
+# Optional shared AI lookup (disabled unless /etc/retronas/ai-lookup.env sets RETRONAS_AI_LOOKUP_ENABLED=1)
+#retronas_opl_art_ai_env: "/etc/retronas/ai-lookup.env"
+#retronas_opl_art_ai_bin: "/opt/retronas/bin/retronas-ai-lookup"

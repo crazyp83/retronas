@@ -1,0 +1,102 @@
+#!/bin/bash
+#
+# RetroNAS helper for Open PS2 Loader artwork and config.
+#
+#   opl-art.sh status
+#   opl-art.sh scan [--json] [--ai-lookup]
+#   opl-art.sh fetch [--dry-run] [--force] [--game-id ID] [--base-url URL]
+#   opl-art.sh import <path> [--game-id ID] [--type COV]
+#   opl-art.sh audit [--fix]
+#   opl-art.sh clean [--orphans] [--fix-perms] [--dry-run]
+#   opl-art.sh lookup <gameid-or-title> [--ai-lookup]
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   opl-art.sh status status pause
+#
+OPL_ART_CONF="${OPL_ART_CONF:-{{ retronas_root }}/etc/opl-art.conf}"
+DEFAULT_BIN="{{ retronas_root }}/bin/opl-art"
+DEFAULT_ROOT="{{ opl_art_root }}"
+DEFAULT_BASE_URL="{{ opl_art_base_url }}"
+DEFAULT_RATE="{{ opl_art_rate_limit }}"
+DEFAULT_USER="{{ retronas_user }}"
+DEFAULT_GROUP="{{ retronas_group }}"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+load_conf() {
+  OPL_ART_BIN="${OPL_ART_BIN:-${DEFAULT_BIN}}"
+  OPL_ART_ROOT="${OPL_ART_ROOT:-${DEFAULT_ROOT}}"
+  OPL_ART_BASE_URL="${OPL_ART_BASE_URL:-${DEFAULT_BASE_URL}}"
+  OPL_ART_RATE_LIMIT="${OPL_ART_RATE_LIMIT:-${DEFAULT_RATE}}"
+  OPL_ART_USER="${OPL_ART_USER:-${DEFAULT_USER}}"
+  OPL_ART_GROUP="${OPL_ART_GROUP:-${DEFAULT_GROUP}}"
+  if [ -r "${OPL_ART_CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${OPL_ART_CONF}"
+  fi
+  export OPL_ART_CONF OPL_ART_BIN OPL_ART_ROOT OPL_ART_BASE_URL
+  export OPL_ART_RATE_LIMIT OPL_ART_USER OPL_ART_GROUP
+}
+
+run_helper() {
+  if [ -x "${OPL_ART_BIN}" ]; then
+    "${OPL_ART_BIN}" --root "${OPL_ART_ROOT}" --conf "${OPL_ART_CONF}" "$@"
+  elif command -v python3 >/dev/null 2>&1 && [ -f "${OPL_ART_BIN}" ]; then
+    python3 "${OPL_ART_BIN}" --root "${OPL_ART_ROOT}" --conf "${OPL_ART_CONF}" "$@"
+  else
+    die "opl-art helper is not installed at ${OPL_ART_BIN}"
+  fi
+}
+
+usage() {
+  sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+load_conf
+
+RC=0
+case "${COMMAND}" in
+  status|scan|fetch|import|audit|clean|lookup)
+    run_helper "${COMMAND}" "$@" || RC=$?
+    ;;
+  menu)
+    run_helper status || RC=$?
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

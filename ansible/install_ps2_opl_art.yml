@@ -1,0 +1,120 @@
+# PS2 OPL Artwork & Config Manager for RetroNAS.
+#
+# Scans Open PS2 Loader game images on the RetroNAS PS2 share, extracts Game IDs,
+# and fetches, imports, audits and permission-fixes ART/, CFG/, CHT/, VMC/ and THM/.
+#
+# Folders:
+#   {{ retronas_path }}/ps2/OpenPS2Loader     OPL SMB share (DVD/, CD/, ART/, ...)
+#   {{ retronas_root }}/bin/opl-art           helper CLI
+#   {{ retronas_root }}/scripts/opl-art.sh    menu wrapper
+#   {{ retronas_root }}/etc/opl-art.conf      helper settings
+#
+# Optional AI lookup uses /etc/retronas/ai-lookup.env when that shared RetroNAS
+# service is installed and RETRONAS_AI_LOOKUP_ENABLED=1. The helper degrades
+# cleanly when the file is missing or disabled.
+#
+# The systemd timer retronas-opl-art.timer is installed disabled unless
+# retronas_opl_art_timer_enabled is true.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "ps2_opl_art"
+    my_file: "install_ps2_opl_art"
+    module_name: "ps2_opl_art"
+
+    opl_art_root: "{{ retronas_opl_art_root | default(retronas_path + '/ps2/OpenPS2Loader') }}"
+    opl_art_rom_dvd: "{{ retronas_opl_art_rom_dvd | default(retronas_path + '/roms/sony/playstation2/dvd') }}"
+    opl_art_rom_cd: "{{ retronas_opl_art_rom_cd | default(retronas_path + '/roms/sony/playstation2/cd') }}"
+    opl_art_base_url: "{{ retronas_opl_art_base_url | default('https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/main') }}"
+    opl_art_rate_limit: "{{ retronas_opl_art_rate_limit | default('0.5') }}"
+    opl_art_timeout: "{{ retronas_opl_art_timeout | default('30') }}"
+    opl_art_types: "{{ retronas_opl_art_types | default('COV,COV2,BG,ICO,LGO,SCR,SCR2') }}"
+    opl_art_ai_env: "{{ retronas_opl_art_ai_env | default('/etc/retronas/ai-lookup.env') }}"
+    opl_art_ai_bin: "{{ retronas_opl_art_ai_bin | default(retronas_root + '/bin/retronas-ai-lookup') }}"
+    opl_art_timer_enabled: "{{ retronas_opl_art_timer_enabled | default(false) }}"
+    opl_art_timer_calendar: "{{ retronas_opl_art_timer_calendar | default('daily') }}"
+
+    packages:
+      - python3
+      - python3-pil
+      - imagemagick
+      - curl
+      - ca-certificates
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "ps2", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "OpenPS2Loader", dest: "{{ retronas_path }}/ps2", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "ART", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "CFG", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "CHT", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "VMC", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "THM", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "DVD", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "CD", dest: "{{ opl_art_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "opl-art", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "opl-art.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "opl-art.conf", dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "retronas-opl-art.service", dest: "/usr/lib/systemd/system" }
+      - { name: "retronas-opl-art.timer", dest: "/usr/lib/systemd/system" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - keep OPL folders owned by the RetroNAS user"
+      ansible.builtin.file:
+        path: "{{ opl_art_root }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - ART
+        - CFG
+        - CHT
+        - VMC
+        - THM
+        - DVD
+        - CD
+
+    - name: "{{ my_name }} - Check the helper"
+      ansible.builtin.shell: "test -x {{ retronas_root }}/bin/opl-art && {{ retronas_root }}/bin/opl-art --help >/dev/null"
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: "{{ my_name }} - Leave the artwork timer disabled by default"
+      ansible.builtin.service:
+        name: retronas-opl-art.timer
+        enabled: "{{ opl_art_timer_enabled | bool }}"
+        state: "{{ 'started' if (opl_art_timer_enabled | bool) else 'stopped' }}"
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "PS2 OPL Artwork & Config Manager is installed."
+          - "OPL root: {{ opl_art_root }}"
+          - "Helper: {{ retronas_root }}/bin/opl-art"
+          - "Menu wrapper: {{ retronas_root }}/scripts/opl-art.sh"
+          - "Timer: retronas-opl-art.timer (enabled={{ opl_art_timer_enabled }})"
+          - "AI lookup is optional and stays off unless /etc/retronas/ai-lookup.env enables it."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

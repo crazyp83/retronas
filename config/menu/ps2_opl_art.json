@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "PS2 OPL Artwork",
+    "description": "Scan Open PS2 Loader games, fetch or import ART/, and audit CFG/, CHT/, VMC/ and THM/.||Game IDs come from ISO9660 SYSTEM.CNF, then the filename or ul.cfg.||Optional AI lookup stays off unless /etc/retronas/ai-lookup.env enables it.",
+    "id": "ps2_opl_art",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the OPL artwork helper, folders and optional timer units",
+        "id": "ps2_opl_art",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "ps2_opl_art",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show OPL paths, game counts and whether AI lookup is enabled",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Scan",
+        "description": "List detected PS2 titles, Game IDs and missing artwork",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "scan pause"
+      },
+      {
+        "index": "05",
+        "title": "Fetch",
+        "description": "Download missing OPL artwork from the configured archive or mirror",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "fetch pause"
+      },
+      {
+        "index": "06",
+        "title": "Fetch Dry Run",
+        "description": "Show which artwork files would be downloaded, without writing them",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "fetch --dry-run pause"
+      },
+      {
+        "index": "07",
+        "title": "Audit",
+        "description": "Report missing ART/CFG/CHT/VMC/THM folders, orphan artwork and permissions",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "audit pause"
+      },
+      {
+        "index": "08",
+        "title": "Clean",
+        "description": "Create missing OPL folders and fix retronas:retronas permissions",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "clean --fix-perms pause"
+      },
+      {
+        "index": "09",
+        "title": "AI Scan",
+        "description": "Scan titles and ask optional shared AI lookup about missing IDs or CFG flags",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "opl-art",
+        "args": "scan --ai-lookup pause"
+      }
+    ]
+  }
+}

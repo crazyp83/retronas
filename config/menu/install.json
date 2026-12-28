@@ -1360,6 +1360,17 @@
         "group": "",
         "command": "dialin-ppp",
         "args": ""
+      },
+      {
+        "index": "125",
+        "title": "ps2-opl-art",
+        "description": "PS2 OPL artwork, CFG, CHT and VMC manager",
+        "id": "ps2_opl_art",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ps2_opl_art",
+        "args": ""
       }
     ]
   }
