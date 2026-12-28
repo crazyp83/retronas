@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""RetroNAS Nintendo Switch NUT / Tinfoil / DBI LAN game server.
+
+Serves user-provided .nsp, .nsz, .xci and .xcz files from the RetroNAS Switch
+ROM directory over HTTP. Compatible with:
+
+  * Tinfoil File Browser / NUT HTML directory listings
+  * Tinfoil custom shop index at /index.json
+  * DBI ApacheHTTP directory listings
+  * DBI URLList at /?DBI
+
+Python 3 standard library only. RetroNAS does not include game files, title
+keys, or copyrighted titles.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hmac
+import html
+import json
+import os
+import socketserver
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+TITLE_EXTS = (".nsp", ".nsz", ".xci", ".xcz")
+HIDDEN_PREFIXES = (".",)
+CHUNK_SIZE = 64 * 1024
+
+
+def is_hidden(name):
+    return (not name) or name in (".", "..") or name.startswith(HIDDEN_PREFIXES)
+
+
+def is_title_file(name):
+    return os.path.splitext(name)[1].lower() in TITLE_EXTS
+
+
+def inside_root(root_real, candidate):
+    try:
+        return os.path.commonpath([root_real, candidate]) == root_real
+    except ValueError:
+        return False
+
+
+def safe_resolve(root_dir, url_subpath, want_dir=False):
+    """Resolve a URL subpath under root_dir. Return None on traversal or escape."""
+    decoded = urllib.parse.unquote(url_subpath or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/").lstrip("/")
+    parts = []
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        parts.append(segment)
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, *parts)) if parts else root_real
+    if not inside_root(root_real, candidate):
+        return None
+    if want_dir:
+        if not os.path.isdir(candidate):
+            return None
+        return candidate
+    if candidate == root_real or not os.path.isfile(candidate):
+        return None
+    if not is_title_file(os.path.basename(candidate)):
+        return None
+    return candidate
+
+
+def parse_range_header(range_header, file_size):
+    """Parse a single HTTP byte range. Returns (start, end) or None."""
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def iter_titles(roms_dir):
+    """Yield (relpath, abspath, size) for titles that stay inside roms_dir."""
+    root_real = os.path.realpath(roms_dir)
+    if not os.path.isdir(root_real):
+        return
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not is_hidden(d))
+        real_dir = os.path.realpath(dirpath)
+        if not inside_root(root_real, real_dir):
+            dirnames[:] = []
+            continue
+        for fname in sorted(filenames):
+            if is_hidden(fname) or not is_title_file(fname):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            real_file = os.path.realpath(fullpath)
+            if not inside_root(root_real, real_file):
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            try:
+                size = os.path.getsize(fullpath)
+            except OSError:
+                continue
+            yield relpath, fullpath, size
+
+
+def scan_titles(roms_dir):
+    files = []
+    total = 0
+    counts = {ext[1:]: 0 for ext in TITLE_EXTS}
+    sizes = {ext[1:]: 0 for ext in TITLE_EXTS}
+    for relpath, _full, size in iter_titles(roms_dir):
+        ext = os.path.splitext(relpath)[1].lower()[1:]
+        files.append({"path": relpath, "size": size, "ext": ext})
+        total += size
+        counts[ext] = counts.get(ext, 0) + 1
+        sizes[ext] = sizes.get(ext, 0) + size
+    return {
+        "roms_dir": roms_dir,
+        "count": len(files),
+        "total_bytes": total,
+        "counts": counts,
+        "sizes": sizes,
+        "files": files,
+    }
+
+
+def list_directory(roms_dir, dir_real):
+    """Return (dirs, files) visible in one directory, skipping escaped entries."""
+    root_real = os.path.realpath(roms_dir)
+    dirs = []
+    files = []
+    try:
+        names = sorted(os.listdir(dir_real))
+    except OSError:
+        return dirs, files
+    for name in names:
+        if is_hidden(name):
+            continue
+        full = os.path.join(dir_real, name)
+        real = os.path.realpath(full)
+        if not inside_root(root_real, real):
+            continue
+        if os.path.isdir(real):
+            dirs.append(name)
+        elif os.path.isfile(real) and is_title_file(name):
+            try:
+                size = os.path.getsize(full)
+            except OSError:
+                continue
+            files.append((name, size))
+    return dirs, files
+
+
+def format_size(num):
+    value = float(num)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024.0 or unit == "TiB":
+            if unit == "B":
+                return "%d B" % int(value)
+            return "%.1f %s" % (value, unit)
+        value /= 1024.0
+    return "%d B" % num
+
+
+class SwitchNutRequestHandler(BaseHTTPRequestHandler):
+    server_version = "RetroNAS-SwitchNUT/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _base_url(self):
+        host = self.headers.get("Host")
+        if not host:
+            addr, port = self.server.server_address[:2]
+            host = "%s:%s" % (addr, port)
+        return "http://%s" % host
+
+    def _auth_required(self):
+        return bool(self.server.auth_user) and bool(self.server.auth_pass)
+
+    def _authorized(self):
+        if not self._auth_required():
+            return True
+        header = self.headers.get("Authorization", "")
+        if not header.startswith("Basic "):
+            return False
+        try:
+            decoded = base64.b64decode(header[6:].strip()).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return False
+        if ":" not in decoded:
+            return False
+        user, passwd = decoded.split(":", 1)
+        user_ok = hmac.compare_digest(user, self.server.auth_user)
+        pass_ok = hmac.compare_digest(passwd, self.server.auth_pass)
+        return user_ok and pass_ok
+
+    def _challenge(self):
+        body = b"Authentication required\n"
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="RetroNAS Switch NUT"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _send_bytes(self, body, content_type, status=200, extra_headers=None, head_only=False):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_json(self, payload, status=200, head_only=False):
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self._send_bytes(body, "application/json; charset=utf-8", status=status, head_only=head_only)
+
+    def _send_file(self, filepath, head_only=False):
+        file_size = os.path.getsize(filepath)
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_range_header(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % file_size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, file_size))
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if not head_only:
+                self._stream_file(filepath, start, length)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if not head_only:
+            self._stream_file(filepath, 0, file_size)
+
+    def _stream_file(self, filepath, offset, length):
+        remaining = length
+        with open(filepath, "rb") as handle:
+            handle.seek(offset)
+            while remaining > 0:
+                chunk = handle.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def _index_payload(self, base_url):
+        files = []
+        directories = set()
+        for relpath, _full, size in iter_titles(self.server.roms_dir):
+            encoded = urllib.parse.quote(relpath, safe="/")
+            files.append({"url": "%s/%s" % (base_url, encoded), "size": size})
+            parent = os.path.dirname(relpath).replace(os.sep, "/")
+            while parent:
+                directories.add("%s/%s/" % (base_url, urllib.parse.quote(parent, safe="/")))
+                parent = os.path.dirname(parent).replace(os.sep, "/")
+        return {
+            "files": files,
+            "directories": sorted(directories),
+            "success": "RetroNAS Switch LAN library. Place your own .nsp/.nsz/.xci/.xcz backups in the Switch ROM folder.",
+        }
+
+    def _dbi_list(self, base_url):
+        lines = []
+        for relpath, _full, _size in iter_titles(self.server.roms_dir):
+            encoded = urllib.parse.quote(relpath, safe="/")
+            name = os.path.basename(relpath)
+            lines.append("%s|%s/%s" % (name, base_url, encoded))
+        return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+
+    def _html_listing(self, url_path, dir_real, base_url):
+        rel = urllib.parse.unquote(url_path).strip("/")
+        dirs, files = list_directory(self.server.roms_dir, dir_real)
+        title = "Index of /%s" % rel if rel else "Index of /"
+        rows = []
+        if rel:
+            parent = "/" + "/".join(rel.split("/")[:-1])
+            if parent != "/":
+                parent = parent.rstrip("/") + "/"
+            rows.append('<li><a href="%s">../</a></li>' % html.escape(parent or "/"))
+        prefix = "/" + rel + "/" if rel else "/"
+        for name in dirs:
+            href = prefix + urllib.parse.quote(name) + "/"
+            rows.append('<li><a href="%s">%s/</a></li>' % (html.escape(href), html.escape(name)))
+        for name, size in files:
+            href = prefix + urllib.parse.quote(name)
+            rows.append(
+                '<li><a href="%s">%s</a> (%s)</li>'
+                % (html.escape(href), html.escape(name), html.escape(format_size(size)))
+            )
+        body = (
+            "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">"
+            "<title>%s</title></head><body>\n"
+            "<h1>%s</h1>\n"
+            "<p>RetroNAS Switch NUT / Tinfoil / DBI. Titles: .nsp .nsz .xci .xcz</p>\n"
+            "<p><a href=\"/index.json\">Tinfoil index.json</a> · "
+            "<a href=\"/?DBI\">DBI URLList</a></p>\n"
+            "<ul>\n%s\n</ul>\n"
+            "<hr><address>RetroNAS-SwitchNUT/1.0</address>\n"
+            "</body></html>\n"
+            % (html.escape(title), html.escape(title), "\n".join(rows))
+        )
+        return body.encode("utf-8")
+
+    def _handle(self, head_only=False):
+        if not self._authorized():
+            self._challenge()
+            return
+
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        base_url = self._base_url()
+        roms_dir = self.server.roms_dir
+
+        if path in ("/health", "/health.json"):
+            scan = scan_titles(roms_dir)
+            self._send_json(
+                {
+                    "status": "ok",
+                    "roms_dir": roms_dir,
+                    "count": scan["count"],
+                    "total_bytes": scan["total_bytes"],
+                    "counts": scan["counts"],
+                    "auth": self._auth_required(),
+                    "index_url": "%s/index.json" % base_url,
+                },
+                head_only=head_only,
+            )
+            return
+
+        if path in ("/index.json", "/index.tfl"):
+            self._send_json(self._index_payload(base_url), head_only=head_only)
+            return
+
+        if "DBI" in query or path in ("/index.dbi", "/dbi.txt"):
+            body = self._dbi_list(base_url)
+            self._send_bytes(body, "text/plain; charset=utf-8", head_only=head_only)
+            return
+
+        if path.endswith("/") or path == "/":
+            dir_real = safe_resolve(roms_dir, path, want_dir=True)
+            if not dir_real:
+                self.send_error(404, "Directory not found")
+                return
+            body = self._html_listing(path, dir_real, base_url)
+            self._send_bytes(body, "text/html; charset=utf-8", head_only=head_only)
+            return
+
+        # Directory without trailing slash.
+        dir_real = safe_resolve(roms_dir, path, want_dir=True)
+        if dir_real:
+            location = path + "/"
+            if parsed.query:
+                location += "?" + parsed.query
+            self.send_response(301)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        filepath = safe_resolve(roms_dir, path, want_dir=False)
+        if not filepath:
+            self.send_error(404, "Title not found")
+            return
+        self._send_file(filepath, head_only=head_only)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def load_env_file(path):
+    values = {}
+    if not path or not os.path.isfile(path):
+        return values
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        return values
+    return values
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS Switch NUT / Tinfoil LAN server")
+    parser.add_argument("--host", default=os.environ.get("SWITCH_NUT_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("SWITCH_NUT_PORT", "9000")))
+    parser.add_argument(
+        "--roms-dir",
+        default=os.environ.get("SWITCH_NUT_ROMS_DIR", "/data/retronas/roms/nintendo/switch"),
+    )
+    parser.add_argument("--user", default=os.environ.get("SWITCH_NUT_USER", ""))
+    parser.add_argument("--pass", dest="password", default=os.environ.get("SWITCH_NUT_PASS", ""))
+    parser.add_argument(
+        "--env-file",
+        default=os.environ.get("SWITCH_NUT_ENV", "/etc/retronas/switch-nut.env"),
+    )
+    parser.add_argument("--scan", action="store_true", help="Print indexed title count and size, then exit")
+    parser.add_argument("--scan-json", action="store_true", help="Print scan results as JSON, then exit")
+    args = parser.parse_args()
+
+    env_vals = load_env_file(args.env_file)
+    user = args.user or env_vals.get("SWITCH_NUT_USER", "")
+    password = args.password or env_vals.get("SWITCH_NUT_PASS", "")
+
+    if args.scan or args.scan_json:
+        result = scan_titles(args.roms_dir)
+        if args.scan_json:
+            json.dump(result, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print("roms_dir: %s" % result["roms_dir"])
+            print("count:    %d" % result["count"])
+            print("bytes:    %d" % result["total_bytes"])
+            for ext in ("nsp", "nsz", "xci", "xcz"):
+                print("%s:      %d (%d bytes)" % (ext, result["counts"].get(ext, 0), result["sizes"].get(ext, 0)))
+        return 0
+
+    httpd = ThreadingHTTPServer((args.host, args.port), SwitchNutRequestHandler)
+    httpd.roms_dir = args.roms_dir
+    httpd.auth_user = user
+    httpd.auth_pass = password
+    print(
+        "RetroNAS Switch NUT listening on http://%s:%s serving %s"
+        % (args.host, args.port, args.roms_dir),
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

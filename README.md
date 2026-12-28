@@ -1321,4 +1321,43 @@ Helper commands: `vita-pkgj.sh status`, `check`, `scan` / `rebuild`, `config`, `
 
 Tests: `scripts/maint/tests/test-vita-pkgj.sh`.
 
+## Optional: Switch NUT / Tinfoil LAN Games Server
+
+The *Install* menu entry *switch-nut* (index `120`) starts a LAN HTTP server so a
+Nintendo Switch running custom firmware can install backups with Tinfoil or DBI.
+RetroNAS does not include, download, or generate game files, title keys, or firmware.
+Place dumps you are legally allowed to use in `<retronas_path>/roms/nintendo/switch`.
+
+Install it from *Install* > *switch-nut* > *Install* (or run
+`ansible-playbook ansible/install_switch_nut.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-switch-nut.service`, and opens TCP
+port `9000` in the RetroNAS firewalld zones (configurable with
+`retronas_switch_nut_port` and `retronas_switch_nut_host` in `retronas_vars.yml`).
+
+Supported files: `.nsp`, `.nsz`, `.xci`, `.xcz`. The server rejects path traversal
+and symlinks that escape the Switch folder, and it honours HTTP `Range` requests
+so large XCI/NSP installs can resume.
+
+| Client | URL |
+| --- | --- |
+| Tinfoil File Browser / NUT HTML listing | `http://<retronas-ip>:9000/` |
+| Tinfoil custom shop index | `http://<retronas-ip>:9000/index.json` |
+| DBI ApacheHTTP | `RetroNAS=ApacheHTTP\|http://<retronas-ip>:9000/` |
+| DBI URLList | `RetroNAS=URLList\|http://<retronas-ip>:9000/?DBI` |
+
+Optional HTTP Basic Auth: set `retronas_switch_nut_user` and
+`retronas_switch_nut_pass` in `retronas_vars.yml`, then run the installer again.
+Credentials are written to `/etc/retronas/switch-nut.env` (mode `0600`) and must
+never be committed. DBI accepts `http://user:password@host:9000/` in `dbi.config`.
+
+Helper commands (`<retronas_root>/scripts/switch-nut.sh`):
+
+* `status` / `check` — URL, ROM folder, auth flag, and service state
+* `scan` — indexed NSP/NSZ/XCI/XCZ count and size
+* `tinfoil-config` — exact Tinfoil and DBI LAN setup lines
+* `restart` — restart `retronas-switch-nut`
+* `guide` — longer client notes
+
+Tests: `scripts/maint/tests/test-switch-nut.sh`.
+
 

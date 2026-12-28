@@ -1305,6 +1305,17 @@
         "group": "",
         "command": "vita_pkgj",
         "args": ""
+      },
+      {
+        "index": "120",
+        "title": "switch-nut",
+        "description": "Nintendo Switch NUT / Tinfoil / DBI LAN game server",
+        "id": "switch_nut",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "switch_nut",
+        "args": ""
       }
     ]
   }
