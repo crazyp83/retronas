@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Build PKGj TSV lists from local PS Vita / PSP / PSX .pkg files.
+
+Reads Title ID, Content ID, region, size, and optional user-supplied zRIF
+sidecar files. RetroNAS does not ship game packages or license material.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import socket
+import sys
+import time
+import urllib.parse
+
+PKG_MAGIC = b"\x7fPKG"
+CONTENT_ID_OFF = 0x30
+CONTENT_ID_LEN = 0x30
+TITLE_ID_RE = re.compile(r"\b([A-Z]{4}\d{5})\b")
+CONTENT_ID_RE = re.compile(
+    r"^([A-Z]{2}[A-Z0-9]{4})-([A-Z]{4}\d{5})_[A-Z0-9]{2}-[A-Z0-9_]+$",
+    re.IGNORECASE,
+)
+ZRIF_RE = re.compile(r"^[A-Za-z0-9+/=_-]{16,}$")
+
+REGION_FROM_PREFIX = {
+    "UP": "US",
+    "EP": "EU",
+    "JP": "JP",
+    "HP": "ASIA",
+    "KP": "ASIA",
+}
+
+REGION_FROM_TITLE = {
+    "PCSA": "US",
+    "PCSE": "US",
+    "PCSB": "EU",
+    "PCSF": "EU",
+    "PCSC": "JP",
+    "PCSG": "JP",
+    "PCSD": "ASIA",
+    "PCSH": "ASIA",
+    "NPNA": "US",
+    "NPOA": "EU",
+    "NPPA": "JP",
+    "NPQA": "ASIA",
+    "NPUF": "US",
+    "NPUI": "US",
+    "NPUJ": "US",
+    "NPUG": "US",
+    "NPUH": "US",
+    "NPUX": "US",
+    "NPUZ": "US",
+    "UCUS": "US",
+    "ULUS": "US",
+    "NPEE": "EU",
+    "NPEF": "EU",
+    "NPEG": "EU",
+    "NPEH": "EU",
+    "NPEX": "EU",
+    "NPEZ": "EU",
+    "UCES": "EU",
+    "ULES": "EU",
+    "NPJI": "JP",
+    "NPJJ": "JP",
+    "NPJG": "JP",
+    "NPJH": "JP",
+    "UCJB": "JP",
+    "UCJM": "JP",
+    "UCJS": "JP",
+    "ULJM": "JP",
+    "ULJS": "JP",
+    "NPHI": "ASIA",
+    "NPHJ": "ASIA",
+    "NPHG": "ASIA",
+    "NPHH": "ASIA",
+    "NPHZ": "ASIA",
+    "UCAS": "ASIA",
+    "ULAS": "ASIA",
+    "UCKS": "ASIA",
+    "ULKS": "ASIA",
+}
+
+# PKGj column layouts (blastrock/pkgj src/db.cpp). Header row is skipped.
+CATALOGS = {
+    "psv": {
+        "dir": "psv",
+        "file": "PSV_GAMES.tsv",
+        "header": [
+            "Title ID",
+            "Region",
+            "Name",
+            "PKG direct link",
+            "zRIF",
+            "Content ID",
+            "Last Modification Date",
+            "Original Name",
+            "File Size",
+            "SHA256",
+            "Required FW",
+            "App Version",
+        ],
+        "zrif": True,
+        "kind": "psv_games",
+    },
+    "dlc": {
+        "dir": "dlc",
+        "file": "PSV_DLCS.tsv",
+        "header": [
+            "Title ID",
+            "Region",
+            "Name",
+            "PKG direct link",
+            "zRIF",
+            "Content ID",
+            "Last Modification Date",
+            "File Size",
+            "SHA256",
+        ],
+        "zrif": True,
+        "kind": "psv_dlcs",
+    },
+    "psm": {
+        "dir": "psm",
+        "file": "PSM_GAMES.tsv",
+        "header": [
+            "Title ID",
+            "Region",
+            "Name",
+            "PKG direct link",
+            "zRIF",
+            "Content ID",
+            "Last Modification Date",
+            "File Size",
+            "SHA256",
+        ],
+        "zrif": True,
+        "kind": "psm_games",
+    },
+    "psx": {
+        "dir": "psx",
+        "file": "PSX_GAMES.tsv",
+        "header": [
+            "Title ID",
+            "Region",
+            "Name",
+            "PKG direct link",
+            "Content ID",
+            "Last Modification Date",
+            "Original Name",
+            "File Size",
+            "SHA256",
+        ],
+        "zrif": False,
+        "kind": "psx_games",
+    },
+    "psp": {
+        "dir": "psp",
+        "file": "PSP_GAMES.tsv",
+        "header": [
+            "Title ID",
+            "Region",
+            "Type",
+            "Name",
+            "PKG direct link",
+            "Content ID",
+            "Last Modification Date",
+            "RAP",
+            "Download .RAP file",
+            "File Size",
+            "SHA256",
+        ],
+        "zrif": False,
+        "kind": "psp_games",
+    },
+}
+
+
+def tsv_cell(value):
+    text = "" if value is None else str(value)
+    return text.replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+
+
+def detect_ip():
+    env_ip = os.environ.get("VITA_PKGJ_ADVERTISE", "").strip()
+    if env_ip:
+        return env_ip
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    try:
+        import subprocess
+
+        out = subprocess.check_output(["hostname", "-I"], text=True, stderr=subprocess.DEVNULL)
+        first = out.split()[0] if out.split() else ""
+        if first:
+            return first
+    except (OSError, subprocess.CalledProcessError, IndexError):
+        pass
+    return "127.0.0.1"
+
+
+def inside_root(root_real, path):
+    try:
+        return os.path.commonpath([root_real, os.path.realpath(path)]) == root_real
+    except ValueError:
+        return False
+
+
+def parse_pkg_header(filepath):
+    content_id = ""
+    try:
+        with open(filepath, "rb") as handle:
+            header = handle.read(0xC0)
+    except OSError:
+        return ""
+    if len(header) < CONTENT_ID_OFF + 16 or header[0:4] != PKG_MAGIC:
+        return ""
+    raw = header[CONTENT_ID_OFF : CONTENT_ID_OFF + CONTENT_ID_LEN]
+    content_id = raw.split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
+    return content_id
+
+
+def title_id_from_content(content_id):
+    if len(content_id) >= 16:
+        candidate = content_id[7:16].upper()
+        if TITLE_ID_RE.fullmatch(candidate):
+            return candidate
+    match = TITLE_ID_RE.search(content_id.upper())
+    return match.group(1) if match else ""
+
+
+def region_for(content_id, title_id):
+    prefix = (content_id or "")[:2].upper()
+    if prefix in REGION_FROM_PREFIX:
+        return REGION_FROM_PREFIX[prefix]
+    key = (title_id or "")[:4].upper()
+    return REGION_FROM_TITLE.get(key, "US")
+
+
+def synthesize_content_id(title_id, region):
+    prefix = {"US": "UP", "EU": "EP", "JP": "JP", "ASIA": "HP"}.get(region, "UP")
+    return f"{prefix}0000-{title_id}_00-RETRONASLOCALPKG"
+
+
+def read_zrif(pkg_path):
+    stem, _ = os.path.splitext(pkg_path)
+    candidates = [
+        stem + ".zrif",
+        stem + ".txt",
+        pkg_path + ".zrif",
+        pkg_path + ".txt",
+    ]
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    text = line.strip()
+                    if not text or text.startswith("#"):
+                        continue
+                    if ZRIF_RE.match(text):
+                        return text
+        except OSError:
+            continue
+    return ""
+
+
+def sha256_file(filepath):
+    digest = hashlib.sha256()
+    with open(filepath, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def mtime_stamp(filepath):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(filepath)))
+
+
+def display_name(filepath):
+    return os.path.splitext(os.path.basename(filepath))[0]
+
+
+def scan_category(root_real, category, base_url):
+    spec = CATALOGS[category]
+    kind = spec["kind"]
+    folder = os.path.join(root_real, spec["dir"])
+    rows = []
+    skipped = []
+    if not os.path.isdir(folder):
+        return rows, skipped
+
+    folder_real = os.path.realpath(folder)
+    if not inside_root(root_real, folder_real):
+        skipped.append(f"{spec['dir']}: directory escapes repo root")
+        return rows, skipped
+
+    for dirpath, dirnames, filenames in os.walk(folder_real, followlinks=False):
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if inside_root(root_real, os.path.join(dirpath, name))
+        )
+        for fname in sorted(filenames):
+            if not fname.lower().endswith(".pkg"):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            if not inside_root(root_real, fullpath):
+                skipped.append(f"{fullpath}: symlink escapes repo root")
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            content_id = parse_pkg_header(fullpath)
+            title_id = title_id_from_content(content_id)
+            if not title_id:
+                match = TITLE_ID_RE.search(os.path.splitext(fname)[0].upper())
+                title_id = match.group(1) if match else ""
+            if not title_id:
+                skipped.append(f"{relpath}: no Title ID in PKG header or filename")
+                continue
+            region = region_for(content_id, title_id)
+            if not content_id or not CONTENT_ID_RE.match(content_id):
+                content_id = synthesize_content_id(title_id, region)
+            name = display_name(fullpath)
+            encoded = urllib.parse.quote(relpath, safe="/")
+            url = f"{base_url.rstrip('/')}/{encoded}"
+            size = os.path.getsize(fullpath)
+            digest = sha256_file(fullpath)
+            stamp = mtime_stamp(fullpath)
+            zrif = read_zrif(fullpath) if spec["zrif"] else ""
+            if kind == "psv_games":
+                row = [
+                    title_id,
+                    region,
+                    name,
+                    url,
+                    zrif,
+                    content_id,
+                    stamp,
+                    name,
+                    str(size),
+                    digest,
+                    "",
+                    "",
+                ]
+            elif kind in ("psv_dlcs", "psm_games"):
+                row = [
+                    title_id,
+                    region,
+                    name,
+                    url,
+                    zrif,
+                    content_id,
+                    stamp,
+                    str(size),
+                    digest,
+                ]
+            elif kind == "psx_games":
+                row = [
+                    title_id,
+                    region,
+                    name,
+                    url,
+                    content_id,
+                    stamp,
+                    name,
+                    str(size),
+                    digest,
+                ]
+            else:
+                row = [
+                    title_id,
+                    region,
+                    "Game",
+                    name,
+                    url,
+                    content_id,
+                    stamp,
+                    "",
+                    "",
+                    str(size),
+                    digest,
+                ]
+            rows.append([tsv_cell(cell) for cell in row])
+    rows.sort(key=lambda item: (item[1], item[2] if kind != "psp_games" else item[3], item[0]))
+    return rows, skipped
+
+
+def write_tsv(path, header, rows):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\t".join(header) + "\n")
+        for row in rows:
+            handle.write("\t".join(row) + "\n")
+    os.replace(tmp, path)
+
+
+def rebuild(root, base_url):
+    root_real = os.path.realpath(root)
+    os.makedirs(root_real, exist_ok=True)
+    summary = {}
+    skipped_all = []
+    for key, spec in CATALOGS.items():
+        os.makedirs(os.path.join(root_real, spec["dir"]), exist_ok=True)
+        rows, skipped = scan_category(root_real, key, base_url)
+        write_tsv(os.path.join(root_real, spec["file"]), spec["header"], rows)
+        summary[spec["file"]] = len(rows)
+        skipped_all.extend(skipped)
+    return summary, skipped_all
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Rebuild RetroNAS PKGj TSV lists")
+    parser.add_argument("--root", default=os.environ.get("VITA_PKGJ_ROOT", "."))
+    parser.add_argument("--base-url", default=os.environ.get("VITA_PKGJ_BASE_URL", ""))
+    parser.add_argument("--host", default=os.environ.get("VITA_PKGJ_ADVERTISE", ""))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8100")))
+    args = parser.parse_args()
+
+    base_url = args.base_url.strip()
+    if not base_url:
+        host = args.host.strip() or detect_ip()
+        base_url = f"http://{host}:{args.port}"
+
+    summary, skipped = rebuild(args.root, base_url)
+    print(f"PKGj TSV lists written under {os.path.realpath(args.root)}")
+    print(f"Base URL: {base_url}")
+    for name, count in summary.items():
+        print(f"  {name}: {count}")
+    for item in skipped:
+        print(f"  skip {item}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

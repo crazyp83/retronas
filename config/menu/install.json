@@ -1294,6 +1294,17 @@
         "group": "",
         "command": "3ds_ciaserver",
         "args": ""
+      },
+      {
+        "index": "119",
+        "title": "vita-pkgj",
+        "description": "PS Vita PKGj custom repo (static HTTP + TSV lists)",
+        "id": "vita_pkgj",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vita_pkgj",
+        "args": ""
       }
     ]
   }

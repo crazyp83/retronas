@@ -1,0 +1,124 @@
+# PS Vita / PSTV PKGj custom repo for RetroNAS.
+#
+# Serves user-provided .pkg backups over LAN HTTP with PKGj-compatible TSV
+# lists (PSV games, DLC, PSM, PSX, PSP). RetroNAS does not include, download,
+# or generate game packages or zRIF licenses.
+#
+#   ansible-playbook ansible/install_vita_pkgj.yml
+#
+# After a change to retronas_vita_pkgj_* in retronas_vars.yml, run the
+# installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "vita_pkgj"
+    my_file: "install_vita_pkgj"
+    module_name: "vita_pkgj"
+    service_name: "retronas-vita-pkgj"
+
+    vita_pkgj_host: "{{ retronas_vita_pkgj_host | default('0.0.0.0') }}"
+    vita_pkgj_port: "{{ retronas_vita_pkgj_port | default(8100) }}"
+    vita_pkgj_path: "{{ retronas_vita_pkgj_path | default(retronas_path + '/vita/pkgj') }}"
+    vita_pkgj_advertise: "{{ retronas_vita_pkgj_advertise | default('') }}"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "vita_pkgj", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "vita", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "pkgj", dest: "{{ retronas_path }}/vita", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "vita-pkgj-scan.py", dest: "{{ retronas_root }}/bin/vita_pkgj", mode: "0755" }
+      - { name: "vita-pkgj-server.py", dest: "{{ retronas_root }}/bin/vita_pkgj", mode: "0755" }
+      - { name: "vita-pkgj.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-vita-pkgj.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-vita-pkgj }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-vita-pkgj }
+      - { zone: modern, service: retronas-vita-pkgj }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Check bind address, port, and repo path"
+      ansible.builtin.assert:
+        that:
+          - vita_pkgj_port | int >= 1
+          - vita_pkgj_port | int <= 65535
+          - vita_pkgj_host is match('^[0-9.]+$')
+          - vita_pkgj_path | length > 0
+        fail_msg: >-
+          retronas_vita_pkgj_port must be 1-65535, retronas_vita_pkgj_host an IPv4 address,
+          and retronas_vita_pkgj_path a non-empty folder.
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure PKGj category folders exist"
+      ansible.builtin.file:
+        path: "{{ vita_pkgj_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - psv
+        - dlc
+        - psm
+        - psx
+        - psp
+
+    - name: "{{ my_name }} - Rebuild PKGj TSV lists"
+      ansible.builtin.command:
+        argv:
+          - "{{ retronas_root }}/scripts/vita-pkgj.sh"
+          - scan
+      register: vita_pkgj_scan
+      changed_when: true
+
+    - name: "{{ my_name }} - Scan result"
+      ansible.builtin.debug:
+        var: vita_pkgj_scan.stdout_lines
+
+    - name: "{{ my_name }} - Repo files stay owned by the RetroNAS user"
+      ansible.builtin.file:
+        path: "{{ vita_pkgj_path }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        recurse: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-vita-pkgj.service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "PS Vita PKGj custom repo is running on TCP {{ vita_pkgj_port }}."
+          - "Repo: {{ vita_pkgj_path }}"
+          - "TSV lists: PSV_GAMES.tsv PSV_DLCS.tsv PSM_GAMES.tsv PSX_GAMES.tsv PSP_GAMES.tsv"
+          - "Console config: {{ retronas_root }}/scripts/vita-pkgj.sh config"
+          - "Helper: {{ retronas_root }}/scripts/vita-pkgj.sh status"
