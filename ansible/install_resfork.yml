@@ -46,7 +46,7 @@
     resfork_go_archives:
       amd64: { file: "go1.27.3.linux-amd64.tar.gz", sha256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40" }
       arm64: { file: "go1.27.3.linux-arm64.tar.gz", sha256: "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49" }
-      386: { file: "go1.27.3.linux-386.tar.gz", sha256: "cfc243057c03dd131413b91269d16b5061f87f312059c1ed78681cbb95d6afbf" }
+      "386": { file: "go1.27.3.linux-386.tar.gz", sha256: "cfc243057c03dd131413b91269d16b5061f87f312059c1ed78681cbb95d6afbf" }
       armv6l: { file: "go1.27.3.linux-armv6l.tar.gz", sha256: "d6f4e11dd7157030d7ac11c51c8f73201a2db932d593c3106b1da11cc32bfdf8" }
 
     resfork_bin: "{{ retronas_root }}/bin/resfork"
