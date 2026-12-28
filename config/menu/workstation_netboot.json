@@ -1,0 +1,111 @@
+{
+    "menu":
+    {
+        "title": "Workstation NetBoot",
+        "description": "SGI IRIX bootp/TFTP, Sun SPARC rarpd/bootparamd, DEC VAX mopd.||Drop YOUR OWN IRIX, SunOS/Solaris, and VMS/Ultrix/NetBSD files into workstations/. RetroNAS does not include vendor OS media.||SGI PROM: bootp():   Sun OpenBoot: boot net   VAX: >>> B ESA0",
+        "id": "workstation_netboot",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install bootp, rarpd, bootparamd, mopd, TFTP layout, and firewalld rules",
+                "id": "workstation_netboot",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "workstation_netboot",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Services, drop folders, hosts, and SGI PROM sysctl notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "workstation-netboot",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List hosts",
+                "description": "Show registered SGI, Sun, and VAX clients",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "workstation-netboot",
+                "args": "list-hosts pause"
+            },
+            {
+                "index": "05",
+                "title": "Rebuild",
+                "description": "Regenerate bootptab, ethers, bootparams, hex-IP names, and MOP staging",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "workstation-netboot",
+                "args": "rebuild pause"
+            },
+            {
+                "index": "06",
+                "title": "Client info",
+                "description": "SGI bootp():, Sun boot net, and VAX >>> B ESA0 notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "workstation-netboot",
+                "args": "client-info pause"
+            },
+            {
+                "index": "20",
+                "title": "Start mopd",
+                "description": "Start the DEC MOP boot daemon",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-mopd",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "mopd Status",
+                "description": "Query the retronas-mopd service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-mopd",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop mopd",
+                "description": "Stop the DEC MOP boot daemon",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-mopd",
+                "args": ""
+            }
+        ]
+    }
+}

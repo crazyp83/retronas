@@ -1,0 +1,16 @@
+Sun SPARC network boot
+======================
+
+Drop YOUR OWN Sun boot files here. RetroNAS does not include SunOS or Solaris.
+
+  tftpboot/   inetboot and architecture kernels
+  <host>/     optional NFS root for a diskless client
+
+Sun OpenBoot:
+  boot net
+
+The helper writes /etc/ethers, /etc/bootparams, and TFTP hex-IP names such as
+C0A80164.SUN4M (192.168.1.100).
+
+Register a machine:
+  retronas-workstation-netboot add-host sun ss20 08:00:20:aa:bb:cc <ip> inetboot

@@ -386,3 +386,8 @@ update_config_literal "retronas_econet_aun_wire_device"
 update_config_literal "retronas_econet_aun_wire_net"
 update_config_literal "retronas_econet_aun_dynamic_net"
 update_config_literal "retronas_econet_aun_dynamic_ack"
+
+# Unix Workstation NetBoot (SGI IRIX, Sun SPARC, DEC VAX)
+update_config_literal "retronas_workstation_netboot_path"
+update_config_literal "retronas_workstation_netboot_server_ip"
+update_config_literal "retronas_workstation_sun_arch"

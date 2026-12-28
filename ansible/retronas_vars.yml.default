@@ -742,3 +742,10 @@ retronas_econet_aun_wire_device: "/dev/econet-gpio"
 retronas_econet_aun_wire_net: 1
 retronas_econet_aun_dynamic_net: 2
 retronas_econet_aun_dynamic_ack: "AUTOACK"
+
+# Unix Workstation NetBoot (optional, see doc/workstation_netboot.md)
+# SGI IRIX bootp/TFTP, Sun SPARC rarpd/bootparamd, DEC VAX mopd.
+# Empty path = {{ retronas_path }}/workstations
+retronas_workstation_netboot_path: ""
+retronas_workstation_netboot_server_ip: ""
+retronas_workstation_sun_arch: "SUN4M"

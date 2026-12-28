@@ -1,0 +1,20 @@
+DEC VAX / Alpha MOP boot
+========================
+
+Drop YOUR OWN boot images here. RetroNAS does not include VMS, Ultrix, or NetBSD.
+
+  mop/        boot images (also staged to /tftpboot/mop)
+
+mopd looks for lowercase MAC + .SYS, for example 08002b90649f.SYS.
+
+VAX console:
+  >>> B ESA0
+
+MicroVAX / older:
+  >>> B XQA0
+
+Alpha SRM (MOP or BOOTP depending on firmware):
+  >>> b eza0
+
+Register a machine:
+  retronas-workstation-netboot add-host vax vax4000 08:00:2b:aa:bb:cc <ip> boot.mop

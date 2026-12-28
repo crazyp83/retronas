@@ -1,0 +1,14 @@
+## RetroNAS config.
+## Rebuild workstation NetBoot protocol files at boot.
+[Unit]
+Description=RetroNAS Unix Workstation NetBoot rebuild
+After=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+ExecStart={{ retronas_root }}/bin/retronas-workstation-netboot rebuild
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
