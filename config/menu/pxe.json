@@ -2,7 +2,7 @@
     "menu": 
     {
         "title": "PXE boot",
-        "description": "PXE network boot server for old PCs.||dnsmasq runs in proxyDHCP mode (your router keeps handing out IP addresses), tftpd-hpa serves the boot files.||Copy .img, .ima and .iso boot disks into the pxe/images folder of your RetroNAS path (Samba share: pxe), then choose Rebuild Boot Menu.||Optional extras: Install FreeDOS Boot Image (official FreeDOS 1.4 boot floppy) and Install / Update netboot.xyz (network boot menu for BIOS and UEFI x64).",
+        "description": "PXE network boot server for old PCs.||dnsmasq runs in proxyDHCP mode (your router keeps handing out IP addresses), tftpd-hpa serves the boot files.||Copy .img, .ima and .iso boot disks into the pxe/images folder, and floppy .img/.ima files into pxe/floppies (Samba share: pxe), then choose Rebuild Boot Menu or Refresh Floppy Images.||Optional extras: FreeDOS, netboot.xyz, PLOP Boot Manager (USB/CD on PCs without USB boot) and iPXE (HTTP/TFTP boot menu).",
         "id":"pxe",
         "prompt": "",
         "type": "menu",
@@ -83,6 +83,83 @@
                 "group":"",
                 "command": "pxe-fetch-extras",
                 "args": "remove-netbootxyz"
+            },
+            {
+                "index":"08",
+                "title": "Install PLOP Boot Manager",
+                "description": "Download PLOP Boot Manager 5.0.15 (USB/CD chainload, PCMCIA and USB 4K-sector builds) and add it to the boot menu",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "plop"
+            },
+            {
+                "index":"09",
+                "title": "Refresh PLOP Boot Manager",
+                "description": "Download PLOP Boot Manager 5.0.15 again and replace the installed files",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "plop -f"
+            },
+            {
+                "index":"10",
+                "title": "Remove PLOP Boot Manager",
+                "description": "Remove PLOP Boot Manager from the boot menu and delete its files",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "remove-plop"
+            },
+            {
+                "index":"11",
+                "title": "Install / Update iPXE",
+                "description": "Install iPXE from the Debian ipxe package, add HTTP/TFTP boot menu entries, and start the PXE HTTP server",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "ipxe"
+            },
+            {
+                "index":"12",
+                "title": "Remove iPXE",
+                "description": "Remove iPXE from the boot menu, delete its files, and stop the PXE HTTP server",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-fetch-extras",
+                "args": "remove-ipxe"
+            },
+            {
+                "index":"13",
+                "title": "Refresh Floppy Images",
+                "description": "Scan pxe/floppies for .img and .ima floppy images and add them to the boot menu (memdisk)",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "pxe-scan-floppies",
+                "args": ""
+            },
+            {
+                "index":"14",
+                "title": "PXE HTTP Status",
+                "description": "Query the iPXE HTTP file server status",
+                "id":"",
+                "prompt": "",
+                "type":"service_status",
+                "group":"",
+                "command": "retronas-pxe-http",
+                "args": ""
             },
             {
                 "index":"20",
