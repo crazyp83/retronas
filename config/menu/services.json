@@ -28,6 +28,17 @@
                 "group": "",
                 "command": "resfork",
                 "args": ""
+            },
+            {
+                "index": "03",
+                "title": "mac-updates",
+                "description": "Classic Mac and legacy macOS Software Update HTTP server (TCP 8116)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-mac-updates",
+                "args": ""
             }
         ]
     }

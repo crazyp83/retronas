@@ -1,0 +1,23 @@
+[Unit]
+Description=RetroNAS Classic Mac and legacy macOS Software Update server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ mac_updates_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=MAC_UPDATES_CONF=/etc/retronas/mac-updates.conf
+Environment=MAC_UPDATES_ROOT={{ mac_updates_path }}
+Environment=MAC_UPDATES_HOST={{ mac_updates_host }}
+Environment=MAC_UPDATES_PORT={{ mac_updates_port }}
+Environment=MAC_UPDATES_ADVERTISE={{ mac_updates_advertise }}
+ExecStartPre={{ retronas_root }}/bin/retronas-mac-updates rebuild-catalog
+ExecStart={{ retronas_root }}/bin/retronas-mac-updates serve --host {{ mac_updates_host }} --port {{ mac_updates_port }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,256 @@
+# Classic Mac and legacy macOS Software Update server.
+#
+# Creates a local updater repository under {{ retronas_path }}/apple/updates
+# covering System 1 through macOS 10.15, shares it over AFP when Netatalk is
+# installed, and serves a plain HTTP/1.0 portal plus Apple Software Update
+# catalogs on TCP {{ retronas_mac_updates_port | default(8116) }}.
+#
+# Apple updaters are copyrighted. They are NOT included. Drop files you own
+# into the repository, import them, or opt in to sync from the editable
+# sources manifest.
+#
+#   ansible-playbook ansible/install_mac_updates.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "mac_updates"
+    my_file: "install_mac_updates"
+    module_name: "mac_updates"
+    service_name: "retronas-mac-updates"
+
+    mac_updates_host: "{{ retronas_mac_updates_host | default('0.0.0.0') }}"
+    mac_updates_port: "{{ retronas_mac_updates_port | default(8116) }}"
+    mac_updates_path: "{{ retronas_mac_updates_path | default(retronas_path + '/apple/updates') }}"
+    mac_updates_advertise: "{{ retronas_mac_updates_advertise | default('') }}"
+    mac_updates_afp_share: "{{ retronas_mac_updates_afp_share | default('Mac Updates') }}"
+    mac_updates_port80: "{{ retronas_mac_updates_port80 | default(false) }}"
+    mac_updates_storage_mode: "{{ retronas_mac_updates_storage_mode | default('link') }}"
+    mac_updates_max_cache_mb: "{{ retronas_mac_updates_max_cache_mb | default(2048) }}"
+
+    packages:
+      - python3
+      - curl
+      - ca-certificates
+
+    paths:
+      - { name: "mac_updates", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "apple", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "mac-updates.py", dest: "{{ retronas_root }}/bin/mac_updates", mode: "0755" }
+      - { name: "retronas-mac-updates", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "mac-updates.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "mac-updates.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "mac-updates-sources.json", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-mac-updates.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-mac-updates }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-mac-updates }
+      - { zone: modern, service: retronas-mac-updates }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        mac_updates_host: "{{ retronas_mac_updates_host | default('0.0.0.0') }}"
+        mac_updates_port: "{{ retronas_mac_updates_port | default(8116) }}"
+        mac_updates_path: "{{ retronas_mac_updates_path | default(retronas_path + '/apple/updates') }}"
+        mac_updates_advertise: "{{ retronas_mac_updates_advertise | default('') }}"
+        mac_updates_afp_share: "{{ retronas_mac_updates_afp_share | default('Mac Updates') }}"
+        mac_updates_port80: "{{ retronas_mac_updates_port80 | default(false) | bool }}"
+        mac_updates_storage_mode: "{{ (retronas_mac_updates_storage_mode | default('link') | string | trim | lower) }}"
+        mac_updates_max_cache_mb: "{{ retronas_mac_updates_max_cache_mb | default(2048) }}"
+
+    - name: "{{ my_name }} - Check bind address, port, and repo path"
+      ansible.builtin.assert:
+        that:
+          - mac_updates_port | int >= 1
+          - mac_updates_port | int <= 65535
+          - mac_updates_host is match('^[0-9.]+$')
+          - mac_updates_path | length > 0
+          - mac_updates_afp_share | length > 0
+          - mac_updates_storage_mode in ['link', 'cache', 'mirror']
+          - mac_updates_max_cache_mb | float > 0
+        fail_msg: >-
+          retronas_mac_updates_port must be 1-65535, retronas_mac_updates_host an IPv4 address,
+          retronas_mac_updates_storage_mode must be link, cache, or mirror,
+          retronas_mac_updates_max_cache_mb must be greater than 0,
+          and retronas_mac_updates_path a non-empty folder.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - repository folders for every Macintosh OS era"
+      ansible.builtin.file:
+        path: "{{ mac_updates_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - system1-5
+        - system1-5/numbered
+        - system6
+        - system6/numbered
+        - system7
+        - macos8
+        - macos9
+        - macosx
+        - macosx-10.0
+        - macosx-10.1
+        - macosx-10.2
+        - macosx-10.3
+        - macosx-10.4
+        - macosx-10.5
+        - macosx-10.6
+        - macosx-10.7
+        - macosx-10.8
+        - macosx-10.9
+        - macosx-10.10
+        - macosx-10.11
+        - macos-10.12
+        - macos-10.13
+        - macos-10.14
+        - macos-10.15
+        - catalogs
+        - catalogs/others
+        - clients
+        - manifests
+        - helpers
+        - api
+        - api/manifest
+
+    - name: "{{ my_name }} - drop folder README"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/README.txt.j2"
+        dest: "{{ mac_updates_path }}/README.txt"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: no
+
+    - name: "{{ my_name }} - AFP volume snippet"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/afp-mac-updates.conf.j2"
+        dest: "/etc/retronas/mac-updates-afp.conf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - look for Netatalk 3/4 afp.conf"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: mac_updates_afp_conf
+      loop:
+        - /etc/netatalk/afp.conf
+        - "{{ retronas_root }}/bin/netatalk4/etc/afp.conf"
+
+    - name: "{{ my_name }} - add [Mac Updates] volume to Netatalk 3/4"
+      ansible.builtin.blockinfile:
+        path: "{{ item.item }}"
+        marker: "; {mark} RETRONAS MAC UPDATES"
+        block: "{{ lookup('template', 'templates/' + my_file + '/afp-mac-updates.conf.j2') }}"
+      loop: "{{ mac_updates_afp_conf.results }}"
+      when: item.stat.exists
+
+    - name: "{{ my_name }} - look for Netatalk 2 AppleVolumes.default"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: mac_updates_afp_vol
+      loop:
+        - /etc/netatalk/AppleVolumes.default
+        - "{{ retronas_root }}/bin/netatalk2x/etc/netatalk/AppleVolumes.default"
+
+    - name: "{{ my_name }} - add Mac Updates volume to AppleVolumes.default"
+      ansible.builtin.lineinfile:
+        path: "{{ item.item }}"
+        line: '{{ mac_updates_path }} "{{ mac_updates_afp_share }}" options:usedots,upriv'
+        create: false
+      loop: "{{ mac_updates_afp_vol.results }}"
+      when: item.stat.exists
+
+    - name: "{{ my_name }} - reload Netatalk when a volume was added"
+      ansible.builtin.systemd:
+        name: netatalk
+        state: reloaded
+      failed_when: false
+      when: >-
+        (mac_updates_afp_conf.results | selectattr('stat.exists') | list | length > 0)
+        or (mac_updates_afp_vol.results | selectattr('stat.exists') | list | length > 0)
+
+    - name: "{{ my_name }} - rebuild catalogs, manifests, and auto-updater clients"
+      ansible.builtin.command:
+        argv:
+          - "{{ retronas_root }}/bin/retronas-mac-updates"
+          - rebuild-catalog
+      register: mac_updates_rebuild
+      changed_when: true
+
+    - name: "{{ my_name }} - rebuild result"
+      ansible.builtin.debug:
+        var: mac_updates_rebuild.stdout_lines
+
+    - name: "{{ my_name }} - repository files stay owned by the RetroNAS user"
+      ansible.builtin.file:
+        path: "{{ mac_updates_path }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        recurse: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - optional TCP 80 for Mac OS 9 Software Update"
+      ansible.posix.firewalld:
+        zone: "retronas-{{ item }}"
+        port: "80/tcp"
+        permanent: true
+        state: enabled
+        immediate: true
+      loop:
+        - retro
+        - modern
+      failed_when: false
+      when: mac_updates_port80 | bool
+
+    - name: "{{ my_name }} - Enable and start retronas-mac-updates.service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Mac Software Update server is running on TCP {{ mac_updates_port }}."
+          - "Repo: {{ mac_updates_path }}"
+          - "Portal: http://<retronas-ip>:{{ mac_updates_port }}/"
+          - "CatalogURL: http://<retronas-ip>:{{ mac_updates_port }}/content/catalogs/index.sucatalog"
+          - "AFP share: [{{ mac_updates_afp_share }}] when Netatalk is installed."
+          - "Helper: {{ retronas_root }}/bin/retronas-mac-updates status|list|import|rebuild-catalog|verify|client-info|sync|path"
+          - "Apple files are not included. Drop your own updaters or run sync."

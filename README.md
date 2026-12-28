@@ -1807,4 +1807,33 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: Classic Mac and legacy macOS Software Update
+
+The *Install* menu entry *mac-updates* (index `130`) serves a local Apple
+updater cache for System 1 through macOS 10.15. Vintage Macs can browse a
+plain HTTP/1.0 portal on TCP **8116**, mount the `[Mac Updates]` AFP volume,
+or point built-in Software Update at RetroNAS.
+
+RetroNAS does **not** include Apple updaters. Drop files you own into
+`<retronas_path>/apple/updates`, or opt in to `retronas-mac-updates sync`.
+The default storage mode is `link`: online updaters are proxied over plain
+HTTP and are not stored locally. Use `cache` or `mirror`, `pin`, and
+`sync --max-mb` when you want files hosted on disk or AFP.
+
+Mac OS X 10.2-10.6:
+
+```
+sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate CatalogURL http://<retronas-ip>:8116/content/catalogs/index.sucatalog
+```
+
+Mac OS 9 Software Update can use the `swscan.apple.com` / `swquery.apple.com`
+responders after LAN DNS or a proxy points those names at RetroNAS.
+System 6/7 and Mac OS 8 use the numbered AFP folders or
+`RetroNAS-Auto-Updater.applescript`.
+
+Full notes: [doc/mac_updates.md](doc/mac_updates.md).
+Helper: `/opt/retronas/bin/retronas-mac-updates`.
+Tests: `scripts/maint/tests/test-mac-updates.sh`.
+
+
 

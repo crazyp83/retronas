@@ -165,3 +165,13 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Classic Mac and legacy macOS Software Update server
+update_config_literal "retronas_mac_updates_host"
+update_config_literal "retronas_mac_updates_port"
+update_config_literal "retronas_mac_updates_path"
+update_config_literal "retronas_mac_updates_advertise"
+update_config_literal "retronas_mac_updates_afp_share"
+update_config_literal "retronas_mac_updates_port80"
+update_config_literal "retronas_mac_updates_storage_mode"
+update_config_literal "retronas_mac_updates_max_cache_mb"
