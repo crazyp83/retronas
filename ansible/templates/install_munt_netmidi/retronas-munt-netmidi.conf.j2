@@ -1,0 +1,26 @@
+# RetroNAS Munt UDP Network-MIDI bridge settings.
+# Written once by install_munt_netmidi.yml and NOT overwritten when you run the installer again.
+# Plain KEY="value" lines, no spaces around the = sign.
+#
+# Restart after a change:  systemctl restart retronas-munt-netmidi
+# After changing UDP_PORT also run the installer again, it opens the port
+# in the RetroNAS firewalld retro zone.
+
+# Raw MIDI over UDP. Default 1999 is the mt32-pi / udpmidi / MiSTer MidiLink port.
+# Compatible clients send raw MIDI bytes in each datagram, no handshake.
+UDP_PORT="{{ munt_netmidi_listen_port }}"
+UDP_BIND="{{ munt_netmidi_listen_bind }}"
+
+# yes = hold F0 ... F7 until the SysEx is complete, even when it is split
+# across UDP packets from the same sender. no = feed every datagram at once.
+SYSEX_REASSEMBLY="{% if munt_netmidi_sysex_reassembly %}yes{% else %}no{% endif %}"
+
+# Drop an unfinished SysEx after this many milliseconds.
+SYSEX_TIMEOUT_MS="2000"
+
+# ALSA sequencer client created by RetroNAS Munt (mt32d). mt32d is also accepted.
+ALSA_CLIENT="MT-32"
+ALSA_PORT="0"
+
+# How often to look for the Munt client again after mt32d restarts.
+SCAN_SECONDS="2"

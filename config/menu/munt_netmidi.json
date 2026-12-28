@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "Munt Network-MIDI",
+    "description": "UDP Network-MIDI bridge for the Munt MT-32 emulator.||Listens for raw MIDI on UDP port 1999 (mt32-pi, udpmidi, DOSBox-X and SoftMPU host forwarders) and feeds the local MT-32 ALSA port.||Install Munt first. Roland ROMs stay in the Munt module and are not included.",
+    "id": "munt_netmidi",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the UDP Network-MIDI bridge, helper, systemd unit and firewall rule",
+        "id": "munt_netmidi",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "munt_netmidi",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the service, listen port and MIDI connection",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Ports",
+        "description": "List ALSA sequencer clients and ports",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": "list-ports pause"
+      },
+      {
+        "index": "05",
+        "title": "Client Info",
+        "description": "Show the discovered Munt / mt32d ALSA client",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": "client-info pause"
+      },
+      {
+        "index": "06",
+        "title": "Test Note",
+        "description": "Send one MIDI note over UDP to this machine",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": "test-note pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start the Network-MIDI bridge",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Service Status",
+        "description": "Query the Network-MIDI service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the Network-MIDI bridge",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-munt-netmidi",
+        "args": ""
+      }
+    ]
+  }
+}

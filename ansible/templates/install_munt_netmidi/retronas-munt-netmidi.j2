@@ -1,0 +1,261 @@
+#!/usr/bin/python3
+#
+# RetroNAS helper for the Munt UDP Network-MIDI bridge.
+#
+#   retronas-munt-netmidi status       service, listen port, MIDI connection
+#   retronas-munt-netmidi list-ports   ALSA sequencer clients and ports
+#   retronas-munt-netmidi test-note    send one MIDI note over UDP
+#   retronas-munt-netmidi client-info  discovered Munt / mt32d client
+#
+# Add "pause" anywhere to wait for Enter (used by the RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-munt-netmidi status status pause
+#
+from __future__ import print_function
+
+import importlib.machinery
+import importlib.util
+import os
+import socket
+import subprocess
+import sys
+import time
+
+CONF = os.environ.get("MUNT_NETMIDI_CONF", "{{ retronas_root }}/etc/retronas-munt-netmidi.conf")
+BRIDGE = os.environ.get("MUNT_NETMIDI_BRIDGE", "{{ retronas_root }}/bin/munt-netmidi-bridge")
+SKIP_SYSTEMD = os.environ.get("MUNT_NETMIDI_SKIP_SYSTEMD", "0") == "1"
+UNIT = "retronas-munt-netmidi.service"
+
+
+def load_config():
+    values = {
+        "UDP_PORT": "1999",
+        "UDP_BIND": "0.0.0.0",
+        "SYSEX_REASSEMBLY": "yes",
+        "ALSA_CLIENT": "MT-32",
+        "ALSA_PORT": "0",
+    }
+    if os.path.isfile(CONF):
+        with open(CONF, "r") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                value = value.strip()
+                if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+                    value = value[1:-1]
+                values[key.strip()] = value
+    return values
+
+
+def load_bridge():
+    if not os.path.isfile(BRIDGE):
+        return None
+    loader = importlib.machinery.SourceFileLoader("munt_netmidi_bridge", BRIDGE)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def systemd_available():
+    if SKIP_SYSTEMD:
+        return False
+    return os.path.exists("/bin/systemctl") or os.path.exists("/usr/bin/systemctl")
+
+
+def run(cmd):
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out, _ = proc.communicate()
+        return proc.returncode, out.decode("utf-8", "replace")
+    except OSError as exc:
+        return 1, str(exc)
+
+
+def parse_args(argv):
+    pause = False
+    command = ""
+    for arg in argv:
+        if arg == "pause":
+            pause = True
+            continue
+        if not command:
+            command = arg
+            continue
+        if arg == command:
+            continue
+    return command or "status", pause
+
+
+def maybe_pause(pause):
+    if not pause:
+        return
+    sys.stdout.write("\nPress [Enter] to continue...")
+    sys.stdout.flush()
+    try:
+        sys.stdin.readline()
+    except Exception:
+        pass
+    sys.stdout.write("\n")
+
+
+def cmd_status(cfg):
+    print("== UDP Network-MIDI bridge for Munt")
+    print("Config: %s" % CONF)
+    print("Listen: UDP %s:%s (raw MIDI bytes, mt32-pi / udpmidi / DOSBox-X / SoftMPU)"
+          % (cfg["UDP_BIND"], cfg["UDP_PORT"]))
+    print("SysEx reassembly: %s" % cfg["SYSEX_REASSEMBLY"])
+    print("ALSA target: %s:%s" % (cfg["ALSA_CLIENT"], cfg["ALSA_PORT"]))
+    print("Daemon: %s" % BRIDGE)
+    if not os.access(BRIDGE, os.X_OK):
+        print("Daemon is missing, run the Munt Network-MIDI installer again.")
+    print("")
+    print("== Service")
+    if systemd_available():
+        rc, out = run(["systemctl", "--no-pager", "--lines=0", "status", UNIT])
+        for line in out.splitlines():
+            if "Active:" in line or "Loaded:" in line or line[:1] in ("*", "x") or "retronas-munt-netmidi" in line:
+                print(line)
+        if rc != 0 and "Active:" not in out:
+            print(out.strip() or "retronas-munt-netmidi.service is not active")
+    else:
+        print("systemd skipped")
+    print("")
+    print("== MIDI connections")
+    rc, out = run(["aconnect", "-l"])
+    if rc == 0:
+        shown = False
+        for line in out.splitlines():
+            if "MT-32" in line or "mt32" in line.lower() or "NetMIDI" in line or "client " in line:
+                print(line)
+                shown = True
+        if not shown:
+            print(out.strip() or "no ALSA sequencer clients")
+    else:
+        print(out.strip() or "aconnect is not available")
+    print("")
+    print("== Last log lines")
+    if systemd_available():
+        rc, out = run(["journalctl", "--no-pager", "-n", "15", "-u", UNIT])
+        print(out.rstrip() or "(no journal lines)")
+
+
+def cmd_list_ports(cfg):
+    print("== ALSA sequencer ports")
+    rc, out = run(["aconnect", "-l"])
+    if rc == 0 and out.strip():
+        print(out.rstrip())
+        return 0
+    module = load_bridge()
+    if module is None:
+        print(out.strip() or "Could not list ALSA ports")
+        return 1
+    try:
+        sink = module.AlsaSeqSink(
+            client_names=(cfg["ALSA_CLIENT"], "MT-32", "mt32d"),
+            port=int(cfg["ALSA_PORT"]),
+        )
+    except Exception as exc:
+        print("Could not open the ALSA sequencer: %s" % exc)
+        return 1
+    try:
+        clients = sink.list_clients()
+        if not clients:
+            print("no ALSA sequencer clients")
+            return 0
+        for client in clients:
+            print('client %d: "%s" type=%d' % (client["id"], client["name"], client["type"]))
+    finally:
+        sink.close()
+    return 0
+
+
+def cmd_client_info(cfg):
+    print("== Munt ALSA client")
+    print("Looking for %s, MT-32 or mt32d" % cfg["ALSA_CLIENT"])
+    module = load_bridge()
+    if module is None:
+        print("Daemon is missing: %s" % BRIDGE)
+        return 1
+    try:
+        sink = module.AlsaSeqSink(
+            client_names=(cfg["ALSA_CLIENT"], "MT-32", "mt32d"),
+            port=int(cfg["ALSA_PORT"]),
+        )
+    except Exception as exc:
+        print("Could not open the ALSA sequencer: %s" % exc)
+        print("Install and start the Munt module so mt32d can create the MT-32 port.")
+        return 1
+    try:
+        info = sink.client_info()
+        synth = info.get("synth")
+        print("Bridge client: %s port %s" % (info.get("client_name"), info.get("port")))
+        if synth:
+            print('Synth: client %d "%s" port %s' % (synth["id"], synth["name"], cfg["ALSA_PORT"]))
+            print("Connected: %s" % ("yes" if info.get("connected") else "no"))
+            return 0
+        print("Synth: not found")
+        print("Start Munt (munt.service) so mt32d registers the MT-32 port, then retry.")
+        for client in info.get("clients") or []:
+            print('  seen client %d "%s"' % (client["id"], client["name"]))
+        return 1
+    finally:
+        sink.close()
+
+
+def cmd_test_note(cfg):
+    port = int(cfg["UDP_PORT"])
+    host = cfg["UDP_BIND"]
+    if port <= 0:
+        sys.stderr.write("ERROR: UDP_PORT is 0 in %s\n" % CONF)
+        return 1
+    if systemd_available():
+        rc, _ = run(["systemctl", "is-active", "--quiet", UNIT])
+        if rc != 0:
+            sys.stderr.write("ERROR: %s is not running, install or start it first\n" % UNIT)
+            return 1
+    if host == "0.0.0.0":
+        host = "127.0.0.1"
+    print("Sending a test note (MIDI channel 2, middle C) to UDP %s:%d..." % (host, port))
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.sendto(bytes([0x91, 0x3C, 0x40]), (host, port))
+        time.sleep(0.4)
+        sock.sendto(bytes([0x81, 0x3C, 0x40]), (host, port))
+    finally:
+        sock.close()
+    print("Nothing heard? Check Munt with: munt.sh status")
+    print("And the bridge with: retronas-munt-netmidi status")
+    return 0
+
+
+def usage():
+    print("Usage: retronas-munt-netmidi status|list-ports|test-note|client-info [pause]")
+    return 1
+
+
+def main(argv=None):
+    command, pause = parse_args(sys.argv[1:] if argv is None else argv)
+    cfg = load_config()
+    commands = {
+        "status": cmd_status,
+        "list-ports": cmd_list_ports,
+        "test-note": cmd_test_note,
+        "client-info": cmd_client_info,
+    }
+    handler = commands.get(command)
+    if handler is None:
+        rc = usage()
+        maybe_pause(pause)
+        return rc
+    rc = handler(cfg)
+    if rc is None:
+        rc = 0
+    maybe_pause(pause)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

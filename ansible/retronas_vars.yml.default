@@ -191,6 +191,12 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_munt_udp_bind: "0.0.0.0"
 #retronas_munt_udp_sysex_reassembly: true
 
+# Dedicated Munt UDP Network-MIDI bridge (optional), see doc/munt_netmidi.md.
+# Same raw MIDI protocol and default port as the Munt UDP helper above.
+#retronas_munt_netmidi_port: 1999
+#retronas_munt_netmidi_bind: "0.0.0.0"
+#retronas_munt_netmidi_sysex_reassembly: true
+
 # Mac OS 9 NetBoot (optional, see the Mac OS 9 NetBoot section of README.md)
 # Off until you choose Enable. Drop YOUR OWN Mac OS ROM and NetBoot HD.img into
 # {{ retronas_path }}/apple/netboot. RetroNAS does not include Apple files.

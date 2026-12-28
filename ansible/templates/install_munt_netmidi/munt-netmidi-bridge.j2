@@ -1,0 +1,642 @@
+#!/usr/bin/python3
+#
+# munt-netmidi-bridge: raw MIDI over UDP into the Munt MT-32 emulator (mt32d).
+#
+# Compatible with mt32-pi UDP MIDI, udpmidi, MiSTer MidiLink, and host
+# forwarders used with DOSBox-X or SoftMPU. Each datagram is raw MIDI bytes
+# on UDP port 1999 by default. There is no handshake and no password.
+#
+# The daemon feeds the local ALSA sequencer port provided by RetroNAS Munt
+# (client "MT-32" or "mt32d", port 0). If mt32d restarts, the client is
+# discovered again and the subscription is restored.
+#
+# Optional SysEx reassembly joins F0 ... F7 split across datagrams from the
+# same sender. Realtime bytes (F8-FF) pass through immediately.
+#
+# Settings come from the environment or retronas-munt-netmidi.conf:
+#   UDP_PORT UDP_BIND SYSEX_REASSEMBLY SYSEX_TIMEOUT_MS
+#   ALSA_CLIENT ALSA_PORT SCAN_SECONDS
+# Command line flags override those settings.
+#
+# Dry-run / loopback (no ALSA, used by the maintainer tests):
+#   munt-netmidi-bridge --dry-run --once --bind 127.0.0.1 --port PORT --output FILE
+#
+# Exit code 78 means a setting is wrong, so systemd does not try again.
+#
+from __future__ import print_function
+
+import argparse
+import ctypes
+import ctypes.util
+import errno
+import os
+import select
+import signal
+import socket
+import sys
+import time
+
+EXIT_CONFIG = 78
+PACKET_MAX = 65536
+SYSEX_MAX = 65536
+DEFAULT_PORT = 1999
+DEFAULT_CLIENTS = ("MT-32", "mt32d")
+
+# ALSA sequencer constants used by the ctypes backend.
+SND_SEQ_OPEN_OUTPUT = 1
+SND_SEQ_USER_CLIENT = 1
+SND_SEQ_PORT_CAP_READ = 1
+SND_SEQ_PORT_CAP_SUBS_READ = 32
+SND_SEQ_PORT_TYPE_MIDI_GENERIC = 1 << 1
+SND_SEQ_PORT_TYPE_APPLICATION = 1 << 20
+SND_SEQ_EVENT_NONE = 255
+SND_SEQ_QUEUE_DIRECT = 253
+SND_SEQ_ADDRESS_UNKNOWN = 253
+SND_SEQ_ADDRESS_SUBSCRIBERS = 254
+SEQ_EVENT_SIZE = 28
+
+
+def setting(name, fallback):
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return fallback
+    return value
+
+
+def number(name, fallback, minimum, maximum):
+    text = setting(name, str(fallback))
+    try:
+        value = int(text, 10)
+    except ValueError:
+        sys.stderr.write('%s="%s" is not a number from %d to %d, fix it in retronas-munt-netmidi.conf\n'
+                         % (name, text, minimum, maximum))
+        sys.exit(EXIT_CONFIG)
+    if value < minimum or value > maximum:
+        sys.stderr.write('%s="%s" is not a number from %d to %d, fix it in retronas-munt-netmidi.conf\n'
+                         % (name, text, minimum, maximum))
+        sys.exit(EXIT_CONFIG)
+    return value
+
+
+def yes_no(name, fallback):
+    text = setting(name, fallback).strip().lower()
+    if text in ("yes", "true", "1"):
+        return True
+    if text in ("no", "false", "0"):
+        return False
+    sys.stderr.write('%s="%s" must be yes or no, fix it in retronas-munt-netmidi.conf\n'
+                     % (name, setting(name, fallback)))
+    sys.exit(EXIT_CONFIG)
+
+
+def load_config_file(path):
+    try:
+        handle = open(path, "r")
+    except OSError as exc:
+        sys.stderr.write("Could not read %s: %s\n" % (path, exc))
+        sys.exit(EXIT_CONFIG)
+    with handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+                value = value[1:-1]
+            os.environ[key] = value
+
+
+def now_ms():
+    return int(time.monotonic() * 1000)
+
+
+def midi_message_length(status):
+    if status < 0x80:
+        return 0
+    if status < 0xC0:
+        return 3
+    if status < 0xE0:
+        return 2
+    if status < 0xF0:
+        return 3
+    if status in (0xF1, 0xF3):
+        return 2
+    if status == 0xF2:
+        return 3
+    if status in (0xF6, 0xF7):
+        return 1
+    if status >= 0xF8:
+        return 1
+    return 0
+
+
+class MidiParser(object):
+    """Parse a MIDI byte stream into complete messages.
+
+    Incomplete SysEx stays buffered when reassembly is on. Realtime bytes
+    are emitted immediately, even in the middle of another message.
+    """
+
+    def __init__(self, sysex_reassembly=True):
+        self.sysex_reassembly = bool(sysex_reassembly)
+        self.running_status = None
+        self.pending = bytearray()
+        self.needed = 0
+        self.in_sysex = False
+        self.sysex = bytearray()
+        self.sysex_started_ms = 0
+
+    def reset(self):
+        self.running_status = None
+        self.pending = bytearray()
+        self.needed = 0
+        self.in_sysex = False
+        self.sysex = bytearray()
+        self.sysex_started_ms = 0
+
+    def expire_sysex(self, timeout_ms, now=None):
+        if not self.in_sysex or self.sysex_started_ms <= 0:
+            return False
+        if now is None:
+            now = now_ms()
+        if now - self.sysex_started_ms >= timeout_ms:
+            self.in_sysex = False
+            self.sysex = bytearray()
+            self.sysex_started_ms = 0
+            return True
+        return False
+
+    def feed(self, data):
+        if not data:
+            return []
+        if not self.sysex_reassembly:
+            return [bytes(data)]
+        messages = []
+        for byte in bytearray(data):
+            messages.extend(self._feed_byte(byte))
+        return messages
+
+    def _feed_byte(self, byte):
+        out = []
+        if byte >= 0xF8:
+            out.append(bytes([byte]))
+            return out
+        if self.in_sysex:
+            if byte == 0xF7:
+                self.sysex.append(byte)
+                out.append(bytes(self.sysex))
+                self.in_sysex = False
+                self.sysex = bytearray()
+                self.sysex_started_ms = 0
+                return out
+            if byte & 0x80:
+                # A new status byte aborts an unfinished SysEx.
+                self.in_sysex = False
+                self.sysex = bytearray()
+                self.sysex_started_ms = 0
+            else:
+                if len(self.sysex) >= SYSEX_MAX:
+                    self.in_sysex = False
+                    self.sysex = bytearray()
+                    self.sysex_started_ms = 0
+                    return out
+                self.sysex.append(byte)
+                return out
+        if byte == 0xF0:
+            self.pending = bytearray()
+            self.needed = 0
+            self.running_status = None
+            self.in_sysex = True
+            self.sysex = bytearray([byte])
+            self.sysex_started_ms = now_ms()
+            return out
+        if byte & 0x80:
+            self.running_status = byte if byte < 0xF0 else None
+            length = midi_message_length(byte)
+            self.pending = bytearray([byte])
+            self.needed = max(length - 1, 0)
+            if self.needed == 0:
+                out.append(bytes(self.pending))
+                self.pending = bytearray()
+            return out
+        if self.needed > 0:
+            self.pending.append(byte)
+            self.needed -= 1
+            if self.needed == 0:
+                out.append(bytes(self.pending))
+                status = self.pending[0]
+                self.pending = bytearray()
+                if status < 0xF0:
+                    self.running_status = status
+            return out
+        if self.running_status is not None:
+            length = midi_message_length(self.running_status)
+            self.pending = bytearray([self.running_status, byte])
+            self.needed = max(length - 2, 0)
+            if self.needed == 0:
+                out.append(bytes(self.pending))
+                self.pending = bytearray()
+            return out
+        return out
+
+
+class RecordingSink(object):
+    """Collect forwarded MIDI bytes. Used by unit tests and --dry-run."""
+
+    def __init__(self, output=None):
+        self.messages = []
+        self.output = output
+        self.connected = True
+        self.reconnects = 0
+
+    def send(self, data):
+        if not data:
+            return
+        payload = bytes(data)
+        self.messages.append(payload)
+        if self.output is not None:
+            hex_line = " ".join("%02x" % b for b in payload)
+            self.output.write(hex_line + "\n")
+            self.output.flush()
+
+    def ensure_connected(self):
+        return True
+
+    def close(self):
+        if self.output is not None and self.output not in (sys.stdout, sys.stderr):
+            self.output.close()
+
+    def client_info(self):
+        return {
+            "backend": "mock",
+            "connected": True,
+            "client_name": "mock",
+            "synth": None,
+        }
+
+
+class AlsaSeqSink(object):
+    """Forward MIDI bytes to the Munt ALSA sequencer port."""
+
+    def __init__(self, client_names=None, port=0, scan_seconds=2):
+        self.client_names = tuple(client_names or DEFAULT_CLIENTS)
+        self.port = int(port)
+        self.scan_seconds = float(scan_seconds)
+        self.lib = None
+        self.seq = None
+        self.seq_port = -1
+        self.encoder = ctypes.c_void_p()
+        self.event = None
+        self.synth_client = -1
+        self.synth_name = None
+        self.next_scan = 0
+        self._open()
+
+    def _open(self):
+        libname = ctypes.util.find_library("asound") or "libasound.so.2"
+        self.lib = ctypes.CDLL(libname)
+        self._bind()
+        seq = ctypes.c_void_p()
+        err = self.lib.snd_seq_open(ctypes.byref(seq), b"default", SND_SEQ_OPEN_OUTPUT, 0)
+        if err < 0:
+            raise RuntimeError("Could not open the ALSA sequencer: %s" % self._error(err))
+        self.seq = seq
+        self.lib.snd_seq_set_client_name(self.seq, b"RetroNAS Munt NetMIDI")
+        self.seq_port = self.lib.snd_seq_create_simple_port(
+            self.seq,
+            b"UDP Network-MIDI",
+            SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ,
+            SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION,
+        )
+        if self.seq_port < 0:
+            raise RuntimeError("Could not create the ALSA MIDI port")
+        encoder = ctypes.c_void_p()
+        err = self.lib.snd_midi_event_new(256, ctypes.byref(encoder))
+        if err < 0:
+            raise RuntimeError("Could not create the ALSA MIDI encoder")
+        self.encoder = encoder
+        self.event = (ctypes.c_ubyte * SEQ_EVENT_SIZE)()
+        self.ensure_connected()
+
+    def _bind(self):
+        lib = self.lib
+        lib.snd_seq_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+        lib.snd_seq_open.restype = ctypes.c_int
+        lib.snd_seq_close.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_close.restype = ctypes.c_int
+        lib.snd_seq_set_client_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.snd_seq_set_client_name.restype = ctypes.c_int
+        lib.snd_seq_client_id.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_client_id.restype = ctypes.c_int
+        lib.snd_seq_create_simple_port.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint
+        ]
+        lib.snd_seq_create_simple_port.restype = ctypes.c_int
+        lib.snd_seq_client_info_malloc.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+        lib.snd_seq_client_info_malloc.restype = ctypes.c_int
+        lib.snd_seq_client_info_free.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_client_info_set_client.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.snd_seq_query_next_client.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.snd_seq_query_next_client.restype = ctypes.c_int
+        lib.snd_seq_client_info_get_client.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_client_info_get_client.restype = ctypes.c_int
+        lib.snd_seq_client_info_get_name.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_client_info_get_name.restype = ctypes.c_char_p
+        lib.snd_seq_client_info_get_type.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_client_info_get_type.restype = ctypes.c_int
+        lib.snd_seq_port_subscribe_malloc.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+        lib.snd_seq_port_subscribe_malloc.restype = ctypes.c_int
+        lib.snd_seq_port_subscribe_free.argtypes = [ctypes.c_void_p]
+        lib.snd_seq_port_subscribe_set_sender.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.snd_seq_port_subscribe_set_dest.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.snd_seq_subscribe_port.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.snd_seq_subscribe_port.restype = ctypes.c_int
+        lib.snd_midi_event_new.argtypes = [ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p)]
+        lib.snd_midi_event_new.restype = ctypes.c_int
+        lib.snd_midi_event_free.argtypes = [ctypes.c_void_p]
+        lib.snd_midi_event_reset_encode.argtypes = [ctypes.c_void_p]
+        lib.snd_midi_event_encode_byte.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        lib.snd_midi_event_encode_byte.restype = ctypes.c_int
+        lib.snd_seq_event_output_direct.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.snd_seq_event_output_direct.restype = ctypes.c_int
+        lib.snd_strerror.argtypes = [ctypes.c_int]
+        lib.snd_strerror.restype = ctypes.c_char_p
+
+    def _error(self, err):
+        text = self.lib.snd_strerror(err)
+        if text is None:
+            return str(err)
+        return text.decode("utf-8", "replace")
+
+    def list_clients(self):
+        clients = []
+        info = ctypes.c_void_p()
+        if self.lib.snd_seq_client_info_malloc(ctypes.byref(info)) < 0:
+            return clients
+        try:
+            self.lib.snd_seq_client_info_set_client(info, -1)
+            while self.lib.snd_seq_query_next_client(self.seq, info) >= 0:
+                name = self.lib.snd_seq_client_info_get_name(info)
+                clients.append({
+                    "id": self.lib.snd_seq_client_info_get_client(info),
+                    "name": name.decode("utf-8", "replace") if name else "",
+                    "type": self.lib.snd_seq_client_info_get_type(info),
+                })
+        finally:
+            self.lib.snd_seq_client_info_free(info)
+        return clients
+
+    def find_synth(self):
+        wanted = [name.lower() for name in self.client_names]
+        for client in self.list_clients():
+            name = client["name"]
+            lowered = name.lower()
+            if client["type"] == SND_SEQ_USER_CLIENT and (
+                name in self.client_names or lowered in wanted or "mt-32" in lowered or "mt32" in lowered
+            ):
+                return client
+        return None
+
+    def _subscribe(self, synth):
+        sender = (ctypes.c_ubyte * 2)(self.lib.snd_seq_client_id(self.seq) & 0xFF, self.seq_port & 0xFF)
+        dest = (ctypes.c_ubyte * 2)(synth["id"] & 0xFF, self.port & 0xFF)
+        subs = ctypes.c_void_p()
+        if self.lib.snd_seq_port_subscribe_malloc(ctypes.byref(subs)) < 0:
+            return False
+        try:
+            self.lib.snd_seq_port_subscribe_set_sender(subs, sender)
+            self.lib.snd_seq_port_subscribe_set_dest(subs, dest)
+            err = self.lib.snd_seq_subscribe_port(self.seq, subs)
+        finally:
+            self.lib.snd_seq_port_subscribe_free(subs)
+        if err == 0:
+            print("Connected UDP Network-MIDI to %s:%d" % (synth["name"], self.port))
+            sys.stdout.flush()
+            return True
+        if err == -errno.EBUSY:
+            return True
+        sys.stderr.write("Could not connect to %s:%d: %s\n" % (synth["name"], self.port, self._error(err)))
+        return False
+
+    def ensure_connected(self):
+        now = time.monotonic()
+        if now < self.next_scan and self.synth_client >= 0:
+            return True
+        self.next_scan = now + self.scan_seconds
+        synth = self.find_synth()
+        if synth is None:
+            if self.synth_client >= 0:
+                print("Munt ALSA client disappeared, waiting for mt32d")
+                sys.stdout.flush()
+            self.synth_client = -1
+            self.synth_name = None
+            return False
+        if synth["id"] != self.synth_client:
+            if self._subscribe(synth):
+                self.synth_client = synth["id"]
+                self.synth_name = synth["name"]
+                return True
+            self.synth_client = -1
+            self.synth_name = None
+            return False
+        return True
+
+    def send(self, data):
+        if not data:
+            return
+        self.ensure_connected()
+        for byte in bytearray(data):
+            ctypes.memset(self.event, 0, SEQ_EVENT_SIZE)
+            encoded = self.lib.snd_midi_event_encode_byte(self.encoder, int(byte), self.event)
+            if encoded != 1 or self.event[0] == SND_SEQ_EVENT_NONE:
+                continue
+            self.event[3] = SND_SEQ_QUEUE_DIRECT
+            self.event[13] = self.seq_port & 0xFF
+            self.event[14] = SND_SEQ_ADDRESS_SUBSCRIBERS
+            self.event[15] = SND_SEQ_ADDRESS_UNKNOWN
+            err = self.lib.snd_seq_event_output_direct(self.seq, self.event)
+            if err < 0:
+                self.synth_client = -1
+                self.ensure_connected()
+
+    def client_info(self):
+        synth = self.find_synth()
+        return {
+            "backend": "alsa",
+            "connected": self.synth_client >= 0,
+            "client_name": "RetroNAS Munt NetMIDI",
+            "port": self.seq_port,
+            "synth": synth,
+            "clients": self.list_clients(),
+        }
+
+    def close(self):
+        if self.encoder:
+            self.lib.snd_midi_event_free(self.encoder)
+            self.encoder = ctypes.c_void_p()
+        if self.seq:
+            self.lib.snd_seq_close(self.seq)
+            self.seq = None
+
+
+class NetMidiBridge(object):
+    def __init__(self, sink, sysex_reassembly=True, sysex_timeout_ms=2000):
+        self.sink = sink
+        self.sysex_reassembly = bool(sysex_reassembly)
+        self.sysex_timeout_ms = int(sysex_timeout_ms)
+        self.senders = {}
+        self.delivered = 0
+
+    def parser_for(self, sender):
+        parser = self.senders.get(sender)
+        if parser is None:
+            parser = MidiParser(self.sysex_reassembly)
+            self.senders[sender] = parser
+        return parser
+
+    def handle_datagram(self, data, sender=("0.0.0.0", 0)):
+        parser = self.parser_for(sender)
+        messages = parser.feed(data)
+        for message in messages:
+            self.sink.send(message)
+            self.delivered += 1
+        return messages
+
+    def expire(self, now=None):
+        dropped = 0
+        for parser in self.senders.values():
+            if parser.expire_sysex(self.sysex_timeout_ms, now=now):
+                dropped += 1
+        return dropped
+
+    def waiting_for_sysex(self):
+        return any(parser.in_sysex for parser in self.senders.values())
+
+
+def udp_open(bind_address, port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((bind_address, port))
+    except socket.error as exc:
+        sys.stderr.write("Could not listen on UDP %s:%d: %s\n" % (bind_address, port, exc))
+        sys.exit(1)
+    sock.setblocking(False)
+    print("Listening for MIDI on UDP %s:%d" % (bind_address, port))
+    sys.stdout.flush()
+    return sock
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description="UDP Network-MIDI bridge for Munt")
+    parser.add_argument("--config", help="KEY=value settings file")
+    parser.add_argument("--dry-run", action="store_true", help="write MIDI hex, do not open ALSA")
+    parser.add_argument("--once", action="store_true", help="exit after the first complete delivery")
+    parser.add_argument("--bind", dest="bind_address")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--output", help="hex dump file for --dry-run")
+    parser.add_argument("--sysex-reassembly", choices=("yes", "no"))
+    parser.add_argument("--timeout-ms", type=int, default=0)
+    parser.add_argument("--alsa-client", help="preferred ALSA client name")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.config:
+        load_config_file(args.config)
+    if args.bind_address:
+        os.environ["UDP_BIND"] = args.bind_address
+    if args.port:
+        os.environ["UDP_PORT"] = str(args.port)
+    if args.sysex_reassembly:
+        os.environ["SYSEX_REASSEMBLY"] = args.sysex_reassembly
+    if args.alsa_client:
+        os.environ["ALSA_CLIENT"] = args.alsa_client
+
+    udp_port = number("UDP_PORT", DEFAULT_PORT, 1, 65535)
+    bind_address = setting("UDP_BIND", "0.0.0.0")
+    sysex_reassembly = yes_no("SYSEX_REASSEMBLY", "yes")
+    timeout_ms = args.timeout_ms if args.timeout_ms > 0 else number("SYSEX_TIMEOUT_MS", 2000, 100, 30000)
+    scan_seconds = number("SCAN_SECONDS", 2, 1, 30)
+    alsa_port = number("ALSA_PORT", 0, 0, 255)
+    client_name = setting("ALSA_CLIENT", "MT-32")
+    client_names = (client_name,) + tuple(name for name in DEFAULT_CLIENTS if name != client_name)
+
+    try:
+        socket.inet_aton(bind_address)
+    except socket.error:
+        sys.stderr.write('UDP_BIND="%s" is not an IPv4 address, fix it in retronas-munt-netmidi.conf\n'
+                         % bind_address)
+        return EXIT_CONFIG
+
+    output = sys.stdout
+    if args.output:
+        try:
+            output = open(args.output, "w")
+        except OSError as exc:
+            sys.stderr.write("Could not write %s: %s\n" % (args.output, exc))
+            return 1
+
+    if args.dry_run:
+        print("Dry-run: MIDI bytes are written as hex, ALSA is not opened")
+        sys.stdout.flush()
+        sink = RecordingSink(output)
+    else:
+        try:
+            sink = AlsaSeqSink(client_names=client_names, port=alsa_port, scan_seconds=scan_seconds)
+        except Exception as exc:
+            sys.stderr.write("%s\n" % exc)
+            return 1
+
+    bridge = NetMidiBridge(sink, sysex_reassembly=sysex_reassembly, sysex_timeout_ms=timeout_ms)
+    sock = udp_open(bind_address, udp_port)
+    stop = {"flag": False}
+
+    def on_signal(signum, frame):
+        stop["flag"] = True
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    deadline = None
+    if args.once:
+        wait_ms = timeout_ms if timeout_ms > 5000 else 5000
+        deadline = now_ms() + wait_ms
+
+    try:
+        while not stop["flag"]:
+            sink.ensure_connected()
+            bridge.expire()
+            wait = scan_seconds
+            if args.once:
+                now = now_ms()
+                if bridge.delivered and not bridge.waiting_for_sysex():
+                    break
+                if now >= deadline:
+                    sys.stderr.write("Timed out waiting for a MIDI packet\n")
+                    return 1
+                wait = min(wait, max((deadline - now) / 1000.0, 0.05))
+            readable, _, _ = select.select([sock], [], [], wait)
+            if not readable:
+                continue
+            while True:
+                try:
+                    data, addr = sock.recvfrom(PACKET_MAX)
+                except socket.error as exc:
+                    if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                        break
+                    raise
+                if not data:
+                    break
+                bridge.handle_datagram(data, (addr[0], addr[1]))
+    finally:
+        sock.close()
+        sink.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -156,6 +156,11 @@
         creates: /var/lib/alsa/asound.state
       failed_when: false
 
+    - name: "{{ my_name }} - Look for the dedicated Network-MIDI bridge"
+      ansible.builtin.stat:
+        path: /etc/systemd/system/retronas-munt-netmidi.service
+      register: munt_netmidi_unit
+
     - name: "{{ my_name }} - Enable the services"
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -165,6 +170,7 @@
         - munt.service
         - munt-midi.service
         - retronas-munt-udp.service
+      when: item != "retronas-munt-udp.service" or not munt_netmidi_unit.stat.exists
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config
@@ -193,10 +199,12 @@
         name: retronas-munt-udp.service
         state: restarted
       failed_when: false
-      when: munt_roms.rc | default(1) == 0
+      when:
+        - munt_roms.rc | default(1) == 0
+        - not munt_netmidi_unit.stat.exists | default(false)
 
     - name: "{{ my_name }} - Check that it runs"
-      ansible.builtin.command: "systemctl is-active munt.service munt-midi.service retronas-munt-udp.service"
+      ansible.builtin.command: "systemctl is-active munt.service munt-midi.service{{ '' if munt_netmidi_unit.stat.exists | default(false) else ' retronas-munt-udp.service' }}"
       register: munt_active
       changed_when: false
       failed_when: false
