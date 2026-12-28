@@ -1239,6 +1239,17 @@
         "group": "",
         "command": "netmount",
         "args": ""
+      },
+      {
+        "index": "114",
+        "title": "landisc",
+        "description": "Multi-slot network CD-ROM / ISO server for DOS, Windows, and Mac OS",
+        "id": "landisc",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "landisc",
+        "args": ""
       }
     ]
   }
