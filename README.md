@@ -1018,3 +1018,55 @@ stops the old unit if it is still present.
 
 Tests: `scripts/maint/tests/test-netmount.sh`.
 
+## Optional: PS Vita PKGj custom repo
+
+The *Install* menu entry *vita-pkgj* (index `114`) hosts a LAN custom repo for
+[PKGj](https://github.com/blastrock/pkgj) and [Usagi PKGj](https://github.com/coelhomarcus/usagi-pkgj)
+on a PS Vita or PSTV with HENkaku / Enso. PKGj reads TSV lists and downloads `.pkg` files over HTTP.
+RetroNAS does not include, download, or generate game packages or zRIF licenses; it only indexes
+and serves files you place on this machine.
+
+Install it from *Install* > *vita-pkgj* > *Install* (or run
+`ansible-playbook ansible/install_vita_pkgj.yml`). This installs a Python 3 TSV generator and a
+standard-library HTTP server, enables `retronas-vita-pkgj.service`, and opens TCP port `8100` in
+the RetroNAS firewalld zones (configurable with `retronas_vita_pkgj_port`,
+`retronas_vita_pkgj_host`, `retronas_vita_pkgj_path`, and `retronas_vita_pkgj_advertise` in
+`retronas_vars.yml`).
+
+### Folder Layout
+
+Default repo folder: `<retronas_path>/vita/pkgj`
+
+* `psv/` PS Vita games → `PSV_GAMES.tsv` (`url_games`)
+* `dlc/` PS Vita DLC → `PSV_DLCS.tsv` (`url_dlcs`)
+* `psm/` PlayStation Mobile → `PSM_GAMES.tsv` (`url_psm_games`)
+* `psx/` PS1 classics as PKG → `PSX_GAMES.tsv` (`url_psx_games`)
+* `psp/` PSP games as PKG → `PSP_GAMES.tsv` (`url_psp_games`)
+
+The scanner reads the PKG header Content ID (`\x7fPKG` at offset `0x30`) for Title ID and region.
+If a header is missing, a Title ID in the filename is used. Optional zRIF sidecars (`Game.zrif` or
+`Game.txt` next to `Game.pkg`) are copied into the PSV / DLC / PSM lists. Use zRIFs from your own
+dumps. After adding files, run *Scan / Rebuild* (`vita-pkgj.sh scan`).
+
+### Configuring PKGj on the console
+
+1. Install PKGj or Usagi PKGj and enable unsafe homebrew in HENkaku settings.
+2. Run *Config* (`vita-pkgj.sh config`) and paste the lines into `ux0:pkgj/config.txt`
+   (or `ur0:pkgj/config.txt`), for example:
+
+```
+url_games http://<retronas-ip>:8100/PSV_GAMES.tsv
+url_dlcs http://<retronas-ip>:8100/PSV_DLCS.tsv
+url_psm_games http://<retronas-ip>:8100/PSM_GAMES.tsv
+url_psx_games http://<retronas-ip>:8100/PSX_GAMES.tsv
+url_psp_games http://<retronas-ip>:8100/PSP_GAMES.tsv
+```
+
+3. Refresh the PKGj database on the console. Package downloads support HTTP `HEAD` and `Range`
+   (`206 Partial Content`).
+
+Helper commands: `vita-pkgj.sh status`, `check`, `scan` / `rebuild`, `config`, `restart`, `guide`.
+
+Tests: `scripts/maint/tests/test-vita-pkgj.sh`.
+
+

@@ -1239,6 +1239,17 @@
         "group": "",
         "command": "netmount",
         "args": ""
+      },
+      {
+        "index": "114",
+        "title": "vita-pkgj",
+        "description": "PS Vita PKGj custom repo (static HTTP + TSV lists)",
+        "id": "vita_pkgj",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vita_pkgj",
+        "args": ""
       }
     ]
   }
