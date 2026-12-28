@@ -1,0 +1,4 @@
+#!/bin/bash
+# Menu wrapper. The RetroNAS script runner looks in {{ retronas_root }}/scripts
+# and appends .sh, so this file forwards to the helper in {{ retronas_root }}/bin.
+exec "{{ retronas_root }}/bin/retronas-console-storage" "$@"

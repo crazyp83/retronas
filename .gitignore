@@ -15,6 +15,7 @@ doc
 !doc/aol_p3ol.md
 !doc/web_exploits.md
 !doc/wfc_pi.md
+!doc/console_storage_presets.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

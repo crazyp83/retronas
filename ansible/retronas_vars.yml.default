@@ -173,6 +173,10 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_images_min_bytes: 512
 #retronas_images_reserve_bytes: 67108864    # keep 64 MiB free after create/grow
 
+# Per-console USB gadget + iSCSI storage presets (optional).
+# Images share the Disk Image Manager folder unless you override the path.
+#retronas_console_storage_path: "/data/retronas/images"
+
 # WS-Discovery (wsdd2) for Windows 10/11 Network browsing, all optional, see the README.
 # Empty values mean: Samba workgroup / NetBIOS name from testparm, and the system host name.
 #retronas_wsdd2_workgroup: ""

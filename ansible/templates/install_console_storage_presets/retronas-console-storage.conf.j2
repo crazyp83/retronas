@@ -1,0 +1,19 @@
+# RetroNAS per-console USB gadget + iSCSI storage presets
+# This file is written once. Later installer runs never overwrite it.
+# After a change: {{ retronas_root }}/bin/retronas-console-storage status
+
+# Folder that holds the raw disk images. Shared with iscsi-target and linux-gadgets.
+IMAGE_DIR="{{ console_storage_images_path }}"
+
+# Owner of newly created images (the RetroNAS user, so Samba/SFTP copies stay writable)
+IMAGE_OWNER="{{ retronas_user }}"
+IMAGE_GROUP="{{ retronas_group }}"
+
+# Leave UDC empty to use the first controller in /sys/class/udc
+UDC=""
+MANUFACTURER="RetroNAS"
+PRODUCT="Console Storage"
+SERIAL="retronas-console-storage"
+
+# Existing iSCSI helper, used when present. Empty = look next to the RetroNAS scripts.
+ISCSI_TARGET_SH="{{ retronas_root }}/scripts/iscsi-target.sh"

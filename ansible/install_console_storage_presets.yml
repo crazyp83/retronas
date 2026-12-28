@@ -1,0 +1,107 @@
+---
+# Per-console USB gadget + iSCSI storage presets
+#
+# Builds curated disk images for Wii / vWii, PlayStation 2 (OPL), PlayStation 3,
+# Xbox 360, mini/classic USB consoles, and Windows 9x / XP iSCSI LUNs.
+# Images live in the same folder as Disk Image Manager + iSCSI Target Mode
+# ({{ retronas_path }}/images) so they can be exported with targetcli or with
+# the Linux USB Mass Storage gadget (configfs, g_mass_storage fallback).
+#
+# USB gadget export needs a USB Device Controller. x86_64 PCs and virtual
+# machines usually have none; the installer still finishes and the helper
+# reports that instead of loading g_mass_storage.
+#
+# This module does not replace linux-gadgets, usb-cdrom, or iscsi-target.
+# It never maps a LUN or binds a gadget until you run the helper.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "console_storage_presets"
+    my_file: "install_console_storage_presets"
+    module_name: "console_storage_presets"
+
+    console_storage_images_path: "{{ retronas_console_storage_path | default(retronas_path ~ '/images') }}"
+
+    packages:
+      - dosfstools
+      - mtools
+      - fdisk
+      - util-linux
+      - exfatprogs
+      - ntfs-3g
+      - kmod
+      - targetcli-fb
+      - python3-rtslib-fb
+
+    paths:
+      - { name: "images", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "bin", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755" }
+      - { name: "retronas", dest: "/var/lib", state: "directory", mode: "0755", owner: "root", group: "root" }
+      - { name: "console-storage", dest: "/var/lib/retronas", state: "directory", mode: "0755", owner: "root", group: "root" }
+
+    templates:
+      - { name: "retronas-console-storage", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-console-storage.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-console-storage.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-console-storage-modules.conf", dest: "/etc/modules-load.d" }
+      - { name: "presets.json", dest: "{{ retronas_root }}/etc", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Refresh image folder after config load"
+      ansible.builtin.set_fact:
+        console_storage_images_path: "{{ retronas_console_storage_path | default(retronas_path ~ '/images') }}"
+
+    - name: "{{ my_name }} - Create the images folder"
+      ansible.builtin.file:
+        path: "{{ console_storage_images_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Load gadget kernel modules now (missing modules are reported later)"
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop:
+        - libcomposite
+        - usb_f_mass_storage
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Check USB Device Controller hardware"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-console-storage udc"
+      register: console_storage_udc
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Report UDC status"
+      ansible.builtin.debug:
+        msg: "{{ console_storage_udc.stdout_lines | default([]) + console_storage_udc.stderr_lines | default([]) }}"
+
+    - name: "{{ my_name }} - next steps"
+      ansible.builtin.debug:
+        msg:
+          - "Installed. No image is created or exported yet."
+          - "Helper: {{ retronas_root }}/bin/retronas-console-storage list-presets"
+          - "Create: {{ retronas_root }}/bin/retronas-console-storage create-image wii 32G"
+          - "USB export needs a UDC (Pi Zero OTG, Pi 4 USB-C device mode). This installer does not load g_mass_storage."
+          - "iSCSI export uses the existing LIO target on TCP 3260 when targetcli is available."
+          - "Images live in {{ console_storage_images_path }}."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
