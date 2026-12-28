@@ -16,4 +16,4 @@
     # Full RetroNAS administration UI. Installed by default with Cockpit so
     # port 9090 can manage modules, services, and settings without the terminal.
     - name: "cockpit - install RetroNAS Cockpit plugin"
-      ansible.builtin.include_tasks: install_cockpit_retronas_plugin.yml
+      ansible.builtin.include_tasks: cockpit_retronas_plugin.yml

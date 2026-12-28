@@ -317,7 +317,7 @@ class NoninteractiveScriptTests(unittest.TestCase):
 class InstallAndDocsTests(unittest.TestCase):
     def test_cockpit_playbook_installs_plugin_by_default(self):
         text = (ROOT / "ansible" / "install_cockpit.yml").read_text(encoding="utf-8")
-        self.assertIn("install_cockpit_retronas_plugin.yml", text)
+        self.assertIn("cockpit_retronas_plugin.yml", text)
         plugin = (ROOT / "ansible" / "install_cockpit-retronas.yml").read_text(encoding="utf-8")
         self.assertIn("/usr/share/cockpit/retronas", plugin)
         self.assertNotIn("github.com/retronas/cockpit-retronas", plugin)
