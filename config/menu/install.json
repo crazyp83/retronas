@@ -1690,6 +1690,17 @@
         "group": "",
         "command": "meatloaf",
         "args": ""
+      },
+      {
+        "index": "155",
+        "title": "c64-netboot",
+        "description": "C64/128 NetBoot65, UDPSlave, 64net/2 and Chat64 servers",
+        "id": "c64_netboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "c64_netboot",
+        "args": ""
       }
     ]
   }

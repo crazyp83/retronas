@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS C64 NetBoot</short>
+  <description>C64 NetBoot65 TFTP, UDPSlave/TNDP disk server, and Chat64 PETSCII chat.</description>
+  <port protocol="udp" port="{{ c64_tftp_port }}"/>
+  <port protocol="udp" port="{{ c64_udpslave_port }}"/>
+  <port protocol="tcp" port="{{ c64_chat64_port }}"/>
+</service>

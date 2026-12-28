@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS C64 NetBoot</short>
+  <description>C64 NetBoot65 TFTP, UDPSlave/TNDP (UDP {{ retronas_c64_udpslave_port | default(6502) }}), and Chat64 (TCP {{ retronas_c64_chat64_port | default(6464) }}).</description>
+  <port protocol="udp" port="{{ retronas_c64_tftp_port | default(69) }}"/>
+  <port protocol="udp" port="{{ retronas_c64_udpslave_port | default(6502) }}"/>
+  <port protocol="tcp" port="{{ retronas_c64_chat64_port | default(6464) }}"/>
+</service>

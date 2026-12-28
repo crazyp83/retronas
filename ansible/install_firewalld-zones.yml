@@ -51,6 +51,7 @@
       - { name: "retronas-mac-updates.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-winupdate.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-meatloaf.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-c64-netboot.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -232,6 +233,11 @@
         rules:
           - { zone: "retro",  service: "retronas-meatloaf" }
           - { zone: "modern", service: "retronas-meatloaf" }
+      - name: "c64_netboot"
+        path: "/etc/systemd/system/retronas-c64-udpslave.service"
+        rules:
+          - { zone: "retro",  service: "retronas-c64-netboot" }
+          - { zone: "modern", service: "retronas-c64-netboot" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

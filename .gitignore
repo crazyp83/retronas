@@ -5,6 +5,7 @@ scripts/*.sh
 !scripts/test-install-media-hub.sh
 !scripts/test-mac-updates.sh
 !scripts/test-meatloaf.sh
+!scripts/test-c64-netboot.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -30,6 +31,7 @@ doc
 !/doc/install_hub.md
 !/doc/mac_updates.md
 !/doc/meatloaf.md
+!/doc/c64_netboot.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

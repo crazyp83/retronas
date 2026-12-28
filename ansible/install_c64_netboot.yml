@@ -1,0 +1,217 @@
+# Commodore 64/128 network-boot and drive servers.
+#
+# Unified suite under {{ retronas_path }}/commodore/netboot/:
+#   TFTP / NetBoot65   boot catalog of .prg images (RR-Net, 64NIC+, ETH64)
+#   UDPSlave / TNDP    UDP disk image server on port 6502
+#   64net/2            parallel / serial / RR-Net drive-server staging
+#   Chat64             local LAN PETSCII chat on TCP 6464
+#
+# RetroNAS does not include Commodore ROMs, cartridge images, or copyrighted
+# disk / PRG files. Drop your own files into the folders this installer creates.
+#
+# NetBoot65 clients request "$/*.prg" over TFTP and expect the netboot65
+# directory-listing reply. Stock tftpd-hpa cannot answer that request, so this
+# module runs its own TFTP server (retronas-c64-tftp.service) on UDP 69 by
+# default. If tftpd-hpa already holds UDP 69, stop it or set
+# retronas_c64_tftp_port to a free port (C64 NetBoot65 carts expect 69).
+#
+# Ultimate-II+ built-in Ethernet is not RR-Net compatible. See doc/c64_netboot.md.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "c64_netboot"
+    my_file: "install_c64_netboot"
+    module_name: "c64_netboot"
+
+    c64_netboot_root: "{{ retronas_c64_netboot_path | default(retronas_path + '/commodore/netboot') }}"
+    c64_tftp_root: "{{ retronas_c64_tftp_root | default(c64_netboot_root + '/boot') }}"
+    c64_tftp_port: "{{ retronas_c64_tftp_port | default(69) }}"
+    c64_tftp_bind: "{{ retronas_c64_tftp_bind | default('0.0.0.0') }}"
+    c64_udpslave_root: "{{ retronas_c64_udpslave_root | default(c64_netboot_root + '/images') }}"
+    c64_udpslave_port: "{{ retronas_c64_udpslave_port | default(6502) }}"
+    c64_udpslave_bind: "{{ retronas_c64_udpslave_bind | default('0.0.0.0') }}"
+    c64_chat64_port: "{{ retronas_c64_chat64_port | default(6464) }}"
+    c64_chat64_bind: "{{ retronas_c64_chat64_bind | default('0.0.0.0') }}"
+    c64_64net2_root: "{{ retronas_c64_64net2_root | default(c64_netboot_root + '/64net2') }}"
+    c64_default_boot: "{{ retronas_c64_default_boot | default('BOOTC64.PRG') }}"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "commodore", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "netboot", dest: "{{ retronas_path }}/commodore", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "boot", dest: "{{ c64_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "images", dest: "{{ c64_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "64net2", dest: "{{ c64_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "c64_netboot", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755" }
+
+    templates:
+      - { name: "c64-netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "c64-netboot.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "c64-tftp.py", dest: "{{ retronas_root }}/bin/c64_netboot", mode: "0755" }
+      - { name: "c64-udpslave.py", dest: "{{ retronas_root }}/bin/c64_netboot", mode: "0755" }
+      - { name: "chat64.py", dest: "{{ retronas_root }}/bin/c64_netboot", mode: "0755" }
+      - { name: "retronas-c64-tftp.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-c64-udpslave.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-chat64.service", dest: "/etc/systemd/system" }
+      - { name: "64net2.conf", dest: "{{ c64_64net2_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", force: "no" }
+      - { name: "README.txt", dest: "{{ c64_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-c64-netboot }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-c64-netboot }
+      - { zone: modern, service: retronas-c64-netboot }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve suite settings"
+      ansible.builtin.set_fact:
+        c64_netboot_root: "{{ retronas_c64_netboot_path | default(retronas_path + '/commodore/netboot') }}"
+        c64_tftp_port: "{{ retronas_c64_tftp_port | default(69) }}"
+        c64_tftp_bind: "{{ retronas_c64_tftp_bind | default('0.0.0.0') }}"
+        c64_udpslave_port: "{{ retronas_c64_udpslave_port | default(6502) }}"
+        c64_udpslave_bind: "{{ retronas_c64_udpslave_bind | default('0.0.0.0') }}"
+        c64_chat64_port: "{{ retronas_c64_chat64_port | default(6464) }}"
+        c64_chat64_bind: "{{ retronas_c64_chat64_bind | default('0.0.0.0') }}"
+        c64_default_boot: "{{ retronas_c64_default_boot | default('BOOTC64.PRG') }}"
+
+    - name: "{{ my_name }} - resolve derived paths after root is known"
+      ansible.builtin.set_fact:
+        c64_tftp_root: "{{ retronas_c64_tftp_root | default(c64_netboot_root + '/boot') }}"
+        c64_udpslave_root: "{{ retronas_c64_udpslave_root | default(c64_netboot_root + '/images') }}"
+        c64_64net2_root: "{{ retronas_c64_64net2_root | default(c64_netboot_root + '/64net2') }}"
+
+    - name: "{{ my_name }} - Check ports, bind addresses, and paths"
+      ansible.builtin.assert:
+        that:
+          - c64_tftp_port | int >= 1
+          - c64_tftp_port | int <= 65535
+          - c64_udpslave_port | int >= 1
+          - c64_udpslave_port | int <= 65535
+          - c64_chat64_port | int >= 1
+          - c64_chat64_port | int <= 65535
+          - c64_tftp_bind is match('^[0-9.]+$')
+          - c64_udpslave_bind is match('^[0-9.]+$')
+          - c64_chat64_bind is match('^[0-9.]+$')
+          - c64_netboot_root | length > 0
+          - c64_default_boot is match('^[A-Za-z0-9._-]+\\.[Pp][Rr][Gg]$')
+        fail_msg: >-
+          C64 netboot ports must be 1-65535, bind addresses must be IPv4,
+          the suite path must be set, and retronas_c64_default_boot must be a
+          .prg filename.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - 64net/2 staging folders"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ c64_64net2_root }}/drives"
+        - "{{ c64_64net2_root }}/images"
+        - "{{ c64_64net2_root }}/incoming"
+
+    - name: "{{ my_name }} - install helper CLI"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/c64-netboot.sh"
+        dest: "{{ retronas_root }}/bin/retronas-c64-netboot"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - check whether tftpd-hpa is active"
+      ansible.builtin.command: systemctl is-active tftpd-hpa
+      register: c64_tftpd_active
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - warn when tftpd-hpa already holds UDP 69"
+      ansible.builtin.debug:
+        msg: >-
+          tftpd-hpa is active. NetBoot65 needs the RetroNAS C64 TFTP server
+          (directory listing for $/*.prg). Stop tftpd-hpa, or set
+          retronas_c64_tftp_port to a free port. C64 NetBoot65 cartridges
+          expect UDP 69.
+      when:
+        - (c64_tftpd_active.stdout | default('') | trim) == 'active'
+        - c64_tftp_port | int == 69
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - start TFTP when UDP 69 is free or a custom port is set"
+      ansible.builtin.systemd:
+        name: retronas-c64-tftp.service
+        state: started
+        enabled: true
+      failed_when: false
+      when: >-
+        (c64_tftp_port | int != 69) or
+        ((c64_tftpd_active.stdout | default('') | trim) != 'active')
+
+    - name: "{{ my_name }} - leave TFTP stopped when tftpd-hpa holds UDP 69"
+      ansible.builtin.systemd:
+        name: retronas-c64-tftp.service
+        state: stopped
+        enabled: false
+      failed_when: false
+      when:
+        - c64_tftp_port | int == 69
+        - (c64_tftpd_active.stdout | default('') | trim) == 'active'
+
+    - name: "{{ my_name }} - start UDPSlave / TNDP disk server"
+      ansible.builtin.systemd:
+        name: retronas-c64-udpslave.service
+        state: started
+        enabled: true
+
+    - name: "{{ my_name }} - start Chat64"
+      ansible.builtin.systemd:
+        name: retronas-chat64.service
+        state: started
+        enabled: true
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "C64 network-boot suite is ready at {{ c64_netboot_root }}."
+          - "TFTP / NetBoot65 catalog: {{ c64_tftp_root }} (UDP {{ c64_tftp_port }})."
+          - "UDPSlave / TNDP disk images: {{ c64_udpslave_root }} (UDP {{ c64_udpslave_port }})."
+          - "Chat64 PETSCII chat: TCP {{ c64_chat64_port }}."
+          - "64net/2 staging: {{ c64_64net2_root }}."
+          - "Helper: {{ retronas_root }}/bin/retronas-c64-netboot status|list|set-boot|client-info"
+          - "Copy your own .prg / .d64 files. RetroNAS does not include Commodore software."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

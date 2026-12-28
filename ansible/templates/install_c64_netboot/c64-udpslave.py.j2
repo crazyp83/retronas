@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+# RetroNAS C64 UDPSlave / TNDP disk image server (UDP 6502 by default).
+# Speaks the netboot65 Trivial Network Disk Protocol so a C64 can catalog
+# and read .d64 volumes. Also answers a tiny ASCII PING/LIST for the helper.
+{% raw %}
+from __future__ import print_function
+
+import argparse
+import os
+import socket
+import struct
+import sys
+import time
+
+SIGNATURE = b"TNDP"
+VERSION = 1
+IMAGE_EXTS = (".d64", ".d71", ".d81", ".dnp")
+
+OP_CAP_REQ = 0x00
+OP_CAT_REQ = 0x01
+OP_READ_REQ = 0x02
+OP_WRITE_REQ = 0x03
+OP_CREATE_REQ = 0x04
+OP_CAP_RESP = 0x80
+OP_CAT_RESP = 0x81
+OP_READ_RESP = 0x82
+OP_WRITE_RESP = 0x83
+OP_CREATE_RESP = 0x84
+OP_ERROR = 0xFF
+
+ARCH_ANY = 0x00
+ARCH_C64 = 0x64
+FS_ANY = 0x00
+FS_CBM = 0x05
+MAX_CATALOG = 8
+MAX_NAME = 127
+
+
+def log(msg):
+    sys.stdout.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    sys.stdout.flush()
+
+
+def d64_sectors(track):
+    if 1 <= track <= 17:
+        return 21
+    if 18 <= track <= 24:
+        return 19
+    if 25 <= track <= 30:
+        return 18
+    if 31 <= track <= 40:
+        return 17
+    return 0
+
+
+def d64_offset(track, sector):
+    if track < 1 or sector < 0 or sector >= d64_sectors(track):
+        return None
+    offset = 0
+    for current in range(1, track):
+        offset += d64_sectors(current)
+    return (offset + sector) * 256
+
+
+def image_tracks(path):
+    size = os.path.getsize(path)
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".d64":
+        return 40 if size >= 196608 else 35
+    if ext == ".d71":
+        return 70
+    if ext == ".d81":
+        return 80
+    return 35
+
+
+def list_images(root):
+    items = []
+    if not os.path.isdir(root):
+        return items
+    for name in sorted(os.listdir(root), key=lambda s: s.lower()):
+        path = os.path.join(root, name)
+        if os.path.isfile(path) and name.lower().endswith(IMAGE_EXTS):
+            items.append(name)
+    return items
+
+
+def safe_image(root, name):
+    base = os.path.basename(name.replace("\\", "/"))
+    if not base or base.startswith(".") or ".." in base:
+        return None
+    path = os.path.realpath(os.path.join(root, base))
+    root_real = os.path.realpath(root)
+    if not path.startswith(root_real + os.sep):
+        return None
+    if os.path.isfile(path) and base.lower().endswith(IMAGE_EXTS):
+        return path
+    # Case-insensitive match
+    want = base.lower()
+    for entry in os.listdir(root):
+        if entry.lower() == want:
+            candidate = os.path.join(root, entry)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def pack_header(transaction_id, opcode):
+    return struct.pack("!4sBHB", SIGNATURE, VERSION, transaction_id, opcode)
+
+
+def parse_header(data):
+    if len(data) < 8 or data[:4] != SIGNATURE:
+        return None
+    version, transaction_id, opcode = struct.unpack("!BHB", data[4:8])
+    return version, transaction_id, opcode
+
+
+def error_response(transaction_id, code, message, original):
+    desc = message.encode("ascii", "replace")[:127]
+    orig = (original or b"")[:16].ljust(16, b"\x00")
+    return pack_header(transaction_id, OP_ERROR) + struct.pack("!H", code) + desc + b"\x00" + orig
+
+
+def capabilities(transaction_id, count):
+    name = b"retronas-c64".ljust(20, b"\x00")[:20]
+    body = struct.pack("!B", VERSION) + name + struct.pack("!B", 1) + struct.pack("!BB", ARCH_C64, count)
+    return pack_header(transaction_id, OP_CAP_RESP) + body
+
+
+def catalog_response(transaction_id, entries, offset, total):
+    body = struct.pack("!HHB", total, offset, len(entries))
+    for name, tracks in entries:
+        packed = name.encode("ascii", "replace")[:MAX_NAME]
+        packed = packed + b"\x00" * (MAX_NAME + 1 - len(packed))
+        body += packed + struct.pack("!BBHH", ARCH_C64, FS_CBM, tracks, 256)
+    return pack_header(transaction_id, OP_CAT_RESP) + body
+
+
+def sector_response(opcode, transaction_id, track, sector, length, name, payload=None):
+    packed = name.encode("ascii", "replace")[:MAX_NAME]
+    packed = packed + b"\x00" * (MAX_NAME + 1 - len(packed))
+    body = struct.pack("!HHH", track, sector, length) + packed
+    if payload is not None:
+        body += payload
+    return pack_header(transaction_id, opcode) + body
+
+
+def read_sector(path, track, sector, length):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".d64":
+        offset = d64_offset(track, sector)
+        if offset is None:
+            return None
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            data = handle.read(length)
+        if len(data) != length:
+            return None
+        return data
+    # Flat 256-byte sectors for d71/d81/dnp: treat track/sector as a linear index.
+    offset = ((max(track, 1) - 1) * 40 + sector) * 256
+    with open(path, "rb") as handle:
+        handle.seek(offset)
+        data = handle.read(length)
+    if len(data) != length:
+        return None
+    return data
+
+
+def write_sector(path, track, sector, payload):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".d64":
+        offset = d64_offset(track, sector)
+        if offset is None:
+            return False
+    else:
+        offset = ((max(track, 1) - 1) * 40 + sector) * 256
+    with open(path, "r+b") as handle:
+        handle.seek(offset)
+        handle.write(payload)
+    return True
+
+
+def handle_tndp(root, data):
+    parsed = parse_header(data)
+    if not parsed:
+        return None
+    version, transaction_id, opcode = parsed
+    if version != VERSION:
+        return error_response(transaction_id, 0x03, "version not supported", data)
+    images = list_images(root)
+    if opcode == OP_CAP_REQ:
+        return capabilities(transaction_id, len(images))
+    if opcode == OP_CAT_REQ:
+        if len(data) < 12:
+            return error_response(transaction_id, 0xFF, "short catalog request", data)
+        _arch, filesystem, offset = struct.unpack("!BBH", data[8:12])
+        if filesystem not in (FS_ANY, FS_CBM):
+            subset = []
+        else:
+            subset = images
+        slice_names = subset[offset:offset + MAX_CATALOG]
+        entries = []
+        for name in slice_names:
+            entries.append((name, image_tracks(os.path.join(root, name))))
+        return catalog_response(transaction_id, entries, offset, len(subset))
+    if opcode in (OP_READ_REQ, OP_WRITE_REQ):
+        if len(data) < 8 + 6 + 1:
+            return error_response(transaction_id, 0xFF, "short sector request", data)
+        track, sector, length = struct.unpack("!HHH", data[8:14])
+        name = data[14:].split(b"\x00", 1)[0].decode("ascii", "replace")
+        path = safe_image(root, name)
+        if not path:
+            return error_response(transaction_id, 0x06, "invalid volume name", data)
+        if length != 256:
+            return error_response(transaction_id, 0x09, "sector length must be 256", data)
+        if opcode == OP_READ_REQ:
+            payload = read_sector(path, track, sector, length)
+            if payload is None:
+                return error_response(transaction_id, 0x08, "invalid sector", data)
+            return sector_response(OP_READ_RESP, transaction_id, track, sector, length, name, payload)
+        payload = data[14 + MAX_NAME + 1:]
+        if len(payload) < length:
+            # Some clients append sector bytes immediately after the name terminator.
+            name_end = data.find(b"\x00", 14)
+            payload = data[name_end + 1:] if name_end >= 0 else b""
+        if len(payload) < length:
+            return error_response(transaction_id, 0x09, "missing sector data", data)
+        if not write_sector(path, track, sector, payload[:length]):
+            return error_response(transaction_id, 0x08, "invalid sector", data)
+        return sector_response(OP_WRITE_RESP, transaction_id, track, sector, length, name)
+    if opcode == OP_CREATE_REQ:
+        return error_response(transaction_id, 0x04, "create volume is not enabled", data)
+    return error_response(transaction_id, 0x02, "unknown opcode", data)
+
+
+def handle_ascii(root, data):
+    text = data.decode("ascii", "replace").strip().upper()
+    if text in ("PING", "UDPSLAVE"):
+        return b"PONG UDPSLAVE\n"
+    if text in ("LIST", "CATALOG"):
+        names = list_images(root)
+        return ("\n".join(names) + ("\n" if names else "")).encode("ascii")
+    return None
+
+
+def serve(root, bind, port):
+    os.makedirs(root, exist_ok=True)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((bind, port))
+    log("C64 UDPSlave/TNDP serving %s on %s:%s" % (root, bind, port))
+    while True:
+        data, addr = sock.recvfrom(4096)
+        try:
+            reply = handle_tndp(root, data)
+            if reply is None:
+                reply = handle_ascii(root, data)
+            if reply is not None:
+                sock.sendto(reply, addr)
+                log("UDPSlave %s bytes from %s:%s" % (len(data), addr[0], addr[1]))
+        except Exception as exc:
+            log("UDPSlave handler error: %s" % exc)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS C64 UDPSlave / TNDP server")
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=6502)
+    args = parser.parse_args()
+    serve(args.root, args.bind, args.port)
+
+
+if __name__ == "__main__":
+    main()
+{% endraw %}
