@@ -221,7 +221,31 @@ class Hub:
         key = self.canon_os(os_name)
         steps = list((self.catalog.get("paths") or {}).get(key) or [])
         steps.sort(key=lambda item: int(item.get("step") or 0))
+        for step in steps:
+            step.setdefault("tier", "required")
         return steps
+
+    def app_entries(self, os_name):
+        key = self.canon_os(os_name)
+        apps = list((self.catalog.get("apps") or {}).get(key) or [])
+        for item in apps:
+            item.setdefault("tier", "recommended")
+        apps.sort(key=lambda item: (0 if item.get("tier") == "required" else 1, item.get("title") or ""))
+        return apps
+
+    def manifest_entries(self, os_name):
+        entries = []
+        for step in self.path_steps(os_name):
+            item = dict(step)
+            item.setdefault("tier", "required")
+            entries.append(item)
+        next_step = len(entries) + 1
+        for app in self.app_entries(os_name):
+            item = dict(app)
+            item["step"] = next_step
+            next_step += 1
+            entries.append(item)
+        return entries
 
     def local_path_for_step(self, os_name, step):
         fam = self.family(os_name) or {}
@@ -240,7 +264,7 @@ class Hub:
             if item.get("id") == ident or item.get("filename") == ident or item.get("dest") == ident:
                 return item
         for os_name in self.families():
-            for step in self.path_steps(os_name):
+            for step in self.path_steps(os_name) + self.app_entries(os_name):
                 if step.get("id") == ident or step.get("filename") == ident:
                     found = dict(step)
                     found["os"] = os_name
@@ -652,6 +676,7 @@ class Hub:
             os.makedirs(os.path.join(self.root, fam.get("dir") or os_name), exist_ok=True)
             for release in fam.get("releases") or []:
                 os.makedirs(os.path.join(self.root, fam.get("dir") or os_name, str(release)), exist_ok=True)
+            os.makedirs(os.path.join(self.root, fam.get("dir") or os_name, "apps"), exist_ok=True)
         for release in DEBIAN_RELEASES:
             os.makedirs(os.path.join(self.root, "linux-debian", "dists", release), exist_ok=True)
             text = (
@@ -835,6 +860,7 @@ exit 0
             "Default storage is link: online archives are proxied and not stored. "
             "Use cache or mirror when you want local copies.</P>\n"
             "<P><A HREF=\"/paths\">Upgrade Path Planner</A> | "
+            "<A HREF=\"/apps\">Required and recommended apps</A> | "
             "<A HREF=\"/clients/\">Client configs and scripts</A> | "
             "<A HREF=\"/storage\">Storage</A></P>\n"
             "%s"
@@ -870,7 +896,70 @@ exit 0
                     )
                 )
             parts.append("</TABLE>\n")
+            parts.append("<P><A HREF=\"/apps#%s\">Required and recommended apps</A></P>\n" % html.escape(os_name))
         return self.html_page("Upgrade Path Planner", "".join(parts))
+
+    def app_description(self, item, use_ai=False):
+        text = (item.get("description") or item.get("title") or "").strip()
+        if text or not use_ai:
+            return text
+        looked = self.ai_lookup_url(item)
+        return looked or text
+
+    def render_apps(self, hostname, os_name=None):
+        parts = [
+            "<H1>Required Utilities and Recommended Apps</H1>\n",
+            "<P>Install required tools first, then the recommended everyday and maintenance apps. "
+            "Status follows the same link, cache, and mirror rules as updates. "
+            "ONLINE LINK files are proxied and not stored unless you pin or sync them.</P>\n",
+        ]
+        base = "http://%s:%s" % (hostname, self.port)
+        families = self.families()
+        names = [self.canon_os(os_name)] if os_name else list(families)
+        for key in names:
+            fam = families.get(key)
+            if not fam:
+                continue
+            parts.append("<H2><A NAME=\"%s\"></A>%s</H2>\n" % (html.escape(key), html.escape(fam.get("title") or key)))
+            parts.append("<P>Mode: %s</P>\n" % html.escape(self.mode_for(key)))
+            parts.append("<TABLE BORDER=1>\n<TR><TH>Tier</TH><TH>App</TH><TH>Description</TH><TH>Status</TH><TH>Download</TH></TR>\n")
+            for item in self.app_entries(key):
+                status = self.status_for(key, item)
+                rel = self.rel_for_step(key, item)
+                href = "/%s" % rel
+                parts.append(
+                    "<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD><A HREF=\"%s\">%s</A></TD></TR>\n"
+                    % (
+                        html.escape(item.get("tier") or "recommended"),
+                        html.escape(item.get("title") or item.get("id") or ""),
+                        html.escape(item.get("description") or ""),
+                        html.escape(self.badge(status)),
+                        html.escape(href),
+                        html.escape(base + href),
+                    )
+                )
+            parts.append("</TABLE>\n")
+        return self.html_page("Required and Recommended Apps", "".join(parts))
+
+    def apps_text(self, os_name, use_ai=False):
+        key = self.canon_os(os_name)
+        if key not in self.families():
+            return None
+        lines = ["%s required and recommended apps" % key]
+        for item in self.app_entries(key):
+            desc = self.app_description(item, use_ai=use_ai)
+            lines.append(
+                "%s %s %s %s"
+                % (
+                    item.get("tier") or "recommended",
+                    item.get("id") or "",
+                    self.badge(self.status_for(key, item)),
+                    item.get("title") or "",
+                )
+            )
+            if desc:
+                lines.append("  %s" % desc)
+        return "\n".join(lines) + "\n"
 
     def render_storage(self):
         cache_mb = self.cache_usage_bytes() / (1024.0 * 1024.0)
@@ -891,8 +980,8 @@ exit 0
         key = self.canon_os(os_name)
         if key not in self.families():
             return None
-        lines = ["# STEP|ID|FILENAME|BYTES|SHA256|TITLE"]
-        for step in self.path_steps(key):
+        lines = ["# STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER"]
+        for step in self.manifest_entries(key):
             rel = self.rel_for_step(key, step)
             path = self.abs_rel(rel)
             size = 0
@@ -901,7 +990,7 @@ exit 0
                 size = os.path.getsize(path)
                 digest = self.file_record(rel).get("sha256") or self.sha256_file(path)
             lines.append(
-                "%s|%s|%s|%s|%s|%s"
+                "%s|%s|%s|%s|%s|%s|%s"
                 % (
                     step.get("step"),
                     step.get("id") or "",
@@ -909,6 +998,7 @@ exit 0
                     size,
                     digest,
                     step.get("title") or "",
+                    step.get("tier") or "required",
                 )
             )
         return "\n".join(lines) + "\n"
@@ -1009,6 +1099,16 @@ class HubHandler(BaseHTTPRequestHandler):
             return
         if path == "/paths":
             self._send(200, "text/html", HUB.render_paths(hostname), head_only)
+            return
+        if path == "/apps" or path == "/apps/":
+            self._send(200, "text/html", HUB.render_apps(hostname), head_only)
+            return
+        if path.startswith("/apps/"):
+            os_name = path[len("/apps/"):].strip("/")
+            if HUB.canon_os(os_name) not in HUB.families():
+                self._send(404, "text/plain", "Unknown OS\n", head_only)
+                return
+            self._send(200, "text/html", HUB.render_apps(hostname, os_name), head_only)
             return
         if path == "/storage":
             self._send(200, "text/html", HUB.render_storage(), head_only)
@@ -1148,6 +1248,9 @@ def build_parser():
     sub.add_parser("list")
     path = sub.add_parser("path")
     path.add_argument("os")
+    apps = sub.add_parser("apps")
+    apps.add_argument("os")
+    apps.add_argument("--ai", action="store_true")
     imp = sub.add_parser("import")
     imp.add_argument("os")
     imp.add_argument("path")
@@ -1200,7 +1303,15 @@ def main(argv=None):
             sys.stderr.write("unknown OS: %s\n" % args.os)
             return 1
         for step in hub.path_steps(os_name):
-            print("%s %s %s %s" % (step.get("step"), step.get("id"), hub.badge(hub.status_for(os_name, step)), step.get("title")))
+            print("%s %s %s %s %s" % (step.get("step"), step.get("id"), step.get("tier") or "required", hub.badge(hub.status_for(os_name, step)), step.get("title")))
+        return 0
+    if cmd == "apps":
+        os_name = hub.canon_os(args.os)
+        text = hub.apps_text(os_name, use_ai=bool(getattr(args, "ai", False)))
+        if text is None:
+            sys.stderr.write("unknown OS: %s\n" % args.os)
+            return 1
+        sys.stdout.write(text)
         return 0
     if cmd == "import":
         copied = hub.import_path(args.os, args.path)
@@ -1219,6 +1330,7 @@ def main(argv=None):
     if cmd == "client-info":
         print("Portal: http://retronas:%s/" % hub.port)
         print("Paths:  http://retronas:%s/paths" % hub.port)
+        print("Apps:   http://retronas:%s/apps" % hub.port)
         print("Clients:")
         print("  Debian/Ubuntu/Red Hat: clients/rn-linux-update.sh")
         print("  BSD: clients/rn-bsd-update.sh")

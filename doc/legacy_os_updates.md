@@ -79,9 +79,24 @@ passthrough to `archive.debian.org`, `old-releases.ubuntu.com`, and
 
 - `/` OS family index
 - `/paths` ordered upgrade planner
-- `/api/manifest/<os>.txt` lines of `STEP|ID|FILENAME|BYTES|SHA256|TITLE`
+- `/apps` required utilities and recommended everyday / maintenance apps
+- `/apps/<os>` the same catalog for one OS family
+- `/api/manifest/<os>.txt` lines of `STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER`
 - `/clients/` ready-to-run configs and scripts
 - `/storage` current mode and cache use
+
+Each OS family lists **required** tools first (archivers, network stack,
+certificates, package helpers) and **recommended** everyday and maintenance
+apps after that. Status uses the same `[LOCAL]`, `[CACHED]`, `[ONLINE LINK]`,
+and `[MISSING]` badges. Default `link` mode does not store app files.
+
+```
+/opt/retronas/bin/retronas-legacy-os-updates apps amigaos
+/opt/retronas/bin/retronas-legacy-os-updates apps linux-debian
+```
+
+If `retronas-ai-lookup` is installed, `apps <os> --ai` can fill a missing
+description or URL.
 
 TCP 8117 is opened in the retro and modern firewalld zones, including
 multi-NIC layouts.
@@ -171,6 +186,7 @@ Do not skip a Debian major release.
 /opt/retronas/bin/retronas-legacy-os-updates status
 /opt/retronas/bin/retronas-legacy-os-updates list
 /opt/retronas/bin/retronas-legacy-os-updates path amigaos
+/opt/retronas/bin/retronas-legacy-os-updates apps amigaos
 /opt/retronas/bin/retronas-legacy-os-updates import os2 /path/to/fixpaks
 /opt/retronas/bin/retronas-legacy-os-updates sync --os linux-debian --dry-run
 /opt/retronas/bin/retronas-legacy-os-updates rebuild-index

@@ -1822,12 +1822,13 @@ an on-demand LRU set under `retronas_legacy_os_updates_max_cache_mb` (default
 2048). **mirror**, `sync`, `import`, and `pin` host selected files locally.
 
 Open `http://<retronas-ip>:8117/` from Lynx, Netscape, Mosaic, IBrowse, or
-NetPositive. `/paths` shows the ordered upgrade path. `/clients/` has
+NetPositive. `/paths` shows the ordered upgrade path. `/apps` lists required
+utilities and recommended everyday and maintenance apps. `/clients/` has
 `sources.list`, `.repo`, REXX, ARexx, and POSIX helpers.
 
 Helper: `/opt/retronas/bin/retronas-legacy-os-updates` with `status`, `list`,
-`path`, `import`, `sync`, `rebuild-index`, `client-info`, `storage`, `prune`,
-`pin`, and `evict`. Config: `/etc/retronas/legacy-os-updates.conf`.
+`path`, `apps`, `import`, `sync`, `rebuild-index`, `client-info`, `storage`,
+`prune`, `pin`, and `evict`. Config: `/etc/retronas/legacy-os-updates.conf`.
 
 RetroNAS does not include copyrighted OS binaries.
 

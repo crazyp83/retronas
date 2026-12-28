@@ -84,6 +84,25 @@ check "defaults file is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_
 check "install menu is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/install.json"'
 check "legacy_os_updates menu is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/legacy_os_updates.json"'
 check "catalog template is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${TPL}/legacy-os-updates-catalog.json.j2"'
+check "every family has required and recommended apps" '"${PYTHON}" -c "
+import json
+d = json.load(open(\"${TPL}/legacy-os-updates-catalog.json.j2\"))
+for fam in d[\"families\"]:
+    apps = d[\"apps\"][fam]
+    tiers = {a[\"tier\"] for a in apps}
+    assert \"required\" in tiers and \"recommended\" in tiers, fam
+    for step in d[\"paths\"][fam]:
+        assert step.get(\"tier\") in (\"required\", \"recommended\"), step
+ids = \" \".join(a[\"id\"] + \" \" + a[\"title\"] for a in d[\"apps\"][\"linux-debian\"])
+for need in (\"ca-certificates\", \"curl\", \"wget\", \"tar\", \"unzip\", \"rsync\", \"Midnight Commander\", \"htop\", \"tmux\", \"screen\", \"vim\", \"nano\", \"smartmontools\", \"ncdu\"):
+    assert need in ids, need
+os2 = \" \".join(a[\"title\"] for a in d[\"apps\"][\"os2\"])
+for need in (\"WarpIN\", \"UnZip\", \"MPTS\", \"XWorkplace\", \"Larsen Commander\", \"PMView\", \"FM/2\", \"SeaMonkey\"):
+    assert need in os2, need
+amiga = \" \".join(a[\"title\"] for a in d[\"apps\"][\"amigaos\"])
+for need in (\"LHA\", \"Installer\", \"Roadshow\", \"AmiTCP\", \"Boing Bags\", \"Directory Opus 4\", \"WHDLoad\", \"SnoopDOS\", \"SysInfo\", \"IBrowse\", \"AWeb\", \"HippoPlayer\"):
+    assert need in amiga, need
+"'
 check "sources template is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${TPL}/legacy-os-updates-sources.json.j2"'
 check "every installer template exists" '"${PYTHON}" -c "
 import os, yaml
@@ -136,7 +155,7 @@ assert len(entry) == 1 and entry[0]["index"] == "130" and entry[0]["type"] == "d
 sub = json.load(open(repo + "/config/menu/legacy_os_updates.json"))["menu"]
 assert sub["id"] == "legacy_os_updates" and sub["items"][0]["command"] == "EXIT_OK"
 titles = [i["title"] for i in sub["items"]]
-for need in ("Install/Configure", "Status", "Storage", "Prune Cache", "Client Info"):
+for need in ("Install/Configure", "Status", "Storage", "Prune Cache", "Client Info", "Apps Catalog"):
     assert need in titles, need
 zones = [p for p in yaml.safe_load(open(repo + "/ansible/install_firewalld-zones.yml")) if "vars" in p and "firewalld_installed_services" in p["vars"]][0]
 assert any(t["name"] == "retronas-legacy-os-updates.xml" for t in zones["vars"]["firewalld_templates_base"])
@@ -192,6 +211,14 @@ check "status reports link mode" 'hub status | grep -q "storage_mode: link"'
 check "list includes every family" 'hub list | grep -q linux-debian && hub list | grep -q amigaos && hub list | grep -q riscos && hub list | grep -q solaris'
 check "path amigaos shows Boing Bag order" 'hub path amigaos | grep -q "os39-bb1" && hub path amigaos | grep -q "os39-bb4"'
 check "client-info mentions native scripts" 'hub client-info | grep -q RNUPDATE.CMD && hub client-info | grep -q RNUpdate.rexx'
+check "apps amigaos lists required LHA and recommended Directory Opus" \
+  'hub apps amigaos > "${T}/apps-amiga.txt" && grep -q "required amiga-lha" "${T}/apps-amiga.txt" && grep -q "recommended amiga-dop4" "${T}/apps-amiga.txt" && grep -q "Directory Opus 4" "${T}/apps-amiga.txt"'
+check "apps linux-debian lists required curl and recommended mc" \
+  'hub apps linux-debian | grep -q "required deb-curl" && hub apps linux-debian | grep -q "recommended deb-mc"'
+check "apps os2 lists WarpIN and XWorkplace" \
+  'hub apps os2 | grep -q "required os2-warpin" && hub apps os2 | grep -q "recommended os2-xworkplace"'
+check "apps shows ONLINE LINK or LOCAL or MISSING badges" \
+  'hub apps amigaos | grep -q "ONLINE LINK"'
 
 # file:// sync fixture
 mkdir -p "${T}/media"
@@ -291,7 +318,11 @@ check "portal is HTML 3.2 with no JavaScript" \
 check "/paths lists ordered steps and badges" \
   'curl -fsS "http://127.0.0.1:${PORT}/paths" > "${T}/paths.html" && grep -q "Upgrade Path Planner" "${T}/paths.html" && grep -q "Boing Bag 1" "${T}/paths.html" && grep -q "Boing Bag 4" "${T}/paths.html" && grep -q "ONLINE LINK" "${T}/paths.html"'
 check "/api/manifest/amigaos.txt is pipe-separated" \
-  'curl -fsS "http://127.0.0.1:${PORT}/api/manifest/amigaos.txt" > "${T}/amiga.manifest" && grep -q "STEP|ID|FILENAME|BYTES|SHA256|TITLE" "${T}/amiga.manifest" && grep -q "os39-bb1" "${T}/amiga.manifest" && grep -q "os39-bb4" "${T}/amiga.manifest"'
+  'curl -fsS "http://127.0.0.1:${PORT}/api/manifest/amigaos.txt" > "${T}/amiga.manifest" && grep -q "STEP|ID|FILENAME|BYTES|SHA256|TITLE" "${T}/amiga.manifest" && grep -q "os39-bb1" "${T}/amiga.manifest" && grep -q "os39-bb4" "${T}/amiga.manifest" && grep -q "|required" "${T}/amiga.manifest" && grep -q "amiga-lha" "${T}/amiga.manifest" && grep -q "|recommended" "${T}/amiga.manifest"'
+check "/apps is HTML 3.2 and lists required and recommended tools" \
+  'curl -fsS "http://127.0.0.1:${PORT}/apps" > "${T}/apps.html" && grep -q "HTML 3.2" "${T}/apps.html" && grep -q "Required Utilities and Recommended Apps" "${T}/apps.html" && grep -q "ca-certificates" "${T}/apps.html" && grep -q "Midnight Commander" "${T}/apps.html" && grep -q "WarpIN" "${T}/apps.html" && grep -q "Directory Opus 4" "${T}/apps.html" && grep -q "Nekoware" "${T}/apps.html" && grep -q "Sunfreeware" "${T}/apps.html" && grep -q "PackMan" "${T}/apps.html" && grep -q "ONLINE LINK" "${T}/apps.html" && ! grep -qi "<script" "${T}/apps.html"'
+check "/apps/amigaos lists LHA as required" \
+  'curl -fsS "http://127.0.0.1:${PORT}/apps/amigaos" | grep -q "LHA" && curl -fsS "http://127.0.0.1:${PORT}/apps/amigaos" | grep -q "required"'
 check "/api/manifest/os2.txt lists FixPaks in order" \
   'curl -fsS "http://127.0.0.1:${PORT}/api/manifest/os2.txt" | grep -q "w4-fp15"'
 check "/clients lists native scripts" \

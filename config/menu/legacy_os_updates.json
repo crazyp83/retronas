@@ -63,6 +63,17 @@
       },
       {
         "index": "06",
+        "title": "Apps Catalog",
+        "description": "List required utilities and recommended everyday apps for AmigaOS",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-os-updates",
+        "args": "apps amigaos pause"
+      },
+      {
+        "index": "07",
         "title": "Client Info",
         "description": "Print portal URLs and native client script names",
         "id": "",
@@ -73,7 +84,7 @@
         "args": "client-info pause"
       },
       {
-        "index": "07",
+        "index": "08",
         "title": "Rebuild Index",
         "description": "Regenerate sources.list, .repo files, and client scripts",
         "id": "",
@@ -84,7 +95,7 @@
         "args": "rebuild-index pause"
       },
       {
-        "index": "08",
+        "index": "09",
         "title": "Sync Dry-Run",
         "description": "Show what sync would download without writing update files",
         "id": "",
@@ -95,7 +106,7 @@
         "args": "sync --dry-run pause"
       },
       {
-        "index": "09",
+        "index": "10",
         "title": "Prune Cache",
         "description": "Evict oldest unpinned cached files until the cache is under max_cache_mb",
         "id": "",
