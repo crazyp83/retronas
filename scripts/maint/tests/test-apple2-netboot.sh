@@ -228,7 +228,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "apple2_netboot"]
-assert len(e) == 1 and e[0]["index"] == "112" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "117" and e[0]["type"] == "dialog"
 import yaml
 play = [p for p in yaml.safe_load(open(repo + "/ansible/install_apple2_netboot.yml")) if isinstance(p, dict) and "vars" in p][0]
 have = {f[:-3] for f in os.listdir(repo + "/ansible/templates/install_apple2_netboot")}
@@ -254,7 +254,7 @@ for root, dirs, files in os.walk(repo):
             raise SystemExit("copyrighted Apple file present: " + fn)
 print("menu+playbook ok")
 PY
-check "menu JSON, install index 112, templates, no Apple boot files in git" '[ $? -eq 0 ]'
+check "menu JSON, install index 117, templates, no Apple boot files in git" '[ $? -eq 0 ]'
 check "README documents Apple II NetBoot and a2boot" \
   'grep -q "Apple II / IIGS NetBoot" "${REPO}/README.md" && grep -q "a2boot" "${REPO}/README.md" && grep -q "Startup Slot" "${REPO}/README.md"'
 check "defaults mention apple2" 'grep -q "retronas_apple2_afp_boot_volume" "${REPO}/ansible/retronas_vars.yml.default"'

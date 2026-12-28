@@ -4,7 +4,8 @@
 # Munt (https://github.com/munt/munt, also https://sourceforge.net/projects/munt/) has three front ends for Linux.
 # mt32emu-qt needs a desktop and mt32emu-smf2wav only converts files, so this uses mt32d, the ALSA sequencer daemon.
 # mt32d has one MIDI input, an ALSA sequencer port. The RetroNAS helper munt-midi (munt-midi.c.j2) feeds it from
-# USB MIDI interfaces, UDP (compatible with mt32-pi, used by MiSTer) and a serial port (SoftMPU).
+# USB MIDI interfaces and a serial port (SoftMPU). retronas-munt-udp (retronas-munt-udp.c.j2) is a separate
+# UDP Network-MIDI bridge: raw MIDI bytes on UDP port 1999 (mt32-pi / MiSTer MidiLink), fed to MT-32:0.
 #
 # The sound comes out of the sound card of the RetroNAS machine.
 # The Roland ROMs are copyrighted. They are NOT included or downloaded, the user copies them to bios/mt32.
@@ -24,9 +25,16 @@
 
     munt_src: "{{ retronas_root }}/src/munt"
     munt_midi_src: "{{ retronas_root }}/src/munt-midi.c"
+    munt_udp_src: "{{ retronas_root }}/src/retronas-munt-udp.c"
     munt_prefix: "{{ retronas_root }}/bin/munt"
     munt_conf: "{{ retronas_root }}/etc/munt.conf"
+    munt_udp_conf: "{{ retronas_root }}/etc/retronas-munt-udp.conf"
     munt_rom_dir: "{{ retronas_path }}/bios/mt32"
+
+    # Distinct local names, never self-referential. Defaults match mt32-pi UDP MIDI.
+    munt_udp_listen_port: "{{ retronas_munt_udp_port | default(1999) }}"
+    munt_udp_listen_bind: "{{ retronas_munt_udp_bind | default('0.0.0.0') }}"
+    munt_udp_sysex_reassembly: "{{ retronas_munt_udp_sysex_reassembly | default(true) }}"
 
     packages:
       - build-essential
@@ -44,16 +52,22 @@
     templates:
       - { name: "install_munt.sh",   dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "munt.sh",           dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "munt-udp.sh",       dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "munt-midi.c",       dest: "{{ retronas_root }}/src" }
+      - { name: "retronas-munt-udp.c", dest: "{{ retronas_root }}/src" }
       - { name: "munt.conf",         dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "retronas-munt-udp.conf", dest: "{{ retronas_root }}/etc", force: "no" }
       - { name: "munt.service",      dest: "/etc/systemd/system" }
       - { name: "munt-midi.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-munt-udp.service", dest: "/etc/systemd/system" }
 
     firewalld_templates:
       - { name: retronas-munt }
+      - { name: retronas-munt-udp }
 
     firewalld_rules:
       - { zone: retro, service: retronas-munt, state: "{{ 'enabled' if munt_udp_port | int > 0 else 'disabled' }}" }
+      - { zone: retro, service: retronas-munt-udp, state: "{{ 'enabled' if (munt_udp_firewall_port | default(munt_udp_listen_port) | int) > 0 else 'disabled' }}" }
 
   tasks:
 
@@ -69,14 +83,20 @@
       loop_control:
         loop_var: "iroles"
 
-    - name: "{{ my_name }} - Read the UDP port from munt.conf"
+    - name: "{{ my_name }} - Read the UDP port from retronas-munt-udp.conf"
+      ansible.builtin.command: "sed -nE 's/^UDP_PORT=\"?([0-9]+)\"?.*/\\1/p' {{ munt_udp_conf }}"
+      register: munt_udp_conf_port
+      changed_when: false
+
+    - name: "{{ my_name }} - Read the legacy UDP port from munt.conf"
       ansible.builtin.command: "sed -nE 's/^UDP_PORT=\"?([0-9]+)\"?.*/\\1/p' {{ munt_conf }}"
       register: munt_conf_port
       changed_when: false
 
     - name: "{{ my_name }} - UDP port for the firewall"
       ansible.builtin.set_fact:
-        munt_udp_port: "{{ munt_conf_port.stdout_lines | default([]) | last | default('1999') }}"
+        munt_udp_firewall_port: "{{ munt_udp_conf_port.stdout_lines | default([]) | last | default(munt_udp_listen_port) }}"
+        munt_udp_port: "{{ munt_conf_port.stdout_lines | default([]) | last | default(munt_udp_listen_port) }}"
 
     - ansible.builtin.include_role:
         name: retronas.role.firewalld.port
@@ -110,7 +130,7 @@
         force: true
       when: not munt_built.stat.exists
 
-    - name: "{{ my_name }} - Build mt32d and munt-midi"
+    - name: "{{ my_name }} - Build mt32d, munt-midi and retronas-munt-udp"
       ansible.builtin.command: "{{ retronas_root }}/scripts/install_munt.sh"
       register: munt_build
       changed_when: "'BUILT' in munt_build.stdout | default('')"
@@ -144,6 +164,7 @@
       loop:
         - munt.service
         - munt-midi.service
+        - retronas-munt-udp.service
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config
@@ -167,15 +188,22 @@
       failed_when: false
       when: munt_roms.rc | default(1) == 0
 
+    - name: "{{ my_name }} - Start the UDP Network-MIDI bridge"
+      ansible.builtin.systemd:
+        name: retronas-munt-udp.service
+        state: restarted
+      failed_when: false
+      when: munt_roms.rc | default(1) == 0
+
     - name: "{{ my_name }} - Check that it runs"
-      ansible.builtin.command: "systemctl is-active munt.service munt-midi.service"
+      ansible.builtin.command: "systemctl is-active munt.service munt-midi.service retronas-munt-udp.service"
       register: munt_active
       changed_when: false
       failed_when: false
       when: munt_roms.rc | default(1) == 0
 
     - name: "{{ my_name }} - Get the reason if it does not run"
-      ansible.builtin.command: "journalctl --no-pager -o cat -n 15 -u munt.service -u munt-midi.service"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 15 -u munt.service -u munt-midi.service -u retronas-munt-udp.service"
       register: munt_log
       changed_when: false
       when:
@@ -193,6 +221,7 @@
       ansible.builtin.debug:
         msg:
           - "Munt {{ munt_version }} is running."
-          - "MIDI inputs: USB MIDI, UDP port {{ munt_udp_port }} (0 = off), serial if set in {{ munt_conf }}."
+          - "MIDI inputs: USB MIDI, UDP port {{ munt_udp_listen_port }} (retronas-munt-udp), serial if set in {{ munt_conf }}."
           - "Play a test chord with: {{ retronas_root }}/scripts/munt.sh test"
+          - "UDP Network-MIDI: {{ retronas_root }}/scripts/munt-udp.sh status"
       when: munt_roms.rc | default(1) == 0

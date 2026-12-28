@@ -1,0 +1,153 @@
+#!/bin/bash
+#
+# RetroNAS helper for Munt UDP Network-MIDI (retronas-munt-udp.service).
+#
+#   munt-udp.sh enable      start and enable the UDP MIDI bridge
+#   munt-udp.sh disable     stop and disable the UDP MIDI bridge
+#   munt-udp.sh status      service, listen port, MIDI connection and last log lines
+#   munt-udp.sh test-note   send one MIDI note over UDP to this machine
+#
+# Add "pause" anywhere to wait for Enter (used by the RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   munt-udp.sh status status pause
+#
+UDP_CONF="${MUNT_UDP_CONF:-{{ retronas_root }}/etc/retronas-munt-udp.conf}"
+UDP_BIN="${MUNT_UDP_BIN:-{{ munt_prefix }}/retronas-munt-udp}"
+SKIP_SYSTEMD="${MUNT_UDP_SKIP_SYSTEMD:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+# Scan every argument. Ignore a duplicated leading subcommand from script_runner.sh.
+for arg in "$@"
+do
+  if [ "${arg}" = "pause" ]
+  then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]
+  then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]
+  then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+UDP_PORT="1999"
+UDP_BIND="0.0.0.0"
+SYSEX_REASSEMBLY="yes"
+# shellcheck disable=SC1090
+[ -r "${UDP_CONF}" ] && . "${UDP_CONF}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]
+  then
+    echo
+    printf 'Press [Enter] to continue...'
+    read -r _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+need_systemd() {
+  [ "${SKIP_SYSTEMD}" = "1" ] && return 1
+  command -v systemctl >/dev/null 2>&1
+}
+
+cmd_enable() {
+  echo "Enabling UDP Network-MIDI on port ${UDP_PORT}..."
+  if need_systemd
+  then
+    systemctl enable --now retronas-munt-udp.service || die "Could not start retronas-munt-udp.service"
+    systemctl --no-pager --lines=0 status retronas-munt-udp.service || true
+  else
+    echo "systemd skipped, would enable retronas-munt-udp.service"
+  fi
+  echo "UDP Network-MIDI enabled"
+}
+
+cmd_disable() {
+  echo "Disabling UDP Network-MIDI..."
+  if need_systemd
+  then
+    systemctl disable --now retronas-munt-udp.service || true
+  else
+    echo "systemd skipped, would disable retronas-munt-udp.service"
+  fi
+  echo "UDP Network-MIDI disabled. USB and serial MIDI keep running in munt-midi.service."
+}
+
+cmd_status() {
+  echo "== UDP Network-MIDI"
+  echo "Config: ${UDP_CONF}"
+  echo "Listen: UDP ${UDP_BIND}:${UDP_PORT} (raw MIDI bytes, mt32-pi / MiSTer MidiLink)"
+  echo "SysEx reassembly: ${SYSEX_REASSEMBLY}"
+  echo "Binary: ${UDP_BIN}"
+  [ -x "${UDP_BIN}" ] || echo "Binary is missing, run the Munt installer again."
+  echo
+  echo "== Service"
+  if need_systemd
+  then
+    systemctl --no-pager --lines=0 status retronas-munt-udp.service 2>&1 | grep -E '●|○|×|Active:|Loaded:' || true
+  else
+    echo "systemd skipped"
+  fi
+  echo
+  echo "== MIDI connections"
+  if command -v aconnect >/dev/null 2>&1
+  then
+    aconnect -l 2>&1 | grep -E 'MT-32|RetroNAS Munt UDP|UDP Network-MIDI|client ' || aconnect -l 2>&1 || true
+  else
+    echo "aconnect is not installed"
+  fi
+  echo
+  echo "== Last log lines"
+  if need_systemd
+  then
+    journalctl --no-pager -n 15 -u retronas-munt-udp.service 2>/dev/null || true
+  fi
+}
+
+cmd_test_note() {
+  local host="${UDP_BIND}"
+  [ "${UDP_PORT}" != "0" ] || die "UDP_PORT is 0 in ${UDP_CONF}"
+  if need_systemd
+  then
+    systemctl is-active --quiet munt.service || die "munt.service is not running, see: munt.sh status"
+    systemctl is-active --quiet retronas-munt-udp.service || die "retronas-munt-udp.service is not running, enable it first"
+  fi
+  [ "${host}" = "0.0.0.0" ] && host="127.0.0.1"
+  echo "Sending a test note (MIDI channel 2, middle C) to UDP ${host}:${UDP_PORT}..."
+  # Note on, then note off. Same raw bytes mt32-pi accepts on port 1999.
+  # shellcheck disable=SC2059
+  printf "\\x91\\x3c\\x40" > "/dev/udp/${host}/${UDP_PORT}"
+  sleep 0.4
+  # shellcheck disable=SC2059
+  printf "\\x81\\x3c\\x40" > "/dev/udp/${host}/${UDP_PORT}"
+  echo "Nothing heard? Check the sound device with: munt.sh status"
+}
+
+usage() {
+  sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+case "${CMD}" in
+  enable)    cmd_enable ;;
+  disable)   cmd_disable ;;
+  status)    cmd_status ;;
+  test-note) cmd_test_note ;;
+  *)         usage ;;
+esac
+
+maybe_pause
+{% endraw %}

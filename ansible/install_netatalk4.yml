@@ -28,6 +28,7 @@
       - libiniparser-dev
       - libio-socket-inet6-perl
       - libkrb5-dev
+      - libcups2-dev
       - libldap2-dev
       - libmptcpwrap0
       - libpam0g-dev
@@ -314,15 +315,54 @@
       when: not (netatalk4_appletalk_ok | bool)
       notify: "{{ my_name }} - Restart service"
 
-    # Opt-in Samba interoperability, see retronas_netatalk_samba_interop in retronas_vars.yml.default
+    # Opt-in Samba interoperability. See retronas_smb_afp_interop and
+    # retronas_netatalk_samba_interop in retronas_vars.yml.default.
     # WARNING: ea = samba is NOT compatible with ea = sys, never switch a volume that already has data
-    - name: "{{ my_name }} - set Samba compatible extended attributes (retronas_netatalk_samba_interop)"
+    - name: "{{ my_name }} - set Samba compatible extended attributes"
       ansible.builtin.ini_file:
         dest: /opt/retronas/bin/netatalk4/etc/afp.conf
         section: "retronas"
         option: "ea"
-        value: "samba"
-      when: retronas_netatalk_samba_interop | default(false) | bool
+        value: "{{ retronas_smb_afp_ea | default('samba') }}"
+      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - declare multi protocol when Samba shares the volume"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "{{ item.section }}"
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+      loop:
+        - { section: "Global", option: "multi protocol", value: "yes" }
+        - { section: "Global", option: "umask", value: "0002" }
+        - { section: "Global", option: "veto message", value: "yes" }
+        - { section: "retronas", option: "multi protocol", value: "yes" }
+        - { section: "retronas", option: "umask", value: "0002" }
+        - { section: "retronas", option: "vol preset", value: "smb-afp-interop" }
+      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - write the Samba interop volume preset"
+      ansible.builtin.template:
+        src: templates/install_smb_afp_interop/afp-interop.conf.j2
+        dest: /etc/retronas/afp-interop.conf
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        smb_afp_ea: "{{ retronas_smb_afp_ea | default('samba') }}"
+        smb_afp_set_appledouble: false
+      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - include the Samba interop preset"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: Global
+        option: include
+        value: /etc/retronas/afp-interop.conf
+      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
       notify: "{{ my_name }} - Restart service"
 
     - name: "{{ my_name }} - enable startup services"

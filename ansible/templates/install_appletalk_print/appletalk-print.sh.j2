@@ -1,0 +1,506 @@
+#!/bin/bash
+#
+# RetroNAS AppleTalk print helper (Netatalk 4 papd -> CUPS).
+#
+#   appletalk-print.sh status    kernel AppleTalk, cups/atalkd/papd, papd.conf
+#   appletalk-print.sh check     validate papd.conf, CUPS, CONFIG_ATALK, papd state
+#   appletalk-print.sh list      exported Chooser printers and NBP LaserWriter names
+#   appletalk-print.sh preview   print the generated papd.conf
+#   appletalk-print.sh restart   restart cups, atalkd, then papd
+#   appletalk-print.sh reload    reload papd (HUP) after a config change
+#   appletalk-print.sh guide     Classic Mac Chooser / LaserWriter 8 notes
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   appletalk-print.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_VARS="{{ retronas_root }}/ansible/retronas_vars.yml"
+DEFAULT_PREFIX="{{ retronas_root }}/bin/netatalk4"
+DEFAULT_PAPD_CONF="{{ retronas_root }}/bin/netatalk4/etc/papd.conf"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+VARS_FILE="${VARS_FILE:-${DEFAULT_VARS}}"
+NETATALK_PREFIX="${NETATALK_PREFIX:-${DEFAULT_PREFIX}}"
+PAPD_CONF="${PAPD_CONF:-${DEFAULT_PAPD_CONF}}"
+PAPD_BIN="${PAPD_BIN:-${NETATALK_PREFIX}/sbin/papd}"
+ATALKD_BIN="${ATALKD_BIN:-${NETATALK_PREFIX}/sbin/atalkd}"
+SKIP_SYSTEMD="${SKIP_SYSTEMD:-0}"
+SKIP_MODPROBE="${SKIP_MODPROBE:-0}"
+
+if [ -n "${ATALK_PROC:-}" ]; then
+  ATALK_PROC_EXPLICIT=1
+else
+  ATALK_PROC_EXPLICIT=0
+fi
+ATALK_PROC="${ATALK_PROC:-/proc/net/atalk}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_settings() {
+  APPLETALK_ZONE="${APPLETALK_ZONE:-RetroNAS}"
+  PAPD_CUPSAUTOADD="${PAPD_CUPSAUTOADD:-true}"
+  PAPD_ZONE="${PAPD_ZONE:-}"
+  PAPD_NBP_TYPE="${PAPD_NBP_TYPE:-LaserWriter}"
+  PAPD_OPERATOR="${PAPD_OPERATOR:-root}"
+  PAPD_PPD="${PAPD_PPD:-}"
+  PAPD_PRINTERS_JSON="${PAPD_PRINTERS_JSON:-[]}"
+
+  if [ -r "${VARS_FILE}" ] && have_cmd python3; then
+    eval "$(python3 - "${VARS_FILE}" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+data = {}
+try:
+    import yaml
+    loaded = yaml.safe_load(open(path)) or {}
+    if isinstance(loaded, dict):
+        data = loaded
+except Exception:
+    data = {}
+
+def env_or(key, yaml_key, default):
+    if os.environ.get(key):
+        return os.environ[key]
+    val = data.get(yaml_key, default)
+    if val is None:
+        val = default
+    return val
+
+zone = env_or("APPLETALK_ZONE", "retronas_appletalk_zone", "RetroNAS")
+cupsautoadd = env_or("PAPD_CUPSAUTOADD", "retronas_papd_cupsautoadd", True)
+papd_zone = env_or("PAPD_ZONE", "retronas_papd_zone", "")
+nbp = env_or("PAPD_NBP_TYPE", "retronas_papd_nbp_type", "LaserWriter")
+operator = env_or("PAPD_OPERATOR", "retronas_papd_operator", "root")
+ppd = env_or("PAPD_PPD", "retronas_papd_ppd", "")
+if os.environ.get("PAPD_PRINTERS_JSON"):
+    printers = json.loads(os.environ["PAPD_PRINTERS_JSON"])
+else:
+    printers = data.get("retronas_papd_printers", []) or []
+
+def sh(s):
+    return "'" + str(s).replace("'", "'\"'\"'") + "'"
+
+print("APPLETALK_ZONE=" + sh(zone))
+print("PAPD_CUPSAUTOADD=" + sh("true" if str(cupsautoadd).lower() in ("1", "true", "yes") else "false"))
+print("PAPD_ZONE=" + sh(papd_zone))
+print("PAPD_NBP_TYPE=" + sh(nbp))
+print("PAPD_OPERATOR=" + sh(operator))
+print("PAPD_PPD=" + sh(ppd))
+print("PAPD_PRINTERS_JSON=" + sh(json.dumps(printers)))
+PY
+)"
+  fi
+
+  if [ -z "${PAPD_ZONE}" ]; then
+    PAPD_ZONE="${APPLETALK_ZONE}"
+  fi
+}
+
+atalk_proc_present() {
+  if [ -d "${ATALK_PROC}" ]; then
+    return 0
+  fi
+  if [ "${ATALK_PROC_EXPLICIT}" = "0" ] && [ -d /proc/net/appletalk ]; then
+    ATALK_PROC=/proc/net/appletalk
+    return 0
+  fi
+  return 1
+}
+
+appletalk_available() {
+  if atalk_proc_present; then
+    return 0
+  fi
+  if [ "${SKIP_MODPROBE}" != "1" ] && have_cmd modprobe; then
+    modprobe appletalk >/dev/null 2>&1 || true
+  fi
+  atalk_proc_present
+}
+
+svc_state() {
+  local svc="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped"
+    return
+  fi
+  if have_cmd systemctl; then
+    printf '%s / %s' \
+      "$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)" \
+      "$(systemctl is-enabled "${svc}" 2>/dev/null || echo unknown)"
+  else
+    echo "systemctl not found"
+  fi
+}
+
+find_nbplkup() {
+  if [ -x "${NETATALK_PREFIX}/bin/nbplkup" ]; then
+    echo "${NETATALK_PREFIX}/bin/nbplkup"
+    return
+  fi
+  if have_cmd nbplkup; then
+    command -v nbplkup
+  fi
+}
+
+render_papd() {
+  load_settings
+  echo "# RetroNAS AppleTalk print server (papd.conf)"
+  echo "# Generated by appletalk-print.sh preview"
+  echo "#"
+  if [ "${PAPD_CUPSAUTOADD}" = "true" ]; then
+    local line="cupsautoadd"
+    if [ -n "${PAPD_NBP_TYPE}" ]; then
+      line="${line}:${PAPD_NBP_TYPE}"
+    fi
+    if [ -n "${PAPD_ZONE}" ]; then
+      line="${line}@${PAPD_ZONE}"
+    fi
+    line="${line}:op=${PAPD_OPERATOR}:"
+    if [ -n "${PAPD_PPD}" ]; then
+      line="${line}:pd=${PAPD_PPD}:"
+    fi
+    echo "${line}"
+    echo
+  fi
+  python3 - "${PAPD_PRINTERS_JSON}" "${PAPD_ZONE}" "${PAPD_NBP_TYPE}" "${PAPD_OPERATOR}" <<'PY'
+import json, sys
+printers = json.loads(sys.argv[1])
+default_zone = sys.argv[2]
+default_type = sys.argv[3]
+operator = sys.argv[4]
+for printer in printers:
+    name = str(printer.get("name") or printer.get("queue") or "RetroNAS-PDF")
+    ptype = str(printer.get("type") or default_type)
+    zone = str(printer.get("zone") or default_zone)
+    queue = str(printer.get("queue") or name)
+    ppd = str(printer.get("ppd") or "")
+    print("%s:%s@%s:\\" % (name, ptype, zone))
+    print("\t:pr=%s:\\" % queue)
+    if ppd:
+        print("\t:pd=%s:\\" % ppd)
+    print("\t:op=%s:" % operator)
+    print()
+PY
+}
+
+papd_has_cups() {
+  if [ ! -x "${PAPD_BIN}" ]; then
+    return 1
+  fi
+  if have_cmd ldd && ldd "${PAPD_BIN}" 2>/dev/null | grep -q 'libcups'; then
+    return 0
+  fi
+  return 1
+}
+
+first_active_line() {
+  local file="$1"
+  awk '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { next }
+    { print; exit }
+  ' "${file}"
+}
+
+cmd_status() {
+  load_settings
+  echo "=== AppleTalk kernel ==="
+  if appletalk_available; then
+    echo "appletalk: available (${ATALK_PROC})"
+  else
+    echo "appletalk: NOT available (cloud kernels often omit CONFIG_ATALK)"
+    echo "papd stays stopped until the kernel provides AppleTalk"
+  fi
+
+  echo
+  echo "=== services ==="
+  echo "cups: $(svc_state cups)"
+  echo "atalkd: $(svc_state atalkd)"
+  echo "papd: $(svc_state papd)"
+
+  echo
+  echo "=== papd / CUPS ==="
+  echo "prefix: ${NETATALK_PREFIX}"
+  if [ -x "${PAPD_BIN}" ]; then
+    echo "papd binary: ${PAPD_BIN}"
+    if papd_has_cups; then
+      echo "papd CUPS support: yes"
+    else
+      echo "papd CUPS support: no (rebuild Netatalk 4 with libcups)"
+    fi
+  else
+    echo "papd binary: missing (install Netatalk 4 first)"
+  fi
+  echo "Chooser zone: ${PAPD_ZONE}"
+  echo "NBP type: ${PAPD_NBP_TYPE}"
+  echo "cupsautoadd: ${PAPD_CUPSAUTOADD}"
+  if have_cmd lpstat; then
+    lpstat -p -d 2>/dev/null || echo "(lpstat unavailable)"
+  else
+    echo "lpstat: not installed"
+  fi
+
+  echo
+  echo "=== ${PAPD_CONF} ==="
+  if [ -f "${PAPD_CONF}" ]; then
+    grep -vE '^[[:space:]]*(#|$)' "${PAPD_CONF}" || true
+  else
+    echo "(not installed yet)"
+  fi
+}
+
+cmd_check() {
+  load_settings
+  local rc=0
+  echo "=== AppleTalk print check ==="
+
+  if [ -x "${PAPD_BIN}" ]; then
+    echo "ok      papd binary is present"
+  else
+    echo "FAIL    papd binary is missing (${PAPD_BIN})"
+    rc=1
+  fi
+
+  if [ -x "${ATALKD_BIN}" ]; then
+    echo "ok      atalkd binary is present"
+  else
+    echo "FAIL    atalkd binary is missing (${ATALKD_BIN})"
+    rc=1
+  fi
+
+  if papd_has_cups; then
+    echo "ok      papd is linked against CUPS"
+  else
+    echo "FAIL    papd is not linked against libcups"
+    rc=1
+  fi
+
+  local conf="${PAPD_CONF}"
+  local generated=""
+  if [ ! -f "${conf}" ]; then
+    echo "note    ${PAPD_CONF} is not installed yet, checking the generated config"
+    generated="$(mktemp)"
+    render_papd > "${generated}"
+    conf="${generated}"
+  fi
+
+  if [ "${PAPD_CUPSAUTOADD}" = "true" ]; then
+    local first
+    first="$(first_active_line "${conf}")"
+    case "${first}" in
+      cupsautoadd*)
+        echo "ok      cupsautoadd is the first papd.conf entry"
+        ;;
+      *)
+        echo "FAIL    cupsautoadd must be the first papd.conf entry (got '${first}')"
+        rc=1
+        ;;
+    esac
+    if grep -q "@${PAPD_ZONE}" "${conf}"; then
+      echo "ok      papd.conf registers printers in zone ${PAPD_ZONE}"
+    else
+      echo "FAIL    papd.conf does not mention zone ${PAPD_ZONE}"
+      rc=1
+    fi
+  else
+    echo "note    cupsautoadd is disabled; explicit printer lines are required"
+  fi
+
+  if grep -q 'LaserWriter' "${conf}"; then
+    echo "ok      papd.conf uses NBP type LaserWriter"
+  else
+    echo "FAIL    papd.conf has no LaserWriter NBP type"
+    rc=1
+  fi
+
+  if appletalk_available; then
+    echo "ok      kernel AppleTalk is available"
+    if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+      if systemctl is-active --quiet cups; then
+        echo "ok      cups is active"
+      else
+        echo "FAIL    cups is not active"
+        rc=1
+      fi
+      if systemctl is-active --quiet atalkd; then
+        echo "ok      atalkd is active"
+      else
+        echo "FAIL    atalkd is not active"
+        rc=1
+      fi
+    fi
+  else
+    echo "note    kernel AppleTalk is not available; papd should stay stopped"
+    if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+      if systemctl is-active --quiet papd; then
+        echo "FAIL    papd is running without kernel AppleTalk"
+        rc=1
+      else
+        echo "ok      papd is stopped"
+      fi
+    fi
+  fi
+
+  [ -n "${generated}" ] && rm -f "${generated}"
+  if [ "${rc}" -eq 0 ]; then
+    echo "AppleTalk print check passed"
+  else
+    echo "AppleTalk print check failed"
+  fi
+  return "${rc}"
+}
+
+cmd_list() {
+  load_settings
+  echo "=== papd.conf Chooser printers ==="
+  local conf="${PAPD_CONF}"
+  if [ ! -f "${conf}" ]; then
+    echo "(papd.conf is not installed; showing the generated config)"
+    render_papd
+  else
+    grep -vE '^[[:space:]]*(#|$)' "${conf}" || true
+  fi
+
+  echo
+  echo "=== CUPS queues ==="
+  if have_cmd lpstat; then
+    lpstat -a 2>/dev/null || echo "(no CUPS queues)"
+  else
+    echo "lpstat: not installed"
+  fi
+
+  echo
+  echo "=== NBP LaserWriter registrations ==="
+  local nbplkup
+  nbplkup="$(find_nbplkup || true)"
+  if [ -n "${nbplkup}" ]; then
+    if appletalk_available; then
+      "${nbplkup}" 2>/dev/null | grep -i LaserWriter || echo "(no LaserWriter NBP names)"
+    else
+      echo "(AppleTalk is unavailable; NBP lookup skipped)"
+    fi
+  else
+    echo "nbplkup: not installed"
+  fi
+}
+
+cmd_restart() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  if ! have_cmd systemctl; then
+    echo "systemctl not found" >&2
+    return 1
+  fi
+  systemctl start cups
+  if appletalk_available; then
+    systemctl start atalkd
+    systemctl restart papd
+    echo "restarted cups, atalkd, papd"
+  else
+    systemctl stop papd >/dev/null 2>&1 || true
+    systemctl disable papd >/dev/null 2>&1 || true
+    echo "AppleTalk is unavailable; papd left stopped"
+  fi
+}
+
+cmd_reload() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  if ! have_cmd systemctl; then
+    echo "systemctl not found" >&2
+    return 1
+  fi
+  if systemctl is-active --quiet papd; then
+    systemctl reload papd || systemctl kill -s HUP papd
+    echo "reloaded papd"
+  else
+    echo "papd is not running; nothing to reload"
+  fi
+}
+
+cmd_guide() {
+  cat <<'EOF'
+=== Classic Mac OS AppleTalk printing ===
+
+Classic Mac OS (System 7, Mac OS 8, Mac OS 9) prints from the Chooser with
+LaserWriter 8. RetroNAS runs Netatalk 4 papd, which registers each CUPS queue
+as an NBP LaserWriter name and hands the PAP job to CUPS.
+
+On the Mac
+  1. Open the Chooser and turn AppleTalk On.
+  2. Select LaserWriter (LaserWriter 8 on System 7.1 and later).
+  3. If zones are listed, pick the RetroNAS zone (default RetroNAS).
+  4. Select the printer. For LaserWriter 8, click Setup.
+  5. Choose a PPD: Generic / LaserWriter, or a PPD that matches the CUPS queue.
+  6. Print a test page.
+
+PPD selection
+  papd answers LaserWriter queries from the PPD. With cupsautoadd, papd uses
+  the PPD already configured on the CUPS queue unless retronas_papd_ppd or a
+  per-printer pd= path is set. RetroNAS-PDF uses the cups-pdf PPD; Generic is
+  enough for a PDF capture.
+
+Custom zone
+  Set retronas_appletalk_zone (and optionally retronas_papd_zone) in
+  ansible/retronas_vars.yml, re-run Install > appletalk-print, then pick that
+  zone in the Chooser. AFP and PAP should use the same zone.
+
+AppleTalk kernel
+  PAP needs CONFIG_ATALK. The installer probes /proc/net/atalk (or
+  /proc/net/appletalk). Cloud kernels often omit AppleTalk; papd then stays
+  stopped. AFP-over-TCP cannot carry Chooser LaserWriter jobs.
+EOF
+}
+
+load_settings
+
+case "${CMD}" in
+  status) cmd_status ;;
+  check) cmd_check; rc=$?; maybe_pause; exit "${rc}" ;;
+  list) cmd_list ;;
+  render|preview) render_papd ;;
+  restart) cmd_restart; rc=$?; maybe_pause; exit "${rc}" ;;
+  reload) cmd_reload; rc=$?; maybe_pause; exit "${rc}" ;;
+  guide|chooser) cmd_guide ;;
+  *)
+    echo "Usage: $0 status|check|list|preview|restart|reload|guide [pause]"
+    maybe_pause
+    exit 1
+    ;;
+esac
+
+maybe_pause
+exit 0
+{% endraw %}
