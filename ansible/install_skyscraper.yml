@@ -1,0 +1,212 @@
+---
+# Skyscraper ROM artwork and metadata scraper for RetroNAS.
+#
+# Builds the actively maintained Gemba/skyscraper fork (Lars Muldjord original)
+# from a pinned commit. Skyscraper gathers covers, screenshots and metadata into
+# a local cache, then writes gamelist.xml and artwork for EmulationStation,
+# RetroPie, Pegasus and AttractMode.
+#
+# Debian 12/13: Qt6 is preferred (qmake6). Qt5 is used only when Qt6 is missing.
+#
+# Folders:
+#   {{ retronas_path }}/roms              RetroNAS ROM tree
+#   {{ retronas_path }}/skyscraper-cache  persistent resource cache
+#   /etc/retronas/skyscraper/config.ini   default Skyscraper config
+#   /etc/retronas/skyscraper/credentials.ini  scraper logins, mode 0600
+#
+# Credentials are never stored in git and are never printed by the helper.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "skyscraper"
+    my_file: "install_skyscraper"
+    module_name: "skyscraper"
+
+    # pinned source, tag 3.21.2
+    skyscraper_repo: "https://github.com/Gemba/skyscraper"
+    skyscraper_version: "3.21.2"
+    skyscraper_commit: "bcc67fd7ed8343194225d5287550dfdbf56e1390"
+
+    skyscraper_src: "{{ retronas_root }}/src/skyscraper"
+    skyscraper_prefix: "{{ retronas_root }}/bin/skyscraper"
+    skyscraper_roms: "{{ retronas_skyscraper_roms | default(retronas_path + '/roms') }}"
+    skyscraper_cache: "{{ retronas_skyscraper_cache | default(retronas_path + '/skyscraper-cache') }}"
+    skyscraper_home: "{{ retronas_skyscraper_home | default(retronas_path + '/skyscraper-home') }}"
+    skyscraper_conf_dir: "{{ retronas_skyscraper_conf_dir | default('/etc/retronas/skyscraper') }}"
+    skyscraper_config: "{{ skyscraper_conf_dir }}/config.ini"
+    skyscraper_credentials: "{{ skyscraper_conf_dir }}/credentials.ini"
+    skyscraper_map: "{{ skyscraper_conf_dir }}/platforms.map"
+    skyscraper_frontend: "{{ retronas_skyscraper_frontend | default('emulationstation') }}"
+    skyscraper_source: "{{ retronas_skyscraper_source | default('screenscraper') }}"
+
+    packages:
+      - build-essential
+      - git
+      - make
+      - g++
+      - pkg-config
+      - p7zip-full
+      - python3
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "skyscraper", dest: "{{ retronas_root }}/bin" }
+      - { name: "roms", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "skyscraper-cache", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "skyscraper-home", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "install_skyscraper.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "skyscraper.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "skyscraper.conf", dest: "{{ retronas_root }}/etc", force: "no" }
+      - { name: "platforms.map", dest: "{{ skyscraper_conf_dir }}" }
+      - { name: "config.ini", dest: "{{ skyscraper_conf_dir }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0640", force: "no" }
+      - { name: "credentials.ini", dest: "{{ skyscraper_conf_dir }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0600", force: "no" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: "{{ retronas_group }}"
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ skyscraper_conf_dir }}"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Look for qmake6"
+      ansible.builtin.shell: "command -v qmake6"
+      args:
+        executable: /bin/bash
+      register: skyscraper_qmake6
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Install Qt6 build packages"
+      ansible.builtin.package:
+        name:
+          - qt6-base-dev
+          - qt6-base-dev-tools
+          - libqt6sql6-sqlite
+        state: latest
+      become: true
+      register: skyscraper_qt6_pkgs
+      failed_when: false
+      when: skyscraper_qmake6.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Look for qmake6 after the Qt6 install"
+      ansible.builtin.shell: "command -v qmake6"
+      args:
+        executable: /bin/bash
+      register: skyscraper_qmake6_after
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Look for qmake"
+      ansible.builtin.shell: "command -v qmake"
+      args:
+        executable: /bin/bash
+      register: skyscraper_qmake5
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Install Qt5 build packages when Qt6 is missing"
+      ansible.builtin.package:
+        name:
+          - qtbase5-dev
+          - qtchooser
+          - qt5-qmake
+          - qtbase5-dev-tools
+          - libqt5sql5-sqlite
+        state: latest
+      become: true
+      when:
+        - skyscraper_qmake6_after.rc | default(1) != 0
+        - skyscraper_qmake5.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Check for a previous build of this version"
+      ansible.builtin.stat:
+        path: "{{ skyscraper_prefix }}/.built-{{ skyscraper_commit }}"
+      register: skyscraper_built
+
+    - name: "{{ my_name }} - Check if an existing source checkout is usable"
+      ansible.builtin.command: "git --git-dir={{ skyscraper_src }}/.git rev-parse --verify --quiet HEAD^{commit}"
+      register: skyscraper_git_check
+      changed_when: false
+      failed_when: false
+      when: not skyscraper_built.stat.exists
+
+    - name: "{{ my_name }} - Remove an incomplete source folder"
+      ansible.builtin.file:
+        path: "{{ skyscraper_src }}"
+        state: absent
+      when:
+        - not skyscraper_built.stat.exists
+        - skyscraper_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get the Skyscraper source (pinned commit)"
+      ansible.builtin.git:
+        repo: "{{ skyscraper_repo }}"
+        dest: "{{ skyscraper_src }}"
+        version: "{{ skyscraper_commit }}"
+        force: true
+      when: not skyscraper_built.stat.exists
+
+    - name: "{{ my_name }} - Build Skyscraper"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_skyscraper.sh"
+      register: skyscraper_build
+      changed_when: "'BUILT' in skyscraper_build.stdout | default('')"
+
+    - name: "{{ my_name }} - Check the Skyscraper binary"
+      ansible.builtin.shell: "command -v {{ skyscraper_prefix }}/Skyscraper || test -x {{ skyscraper_prefix }}/Skyscraper"
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: "{{ my_name }} - Keep credentials user-only"
+      ansible.builtin.file:
+        path: "{{ skyscraper_credentials }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0600"
+
+    - name: "{{ my_name }} - See whether config.ini already has platform folders"
+      ansible.builtin.shell: "grep -q '^\\[snes\\]' {{ skyscraper_config }}"
+      args:
+        executable: /bin/bash
+      register: skyscraper_config_ready
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Write config.ini platform folders"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/skyscraper.sh write-config"
+      when: skyscraper_config_ready.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Skyscraper {{ skyscraper_version }} is installed."
+          - "ROMs: {{ skyscraper_roms }}"
+          - "Cache: {{ skyscraper_cache }}"
+          - "Config: {{ skyscraper_config }}"
+          - "Credentials: {{ skyscraper_credentials }} (mode 0600, never printed)"
+          - "Helper: {{ retronas_root }}/scripts/skyscraper.sh"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

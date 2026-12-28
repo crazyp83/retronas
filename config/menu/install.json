@@ -1209,6 +1209,28 @@
       },
       {
         "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "112",
+        "title": "skyscraper",
+        "description": "ROM artwork and metadata scraper (EmulationStation / RetroPie / Pegasus)",
+        "id": "skyscraper",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "skyscraper",
+        "args": ""
+      },
+      {
+        "index": "113",
         "title": "netmount-server",
         "description": "MS-DOS UDP/IP network drive server (NetMount, companion to EtherDFS)",
         "id": "netmount",

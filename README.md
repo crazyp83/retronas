@@ -48,11 +48,12 @@ share a folder. Not tested on ReplayOS hardware yet.
 
 ## Optional: Munt (Roland MT-32 / CM-32L MIDI synth)
 
-The *Install* menu entry *munt* (last in the list) turns the RetroNAS machine into an MT-32 / CM-32L sound module
+The *Install* menu entry *munt* (index 103) turns the RetroNAS machine into an MT-32 / CM-32L sound module
 for retro computers. It builds the [Munt](https://github.com/munt/munt) daemon `mt32d` from a pinned source (2.8.4)
-and runs it as `munt.service`. A second service, `munt-midi.service`, brings the MIDI in. **The sound comes out of
-the sound card of the RetroNAS machine**, it is not sent back to the retro computer: connect speakers, a mixer or the
-line-in of the retro PC.
+and runs it as `munt.service`. `munt-midi.service` brings in USB and serial MIDI. `retronas-munt-udp.service` is
+the UDP Network-MIDI bridge: it listens for raw MIDI bytes and feeds them to Munt's ALSA sequencer port `MT-32:0`.
+**The sound comes out of the sound card of the RetroNAS machine**, it is not sent back to the retro computer:
+connect speakers, a mixer or the line-in of the retro PC.
 
 **You need your own ROMs.** The Roland ROMs are copyrighted, RetroNAS does not include or download them. Copy dumps
 of your own unit into `<retronas_path>/bios/mt32` (for example `/data/retronas/bios/mt32`):
@@ -71,26 +72,44 @@ Then choose *munt > Start*. Without ROMs the installer still finishes and tells 
 | Input | Default | Use |
 | --- | --- | --- |
 | USB MIDI | on | Plug a USB MIDI interface into RetroNAS and connect MIDI OUT of the retro computer (PC with MPU-401 or a game port MIDI cable, Amiga, Atari ST) to its MIDI IN. Connected automatically, also when plugged in later. |
-| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. For [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) set `UDP_SERVER` to the RetroNAS address in `MidiLink.INI` and choose UDP. |
+| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. Handled by `retronas-munt-udp.service`. Menu: *UDP Enable*, *UDP Disable*, *UDP Status*, *UDP Test Note*. |
 | Serial | off | Null modem cable or USB serial adapter. For DOS games with [SoftMPU](https://github.com/bjt42/softmpu) in serial mode (`/OUTPUT:COM1`), set `SERIAL_DEVICE` and keep 38400 baud. 31250 also works if the adapter supports it. |
 
-RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
-zones the port is opened in the `retronas-retro` zone only. If you set up the zones after installing Munt, or change
-`UDP_PORT`, run the Munt installer again.
+USB, serial and UDP can run at the same time. Stopping the UDP bridge leaves USB and serial MIDI in place.
 
-**Settings** are in `/opt/retronas/etc/munt.conf` (written once, not overwritten): synth model, sound device, volume,
-and the inputs. Restart with *munt > Start* after a change. *munt > Test Sound* plays a chord, *munt > Check* shows
-the ROMs, sound devices, MIDI connections and log.
+**UDP Network-MIDI** speaks raw MIDI bytes in each datagram, UDP port **1999** by default. That is the same
+protocol and port as mt32-pi UDP MIDI and MiSTer MidiLink. There is no handshake and no password. Optional SysEx
+reassembly (`SYSEX_REASSEMBLY="yes"` in `/opt/retronas/etc/retronas-munt-udp.conf`) joins an `F0` … `F7` message
+split across packets from the same sender.
+
+| Client | Setup |
+| --- | --- |
+| [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) | In `MidiLink.INI` set `UDP_SERVER` to the RetroNAS address and leave `UDP_SERVER_PORT` at 1999. In the core OSD choose Connection: MIDI, MidiLink: Remote, Type: UDP. |
+| mt32-pi clients | Point the client at the RetroNAS address, UDP port 1999. Example: `echo -ne "\x91\x3c\x40" \| nc -uw0 retronas 1999`. |
+| DOSBox-X | DOSBox-X sends MIDI to a local device (`alsa`, `mt32`, …) and has no native raw-MIDI-over-UDP output. Use USB or serial MIDI from the DOSBox-X host, or run a small forwarder on that host that sends MPU-401 bytes to RetroNAS UDP 1999 (the mt32-pi wiki has a `python3-rtmidi` example). Built-in `mididevice=mt32` in DOSBox-X uses local Munt on that host. |
+| Retro PC | Prefer a USB MIDI interface or SoftMPU serial MIDI. A PC that can already send mt32-pi UDP MIDI can send the same packets to RetroNAS. |
+
+RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
+zones the port is opened in the `retronas-retro` zone only (`retronas-munt-udp`). If you set up the zones after
+installing Munt, or change `UDP_PORT`, run the Munt installer again.
+
+**Settings** are in `/opt/retronas/etc/munt.conf` (synth, USB, serial) and
+`/opt/retronas/etc/retronas-munt-udp.conf` (UDP port, bind address, SysEx reassembly). Both are written once and
+not overwritten. Defaults can also be set in `retronas_vars.yml` (`retronas_munt_udp_port`,
+`retronas_munt_udp_bind`, `retronas_munt_udp_sysex_reassembly`). Restart with *munt > Start* after a change.
+*munt > Test Sound* plays a chord, *munt > Check* shows the ROMs, sound devices, MIDI connections and log.
 
 - No sound: check `PCM_DEVICE` against the list in *Check*, and the volume with `alsamixer`. The installer unmutes a sound
   card only if its volume was never saved. After replugging a USB sound card restart Munt.
 - Debian **cloud** kernels have no sound support, install `linux-image-amd64` or `linux-image-arm64`.
 - A VM needs a sound card or USB device passed through. Docker is not tested: it needs a Linux host with a sound card,
   and the default bridge setup does not publish UDP port 1999 (host networking does not need that).
+- UDP Network-MIDI helper: `/opt/retronas/scripts/munt-udp.sh enable|disable|status|test-note`.
 - `SERIAL_DEVICE` must not be a port that is also used as a Linux console.
 
 Tested on Debian 13 in a VM with stand-in ROM files (install, start, reboot, sound, UDP, serial and a virtual MIDI
 port). Not tested yet with real Roland ROMs or real retro hardware. Test script: `scripts/maint/tests/test-munt.sh`.
+The UDP bridge dry-run feeds a real UDP MIDI packet on loopback without a sound card or Roland ROMs.
 
 ## Optional: NFSv2 server for old Unix workstations
 
@@ -344,6 +363,73 @@ Netatalk and enables `vfs objects = catia fruit streams_xattr` (plus matching
 automatic conversion. Enable this before putting data on the volume, or migrate by
 copying files between volumes with an AFP client. See the
 [Netatalk manual](https://netatalk.io/manual/en/Configuration.html).
+
+## Optional: Netatalk 4 AppleTalk, Chooser zones, UniFi VLANs
+
+Netatalk 4 can serve Classic Macs over AppleTalk (AFP-over-DDP) and over TCP
+(AFP, TCP 548). AppleTalk needs a host kernel with `CONFIG_ATALK` (Debian 13
+`retronas-vm` with `6.12.122+deb13-amd64` has `CONFIG_ATALK=m`). Many cloud
+kernels omit the module.
+
+The Netatalk 4 installer probes `modprobe appletalk` and `/proc/net/atalk` (or `/proc/net/appletalk` if a kernel uses that name):
+
+* If AppleTalk **is** available, `afp.conf` gets `appletalk = yes` and
+  `ddp zone = RetroNAS` (or your custom zone), and `atalkd` is started.
+* If AppleTalk is **not** available, the installer sets `appletalk = no`, does
+  **not** fail while starting `atalkd`, and keeps AFP-over-TCP on port 548
+  running.
+
+### Custom Chooser zone
+
+Set the zone (and optional interface / net range) in `ansible/retronas_vars.yml`,
+then re-run *Install > netatalk4*:
+
+```
+retronas_appletalk_zone: "RetroNAS"
+retronas_appletalk_interface: ""     # empty = default-route interface
+retronas_appletalk_seed: true
+retronas_appletalk_net_start: 1
+retronas_appletalk_net_end: 1
+retronas_appletalk_node: 142
+retronas_appletalk_vlans: []         # empty = single LAN, nothing extra
+```
+
+On a single LAN, `atalkd.conf` is one `-router -phase 2` line (`-seed` is for
+two or more interfaces). `afp.conf` uses `ddp zone` so AFPServer registers in
+that Chooser zone.
+
+### UniFi multi-VLAN AppleTalk routing
+
+AppleTalk is layer 2. Classic Macs on different UniFi VLANs need a trunk into
+RetroNAS so `atalkd` can route between the VLAN interfaces.
+
+1. Trunk the RetroNAS switch port with the retro VLANs tagged.
+2. Create `eth0.10`, `eth0.20`, … on RetroNAS.
+3. Set unique, non-overlapping net ranges:
+
+```
+retronas_appletalk_vlans:
+  - { interface: "eth0",    zone: "RetroNAS",        net_start: 1,  net_end: 10, node: 142 }
+  - { interface: "eth0.10", zone: "RetroNAS VLAN10", net_start: 11, net_end: 20, node: 142 }
+  - { interface: "eth0.20", zone: "RetroNAS VLAN20", net_start: 21, net_end: 30, node: 142 }
+```
+
+Each VLAN line is written as
+`-seed -phase 2 -net <start>-<end> -addr <net>.<node> -zone "<name>"`.
+Re-run the Netatalk 4 installer after changing the list.
+
+The Netatalk menu has *AppleTalk Status*, *AppleTalk Check*, *Preview atalkd.conf*
+and *UniFi VLAN Guide* (`appletalk-routing.sh`). Check validates `atalkd.conf`,
+overlapping net ranges, `ddp zone`, and `CONFIG_ATALK`.
+
+If you cannot trunk VLANs, AURP (UDP 387) with experimental
+[jrouter](https://github.com/erichelgeson/jrouter) is a fallback. **Do not run
+jrouter and Netatalk on the same host** — zones have been reported to appear
+and disappear. Prefer the VLAN trunk. Open firewalld service `retronas-aurp`
+only if you actually run AURP (`retronas_appletalk_aurp: true`). AFP TCP 548
+is opened as `retronas-netatalk`.
+
+Tests (no root): `scripts/maint/tests/test-appletalk-routing.sh`.
 
 ## Optional: ROM import, DAT mode (igir)
 
@@ -810,9 +896,101 @@ Compatible firmware:
 
 Tests: `scripts/maint/tests/test-macos9-netboot.sh`.
 
+## Optional: EmulatorJS
+
+The *Install* menu entry *emulatorjs* (index `111`) starts a browser frontend so any
+modern device on the LAN can play games from this RetroNAS ROM library. RetroNAS does
+not include, download, or generate game ROMs or BIOS files.
+
+Install it from *Install* > *emulatorjs* > *Install* (or run
+`ansible-playbook ansible/install_emulatorjs.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-emulatorjs.service`, and opens TCP
+port `8088` in the RetroNAS firewalld zones (configurable with
+`retronas_emulatorjs_port` and `retronas_emulatorjs_host` in `retronas_vars.yml`).
+
+Open `http://<retronas-ip>:8088/` in a browser. The library page lists systems that
+map onto EmulatorJS cores, for example:
+
+| RetroNAS folders | EmulatorJS core |
+| --- | --- |
+| `roms/nintendo/nes`, `roms/nintendo/famicom`, `roms/nes` | `nes` |
+| `roms/nintendo/snes`, `roms/nintendo/superfamicom`, `roms/snes` | `snes` |
+| `roms/nintendo/gameboy`, `roms/gb` | `gb` |
+| `roms/nintendo/gameboycolor`, `roms/gbc` | `gb` |
+| `roms/nintendo/gameboyadvance`, `roms/gba` | `gba` |
+| `roms/nintendo/nintendo64`, `roms/n64` | `n64` |
+| `roms/nintendo/ds`, `roms/nds` | `nds` |
+| `roms/sega/megadrive`, `roms/sega/genesis`, `roms/genesis` | `segaMD` |
+| `roms/sega/mastersystem`, `roms/sms` | `segaMS` |
+| `roms/sega/gamegear` | `segaGG` |
+| `roms/sony/playstation1`, `roms/psx` | `psx` |
+| `roms/nec/pcengine`, `roms/pce` | `pce` |
+| `roms/atari/2600`, `roms/atari2600` | `atari2600` |
+
+Save states and SRAM work in the browser (EmulatorJS IndexedDB). The server also
+accepts copies under `<retronas_path>/saves/emulatorjs`. BIOS files, when a core
+needs them, are read from `<retronas_path>/bios` if you placed your own dumps there.
+
+### Offline assets
+
+Default asset mode is `local`. The installer tries to download the pinned EmulatorJS
+release (`4.2.3`) into `/opt/retronas/share/emulatorjs/data`. After that download,
+play works on an isolated retro LAN with no internet. If the machine is offline
+during install, run *Sync Assets* (`emulatorjs.sh sync-assets`) later.
+
+To load EmulatorJS from the official CDN instead, set
+`retronas_emulatorjs_asset_mode: "cdn"` and run the installer again.
+
+Helper commands: `emulatorjs.sh status`, `check`, `sync-assets`, `list-systems`.
+Add `pause` when calling from a terminal if you want the menu-style wait.
+
+Tests: `scripts/maint/tests/test-emulatorjs.sh`.
+
+## Optional: Skyscraper (ROM artwork and metadata)
+
+The *Install* menu entry *skyscraper* (index 112) builds [Skyscraper](https://github.com/Gemba/skyscraper),
+the maintained Qt scraper originally written by Lars Muldjord. It gathers covers, screenshots and
+game metadata into a local cache, then writes `gamelist.xml` and artwork for EmulationStation,
+RetroPie, Pegasus and AttractMode.
+
+On Debian 12 and 13 the installer prefers Qt6 (`qmake6`) and falls back to Qt5 only when Qt6 is
+missing. The binary is installed under `<retronas_root>/bin/skyscraper`.
+
+Default folders:
+
+| Path | Role |
+| --- | --- |
+| `<retronas_path>/roms` | RetroNAS ROM tree (`roms/<manufacturer>/<system>`) |
+| `<retronas_path>/skyscraper-cache` | Persistent Skyscraper resource cache |
+| `/etc/retronas/skyscraper/config.ini` | Default Skyscraper config |
+| `/etc/retronas/skyscraper/credentials.ini` | ScreenScraper / TheGamesDB / IGDB logins, mode **0600** |
+
+RetroNAS stores ROMs as `roms/nintendo/snes`, while Skyscraper platform names are `snes`, `nes`,
+`megadrive` and so on. *List Platforms* (`skyscraper.sh list-platforms`) prints that mapping.
+`config.ini` points each platform at the matching RetroNAS folder and keeps the cache in
+`skyscraper-cache`.
+
+Helper commands (`<retronas_root>/scripts/skyscraper.sh`):
+
+* `status` / `check` — binary, cache stats, configured platforms, and a credential check that
+  never prints secrets
+* `list-platforms` — RetroNAS folders mapped to Skyscraper names
+* `scrape <platform> [source]` — gather metadata and artwork into the cache (`--dry-run` prints
+  the planned command with credentials redacted)
+* `generate <platform> [frontend]` — write `gamelist.xml` and artwork from the cache
+* `set-credentials` — save scraper logins without echoing them
+
+ScreenScraper, TheGamesDB and IGDB need accounts or API keys. Put them in with *Set Credentials*.
+The credentials file is owned by the RetroNAS user and mode `0600`. It is not stored in
+`retronas_vars.yml` and must never be committed.
+
+Override the folders with `retronas_skyscraper_*` in `retronas_vars.yml`.
+
+Tests: `scripts/maint/tests/test-skyscraper.sh`.
+
 ## Optional: NetMount (MS-DOS UDP/IP network drive)
 
-The *Install* menu entries *netmount* (index 052) and *netmount-server* (index 111) build
+The *Install* menu entries *netmount* (index 052) and *netmount-server* (index 113) build
 [NetMount](https://github.com/jrohel/NetMount) `netmount-server` from a pinned source (1.8.1) and
 run it as `retronas-netmount.service`. NetMount is a companion to EtherDFS: both give a DOS PC a
 network drive. EtherDFS is Ethernet layer 2, so the PC must sit on the same LAN segment. NetMount

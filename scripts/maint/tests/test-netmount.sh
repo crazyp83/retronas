@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Tests for the NetMount MS-DOS UDP/IP network drive module: YAML / JSON, ansible
-# syntax, default-var rendering, menu index 111, duplicated-arg helper handling,
+# syntax, default-var rendering, menu index 113, duplicated-arg helper handling,
 # systemd / firewalld templates, config checks, and a source build of netmount-server.
 #
 #   PYTHON=/path/to/python3 ANSIBLE_PLAYBOOK=/path/to/ansible-playbook \
@@ -210,7 +210,7 @@ menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in menu]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], "indexes are not 001..NNN"
 assert len(idx) == len(set(idx))
-entry111 = [i for i in menu if i["index"] == "111"]
+entry111 = [i for i in menu if i["index"] == "113"]
 assert len(entry111) == 1 and entry111[0]["command"] == "netmount" and entry111[0]["type"] == "dialog"
 entry052 = [i for i in menu if i["index"] == "052"]
 assert entry052 and entry052[0]["command"] == "netmount"
@@ -229,7 +229,7 @@ for i in sub["items"]:
 print("playbook+menu ok")
 PY
 check "playbook, menus, zones, defaults and README" '"${PYTHON}" "${T}/files.py" "${REPO}"'
-check "install.json index 111" 'grep -q "\"index\": \"111\"" "${REPO}/config/menu/install.json"'
+check "install.json index 113" 'grep -q "\"index\": \"113\"" "${REPO}/config/menu/install.json"'
 check "old confman templates are gone" '[ ! -e "${TPL}/netmount-confman.py.j2" ] && [ ! -e "${TPL}/retronas.yaml.j2" ]'
 if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1
 then
