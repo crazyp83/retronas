@@ -1807,4 +1807,21 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: C64 Network-Boot & Drive Servers
+
+The *Install* menu entry *c64-netboot* (index 130) prepares
+`commodore/netboot` for Commodore 64/128 LAN boot and drive use:
+
+- NetBoot65 TFTP catalog (UDP 69) for RR-Net / 64NIC+ / ETH64
+- UDPSlave / TNDP disk image server (UDP 6502)
+- 64net/2 staging folders and config
+- Chat64 PETSCII LAN chat (TCP 6464)
+
+Helper: `/opt/retronas/bin/retronas-c64-netboot` with `status`, `list`,
+`set-boot`, and `client-info`. Ultimate-II+ Ethernet is not RR-Net
+compatible. See [doc/c64_netboot.md](doc/c64_netboot.md).
+
+Tests: `scripts/test-c64-netboot.sh`.
+
+
 

@@ -383,3 +383,14 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# C64/128 network-boot and drive servers (optional, see doc/c64_netboot.md)
+# NetBoot65 TFTP catalog, UDPSlave/TNDP disk server, 64net/2 staging, Chat64.
+retronas_c64_netboot_path: "/data/retronas/commodore/netboot"
+retronas_c64_tftp_port: 69
+retronas_c64_tftp_bind: "0.0.0.0"
+retronas_c64_udpslave_port: 6502
+retronas_c64_udpslave_bind: "0.0.0.0"
+retronas_c64_chat64_port: 6464
+retronas_c64_chat64_bind: "0.0.0.0"
+retronas_c64_default_boot: "BOOTC64.PRG"

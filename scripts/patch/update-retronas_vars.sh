@@ -165,3 +165,13 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# C64/128 network-boot and drive servers
+update_config_literal "retronas_c64_netboot_path"
+update_config_literal "retronas_c64_tftp_port"
+update_config_literal "retronas_c64_tftp_bind"
+update_config_literal "retronas_c64_udpslave_port"
+update_config_literal "retronas_c64_udpslave_bind"
+update_config_literal "retronas_c64_chat64_port"
+update_config_literal "retronas_c64_chat64_bind"
+update_config_literal "retronas_c64_default_boot"
