@@ -1,0 +1,144 @@
+{
+    "menu":
+    {
+        "title": "AppleTalk Print",
+        "description": "Classic Mac OS Chooser printing (LaserWriter 8) via Netatalk 4 papd and CUPS.||Install Netatalk 4 first. PAP needs kernel AppleTalk; if the kernel has none, papd stays stopped.||Default Chooser zone is RetroNAS. cupsautoadd exports every CUPS queue, including RetroNAS-PDF.",
+        "id": "appletalk_print",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install papd, write papd.conf, and share CUPS queues over AppleTalk",
+                "id": "appletalk_print",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "appletalk_print",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Print Status",
+                "description": "Kernel AppleTalk, cups/atalkd/papd, CUPS queues, and papd.conf",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Print Check",
+                "description": "Validate papd.conf, CUPS linkage, zone, and AppleTalk kernel support",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "check pause"
+            },
+            {
+                "index": "05",
+                "title": "List Printers",
+                "description": "Show exported Chooser printers and NBP LaserWriter registrations",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "list pause"
+            },
+            {
+                "index": "06",
+                "title": "Preview papd.conf",
+                "description": "Print the generated papd.conf (cupsautoadd, zone, optional queues)",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "preview pause"
+            },
+            {
+                "index": "07",
+                "title": "Restart papd",
+                "description": "Start cups and atalkd, then restart papd",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "restart pause"
+            },
+            {
+                "index": "08",
+                "title": "Reload papd",
+                "description": "Reload papd after a papd.conf change",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "reload pause"
+            },
+            {
+                "index": "09",
+                "title": "Chooser Guide",
+                "description": "Classic Mac LaserWriter 8 setup, PPD selection, and custom zones",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "appletalk-print",
+                "args": "guide pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start the papd AppleTalk print service",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "papd",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Status",
+                "description": "Query the papd service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "papd",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop the papd AppleTalk print service",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "papd",
+                "args": ""
+            }
+        ]
+    }
+}

@@ -1242,6 +1242,83 @@
       },
       {
         "index": "114",
+        "title": "appletalk-print",
+        "description": "Classic Mac AppleTalk printing (papd -> CUPS, Chooser LaserWriter)",
+        "id": "appletalk_print",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "appletalk_print",
+        "args": ""
+      },
+      {
+        "index": "115",
+        "title": "timelord-macip",
+        "description": "Classic Mac TimeLord clock sync and MacIP TCP/IP gateway",
+        "id": "timelord-macip",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "timelord-macip",
+        "args": ""
+      },
+      {
+        "index": "116",
+        "title": "smb-afp-interop",
+        "description": "Samba + Netatalk shared-folder interop (vfs_fruit, ea, locking, veto)",
+        "id": "smb_afp_interop",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "smb_afp_interop",
+        "args": ""
+      },
+      {
+        "index": "117",
+        "title": "apple2-netboot",
+        "description": "Apple II / IIGS NetBoot (a2boot, AFP, GS/OS)",
+        "id": "apple2_netboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "apple2_netboot",
+        "args": ""
+      },
+      {
+        "index": "118",
+        "title": "3ds ciaserver",
+        "description": "Nintendo 3DS CIA/3DSX LAN installer (FBI QR and network push)",
+        "id": "3ds_ciaserver",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "3ds_ciaserver",
+        "args": ""
+      },
+      {
+        "index": "119",
+        "title": "vita-pkgj",
+        "description": "PS Vita PKGj custom repo (static HTTP + TSV lists)",
+        "id": "vita_pkgj",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vita_pkgj",
+        "args": ""
+      },
+      {
+        "index": "120",
+        "title": "switch-nut",
+        "description": "Nintendo Switch NUT / Tinfoil / DBI LAN game server",
+        "id": "switch_nut",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "switch_nut",
+        "args": ""
+      },
+      {
+        "index": "121",
         "title": "ps3-pkg",
         "description": "PS3 PKGi / FPKGi+ / ezRemote HTTP package server",
         "id": "ps3_pkg",

@@ -1,0 +1,533 @@
+#!/bin/bash
+#
+# Apple II / IIGS NetBoot helper (Netatalk a2boot + AFP).
+#
+#   apple2-netboot.sh status     services, AppleTalk, boot files, AFP volumes
+#   apple2-netboot.sh check      same as status, exit 1 if something required is missing
+#   apple2-netboot.sh init-dirs  create the drop-folder layout (no Apple files)
+#   apple2-netboot.sh preview    print directories, AFP snippet, a2boot paths
+#   apple2-netboot.sh guide      IIGS Control Panel / Slots / Startup Slot notes
+#   apple2-netboot.sh apply      merge AFP volumes and link the a2boot drop folder
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   apple2-netboot.sh status status pause
+#
+CONF="${APPLE2_NETBOOT_CONF:-/etc/retronas/apple2-netboot.conf}"
+DEFAULT_APPLE2_DIR="{{ apple2_dir }}"
+DEFAULT_A2BOOT_CONFDIR="{{ apple2_a2boot_confdir }}"
+DEFAULT_AFP_VOLUME="{{ apple2_afp_volume }}"
+DEFAULT_AFP_BOOT_VOLUME="{{ apple2_afp_boot_volume }}"
+DEFAULT_NBP_NAME="{{ apple2_nbp_name }}"
+DEFAULT_PREFIX="{{ apple2_netatalk_prefix }}"
+DEFAULT_AFP_CONF="{{ apple2_netatalk_prefix }}/etc/afp.conf"
+DEFAULT_AFP_SNIPPET="{{ apple2_netatalk_prefix }}/etc/afp-apple2.conf"
+DEFAULT_USER="{{ retronas_user }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+SKIP_SYSTEMD="${APPLE2_SKIP_SYSTEMD:-0}"
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  local env_apple2="${APPLE2_DIR:-}"
+  local env_confdir="${A2BOOT_CONFDIR:-}"
+  local env_vol="${AFP_VOLUME:-}"
+  local env_bootvol="${AFP_BOOT_VOLUME:-}"
+  local env_nbp="${NBP_NAME:-}"
+  local env_prefix="${NETATALK_PREFIX:-}"
+  local env_afp="${AFP_CONF:-}"
+  local env_snippet="${AFP_SNIPPET:-}"
+  local env_bin="${A2BOOT_BIN:-}"
+  APPLE2_DIR="${DEFAULT_APPLE2_DIR}"
+  A2BOOT_CONFDIR="${DEFAULT_A2BOOT_CONFDIR}"
+  AFP_VOLUME="${DEFAULT_AFP_VOLUME}"
+  AFP_BOOT_VOLUME="${DEFAULT_AFP_BOOT_VOLUME}"
+  NBP_NAME="${DEFAULT_NBP_NAME}"
+  NETATALK_PREFIX="${DEFAULT_PREFIX}"
+  AFP_CONF="${DEFAULT_AFP_CONF}"
+  AFP_SNIPPET="${DEFAULT_AFP_SNIPPET}"
+  RETRONAS_USER="${RETRONAS_USER:-${DEFAULT_USER}}"
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+  [ -n "${env_apple2}" ] && APPLE2_DIR="${env_apple2}"
+  [ -n "${env_confdir}" ] && A2BOOT_CONFDIR="${env_confdir}"
+  [ -n "${env_vol}" ] && AFP_VOLUME="${env_vol}"
+  [ -n "${env_bootvol}" ] && AFP_BOOT_VOLUME="${env_bootvol}"
+  [ -n "${env_nbp}" ] && NBP_NAME="${env_nbp}"
+  [ -n "${env_prefix}" ] && NETATALK_PREFIX="${env_prefix}"
+  AFP_CONF="${env_afp:-${AFP_CONF:-${NETATALK_PREFIX}/etc/afp.conf}}"
+  AFP_SNIPPET="${env_snippet:-${AFP_SNIPPET:-${NETATALK_PREFIX}/etc/afp-apple2.conf}}"
+  A2BOOT_BIN="${env_bin:-${NETATALK_PREFIX}/sbin/a2boot}"
+  DROP_A2BOOT="${APPLE2_DIR}/a2boot"
+}
+
+# Linux exposes AppleTalk under /proc/net/atalk. When ATALK_PROC is not set,
+# also accept /proc/net/appletalk in case a kernel uses that name.
+if [ -n "${ATALK_PROC:-}" ]; then
+  ATALK_PROC_EXPLICIT=1
+else
+  ATALK_PROC_EXPLICIT=0
+fi
+ATALK_PROC="${ATALK_PROC:-/proc/net/atalk}"
+
+atalk_proc_present() {
+  if [ -d "${ATALK_PROC}" ]; then
+    return 0
+  fi
+  if [ "${ATALK_PROC_EXPLICIT}" = "0" ] && [ -d /proc/net/appletalk ]; then
+    ATALK_PROC=/proc/net/appletalk
+    return 0
+  fi
+  return 1
+}
+
+appletalk_available() {
+  if atalk_proc_present; then
+    return 0
+  fi
+  if [ "${APPLE2_SKIP_MODPROBE:-0}" != "1" ] && have_cmd modprobe; then
+    modprobe appletalk >/dev/null 2>&1 || true
+  fi
+  atalk_proc_present
+}
+
+svc_active() {
+  local name="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    return 1
+  fi
+  if have_cmd systemctl && systemctl is-active "${name}" >/dev/null 2>&1; then
+    return 0
+  fi
+  pgrep -x "${name}" >/dev/null 2>&1
+}
+
+boot_file() {
+  # $1 = canonical name inside the drop folder
+  local name="$1"
+  if [ -f "${DROP_A2BOOT}/${name}" ]; then
+    echo "${DROP_A2BOOT}/${name}"
+    return 0
+  fi
+  if [ -f "${A2BOOT_CONFDIR}/${name}" ]; then
+    echo "${A2BOOT_CONFDIR}/${name}"
+    return 0
+  fi
+  return 1
+}
+
+# Accept a friendlier IIe name and install it as the compiled a2boot filename.
+alias_iie_blocks() {
+  local dest="${DROP_A2BOOT}/Apple :2f:2fe Boot Blocks"
+  if [ -f "${dest}" ]; then
+    return 0
+  fi
+  local cand
+  for cand in \
+    "${DROP_A2BOOT}/Apple IIe Boot Blocks" \
+    "${DROP_A2BOOT}/Apple2e Boot Blocks" \
+    "${DROP_A2BOOT}/Apple-IIe-Boot-Blocks"
+  do
+    if [ -f "${cand}" ]; then
+      cp -p "${cand}" "${dest}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+link_confdir() {
+  mkdir -p "${DROP_A2BOOT}"
+  if [ -L "${A2BOOT_CONFDIR}" ]; then
+    ln -sfn "${DROP_A2BOOT}" "${A2BOOT_CONFDIR}"
+    return 0
+  fi
+  if [ -d "${A2BOOT_CONFDIR}" ]; then
+    local f
+    for f in "ProDOS16 Boot Blocks" "ProDOS16 Image" "Apple :2f:2fe Boot Blocks"; do
+      if [ -f "${A2BOOT_CONFDIR}/${f}" ] && [ ! -e "${DROP_A2BOOT}/${f}" ]; then
+        cp -p "${A2BOOT_CONFDIR}/${f}" "${DROP_A2BOOT}/${f}"
+      fi
+    done
+    if [ -z "$(ls -A "${A2BOOT_CONFDIR}" 2>/dev/null || true)" ]; then
+      rmdir "${A2BOOT_CONFDIR}" 2>/dev/null || true
+    fi
+  fi
+  if [ ! -e "${A2BOOT_CONFDIR}" ]; then
+    mkdir -p "$(dirname "${A2BOOT_CONFDIR}")"
+    ln -sfn "${DROP_A2BOOT}" "${A2BOOT_CONFDIR}"
+  fi
+}
+
+init_dirs() {
+  load_conf
+  mkdir -p \
+    "${APPLE2_DIR}" \
+    "${DROP_A2BOOT}" \
+    "${APPLE2_DIR}/A2FILES" \
+    "${APPLE2_DIR}/A2BOOT/SYSTEM" \
+    "${APPLE2_DIR}/A2BOOT/USERS"
+  if [ ! -f "${APPLE2_DIR}/README.txt" ]; then
+    cat > "${APPLE2_DIR}/README.txt" <<EOF
+Apple II / IIGS NetBoot drop folder
+
+Copy YOUR OWN files here (RetroNAS does not include Apple ROMs, GS/OS,
+ProDOS, or AppleShare boot blocks):
+
+  a2boot/ProDOS16 Boot Blocks
+  a2boot/ProDOS16 Image
+  a2boot/Apple :2f:2fe Boot Blocks
+  A2BOOT/SYSTEM/     GS/OS Network Server Startup files
+  A2FILES/           extra ProDOS / GS/OS files
+
+Then run: apple2-netboot.sh status
+EOF
+  fi
+  alias_iie_blocks || true
+  link_confdir
+  chmod -R a+rX "${APPLE2_DIR}" 2>/dev/null || true
+  echo "Apple II folders ready: ${APPLE2_DIR}"
+}
+
+uam_has() {
+  local token="$1"
+  [ -f "${AFP_CONF}" ] || return 1
+  grep -E '^[[:space:]]*uam list[[:space:]]*=' "${AFP_CONF}" | grep -q "${token}"
+}
+
+ensure_uams() {
+  [ -f "${AFP_CONF}" ] || return 0
+  local line uams
+  line="$(grep -E '^[[:space:]]*uam list[[:space:]]*=' "${AFP_CONF}" | tail -n1 || true)"
+  if [ -z "${line}" ]; then
+    return 0
+  fi
+  uams="${line#*=}"
+  uams="$(echo "${uams}" | sed 's/^[[:space:]]*//')"
+  local changed=0
+  if ! echo " ${uams} " | grep -q " uams_clrtxt.so "; then
+    uams="${uams} uams_clrtxt.so"
+    changed=1
+  fi
+  if ! echo " ${uams} " | grep -q " uams_randnum.so "; then
+    uams="${uams} uams_randnum.so"
+    changed=1
+  fi
+  if [ "${changed}" -eq 1 ]; then
+    # Keep a single uam list line; Apple IIgs needs randnum or clrtxt.
+    local tmp
+    tmp="$(mktemp)"
+    awk -v repl="uam list = ${uams}" '
+      BEGIN { done=0 }
+      /^[[:space:]]*uam list[[:space:]]*=/ {
+        if (!done) { print repl; done=1; next }
+      }
+      { print }
+    ' "${AFP_CONF}" > "${tmp}"
+    cat "${tmp}" > "${AFP_CONF}"
+    rm -f "${tmp}"
+  fi
+}
+
+write_snippet() {
+  mkdir -p "$(dirname "${AFP_SNIPPET}")"
+  cat > "${AFP_SNIPPET}" <<EOF
+# BEGIN RetroNAS Apple II NetBoot
+[${AFP_VOLUME}]
+volume name = ${AFP_VOLUME}
+path = ${APPLE2_DIR}/A2FILES
+prodos = yes
+casefold = toupper
+file perm = 0664
+directory perm = 02775
+rwlist = ${RETRONAS_USER}
+unix priv = yes
+
+[${AFP_BOOT_VOLUME}]
+volume name = ${AFP_BOOT_VOLUME}
+path = ${APPLE2_DIR}/A2BOOT
+prodos = yes
+casefold = toupper
+file perm = 0664
+directory perm = 02775
+rwlist = ${RETRONAS_USER}
+unix priv = yes
+# END RetroNAS Apple II NetBoot
+EOF
+}
+
+merge_afp() {
+  load_conf
+  write_snippet
+  if [ ! -f "${AFP_CONF}" ]; then
+    echo "warn    ${AFP_CONF} is missing (install netatalk4). AFP snippet written to ${AFP_SNIPPET}"
+    return 0
+  fi
+  local tmp
+  tmp="$(mktemp)"
+  awk '
+    $0 == "# BEGIN RetroNAS Apple II NetBoot" { skip=1; next }
+    $0 == "# END RetroNAS Apple II NetBoot" { skip=0; next }
+    skip != 1 { print }
+  ' "${AFP_CONF}" > "${tmp}"
+  # Drop trailing blank lines, then append the Apple II volumes last.
+  awk 'NF { last=NR } { lines[NR]=$0 } END { for (i=1;i<=last;i++) print lines[i] }' "${tmp}" > "${AFP_CONF}"
+  echo >> "${AFP_CONF}"
+  cat "${AFP_SNIPPET}" >> "${AFP_CONF}"
+  rm -f "${tmp}"
+  ensure_uams
+}
+
+apply() {
+  init_dirs
+  merge_afp
+  echo "Apple II AFP volumes applied"
+}
+
+preview() {
+  load_conf
+  echo "=== Apple II NetBoot preview ==="
+  echo
+  echo "Storage:          ${APPLE2_DIR}"
+  echo "Boot drop folder: ${DROP_A2BOOT}"
+  echo "a2boot confdir:   ${A2BOOT_CONFDIR}"
+  echo "Netatalk prefix:  ${NETATALK_PREFIX}"
+  echo "a2boot binary:    ${A2BOOT_BIN}"
+  echo "AFP config:       ${AFP_CONF}"
+  echo "AFP volumes:      ${AFP_VOLUME} then ${AFP_BOOT_VOLUME} (boot volume last)"
+  echo "NBP name:         ${NBP_NAME:-hostname}"
+  echo
+  echo "Expected boot files (YOUR OWN copies, not shipped):"
+  echo "  ${DROP_A2BOOT}/ProDOS16 Boot Blocks"
+  echo "  ${DROP_A2BOOT}/ProDOS16 Image"
+  echo "  ${DROP_A2BOOT}/Apple :2f:2fe Boot Blocks"
+  echo
+  echo "AFP snippet:"
+  if [ -f "${AFP_SNIPPET}" ]; then
+    cat "${AFP_SNIPPET}"
+  else
+    write_snippet
+    cat "${AFP_SNIPPET}"
+  fi
+}
+
+guide() {
+  cat <<'EOF'
+=== Apple IIGS / Apple IIe NetBoot setup ===
+
+RetroNAS serves Apple II NetBoot with Netatalk 4:
+  atalkd    AppleTalk router
+  netatalk  AFP file sharing (afpd)
+  a2boot    Apple II boot blocks over AppleTalk
+
+AppleTalk is a layer-2 protocol. The Apple II and RetroNAS must share an
+Ethernet segment (or LocalTalk bridged onto EtherTalk). Kernel AppleTalk
+support is required (CONFIG_ATALK). If /proc/net/atalk is missing, a2boot
+stays stopped.
+
+You must supply your own files. RetroNAS does not include Apple ROMs,
+GS/OS, ProDOS, or AppleShare boot blocks.
+
+Apple IIGS
+  1. Install a Workstation Card, EtherTalk card, or use the ROM 3 built-in
+     AppleTalk port.
+  2. Open the Control Panel (Control-Option-Reset, or the Control Panel NDA).
+  3. Choose Slots.
+  4. Set the AppleTalk slot to AppleTalk (or Your Card for a workstation /
+     EtherTalk card). On ROM 3 this is often Slot 1 or Slot 2.
+  5. Set Startup Slot to that same slot so the IIGS boots from the network
+     instead of a local disk.
+  6. Optional: hold 8 or G during "Starting Up Over the Network" if your
+     boot blocks support selecting ProDOS 8 or GS/OS.
+
+Apple IIe
+  Needs an Apple II Workstation Card. Boot from that card so the IIe loads
+  the //e boot blocks from a2boot, then logs on to the AFP server.
+
+After the client logs on
+  GS/OS looks for SYSTEM/START.GS.OS on the A2BOOT volume. Populate A2BOOT
+  with Network Server Startup from your own GS/OS Installer disks.
+  Per-user startup can use A2BOOT/USERS/<NAME>/SETUP/ATINIT.
+
+AFP login
+  Apple IIgs clients need cleartext or randnum authentication and an
+  8-character (or shorter) password. Guest login works when uams_guest.so
+  is enabled.
+
+Check the server with:
+  apple2-netboot.sh check
+  apple2-netboot.sh status
+EOF
+}
+
+status() {
+  load_conf
+  local rc=0
+  echo "Apple II NetBoot status"
+  echo
+  echo "AppleTalk:"
+  if appletalk_available; then
+    echo "  ok      kernel AppleTalk (${ATALK_PROC})"
+  else
+    echo "  warn    AppleTalk is unavailable (/proc/net/atalk or /proc/net/appletalk missing)"
+    echo "          a2boot stays stopped until the kernel provides AppleTalk"
+    rc=1
+  fi
+  echo
+  echo "Binaries:"
+  if [ -x "${A2BOOT_BIN}" ]; then
+    echo "  ok      a2boot (${A2BOOT_BIN})"
+  else
+    echo "  MISSING a2boot under ${NETATALK_PREFIX} (rebuild Netatalk 4 with -Dwith-appletalk=true)"
+    rc=1
+  fi
+  if [ -x "${NETATALK_PREFIX}/sbin/netatalk" ] || [ -x "${NETATALK_PREFIX}/sbin/afpd" ]; then
+    echo "  ok      Netatalk 4 prefix ${NETATALK_PREFIX}"
+  else
+    echo "  MISSING Netatalk 4 (install netatalk4)"
+    rc=1
+  fi
+  echo
+  echo "Services:"
+  if svc_active atalkd; then
+    echo "  ok      atalkd is running"
+  else
+    echo "  off     atalkd is not running"
+    appletalk_available && rc=1
+  fi
+  if svc_active netatalk || svc_active afpd; then
+    echo "  ok      netatalk/afpd is running"
+  else
+    echo "  off     netatalk is not running"
+    rc=1
+  fi
+  if svc_active a2boot; then
+    echo "  ok      a2boot is running"
+  else
+    if appletalk_available && [ -x "${A2BOOT_BIN}" ]; then
+      echo "  off     a2boot is not running"
+      rc=1
+    else
+      echo "  off     a2boot is stopped (AppleTalk or binary missing)"
+    fi
+  fi
+  echo
+  echo "Boot files (YOUR OWN copies):"
+  local missing=0
+  local f path
+  for f in "ProDOS16 Boot Blocks" "ProDOS16 Image" "Apple :2f:2fe Boot Blocks"; do
+    if path="$(boot_file "${f}")"; then
+      echo "  ok      ${f}"
+    else
+      echo "  MISSING ${f}"
+      missing=1
+    fi
+  done
+  if [ "${missing}" -eq 1 ]; then
+    echo "          Drop files into ${DROP_A2BOOT} (see README.txt). None are created for you."
+    rc=1
+  fi
+  echo
+  echo "AFP volumes:"
+  if [ -d "${APPLE2_DIR}/A2FILES" ]; then
+    echo "  ok      ${AFP_VOLUME} -> ${APPLE2_DIR}/A2FILES"
+  else
+    echo "  MISSING ${APPLE2_DIR}/A2FILES (run init-dirs)"
+    rc=1
+  fi
+  if [ -d "${APPLE2_DIR}/A2BOOT" ]; then
+    echo "  ok      ${AFP_BOOT_VOLUME} -> ${APPLE2_DIR}/A2BOOT"
+  else
+    echo "  MISSING ${APPLE2_DIR}/A2BOOT (run init-dirs)"
+    rc=1
+  fi
+  if [ -f "${APPLE2_DIR}/A2BOOT/SYSTEM/START.GS.OS" ] || [ -f "${APPLE2_DIR}/A2BOOT/SYSTEM/START" ] \
+     || [ -f "${APPLE2_DIR}/A2BOOT/SYSTEM/Start.GS.OS" ]; then
+    echo "  ok      GS/OS START found on A2BOOT"
+  else
+    echo "  warn    A2BOOT/SYSTEM has no START.GS.OS yet (Network Server Startup)"
+  fi
+  if [ -f "${AFP_CONF}" ] && grep -q "BEGIN RetroNAS Apple II NetBoot" "${AFP_CONF}"; then
+    echo "  ok      afp.conf contains the Apple II volume block"
+    if grep -q "prodos = yes" "${AFP_CONF}"; then
+      echo "  ok      prodos = yes is set"
+    else
+      echo "  MISSING prodos = yes in afp.conf"
+      rc=1
+    fi
+    # Boot volume should be last so the IIGS sees it first.
+    local last_vol
+    last_vol="$(awk '/^\[/ && $0 !~ /Global/ && $0 !~ /Homes/ { v=$0 } END { print v }' "${AFP_CONF}")"
+    if echo "${last_vol}" | grep -q "${AFP_BOOT_VOLUME}"; then
+      echo "  ok      ${AFP_BOOT_VOLUME} is the last AFP volume"
+    else
+      echo "  warn    ${AFP_BOOT_VOLUME} should be the last volume in afp.conf"
+    fi
+  else
+    echo "  MISSING Apple II volumes in ${AFP_CONF}"
+    rc=1
+  fi
+  if [ -f "${AFP_CONF}" ]; then
+    if uam_has "uams_clrtxt.so" || uam_has "uams_randnum.so"; then
+      echo "  ok      AFP UAMs include clrtxt or randnum (Apple IIgs)"
+    else
+      echo "  warn    Apple IIgs needs uams_clrtxt.so or uams_randnum.so"
+    fi
+  fi
+  echo
+  echo "ProDOS names: 15 characters, A-Z / 0-9 / period. Volumes use casefold = toupper."
+  return "${rc}"
+}
+
+RC=0
+case "${CMD}" in
+  init-dirs|init) init_dirs || RC=$? ;;
+  apply) apply || RC=$? ;;
+  preview) preview || RC=$? ;;
+  guide) guide || RC=$? ;;
+  status|check)
+    status
+    RC=$?
+    if [ "${CMD}" = "status" ]; then
+      RC=0
+    fi
+    ;;
+  *)
+    echo "Usage: $0 status|check|init-dirs|preview|guide|apply [pause]"
+    RC=2
+    ;;
+esac
+maybe_pause
+exit "${RC}"
+{% endraw %}

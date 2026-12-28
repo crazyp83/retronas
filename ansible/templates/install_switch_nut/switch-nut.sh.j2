@@ -1,0 +1,245 @@
+#!/bin/bash
+#
+# RetroNAS helper for the Nintendo Switch NUT / Tinfoil / DBI LAN game server.
+#
+#   switch-nut.sh status          service, URL, ROM folder, auth flag
+#   switch-nut.sh check           same as status, exit 1 if something required is missing
+#   switch-nut.sh scan            list indexed NSP/NSZ/XCI/XCZ count and size
+#   switch-nut.sh tinfoil-config  print exact Tinfoil / DBI LAN URL setup
+#   switch-nut.sh restart         restart retronas-switch-nut
+#   switch-nut.sh guide           longer install and client notes
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   switch-nut.sh status status pause
+#
+ROOT_SCRIPTS="{{ retronas_root }}/scripts"
+SERVER_PY="${SWITCH_NUT_SERVER_PY:-{{ retronas_root }}/bin/switch_nut/switch-nut-server.py}"
+ROMS_DIR="${SWITCH_NUT_ROMS_DIR:-{{ switch_nut_roms_dir }}}"
+HOST="{{ switch_nut_host }}"
+PORT="{{ switch_nut_port }}"
+ENV_FILE="${SWITCH_NUT_ENV:-/etc/retronas/switch-nut.env}"
+SERVICE_NAME="retronas-switch-nut.service"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+SKIP_SYSTEMD="${SWITCH_NUT_SKIP_SYSTEMD:-0}"
+
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+host_ip() {
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+auth_enabled() {
+  local user="" pass=""
+  if [ -r "${ENV_FILE}" ]; then
+    user="$(awk -F= '/^SWITCH_NUT_USER=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
+    pass="$(awk -F= '/^SWITCH_NUT_PASS=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
+  fi
+  user="${user%\"}"; user="${user#\"}"
+  pass="${pass%\"}"; pass="${pass#\"}"
+  [ -n "${user}" ] && [ -n "${pass}" ]
+}
+
+auth_user() {
+  local user=""
+  if [ -r "${ENV_FILE}" ]; then
+    user="$(awk -F= '/^SWITCH_NUT_USER=/{print substr($0, index($0,$2)); exit}' "${ENV_FILE}")"
+  fi
+  user="${user%\"}"; user="${user#\"}"
+  echo "${user}"
+}
+
+print_status() {
+  local ip
+  ip="$(host_ip)"
+  echo "=== RetroNAS Switch NUT / Tinfoil ==="
+  echo "URL:          http://${ip}:${PORT}/"
+  echo "Tinfoil JSON: http://${ip}:${PORT}/index.json"
+  echo "DBI URLList:  http://${ip}:${PORT}/?DBI"
+  echo "Bind:         ${HOST}:${PORT}"
+  echo "ROM folder:   ${ROMS_DIR}"
+  echo "Server:       ${SERVER_PY}"
+  if auth_enabled; then
+    echo "Basic Auth:   enabled (user $(auth_user))"
+  else
+    echo "Basic Auth:   disabled"
+  fi
+  if [ -d "${ROMS_DIR}" ]; then
+    echo "ROM folder:   present"
+  else
+    echo "ROM folder:   missing"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    echo
+    systemctl status "${SERVICE_NAME}" --no-pager || true
+  fi
+}
+
+cmd_status() {
+  print_status
+}
+
+cmd_check() {
+  local rc=0
+  print_status
+  echo
+  if [ ! -f "${SERVER_PY}" ]; then
+    echo "missing  server ${SERVER_PY}"
+    rc=1
+  else
+    echo "ok       server ${SERVER_PY}"
+  fi
+  if [ ! -d "${ROMS_DIR}" ]; then
+    echo "missing  ROM folder ${ROMS_DIR}"
+    rc=1
+  else
+    echo "ok       ROM folder ${ROMS_DIR}"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet "${SERVICE_NAME}"; then
+      echo "ok       ${SERVICE_NAME} is active"
+    else
+      echo "down     ${SERVICE_NAME} is not active"
+      rc=1
+    fi
+  fi
+  return "${rc}"
+}
+
+cmd_scan() {
+  if [ ! -f "${SERVER_PY}" ]; then
+    die "server not installed: ${SERVER_PY}"
+  fi
+  echo "=== Switch title scan ==="
+  echo "ROM folder: ${ROMS_DIR}"
+  python3 "${SERVER_PY}" --roms-dir "${ROMS_DIR}" --scan
+}
+
+cmd_tinfoil_config() {
+  local ip user url_auth
+  ip="$(host_ip)"
+  echo "=== Tinfoil / DBI LAN setup ==="
+  echo
+  echo "Tinfoil File Browser (NUT HTML listing):"
+  echo "  Protocol:  HTTP"
+  echo "  Host:      ${ip}"
+  echo "  Port:      ${PORT}"
+  echo "  Path:      /"
+  echo "  URL:       http://${ip}:${PORT}/"
+  echo
+  echo "Tinfoil custom shop index:"
+  echo "  http://${ip}:${PORT}/index.json"
+  echo
+  echo "DBI dbi.config [Network sources]:"
+  echo "  RetroNAS=ApacheHTTP|http://${ip}:${PORT}/"
+  echo "  RetroNAS DBI list=URLList|http://${ip}:${PORT}/?DBI"
+  echo
+  if auth_enabled; then
+    user="$(auth_user)"
+    url_auth="http://${user}:PASSWORD@${ip}:${PORT}/"
+    echo "Basic Auth is enabled. Put the password in the client, not in this listing."
+    echo "  Tinfoil user: ${user}"
+    echo "  DBI example:  RetroNAS=ApacheHTTP|${url_auth}"
+    echo "  Shop URL:     http://${user}:PASSWORD@${ip}:${PORT}/index.json"
+  else
+    echo "Basic Auth is disabled. Anyone on the LAN who can reach TCP ${PORT} can list titles."
+  fi
+  echo
+  echo "Place your own backups in: ${ROMS_DIR}"
+  echo "Supported files: .nsp .nsz .xci .xcz"
+}
+
+cmd_restart() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "restart skipped (SWITCH_NUT_SKIP_SYSTEMD=1)"
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    die "systemctl not found"
+  fi
+  systemctl restart "${SERVICE_NAME}"
+  systemctl --no-pager --full status "${SERVICE_NAME}" || true
+}
+
+cmd_guide() {
+  cat <<EOF
+=== RetroNAS Switch NUT / Tinfoil LAN Games Server ===
+
+This service shares Nintendo Switch backups that YOU place in:
+  ${ROMS_DIR}
+
+RetroNAS does not include, download, or generate game files, title keys,
+or firmware. Only serve dumps you are legally allowed to use.
+
+Supported files: .nsp  .nsz  .xci  .xcz
+Default port:    TCP ${PORT}  (override retronas_switch_nut_port)
+
+Tinfoil:
+  1. Open File Browser and add an HTTP source, or
+  2. Add a shop URL pointing at http://<retronas-ip>:${PORT}/index.json
+  Tinfoil needs HTTP Range requests; this server supports them.
+
+DBI:
+  Edit sdmc:/switch/DBI/dbi.config under [Network sources]:
+    RetroNAS=ApacheHTTP|http://<retronas-ip>:${PORT}/
+  or:
+    RetroNAS=URLList|http://<retronas-ip>:${PORT}/?DBI
+
+Optional Basic Auth:
+  Set retronas_switch_nut_user and retronas_switch_nut_pass in
+  retronas_vars.yml, then run the installer again. Credentials are
+  written to ${ENV_FILE} (mode 0600) and are not stored in git.
+
+Helper:
+  switch-nut.sh status | check | scan | tinfoil-config | restart | guide
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  check) cmd_check || RC=$? ;;
+  scan) cmd_scan ;;
+  tinfoil-config|tinfoil) cmd_tinfoil_config ;;
+  restart) cmd_restart ;;
+  guide) cmd_guide ;;
+  *)
+    echo "Usage: switch-nut.sh {status|check|scan|tinfoil-config|restart|guide} [pause]" >&2
+    RC=1
+    ;;
+esac
+maybe_pause
+exit "${RC}"
+{% endraw %}

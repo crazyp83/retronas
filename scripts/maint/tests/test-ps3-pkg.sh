@@ -112,7 +112,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "ps3_pkg"]
 assert len(matches) == 1 and matches[0]["type"] == "dialog" and matches[0]["command"] == "ps3_pkg", matches
-assert matches[0]["index"] == "114", matches[0]
+assert matches[0]["index"] == "121", matches[0]
 idx = [i["index"] for i in items]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], idx
 assert len(set(idx)) == len(idx)
@@ -133,7 +133,7 @@ for i in scripts:
 print("menu ok")
 PY
 }
-check "install.json index 114 and ps3_pkg.json helper commands" t_menu
+check "install.json index 121 and ps3_pkg.json helper commands" t_menu
 
 echo "== synthetic PKG header, RAP match, catalogs"
 PKG_DIR="${T}/pkg"

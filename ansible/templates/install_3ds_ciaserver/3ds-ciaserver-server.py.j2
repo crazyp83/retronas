@@ -1,0 +1,619 @@
+{% raw %}#!/usr/bin/env python3
+"""RetroNAS 3DS CIAServer.
+
+Serves user-provided .cia and .3dsx files from the RetroNAS 3DS directory over
+HTTP, with a LAN web index, per-file QR codes for FBI Scan QR Code, HTTP Range
+downloads, and FBI Receive URLs over the network (TCP 5000) push support.
+
+Python 3 standard library only. QR PNGs are produced with qrencode when present.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import socket
+import socketserver
+import struct
+import subprocess
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PACKAGE_EXTS = (".cia", ".3dsx", ".tik", ".cetk")
+SKIP_DIR_NAMES = {"qr", ".git", "__pycache__"}
+FBI_PORT_DEFAULT = 5000
+
+
+def detect_lan_ip():
+    """Return a LAN IPv4 address suitable for 3DS clients."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    try:
+        hostname = socket.gethostname()
+        ip = socket.gethostbyname(hostname)
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def normalize_base_url(base_url, port):
+    text = (base_url or "").strip().rstrip("/")
+    if text:
+        if "://" not in text:
+            text = "http://" + text
+        return text
+    return "http://%s:%s" % (detect_lan_ip(), port)
+
+
+def is_package_name(name):
+    lower = name.lower()
+    return any(lower.endswith(ext) for ext in PACKAGE_EXTS)
+
+
+def safe_resolve(root_dir, url_subpath):
+    """Resolve a URL subpath under root_dir. Return None on traversal or escape."""
+    decoded = urllib.parse.unquote(url_subpath or "").lstrip("/")
+    if not decoded or "\x00" in decoded:
+        return None
+    parts = decoded.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, *parts))
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    if candidate == root_real or not os.path.isfile(candidate):
+        return None
+    if not is_package_name(os.path.basename(candidate)):
+        return None
+    return candidate
+
+
+def scan_packages(root_dir):
+    """Return package dicts with relative path, size, and kind."""
+    packages = []
+    root_real = os.path.realpath(root_dir)
+    if not os.path.isdir(root_real):
+        return packages
+
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = sorted(
+            name for name in dirnames
+            if name not in SKIP_DIR_NAMES and not name.startswith(".")
+        )
+        # Keep a walked directory only when its real path stays inside the root.
+        try:
+            if os.path.commonpath([root_real, os.path.realpath(dirpath)]) != root_real:
+                dirnames[:] = []
+                continue
+        except ValueError:
+            dirnames[:] = []
+            continue
+        for fname in sorted(filenames):
+            if fname.startswith(".") or not is_package_name(fname):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            try:
+                if os.path.commonpath([root_real, os.path.realpath(fullpath)]) != root_real:
+                    continue
+            except ValueError:
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            try:
+                size = os.path.getsize(fullpath)
+            except OSError:
+                continue
+            ext = os.path.splitext(fname)[1].lower().lstrip(".")
+            packages.append(
+                {
+                    "name": fname,
+                    "relpath": relpath,
+                    "size": size,
+                    "kind": ext,
+                }
+            )
+    packages.sort(key=lambda item: item["relpath"].lower())
+    return packages
+
+
+def package_url(base_url, relpath):
+    encoded = urllib.parse.quote(relpath, safe="/")
+    return "%s/files/%s" % (base_url.rstrip("/"), encoded)
+
+
+def fbi_payload_bytes(urls):
+    """Build the FBI servefiles payload: 4-byte big-endian length + ASCII URLs."""
+    if isinstance(urls, str):
+        urls = [urls]
+    cleaned = []
+    for url in urls:
+        text = (url or "").strip()
+        if text:
+            cleaned.append(text)
+    if not cleaned:
+        raise ValueError("no URLs to send")
+    body = "\n".join(cleaned).encode("ascii")
+    return struct.pack("!L", len(body)) + body
+
+
+def parse_fbi_payload(payload):
+    """Parse an FBI TCP 5000 payload. Returns the list of URL strings."""
+    if len(payload) < 4:
+        raise ValueError("payload shorter than length prefix")
+    (length,) = struct.unpack("!L", payload[:4])
+    body = payload[4:]
+    if len(body) != length:
+        raise ValueError("payload length mismatch: header %s body %s" % (length, len(body)))
+    text = body.decode("ascii")
+    return [line for line in text.split("\n") if line]
+
+
+def push_urls_to_fbi(target_ip, urls, fbi_port=FBI_PORT_DEFAULT, timeout=15):
+    """Send CIA/3DSX URLs to FBI listening on the 3DS."""
+    payload = fbi_payload_bytes(urls)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect((target_ip, int(fbi_port)))
+        sock.sendall(payload)
+        ack = b""
+        while len(ack) < 1:
+            chunk = sock.recv(1)
+            if not chunk:
+                break
+            ack += chunk
+        return ack
+    finally:
+        sock.close()
+
+
+def parse_range_header(range_header, file_size):
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def format_size(num):
+    value = float(num)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024.0 or unit == "GB":
+            if unit == "B":
+                return "%d B" % int(value)
+            return "%.1f %s" % (value, unit)
+        value /= 1024.0
+    return "%d B" % num
+
+
+def render_qr_png(url):
+    """Return PNG bytes for url using qrencode, or None if unavailable."""
+    try:
+        proc = subprocess.run(
+            ["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", "-", url],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0 or not proc.stdout.startswith(b"\x89PNG"):
+        return None
+    return proc.stdout
+
+
+INDEX_CSS = """
+:root { color-scheme: dark light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  background: #12141a; color: #eef1f6; line-height: 1.45;
+}
+header, main, footer { max-width: 980px; margin: 0 auto; padding: 1rem; }
+header { padding-top: 1.4rem; }
+h1 { margin: 0 0 .4rem; font-size: 1.45rem; }
+.muted { color: #a8b0bf; }
+.card {
+  background: #1c212c; border: 1px solid #2c3444; border-radius: 12px;
+  padding: 1rem; margin: 0 0 1rem;
+}
+.grid { display: grid; gap: 1rem; }
+@media (min-width: 720px) { .grid { grid-template-columns: 1fr 1fr; } }
+.pkg { display: flex; gap: 1rem; align-items: flex-start; }
+.pkg img { width: 132px; height: 132px; background: #fff; border-radius: 8px; }
+.pkg h2 { margin: 0 0 .3rem; font-size: 1.05rem; word-break: break-all; }
+a { color: #8ec8ff; }
+.btn {
+  display: inline-block; margin: .35rem .4rem 0 0; padding: .45rem .75rem;
+  background: #2b6cb0; color: #fff; text-decoration: none; border-radius: 8px;
+}
+code { word-break: break-all; }
+footer { color: #a8b0bf; font-size: .9rem; padding-bottom: 2rem; }
+"""
+
+
+class CIAServerHandler(BaseHTTPRequestHandler):
+    server_version = "RetroNAS-3DS-CIAServer/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _base_url(self):
+        configured = getattr(self.server, "base_url", "") or ""
+        if configured.strip():
+            return normalize_base_url(configured, self.server.server_address[1])
+        return normalize_base_url("", self.server.server_address[1])
+
+    def _send_bytes(self, body, content_type, status=200, head_only=False, extra_headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_file(self, filepath, content_type, head_only=False):
+        file_size = os.path.getsize(filepath)
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_range_header(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%s" % file_size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", "bytes %s-%s/%s" % (start, end, file_size))
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if not head_only:
+                self._stream_file(filepath, start, length)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if not head_only:
+            self._stream_file(filepath, 0, file_size)
+
+    def _stream_file(self, filepath, offset, length):
+        remaining = length
+        chunk_size = 64 * 1024
+        with open(filepath, "rb") as handle:
+            handle.seek(offset)
+            while remaining > 0:
+                chunk = handle.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def _index_html(self):
+        base_url = self._base_url()
+        packages = scan_packages(self.server.root_dir)
+        cards = []
+        if not packages:
+            cards.append(
+                '<div class="card"><p>No .cia or .3dsx files found.</p>'
+                "<p class=\"muted\">Copy packages into <code>%s/cia</code> or "
+                "<code>%s/3dsx</code>.</p></div>"
+                % (html.escape(self.server.root_dir), html.escape(self.server.root_dir))
+            )
+        for item in packages:
+            rel = item["relpath"]
+            file_url = package_url(base_url, rel)
+            qr_src = "/qr/" + urllib.parse.quote(rel, safe="/")
+            cards.append(
+                '<article class="card pkg">'
+                '<img src="%s" alt="QR code for %s" width="132" height="132">'
+                "<div><h2>%s</h2>"
+                '<p class="muted">%s · %s</p>'
+                "<p><code>%s</code></p>"
+                '<a class="btn" href="/files/%s">Download</a>'
+                '<a class="btn" href="/item/%s">Open QR</a>'
+                "</div></article>"
+                % (
+                    html.escape(qr_src, quote=True),
+                    html.escape(item["name"], quote=True),
+                    html.escape(item["name"]),
+                    html.escape(item["kind"].upper()),
+                    html.escape(format_size(item["size"])),
+                    html.escape(file_url),
+                    urllib.parse.quote(rel, safe="/"),
+                    urllib.parse.quote(rel, safe="/"),
+                )
+            )
+        body = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetroNAS 3DS CIAServer</title>
+<style>%s</style>
+</head>
+<body>
+<header>
+<h1>RetroNAS 3DS CIAServer</h1>
+<p class="muted">Install .cia and .3dsx packages over the LAN with FBI, Boop, or a browser.
+Scan a QR code in FBI: Remote Install → Scan QR Code.</p>
+<p>LAN URL: <code>%s/</code></p>
+</header>
+<main class="grid">
+%s
+</main>
+<footer>
+<p>FBI network push: Remote Install → Receive URLs over the network, then
+<code>3ds-ciaserver.sh push &lt;3ds-ip&gt; &lt;file&gt;</code> on RetroNAS.</p>
+<p>RetroNAS does not include game packages. Use files you already own.</p>
+</footer>
+</body>
+</html>
+""" % (INDEX_CSS, html.escape(base_url), "\n".join(cards))
+        return body.encode("utf-8")
+
+    def _item_html(self, relpath, file_url):
+        qr_src = "/qr/" + urllib.parse.quote(relpath, safe="/")
+        name = os.path.basename(relpath)
+        body = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%s · RetroNAS 3DS CIAServer</title>
+<style>%s
+.hero { text-align: center; }
+.hero img { width: min(80vw, 320px); height: auto; background: #fff; padding: 12px; border-radius: 12px; }
+</style>
+</head>
+<body>
+<header>
+<p><a href="/">← All packages</a></p>
+<h1>%s</h1>
+</header>
+<main class="card hero">
+<img src="%s" alt="QR code">
+<p>FBI: Remote Install → Scan QR Code</p>
+<p><code>%s</code></p>
+<p><a class="btn" href="/files/%s">Download</a></p>
+</main>
+</body>
+</html>
+""" % (
+            html.escape(name),
+            INDEX_CSS,
+            html.escape(name),
+            html.escape(qr_src, quote=True),
+            html.escape(file_url),
+            urllib.parse.quote(relpath, safe="/"),
+        )
+        return body.encode("utf-8")
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        root_dir = self.server.root_dir
+        base_url = self._base_url()
+
+        if path in ("/", "/index.html"):
+            self._send_bytes(self._index_html(), "text/html; charset=utf-8", head_only=head_only)
+            return
+
+        if path == "/health":
+            packages = scan_packages(root_dir)
+            payload = {
+                "status": "ok",
+                "root": root_dir,
+                "base_url": base_url,
+                "total_packages": len(packages),
+                "packages": packages,
+            }
+            body = json.dumps(payload, indent=2).encode("utf-8")
+            self._send_bytes(body, "application/json; charset=utf-8", head_only=head_only)
+            return
+
+        if path == "/api/packages":
+            packages = scan_packages(root_dir)
+            for item in packages:
+                item["url"] = package_url(base_url, item["relpath"])
+            body = json.dumps({"packages": packages, "base_url": base_url}, indent=2).encode("utf-8")
+            self._send_bytes(body, "application/json; charset=utf-8", head_only=head_only)
+            return
+
+        if path.startswith("/files/"):
+            filepath = safe_resolve(root_dir, path[len("/files/"):])
+            if not filepath:
+                self.send_error(404, "Package not found")
+                return
+            self._send_file(filepath, "application/octet-stream", head_only=head_only)
+            return
+
+        if path.startswith("/qr/"):
+            rel = urllib.parse.unquote(path[len("/qr/"):])
+            filepath = safe_resolve(root_dir, path[len("/qr/"):])
+            if not filepath:
+                self.send_error(404, "Package not found")
+                return
+            url = package_url(base_url, rel.replace("\\", "/").lstrip("/"))
+            png = render_qr_png(url)
+            if not png:
+                self.send_error(503, "qrencode is required to generate QR codes")
+                return
+            self._send_bytes(png, "image/png", head_only=head_only)
+            return
+
+        if path.startswith("/item/"):
+            rel = urllib.parse.unquote(path[len("/item/"):]).replace("\\", "/").lstrip("/")
+            filepath = safe_resolve(root_dir, path[len("/item/"):])
+            if not filepath:
+                self.send_error(404, "Package not found")
+                return
+            file_url = package_url(base_url, rel)
+            self._send_bytes(self._item_html(rel, file_url), "text/html; charset=utf-8", head_only=head_only)
+            return
+
+        self.send_error(404, "Not found")
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def resolve_push_file(root_dir, file_arg):
+    """Resolve a helper push file argument to a relative package path."""
+    text = (file_arg or "").strip()
+    if not text:
+        return None
+    root_real = os.path.realpath(root_dir)
+    if os.path.isabs(text):
+        real = os.path.realpath(text)
+        try:
+            if os.path.commonpath([root_real, real]) != root_real:
+                return None
+        except ValueError:
+            return None
+        if not os.path.isfile(real) or not is_package_name(real):
+            return None
+        return os.path.relpath(real, root_real).replace(os.sep, "/")
+
+    direct = safe_resolve(root_dir, text)
+    if direct:
+        return os.path.relpath(direct, root_real).replace(os.sep, "/")
+
+    matches = [item for item in scan_packages(root_dir) if item["name"] == os.path.basename(text) or item["relpath"] == text]
+    if len(matches) == 1:
+        return matches[0]["relpath"]
+    return None
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS 3DS CIAServer")
+    parser.add_argument("--host", default=os.environ.get("CIASERVER_HOST", "{% endraw %}{{ ciaserver_host }}{% raw %}"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("CIASERVER_PORT", "{% endraw %}{{ ciaserver_port }}{% raw %}")))
+    parser.add_argument("--root", default=os.environ.get("CIASERVER_ROOT", "{% endraw %}{{ ciaserver_root }}{% raw %}"))
+    parser.add_argument("--base-url", default=os.environ.get("CIASERVER_BASE_URL", "{% endraw %}{{ ciaserver_base_url }}{% raw %}"))
+    parser.add_argument("--fbi-port", type=int, default=int(os.environ.get("CIASERVER_FBI_PORT", "{% endraw %}{{ ciaserver_fbi_port }}{% raw %}")))
+    parser.add_argument("--list", action="store_true", help="List packages and exit")
+    parser.add_argument("--fbi-payload", metavar="URL", help="Print FBI TCP payload hex for URL and exit")
+    parser.add_argument("--push", metavar="3DS_IP", help="Send a package URL to FBI on the 3DS")
+    parser.add_argument("--file", help="Package path or filename for --push")
+    parser.add_argument("--detect-ip", action="store_true", help="Print detected LAN IP and exit")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.detect_ip:
+        print(detect_lan_ip())
+        return 0
+
+    if args.list:
+        for item in scan_packages(args.root):
+            print("%s\t%s\t%s" % (item["kind"], item["size"], item["relpath"]))
+        return 0
+
+    if args.fbi_payload:
+        payload = fbi_payload_bytes(args.fbi_payload)
+        sys.stdout.buffer.write(payload)
+        return 0
+
+    if args.push:
+        if not args.file:
+            print("ERROR: --push requires --file", file=sys.stderr)
+            return 2
+        relpath = resolve_push_file(args.root, args.file)
+        if not relpath:
+            print("ERROR: package not found under %s: %s" % (args.root, args.file), file=sys.stderr)
+            return 1
+        base_url = normalize_base_url(args.base_url, args.port)
+        url = package_url(base_url, relpath)
+        print("URL: %s" % url)
+        print("Sending to %s:%s ..." % (args.push, args.fbi_port))
+        try:
+            ack = push_urls_to_fbi(args.push, [url], fbi_port=args.fbi_port)
+        except OSError as exc:
+            print("ERROR: FBI push failed: %s" % exc, file=sys.stderr)
+            print("On the 3DS open FBI, Remote Install, Receive URLs over the network.", file=sys.stderr)
+            return 1
+        if not ack:
+            print("WARNING: FBI closed the connection without an acknowledgement byte.")
+            return 1
+        print("FBI acknowledged the URL (0x%02x)." % ack[0])
+        return 0
+
+    httpd = ThreadingHTTPServer((args.host, args.port), CIAServerHandler)
+    httpd.root_dir = args.root
+    httpd.base_url = args.base_url
+    print(
+        "RetroNAS 3DS CIAServer listening on http://%s:%s serving %s"
+        % (args.host, args.port, args.root),
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+{% endraw %}

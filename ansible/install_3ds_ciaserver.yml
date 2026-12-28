@@ -1,0 +1,104 @@
+# Nintendo 3DS / 2DS CIA and 3DSX LAN installer for FBI, Boop, and similar tools.
+#
+# Serves <retronas_path>/3ds (.cia and .3dsx) over HTTP on TCP 8100 by default
+# (retronas-3ds-ciaserver.service). Complements the existing 3DS QR Codes module,
+# which uses nginx on port 80 and pre-generated PNG files under 3ds/qr.
+# RetroNAS does not include, download, or generate game packages.
+#
+#   ansible-playbook ansible/install_3ds_ciaserver.yml
+#
+# After a change to retronas_3ds_ciaserver_* in retronas_vars.yml, run the
+# installer again.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "3ds_ciaserver"
+    my_file: "install_3ds_ciaserver"
+    module_name: "3ds_ciaserver"
+
+    ciaserver_host: "{{ retronas_3ds_ciaserver_host | default('0.0.0.0') }}"
+    ciaserver_port: "{{ retronas_3ds_ciaserver_port | default(8100) }}"
+    ciaserver_base_url: "{{ retronas_3ds_ciaserver_base_url | default('') }}"
+    ciaserver_root: "{{ retronas_3ds_ciaserver_path | default(retronas_path + '/3ds') }}"
+    ciaserver_fbi_port: "{{ retronas_3ds_ciaserver_fbi_port | default(5000) }}"
+
+    packages:
+      - python3
+      - qrencode
+
+    paths:
+      - { name: "3ds_ciaserver", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "3ds", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "cia", dest: "{{ ciaserver_root }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "3dsx", dest: "{{ ciaserver_root }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "3ds-ciaserver-server.py", dest: "{{ retronas_root }}/bin/3ds_ciaserver", mode: "0755" }
+      - { name: "3ds-ciaserver.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-3ds-ciaserver.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-3ds-ciaserver }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-3ds-ciaserver }
+      - { zone: modern, service: retronas-3ds-ciaserver }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.romdir
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Ensure 3DS package folders exist"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ ciaserver_root }}"
+        - "{{ ciaserver_root }}/cia"
+        - "{{ ciaserver_root }}/3dsx"
+        - "{{ retronas_path }}/roms/nintendo/3ds"
+
+    - name: "{{ my_name }} - Link 3DS cia directory into roms when missing"
+      ansible.builtin.file:
+        src: "{{ ciaserver_root }}/cia"
+        dest: "{{ retronas_path }}/roms/nintendo/3ds/cia"
+        state: link
+      failed_when: false
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-3ds-ciaserver.service"
+      ansible.builtin.systemd:
+        name: retronas-3ds-ciaserver.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "3DS CIAServer is running on TCP {{ ciaserver_port }}."
+          - "Open http://<retronas-ip>:{{ ciaserver_port }}/ from a phone or PC on the LAN."
+          - "Packages: {{ ciaserver_root }} (cia/ and 3dsx/)."
+          - "FBI: Remote Install -> Scan QR Code, or Receive URLs over the network (TCP {{ ciaserver_fbi_port }})."
+          - "Helper: {{ retronas_root }}/scripts/3ds-ciaserver.sh status"
+          - "The existing 3DS QR Codes module still uses nginx on port 80."

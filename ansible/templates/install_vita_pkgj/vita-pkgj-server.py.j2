@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Static HTTP server for a RetroNAS PS Vita PKGj custom repo.
+
+Serves generated TSV lists and user-provided .pkg files with HTTP Range
+support. Paths and symlinks that escape the repo root are rejected.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.server
+import os
+import socketserver
+import sys
+import urllib.parse
+
+TSV_FILES = {
+    "PSV_GAMES.tsv",
+    "PSV_DLCS.tsv",
+    "PSM_GAMES.tsv",
+    "PSX_GAMES.tsv",
+    "PSP_GAMES.tsv",
+}
+PKG_DIRS = ("psv", "dlc", "psm", "psx", "psp")
+
+
+def safe_resolve(root_dir, url_subpath):
+    decoded = urllib.parse.unquote(url_subpath).lstrip("/")
+    if not decoded or "\x00" in decoded:
+        return None
+    if decoded.startswith("/") or decoded.startswith("\\"):
+        return None
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, decoded))
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    if candidate == root_real or not os.path.isfile(candidate):
+        return None
+    return candidate
+
+
+def parse_range_header(range_header, file_size):
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def allowed_file(root_dir, filepath):
+    rel = os.path.relpath(filepath, os.path.realpath(root_dir)).replace(os.sep, "/")
+    name = os.path.basename(rel)
+    if "/" not in rel and name in TSV_FILES:
+        return "text/tab-separated-values; charset=utf-8"
+    top = rel.split("/", 1)[0]
+    if top in PKG_DIRS and name.lower().endswith(".pkg"):
+        return "application/octet-stream"
+    return None
+
+
+class VitaPkgjHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "RetroNAS-VitaPKGj/1.0"
+
+    def _send_file(self, filepath, content_type, head_only=False):
+        file_size = os.path.getsize(filepath)
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_range_header(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if not head_only:
+                self._stream_file(filepath, start, length)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if not head_only:
+            self._stream_file(filepath, 0, file_size)
+
+    def _stream_file(self, filepath, offset, length):
+        remaining = length
+        chunk_size = 64 * 1024
+        with open(filepath, "rb") as handle:
+            handle.seek(offset)
+            while remaining > 0:
+                chunk = handle.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def _index(self, head_only=False):
+        root = self.server.repo_root
+        lines = [
+            "RetroNAS PS Vita PKGj custom repo",
+            f"root: {root}",
+            "",
+            "TSV lists:",
+        ]
+        for name in sorted(TSV_FILES):
+            lines.append(f"  /{name}")
+        lines.append("")
+        lines.append("Package folders: /psv /dlc /psm /psx /psp")
+        body = ("\n".join(lines) + "\n").encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        if path in ("/", "/health", "/index.html"):
+            self._index(head_only=head_only)
+            return
+
+        filepath = safe_resolve(self.server.repo_root, path)
+        if not filepath:
+            self.send_error(404, "Not found")
+            return
+        content_type = allowed_file(self.server.repo_root, filepath)
+        if not content_type:
+            self.send_error(404, "Not found")
+            return
+        self._send_file(filepath, content_type, head_only=head_only)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RetroNAS PS Vita PKGj HTTP server")
+    parser.add_argument("--host", default=os.environ.get("VITA_PKGJ_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("VITA_PKGJ_PORT", "8100")))
+    parser.add_argument("--root", default=os.environ.get("VITA_PKGJ_ROOT", "."))
+    args = parser.parse_args()
+
+    httpd = ThreadingHTTPServer((args.host, args.port), VitaPkgjHandler)
+    httpd.repo_root = os.path.realpath(args.root)
+    print(
+        f"RetroNAS Vita PKGj server listening on http://{args.host}:{args.port} serving {httpd.repo_root}",
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

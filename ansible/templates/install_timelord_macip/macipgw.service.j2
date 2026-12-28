@@ -1,0 +1,22 @@
+# RetroNAS MacIP Gateway: IPv4 over AppleTalk DDP via TUN + NAT
+[Unit]
+Description=MacIP Gateway (TCP/IP over AppleTalk)
+Documentation=man:macipgw(8)
+Documentation=https://netatalk.io/docs/MacIP-Gateway
+After=network-online.target atalkd.service
+Requires=atalkd.service
+Wants=network-online.target
+
+[Service]
+Type=forking
+GuessMainPID=no
+ExecStartPre=-/sbin/modprobe appletalk
+ExecStartPre=-/sbin/modprobe tun
+ExecStartPre={{ retronas_root }}/scripts/timelord-macip.sh apply-net
+ExecStart={{ netatalk4_prefix }}/sbin/macipgw -f {{ netatalk4_prefix }}/etc/macipgw.conf
+ExecStopPost=-{{ retronas_root }}/scripts/timelord-macip.sh teardown-net
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

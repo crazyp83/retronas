@@ -327,6 +327,11 @@ cmd_write_config() {
     done < <(map_lines | awk '{print $1}')
   } > "${tmp}"
   mv "${tmp}" "${SKYSCRAPER_CONFIG}"
+  # mktemp creates the file as the caller (root during install), so hand it
+  # to the RetroNAS user or it ends up root:root and unreadable.
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "${SKYSCRAPER_USER}:${SKYSCRAPER_GROUP}" "${SKYSCRAPER_CONFIG}" 2>/dev/null || true
+  fi
   chmod 0640 "${SKYSCRAPER_CONFIG}" 2>/dev/null || true
   echo "Wrote ${SKYSCRAPER_CONFIG}"
   echo "ROM root: ${SKYSCRAPER_ROMS}"
@@ -567,14 +572,14 @@ secure_credentials
 
 RC=0
 case "${COMMAND}" in
-  status)          cmd_status ;;
+  status)          cmd_status || RC=$? ;;
   check)           cmd_check || RC=$? ;;
-  list-platforms)  cmd_list_platforms ;;
-  scrape)          cmd_scrape "$@" ;;
-  generate)        cmd_generate "$@" ;;
-  write-config)    cmd_write_config ;;
-  set-credentials) cmd_set_credentials "$@" ;;
-  menu)            cmd_status ;;
+  list-platforms)  cmd_list_platforms || RC=$? ;;
+  scrape)          cmd_scrape "$@" || RC=$? ;;
+  generate)        cmd_generate "$@" || RC=$? ;;
+  write-config)    cmd_write_config || RC=$? ;;
+  set-credentials) cmd_set_credentials "$@" || RC=$? ;;
+  menu)            cmd_status || RC=$? ;;
   *)               usage ;;
 esac
 

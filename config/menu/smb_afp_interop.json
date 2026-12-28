@@ -1,0 +1,78 @@
+{
+    "menu":
+    {
+        "title": "Samba + Netatalk interop",
+        "description": "Align Samba and Netatalk 4 on the same RetroNAS folder.||Install Samba and Netatalk 4 first. The preset writes vfs_fruit drop-ins, Netatalk ea/locking settings, and a read-only audit helper.||Global SMB1 / DOS / PS2 OPL / Win9x Samba settings are left alone.",
+        "id": "smb_afp_interop",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Apply the Samba + Netatalk shared-folder interop preset",
+                "id": "smb_afp_interop",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "smb_afp_interop",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Services, drop-ins, ea mode, share path",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "smb-afp-interop",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Check",
+                "description": "xattr support, testparm, afp.conf alignment, AppleDouble leftovers",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "smb-afp-interop",
+                "args": "check pause"
+            },
+            {
+                "index": "05",
+                "title": "Audit",
+                "description": "Read-only scan for orphaned .AppleDouble / ._ mismatches",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "smb-afp-interop",
+                "args": "audit pause"
+            },
+            {
+                "index": "06",
+                "title": "Guide",
+                "description": "Why ea = samba, what is left unchanged, migration notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "smb-afp-interop",
+                "args": "guide pause"
+            }
+        ]
+    }
+}
