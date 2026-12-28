@@ -128,3 +128,13 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# ResFork Classic Mac resource forks and Type/Creator
+update_config_literal "retronas_resfork_version"
+update_config_literal "retronas_resfork_port"
+update_config_literal "retronas_resfork_backend"
+update_config_literal "retronas_resfork_build_from_source"
+update_config_literal "retronas_resfork_auto_fix_tc"
+update_config_literal "retronas_resfork_poll_interval"
+update_config_literal "retronas_resfork_path"
+update_config_literal "retronas_resfork_watch"

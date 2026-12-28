@@ -1,0 +1,275 @@
+# ResFork: Classic Mac OS resource forks, Type/Creator, and a watch/web UI.
+#
+# Installs the pinned ResFork v0.2.0 static Linux binary (amd64 / arm64),
+# or builds it from the matching source commit when the architecture has no
+# release tarball or retronas_resfork_build_from_source is true.
+#
+# Default layout:
+#   binary   {{ retronas_root }}/bin/resfork
+#   symlink  /usr/local/bin/resfork
+#   config   /etc/retronas/resfork/config.yaml
+#   share    {{ retronas_path }}/macintosh
+#   watch    {{ retronas_path }}/macintosh/incoming
+#   web UI   TCP {{ retronas_resfork_port | default(8480) }}
+#
+# Backend xattr matches Netatalk 4 ea = sys (user.org.netatalk.Metadata and
+# user.org.netatalk.ResourceFork) and Samba vfs_fruit fruit:metadata = netatalk.
+# If the macintosh folder cannot store user xattrs, the installer falls back
+# to appledouble.
+#
+# Upstream: https://github.com/CraZyP-industries/resfork (MIT)
+# Release:  v0.2.0  commit 9d6157b70f0a6a9b541c1af665274e7722319adb
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "resfork"
+    my_file: "install_resfork"
+    module_name: "resfork"
+    service_name: "resfork"
+
+    resfork_repo: "https://github.com/CraZyP-industries/resfork"
+    resfork_commit: "9d6157b70f0a6a9b541c1af665274e7722319adb"
+    resfork_release_base: "https://github.com/CraZyP-industries/resfork/releases/download/v0.2.0"
+    resfork_checksums_sha256: "572ef40b5b50b94c221cfdaf9202e21e4d3c6a60440a01cce7afdab5b8f2170b"
+    resfork_assets:
+      amd64:
+        name: "resfork_0.2.0_linux_amd64.tar.gz"
+        sha256: "4b95df6071349ddb641fd0b27d3af9b6d7632a299948a7d05badc9c74cbe2960"
+      arm64:
+        name: "resfork_0.2.0_linux_arm64.tar.gz"
+        sha256: "ea11b842fe771ed5f4e21674fdb8865a3f1d1ad76abd1a8eebf1164df68ecbdf"
+
+    # Go 1.27.3 matches the v0.2.0 go.mod. Used only for the source fallback.
+    resfork_go_version: "1.27.3"
+    resfork_go_archives:
+      amd64: { file: "go1.27.3.linux-amd64.tar.gz", sha256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40" }
+      arm64: { file: "go1.27.3.linux-arm64.tar.gz", sha256: "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49" }
+      386: { file: "go1.27.3.linux-386.tar.gz", sha256: "cfc243057c03dd131413b91269d16b5061f87f312059c1ed78681cbb95d6afbf" }
+      armv6l: { file: "go1.27.3.linux-armv6l.tar.gz", sha256: "d6f4e11dd7157030d7ac11c51c8f73201a2db932d593c3106b1da11cc32bfdf8" }
+
+    resfork_bin: "{{ retronas_root }}/bin/resfork"
+    resfork_link: "/usr/local/bin/resfork"
+    resfork_conf_dir: "/etc/retronas/resfork"
+    resfork_conf: "/etc/retronas/resfork/config.yaml"
+    resfork_state: "/var/lib/resfork"
+    resfork_src: "{{ retronas_root }}/src/resfork"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    resfork_version: "{{ retronas_resfork_version | default('0.2.0') }}"
+    resfork_port: "{{ retronas_resfork_port | default(8480) }}"
+    resfork_backend: "{{ retronas_resfork_backend | default('xattr') }}"
+    resfork_build_from_source: "{{ retronas_resfork_build_from_source | default(false) }}"
+    resfork_auto_fix_tc: "{{ retronas_resfork_auto_fix_tc | default(true) }}"
+    resfork_poll_interval: "{{ retronas_resfork_poll_interval | default('5s') }}"
+    resfork_path: "{{ retronas_resfork_path | default(retronas_path + '/macintosh', true) }}"
+    resfork_watch: "{{ retronas_resfork_watch | default(resfork_path + '/incoming', true) }}"
+    resfork_listen: "0.0.0.0:{{ resfork_port }}"
+
+    packages:
+      - ca-certificates
+      - curl
+      - git
+      - tar
+      - gzip
+      - coreutils
+      - python3
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "resfork", dest: "/etc/retronas", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "resfork", dest: "/var/lib", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+
+    templates:
+      - { name: "install_resfork.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "resfork.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "config.yaml", dest: "{{ resfork_conf_dir }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0640" }
+      - { name: "resfork.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-resfork }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-resfork }
+      - { zone: modern, service: retronas-resfork }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        resfork_version: "{{ retronas_resfork_version | default('0.2.0') }}"
+        resfork_port: "{{ retronas_resfork_port | default(8480) }}"
+        resfork_backend: "{{ (retronas_resfork_backend | default('xattr') | string | trim | lower) }}"
+        resfork_build_from_source: "{{ retronas_resfork_build_from_source | default(false) | bool }}"
+        resfork_auto_fix_tc: "{{ retronas_resfork_auto_fix_tc | default(true) | bool }}"
+        resfork_poll_interval: "{{ retronas_resfork_poll_interval | default('5s') }}"
+        resfork_path: "{{ retronas_resfork_path | default(retronas_path + '/macintosh', true) }}"
+        resfork_watch: "{{ retronas_resfork_watch | default((retronas_resfork_path | default(retronas_path + '/macintosh', true)) + '/incoming', true) }}"
+        resfork_listen: "0.0.0.0:{{ retronas_resfork_port | default(8480) }}"
+
+    - name: "{{ my_name }} - Check port, backend, version, and paths"
+      ansible.builtin.assert:
+        that:
+          - resfork_port | int >= 1
+          - resfork_port | int <= 65535
+          - resfork_backend in ['xattr', 'appledouble', 'dotunderscore']
+          - resfork_version == '0.2.0'
+          - resfork_path | length > 1
+          - resfork_watch | length > 1
+          - resfork_poll_interval is match('^[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h)$')
+        fail_msg: >-
+          retronas_resfork_port must be 1-65535, retronas_resfork_backend must be
+          xattr, appledouble, or dotunderscore, retronas_resfork_version must be
+          0.2.0, and retronas_resfork_poll_interval must be a Go duration such as 5s.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Macintosh share and incoming watch folder"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0775"
+      loop:
+        - "{{ resfork_path }}"
+        - "{{ resfork_watch }}"
+
+    - name: "{{ my_name }} - Probe user extended attributes on the macintosh share"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import os, sys
+        path = {{ resfork_path | to_json }}
+        probe = os.path.join(path, ".retronas-resfork-xattr-probe")
+        try:
+            open(probe, "wb").close()
+            os.setxattr(probe, "user.retronas.resfork", b"ok")
+            got = os.getxattr(probe, "user.retronas.resfork")
+            os.remove(probe)
+            sys.exit(0 if got == b"ok" else 1)
+        except Exception as exc:
+            try:
+                os.remove(probe)
+            except OSError:
+                pass
+            sys.stderr.write(str(exc) + "\n")
+            sys.exit(1)
+        PY
+      args:
+        executable: /bin/bash
+      register: resfork_xattr_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Fall back to appledouble when xattr is unavailable"
+      ansible.builtin.set_fact:
+        resfork_backend: "appledouble"
+      when:
+        - resfork_backend == 'xattr'
+        - resfork_xattr_probe.rc != 0
+
+    - name: "{{ my_name }} - Note the appledouble fallback"
+      ansible.builtin.debug:
+        msg: "{{ resfork_path }} does not support user extended attributes. ResFork backend set to appledouble."
+      when:
+        - resfork_backend == 'appledouble'
+        - resfork_xattr_probe.rc != 0
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Install resfork {{ resfork_version }}"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_resfork.sh"
+      register: resfork_install
+      changed_when: "'INSTALLED' in resfork_install.stdout | default('') or 'BUILT' in resfork_install.stdout | default('')"
+
+    - name: "{{ my_name }} - Check the installed binary"
+      ansible.builtin.command: "{{ resfork_bin }} version"
+      register: resfork_version_out
+      changed_when: false
+
+    - name: "{{ my_name }} - Require ResFork 0.2.0"
+      ansible.builtin.assert:
+        that:
+          - "'0.2.0' in resfork_version_out.stdout"
+        fail_msg: "resfork version did not report 0.2.0: {{ resfork_version_out.stdout }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start resfork"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: resfork_start
+      failed_when: false
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: resfork_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - GET /healthz"
+      ansible.builtin.command: "curl -fsS -o /dev/null -w %{http_code} http://127.0.0.1:{{ resfork_port }}/healthz"
+      register: resfork_health
+      changed_when: false
+      failed_when: false
+      retries: 8
+      delay: 1
+      until: resfork_health.stdout | default('') == '200'
+      when: resfork_active.stdout | default('') == 'active'
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 20 -u {{ service_name }}.service"
+      register: resfork_log
+      changed_when: false
+      failed_when: false
+      when: resfork_active.stdout | default('') != 'active' or (resfork_health.stdout | default('') != '200')
+
+    - name: "{{ my_name }} - Installed but the service or health check failed"
+      ansible.builtin.fail:
+        msg: "{{ ['ResFork is installed but resfork.service or GET /healthz failed:'] + (resfork_log.stdout_lines | default([])) }}"
+      when: resfork_active.stdout | default('') != 'active' or (resfork_health.stdout | default('')) != '200'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "ResFork {{ resfork_version }} is running on TCP {{ resfork_port }}."
+          - "Web UI: http://<retronas-ip>:{{ resfork_port }}/"
+          - "Share root: {{ resfork_path }}"
+          - "Watch folder: {{ resfork_watch }}"
+          - "Backend: {{ resfork_backend }}"
+          - "Config: {{ resfork_conf }}"
+          - "Health: GET http://127.0.0.1:{{ resfork_port }}/healthz"
+          - "Helper: {{ retronas_root }}/scripts/resfork.sh status"
+          - "Pinned release: {{ resfork_repo }} {{ resfork_commit }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

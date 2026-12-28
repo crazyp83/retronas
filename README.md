@@ -1598,4 +1598,46 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: ResFork (Classic Mac resource forks)
+
+The *Install* menu entry *resfork* (index 124) installs
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.2.0. ResFork reads
+and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
+codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
+a share, and serves a web UI.
+
+On amd64 and arm64 the installer downloads the static Linux tarball from the
+v0.2.0 release and checks its SHA-256. Other architectures, or
+`retronas_resfork_build_from_source: true`, build the pinned commit
+`9d6157b70f0a6a9b541c1af665274e7722319adb` with Go. The binary is installed at
+`/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
+
+`resfork.service` runs as the RetroNAS user and listens on TCP **8480**
+(`retronas_resfork_port`). The unit starts only after `GET /healthz` returns
+HTTP 200. Config is `/etc/retronas/resfork/config.yaml`:
+
+```
+listen: 0.0.0.0:8480
+watch: <retronas_path>/macintosh/incoming
+root: <retronas_path>/macintosh
+backend: xattr
+auto_fix_tc: true
+poll_interval: 5s
+```
+
+The default backend `xattr` stores Finder info in `user.org.netatalk.Metadata`
+and the resource fork in `user.org.netatalk.ResourceFork`. That matches
+Netatalk 4 `ea = sys` and Samba `vfs_fruit` (`fruit:metadata = netatalk`).
+If the macintosh folder cannot store user extended attributes, the installer
+falls back to `appledouble`. Drop files into
+`<retronas_path>/macintosh/incoming`. Open `http://<retronas-ip>:8480/` on the
+LAN. TCP 8480 is opened in the retro and modern firewalld zones when those
+zones are active.
+
+Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
+`fix-tc` (dry-run unless `--apply`), `restart`, and `guide`.
+*Install > resfork* has the same actions.
+
+Tests: `scripts/maint/tests/test-resfork.sh`.
+
 
