@@ -1,0 +1,10 @@
+# RetroNAS Samba + Netatalk shared-folder interop helper defaults.
+# The installer writes this once (force: no). Edit paths here if needed.
+SHARE_PATH="{{ smb_afp_path }}"
+SMB_CONF="/etc/samba/smb.conf"
+SMB_DROPIN="/etc/samba/retronas_smb_afp_interop.conf"
+SMB_SHARE_CONF="/etc/samba/retronas.conf"
+AFP_CONF="{{ smb_afp_afp_conf }}"
+AFP_INCLUDE="{{ smb_afp_afp_include | default('/etc/retronas/afp-interop.conf') }}"
+EA_MODE="{{ smb_afp_ea }}"
+MARKER="/etc/retronas/smb-afp-interop.enabled"

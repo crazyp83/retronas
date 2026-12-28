@@ -54,7 +54,20 @@ retronas_net_mgmt_exclusive: false
 # SMB client caching (oplocks/leases) is turned off for the share when enabled,
 # that is required for safe sharing but is slower. Do not share Time Machine
 # volumes over both protocols.
+# Prefer the Install > smb-afp-interop preset: it writes the drop-ins, checks
+# xattr support, and refuses a silent ea conversion when the share has files.
 retronas_netatalk_samba_interop: false
+
+# Samba + Netatalk 4 shared-folder interop preset (Install > smb-afp-interop).
+# retronas_smb_afp_ea: samba   matches Samba streams_xattr (recommended)
+# retronas_smb_afp_ea: sys     AFP-style xattrs; Finder/._ forks can still line
+#                             up with vfs_fruit, generic xattrs may not
+# retronas_smb_afp_allow_ea_convert: true lets the installer switch an existing
+#                             ea = sys volume to ea = samba (unsafe if it has data)
+retronas_smb_afp_interop: false
+retronas_smb_afp_path: "/data/retronas"
+retronas_smb_afp_ea: "samba"
+retronas_smb_afp_allow_ea_convert: false
 
 # Netatalk 4 AppleTalk / Chooser zone (optional, see the README).
 # Default Chooser zone is RetroNAS. Leave retronas_appletalk_vlans empty for a

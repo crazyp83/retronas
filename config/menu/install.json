@@ -1261,6 +1261,17 @@
         "group": "",
         "command": "timelord-macip",
         "args": ""
+      },
+      {
+        "index": "116",
+        "title": "smb-afp-interop",
+        "description": "Samba + Netatalk shared-folder interop (vfs_fruit, ea, locking, veto)",
+        "id": "smb_afp_interop",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "smb_afp_interop",
+        "args": ""
       }
     ]
   }

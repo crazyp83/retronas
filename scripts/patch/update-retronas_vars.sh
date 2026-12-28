@@ -118,3 +118,9 @@ update_config_literal "retronas_macip_nameserver"
 update_config_literal "retronas_macip_zone"
 update_config_literal "retronas_macip_nat"
 update_config_literal "retronas_macip_interface"
+
+# Samba + Netatalk shared-folder interop preset
+update_config_literal "retronas_smb_afp_interop"
+update_config_literal "retronas_smb_afp_path"
+update_config_literal "retronas_smb_afp_ea"
+update_config_literal "retronas_smb_afp_allow_ea_convert"

@@ -1,0 +1,456 @@
+#!/bin/bash
+#
+# Samba + Netatalk shared-folder interop helper.
+#
+#   smb-afp-interop.sh status   services, drop-ins, ea mode, share path
+#   smb-afp-interop.sh check    xattr support, testparm, afp.conf alignment
+#   smb-afp-interop.sh audit    read-only scan for .AppleDouble / ._ mismatches
+#   smb-afp-interop.sh guide    operator notes
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   smb-afp-interop.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_SHARE="{{ smb_afp_path }}"
+DEFAULT_AFP="{{ smb_afp_afp_conf }}"
+DEFAULT_EA="{{ smb_afp_ea }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+AUDIT_PATH=""
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  if [ -z "${AUDIT_PATH}" ]; then
+    AUDIT_PATH="${arg}"
+  fi
+done
+CMD="${CMD:-status}"
+
+CONF="${SMB_AFP_CONF:-/etc/retronas/smb-afp-interop.conf}"
+SHARE_PATH="${SMB_AFP_SHARE:-${DEFAULT_SHARE}}"
+SMB_CONF="${SMB_AFP_SMB_CONF:-/etc/samba/smb.conf}"
+SMB_DROPIN="${SMB_AFP_DROPIN:-/etc/samba/retronas_smb_afp_interop.conf}"
+SMB_SHARE_CONF="${SMB_AFP_SHARE_CONF:-/etc/samba/retronas.conf}"
+AFP_CONF="${SMB_AFP_AFP_CONF:-${DEFAULT_AFP}}"
+AFP_INCLUDE="${SMB_AFP_AFP_INCLUDE:-/etc/retronas/afp-interop.conf}"
+EA_MODE="${SMB_AFP_EA:-${DEFAULT_EA}}"
+MARKER="${SMB_AFP_MARKER:-/etc/retronas/smb-afp-interop.enabled}"
+TESTPARM_BIN="${SMB_AFP_TESTPARM:-testparm}"
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+  SHARE_PATH="${SMB_AFP_SHARE:-${SHARE_PATH}}"
+  SMB_CONF="${SMB_AFP_SMB_CONF:-${SMB_CONF}}"
+  SMB_DROPIN="${SMB_AFP_DROPIN:-${SMB_DROPIN}}"
+  SMB_SHARE_CONF="${SMB_AFP_SHARE_CONF:-${SMB_SHARE_CONF}}"
+  AFP_CONF="${SMB_AFP_AFP_CONF:-${AFP_CONF}}"
+  AFP_INCLUDE="${SMB_AFP_AFP_INCLUDE:-${AFP_INCLUDE}}"
+  EA_MODE="${SMB_AFP_EA:-${EA_MODE}}"
+  MARKER="${SMB_AFP_MARKER:-${MARKER}}"
+fi
+
+[ -n "${AUDIT_PATH}" ] || AUDIT_PATH="${SHARE_PATH}"
+
+FAILS=0
+WARNS=0
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+ok()   { echo "ok      $1"; }
+warn() { WARNS=$((WARNS+1)); echo "warn    $1"; }
+fail() { FAILS=$((FAILS+1)); echo "FAIL    $1"; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+ini_get() {
+  # ini_get FILE SECTION KEY
+  python3 - "$1" "$2" "$3" <<'PY'
+import configparser, sys
+path, section, key = sys.argv[1:4]
+cfg = configparser.ConfigParser(interpolation=None)
+try:
+    cfg.read(path)
+except Exception:
+    sys.exit(0)
+if cfg.has_section(section) and cfg.has_option(section, key):
+    print(cfg.get(section, key).strip())
+PY
+}
+
+file_has() {
+  # file_has FILE REGEX
+  [ -f "$1" ] && grep -Eq "$2" "$1"
+}
+
+xattr_supported() {
+  local dir="$1" probe
+  [ -d "${dir}" ] || return 1
+  probe="${dir}/.retronas-smb-afp-xattr-probe"
+  python3 - "${probe}" <<'PY'
+import os, sys
+probe = sys.argv[1]
+try:
+    open(probe, "wb").close()
+    os.setxattr(probe, "user.retronas.smbafp", b"ok")
+    got = os.getxattr(probe, "user.retronas.smbafp")
+    os.remove(probe)
+    sys.exit(0 if got == b"ok" else 1)
+except Exception:
+    try:
+        os.remove(probe)
+    except OSError:
+        pass
+    sys.exit(1)
+PY
+}
+
+afp_ea() {
+  local value=""
+  if [ -f "${AFP_INCLUDE}" ]; then
+    value="$(ini_get "${AFP_INCLUDE}" "smb-afp-interop" "ea")"
+    [ -n "${value}" ] || value="$(ini_get "${AFP_INCLUDE}" "Global" "ea")"
+  fi
+  if [ -z "${value}" ] && [ -f "${AFP_CONF}" ]; then
+    value="$(ini_get "${AFP_CONF}" "retronas" "ea")"
+    [ -n "${value}" ] || value="$(ini_get "${AFP_CONF}" "Global" "ea")"
+  fi
+  echo "${value:-sys}"
+}
+
+cmd_status() {
+  echo "=== Samba + Netatalk shared-folder interop ==="
+  echo "share     ${SHARE_PATH}"
+  echo "ea mode   ${EA_MODE} (configured)"
+  if [ -f "${MARKER}" ]; then
+    ok "interop marker ${MARKER}"
+  else
+    warn "interop marker missing (run Install > smb-afp-interop)"
+  fi
+  if [ -f "${SMB_DROPIN}" ]; then
+    ok "Samba drop-in ${SMB_DROPIN}"
+  else
+    warn "Samba drop-in missing"
+  fi
+  if [ -f "${AFP_INCLUDE}" ]; then
+    ok "Netatalk preset ${AFP_INCLUDE}"
+  else
+    warn "Netatalk preset missing"
+  fi
+  if [ -f "${AFP_CONF}" ]; then
+    echo "afp.conf  ${AFP_CONF}"
+    echo "afp ea    $(afp_ea)"
+  else
+    warn "afp.conf not found at ${AFP_CONF}"
+  fi
+  if have_cmd systemctl; then
+    for svc in smbd nmbd netatalk; do
+      if systemctl is-active "${svc}" >/dev/null 2>&1; then
+        ok "${svc} is active"
+      else
+        warn "${svc} is not active"
+      fi
+    done
+  fi
+  if [ -d "${SHARE_PATH}" ]; then
+    ok "share directory exists"
+  else
+    fail "share directory missing: ${SHARE_PATH}"
+  fi
+}
+
+cmd_check() {
+  echo "=== interop check ==="
+  cmd_status
+  echo
+  echo "=== filesystem ==="
+  if [ -d "${SHARE_PATH}" ] && xattr_supported "${SHARE_PATH}"; then
+    ok "user extended attributes work on ${SHARE_PATH}"
+  else
+    fail "user extended attributes are not usable on ${SHARE_PATH}"
+  fi
+
+  echo
+  echo "=== Samba ==="
+  if [ -f "${SMB_CONF}" ]; then
+    ok "smb.conf present"
+  else
+    fail "smb.conf missing"
+  fi
+  if [ -f "${SMB_DROPIN}" ]; then
+    file_has "${SMB_DROPIN}" '^[[:space:]]*vfs objects[[:space:]]*=[[:space:]]*catia fruit streams_xattr' \
+      && ok "vfs objects = catia fruit streams_xattr" \
+      || fail "Samba drop-in is missing vfs objects = catia fruit streams_xattr"
+    file_has "${SMB_DROPIN}" '^[[:space:]]*fruit:metadata[[:space:]]*=[[:space:]]*netatalk' \
+      && ok "fruit:metadata = netatalk" \
+      || fail "fruit:metadata is not netatalk"
+    file_has "${SMB_DROPIN}" '^[[:space:]]*fruit:resource[[:space:]]*=[[:space:]]*file' \
+      && ok "fruit:resource = file" \
+      || fail "fruit:resource is not file"
+    file_has "${SMB_DROPIN}" '^[[:space:]]*fruit:encoding[[:space:]]*=[[:space:]]*native' \
+      && ok "fruit:encoding = native" \
+      || fail "fruit:encoding is not native"
+    file_has "${SMB_DROPIN}" '^[[:space:]]*fruit:locking[[:space:]]*=[[:space:]]*netatalk' \
+      && ok "fruit:locking = netatalk" \
+      || fail "fruit:locking is not netatalk"
+    file_has "${SMB_DROPIN}" '^[[:space:]]*veto files[[:space:]]*=' \
+      && ok "veto files set for Netatalk metadata dirs" \
+      || fail "veto files missing"
+    file_has "${SMB_DROPIN}" 'AppleDB' && file_has "${SMB_DROPIN}" 'AppleDouble' \
+      && ok "veto list covers .AppleDB and .AppleDouble" \
+      || fail "veto list does not cover Netatalk metadata dirs"
+    if file_has "${SMB_DROPIN}" '^[[:space:]]*min protocol[[:space:]]*=' \
+       || file_has "${SMB_DROPIN}" '^[[:space:]]*lanman auth[[:space:]]*=' \
+       || file_has "${SMB_DROPIN}" '^[[:space:]]*ntlm auth[[:space:]]*='; then
+      fail "drop-in must not override global SMB1 / LANMAN / NTLM settings"
+    else
+      ok "drop-in leaves SMB1 / DOS / Win9x global settings alone"
+    fi
+  else
+    fail "Samba drop-in missing: ${SMB_DROPIN}"
+  fi
+  if [ -f "${SMB_SHARE_CONF}" ] && grep -Fq "${SMB_DROPIN}" "${SMB_SHARE_CONF}"; then
+    ok "retronas share includes the interop drop-in"
+  else
+    fail "retronas.conf does not include ${SMB_DROPIN}"
+  fi
+  if [ -f "${SMB_CONF}" ]; then
+    if grep -Eq '^[[:space:]]*min protocol[[:space:]]*=[[:space:]]*CORE' "${SMB_CONF}"; then
+      ok "global min protocol is still CORE (SMB1 retro clients)"
+    else
+      warn "global min protocol is not CORE; confirm this was intentional"
+    fi
+  fi
+  if [ -f /etc/samba/retronas_ps2.conf ]; then
+    if grep -Eq 'vfs objects|fruit:' /etc/samba/retronas_ps2.conf; then
+      fail "PS2 OPL share picked up fruit/vfs settings"
+    else
+      ok "PS2 OPL share is unchanged"
+    fi
+  fi
+  if have_cmd "${TESTPARM_BIN}"; then
+    if "${TESTPARM_BIN}" -s "${SMB_CONF}" >/dev/null 2>&1; then
+      ok "testparm accepted smb.conf"
+    else
+      fail "testparm rejected smb.conf"
+    fi
+  else
+    warn "testparm not installed; skipped smb.conf parse"
+  fi
+
+  echo
+  echo "=== Netatalk ==="
+  local ea
+  ea="$(afp_ea)"
+  echo "afp ea    ${ea}"
+  if [ "${ea}" = "samba" ]; then
+    ok "ea = samba matches Samba streams_xattr (NUL-terminated xattrs)"
+  elif [ "${ea}" = "sys" ]; then
+    warn "ea = sys is the AFP-only default. Finder info and ._ resource forks can still line up with vfs_fruit, but generic xattrs do not match streams_xattr. Prefer ea = samba on a volume both protocols write."
+  else
+    fail "unexpected Netatalk ea = ${ea}"
+  fi
+  if [ "${EA_MODE}" = "samba" ] && [ "${ea}" != "samba" ]; then
+    fail "configured EA mode is samba but afp.conf is using ea = ${ea}"
+  fi
+  if [ -f "${AFP_INCLUDE}" ]; then
+    file_has "${AFP_INCLUDE}" '^[[:space:]]*multi protocol[[:space:]]*=[[:space:]]*yes' \
+      && ok "multi protocol = yes" \
+      || fail "Netatalk preset is missing multi protocol = yes"
+    file_has "${AFP_INCLUDE}" '^[[:space:]]*umask[[:space:]]*=[[:space:]]*0002' \
+      && ok "umask = 0002" \
+      || fail "Netatalk preset umask is not 0002"
+    file_has "${AFP_INCLUDE}" '^[[:space:]]*veto files[[:space:]]*=' \
+      && ok "Netatalk veto files set" \
+      || fail "Netatalk veto files missing"
+  else
+    fail "Netatalk preset missing: ${AFP_INCLUDE}"
+  fi
+  if [ -f "${AFP_CONF}" ]; then
+    local ad
+    ad="$(ini_get "${AFP_CONF}" "retronas" "appledouble")"
+    if [ -n "${ad}" ]; then
+      if [ "${ad}" = "ea" ]; then
+        ok "appledouble = ea"
+      else
+        fail "appledouble should be ea when the option is present (got '${ad}')"
+      fi
+    else
+      ok "appledouble option absent (Netatalk 4.2+ controls this with ea)"
+    fi
+    local preset
+    preset="$(ini_get "${AFP_CONF}" "retronas" "vol preset")"
+    if [ "${preset}" = "smb-afp-interop" ]; then
+      ok "retronas volume uses vol preset smb-afp-interop"
+    else
+      warn "retronas volume vol preset is '${preset:-unset}'"
+    fi
+  fi
+
+  echo
+  echo "=== AppleDouble leftovers ==="
+  audit_scan "${SHARE_PATH}" check
+
+  echo
+  if [ "${FAILS}" -gt 0 ]; then
+    echo "CHECK RESULT: ${FAILS} failed, ${WARNS} warnings"
+    return 1
+  fi
+  echo "CHECK RESULT: 0 failed, ${WARNS} warnings"
+  return 0
+}
+
+# Read-only walk. Never writes, renames, or deletes.
+audit_scan() {
+  local root="$1" mode="$2"
+  local appledouble=0 dotunder=0 orphan_ad=0 orphan_under=0 both=0
+  if [ ! -d "${root}" ]; then
+    fail "audit path missing: ${root}"
+    return 1
+  fi
+  echo "audit     ${root} (read-only)"
+  while IFS= read -r -d '' path; do
+    local base dir stem
+    base="$(basename "${path}")"
+    dir="$(dirname "${path}")"
+    if [ "${base}" = ".AppleDouble" ] && [ -d "${path}" ]; then
+      appledouble=$((appledouble+1))
+      local child childbase
+      while IFS= read -r -d '' child; do
+        childbase="$(basename "${child}")"
+        case "${childbase}" in
+          .|..) continue ;;
+        esac
+        if [ ! -e "${dir}/${childbase}" ]; then
+          orphan_ad=$((orphan_ad+1))
+          echo "orphan  .AppleDouble sidecar without data file: ${child}"
+        fi
+        if [ -e "${dir}/._${childbase}" ]; then
+          both=$((both+1))
+          echo "conflict both .AppleDouble/${childbase} and ._${childbase} exist under ${dir}"
+        fi
+      done < <(find "${path}" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+    elif [[ "${base}" == ._* ]]; then
+      dotunder=$((dotunder+1))
+      stem="${base#._}"
+      if [ -n "${stem}" ] && [ ! -e "${dir}/${stem}" ]; then
+        orphan_under=$((orphan_under+1))
+        echo "orphan  ${path} has no matching data file"
+      fi
+      if [ -e "${dir}/.AppleDouble/${stem}" ]; then
+        both=$((both+1))
+        echo "conflict ${path} and ${dir}/.AppleDouble/${stem}"
+      fi
+    fi
+  done < <(find "${root}" \( -name '.AppleDouble' -o -name '._*' \) -print0 2>/dev/null)
+
+  echo "found   .AppleDouble dirs=${appledouble} ._ files=${dotunder}"
+  echo "issues  orphan .AppleDouble=${orphan_ad} orphan ._=${orphan_under} mixed=${both}"
+  if [ "${orphan_ad}" -gt 0 ] || [ "${orphan_under}" -gt 0 ] || [ "${both}" -gt 0 ]; then
+    if [ "${mode}" = "check" ]; then
+      warn "AppleDouble / ._ mismatches found; run audit for the list. Nothing was changed."
+    else
+      warn "mismatches found; this scan is read-only and deleted nothing"
+    fi
+    return 0
+  fi
+  ok "no orphaned .AppleDouble or ._ mismatches"
+  return 0
+}
+
+cmd_audit() {
+  echo "=== AppleDouble audit (read-only) ==="
+  audit_scan "${AUDIT_PATH}" audit
+}
+
+cmd_guide() {
+  cat <<'EOF'
+Samba + Netatalk shared-folder interop
+======================================
+
+RetroNAS often exports the same folder (for example /data/retronas) over
+Samba (SMB) and Netatalk 4 (AFP). Classic Macs use AFP. Windows, modern
+macOS and many consoles use SMB. If the two servers store Mac metadata
+differently, Finder info, resource forks and locks collide.
+
+Verified pairing (Samba 4.22 + Netatalk 4)
+-----------------------------------------
+Samba share drop-in:
+  vfs objects = catia fruit streams_xattr
+  fruit:metadata = netatalk
+  fruit:resource = file
+  fruit:encoding = native
+  fruit:locking = netatalk
+  veto files = /.AppleDB/.AppleDesktop/.AppleDouble/
+  delete veto files = yes
+
+Netatalk:
+  ea = samba
+  multi protocol = yes
+  umask = 0002
+  vol preset = smb-afp-interop
+  appledouble = ea     # Netatalk 4.0/4.1 only; 4.2 removed this option
+
+Why ea = samba, not ea = sys
+----------------------------
+ea = sys is the Netatalk default and is right for an AFP-only volume.
+Samba vfs_streams_xattr stores a trailing NUL byte on each xattr.
+Netatalk ea = samba writes that same format. ea = sys does not.
+The two formats are not compatible and there is no automatic converter.
+Enable interop on an empty volume, or migrate by copying files with an
+AFP client. The installer refuses a silent sys -> samba switch when the
+share already has files unless retronas_smb_afp_allow_ea_convert is true.
+
+What this preset does not change
+--------------------------------
+Global Samba settings used by DOS, Win9x, LANMAN and PS2 OPL stay as
+they are (min protocol = CORE, lanman auth, ntlm auth). The PS2 share
+keeps retronas_ps2.conf. Interop options apply to the RetroNAS share.
+
+Do not export a Time Machine volume over both AFP and SMB.
+
+Commands
+--------
+  smb-afp-interop.sh status
+  smb-afp-interop.sh check
+  smb-afp-interop.sh audit [/path]
+  smb-afp-interop.sh guide
+
+audit is read-only. It reports orphaned .AppleDouble sidecars, orphaned
+._ files, and names that have both layouts. It never deletes anything.
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  check)  cmd_check; RC=$? ;;
+  audit)  cmd_audit ;;
+  guide)  cmd_guide ;;
+  *)
+    echo "Usage: smb-afp-interop.sh status|check|audit|guide [pause]"
+    RC=2
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}
