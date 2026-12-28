@@ -1,0 +1,341 @@
+# AppleTalk Print Server (Netatalk 4 papd -> CUPS)
+#
+# Classic Mac OS (System 7 / Mac OS 8 / Mac OS 9) prints from the Chooser with
+# LaserWriter 8 over AppleTalk PAP. Netatalk 4 papd registers those printers
+# as NBP LaserWriter names and hands jobs to CUPS.
+#
+# Requires Netatalk 4 (Install > netatalk4) so atalkd and papd are present.
+# If papd was built without CUPS, this installer rebuilds Netatalk 4 with
+# libcups2-dev. CUPS setup matches the Printing module (RetroNAS-PDF, Debian 13
+# cups-pdf AppArmor override) and does not replace an existing CUPS default.
+#
+# AppleTalk needs CONFIG_ATALK. The installer probes /proc/net/atalk (or
+# /proc/net/appletalk). If AppleTalk is missing, it warns, writes papd.conf,
+# and leaves papd stopped and disabled. The playbook still succeeds.
+#
+# papd starts only after cups and atalkd are active.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "appletalk_print"
+    my_file: "install_appletalk_print"
+    module_name: "appletalk_print"
+
+    packages:
+      - cups
+      - cups-bsd
+      - cups-client
+      - cups-filters
+      - printer-driver-cups-pdf
+      - libcups2-dev
+      - python3
+
+    netatalk_prefix: "{{ retronas_root }}/bin/netatalk4"
+    papd_bin: "{{ netatalk_prefix }}/sbin/papd"
+    atalkd_bin: "{{ netatalk_prefix }}/sbin/atalkd"
+    papd_conf: "{{ netatalk_prefix }}/etc/papd.conf"
+
+    # Distinct local names. Never assign retronas_papd_* or retronas_appletalk_* to themselves.
+    appletalk_zone: "{{ retronas_appletalk_zone | default('RetroNAS') }}"
+    papd_cupsautoadd: "{{ retronas_papd_cupsautoadd | default(true) }}"
+    papd_zone_cfg: "{{ retronas_papd_zone | default('') }}"
+    papd_nbp_type: "{{ retronas_papd_nbp_type | default('LaserWriter') }}"
+    papd_operator: "{{ retronas_papd_operator | default('root') }}"
+    papd_ppd: "{{ retronas_papd_ppd | default('') }}"
+    papd_printers: "{{ retronas_papd_printers | default([]) }}"
+
+    templates:
+      - { name: "appletalk-print.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "papd.service", dest: "/etc/systemd/system" }
+      - { name: "cups-pdf.conf", dest: "/etc/cups" }
+
+    firewalld_ports:
+      - { port: 631, protocol: tcp, zone: retro }
+      - { port: 631, protocol: tcp, zone: modern }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve the Chooser zone for PAP printers"
+      ansible.builtin.set_fact:
+        papd_zone: "{{ papd_zone_cfg if (papd_zone_cfg | length > 0) else appletalk_zone }}"
+
+    - name: "{{ my_name }} - require Netatalk 4 papd and atalkd"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ papd_bin }}"
+        - "{{ atalkd_bin }}"
+      register: appletalk_print_bins
+
+    - name: "{{ my_name }} - fail when Netatalk 4 is not installed"
+      ansible.builtin.fail:
+        msg: "Install Netatalk 4 first (Install > netatalk4). papd and atalkd live under {{ netatalk_prefix }}."
+      when: appletalk_print_bins.results | selectattr('stat.exists', 'equalto', false) | list | length > 0
+
+    - name: "{{ my_name }} - probe AppleTalk kernel support"
+      ansible.builtin.shell: |
+        # Linux exposes AppleTalk under /proc/net/atalk (Debian 13
+        # 6.12.122+deb13-amd64). Accept /proc/net/appletalk too, in case a
+        # kernel uses that name.
+        atalk_proc_present() {
+          [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]
+        }
+        if atalk_proc_present; then
+          echo yes
+          exit 0
+        fi
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe appletalk >/dev/null 2>&1 || true
+        fi
+        if atalk_proc_present; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: appletalk_print_atalk_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record whether AppleTalk is usable"
+      ansible.builtin.set_fact:
+        appletalk_print_ok: "{{ (appletalk_print_atalk_probe.stdout | default('no') | trim) == 'yes' }}"
+
+    - name: "{{ my_name }} - warn when AppleTalk is unavailable"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: AppleTalk is not available on this kernel (/proc/net/atalk and /proc/net/appletalk are missing)."
+          - "Classic Mac PAP printing needs AppleTalk. papd will stay stopped and disabled."
+          - "CUPS is still installed so the Printing module and modern clients keep working."
+      when: not (appletalk_print_ok | bool)
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - check whether papd is linked against CUPS"
+      ansible.builtin.shell: |
+        if [ ! -x "{{ papd_bin }}" ]; then
+          echo no
+          exit 0
+        fi
+        if command -v ldd >/dev/null 2>&1 && ldd "{{ papd_bin }}" 2>/dev/null | grep -q 'libcups'; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: appletalk_print_cups_link
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - rebuild Netatalk 4 with CUPS when papd lacks libcups"
+      ansible.builtin.shell: "{{ retronas_root }}/scripts/install_netatalk4.sh"
+      register: appletalk_print_rebuild
+      when:
+        - (appletalk_print_cups_link.stdout | default('no') | trim) != 'yes'
+        - retronas_root is defined
+      failed_when:
+        - appletalk_print_rebuild.rc | default(1) >= 1
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Create print output directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0775"
+      loop:
+        - "{{ retronas_path }}/print"
+        - "{{ retronas_path }}/print/raw"
+        - "{{ retronas_path }}/print/pdf"
+
+    - name: "{{ my_name }} - Create papd CUPS spool directory"
+      ansible.builtin.file:
+        path: /var/spool/netatalk
+        state: directory
+        owner: root
+        group: root
+        mode: "1777"
+
+    - name: "{{ my_name }} - write papd.conf"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/papd.conf.j2"
+        dest: "{{ papd_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Create RetroNAS print share directory"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/share/retronas-print"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Render cups-pdf AppArmor local override"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/usr.lib.cups.backend.cups-pdf.j2"
+        dest: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - detect the Printing AppArmor helper"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/scripts/retronas-print-apparmor.sh"
+      register: appletalk_print_apparmor_helper
+
+    - name: "{{ my_name }} - Install cups-pdf AppArmor override with the Printing helper when present"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/retronas-print-apparmor.sh"
+      environment:
+        RETRONAS_APPARMOR_OVERRIDE: "{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+      register: appletalk_print_apparmor
+      when: appletalk_print_apparmor_helper.stat.exists
+      failed_when: false
+      changed_when: "'updated ' in (appletalk_print_apparmor.stdout | default('')) or 'added cups-pdf AppArmor local include' in (appletalk_print_apparmor.stdout | default(''))"
+
+    - name: "{{ my_name }} - Install cups-pdf AppArmor override when the Printing helper is absent"
+      ansible.builtin.shell: |
+        PROFILE=/etc/apparmor.d/usr.sbin.cupsd
+        LOCAL_DIR=/etc/apparmor.d/local
+        SRC="{{ retronas_root }}/share/retronas-print/usr.lib.cups.backend.cups-pdf"
+        if [ ! -f "${PROFILE}" ]; then
+          echo "cups-pdf AppArmor profile not present; skipping override"
+          exit 0
+        fi
+        mkdir -p "${LOCAL_DIR}"
+        if [ ! -f "${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf" ] || ! cmp -s "${SRC}" "${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf"; then
+          install -m 0644 "${SRC}" "${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf"
+          echo "updated ${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf"
+        else
+          echo "unchanged ${LOCAL_DIR}/usr.lib.cups.backend.cups-pdf"
+        fi
+        if command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet >/dev/null 2>&1; then
+          apparmor_parser -r -T -W "${PROFILE}" || true
+        fi
+      args:
+        executable: /bin/bash
+      when: not appletalk_print_apparmor_helper.stat.exists
+      register: appletalk_print_apparmor_fallback
+      changed_when: "'updated ' in (appletalk_print_apparmor_fallback.stdout | default(''))"
+      failed_when: false
+
+    - name: "{{ my_name }} - Add RetroNAS user to printer groups"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - lp
+          - lpadmin
+        append: true
+
+    - name: "{{ my_name }} - Enable and start CUPS"
+      ansible.builtin.systemd:
+        name: cups
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable CUPS remote access and printer sharing"
+      ansible.builtin.command: cupsctl --remote-any --share-printers
+      changed_when: false
+
+    - name: "{{ my_name }} - Detect CUPS-PDF PPD model"
+      ansible.builtin.shell: "lpinfo -m | grep -i 'cups-pdf' | head -n 1 | awk '{print $1}'"
+      register: cups_pdf_ppd
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Check whether RetroNAS-PDF already exists"
+      ansible.builtin.command: lpstat -p RetroNAS-PDF
+      register: cups_pdf_queue
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Create RetroNAS-PDF virtual printer when missing"
+      ansible.builtin.command: >-
+        lpadmin -p RetroNAS-PDF -E
+        -v cups-pdf:/
+        -m {{ cups_pdf_ppd.stdout | trim if (cups_pdf_ppd.stdout | default('') | trim) != '' else 'lsb/usr/cups-pdf/CUPS-PDF_opt.ppd' }}
+        -D "RetroNAS Virtual PDF Printer"
+        -L "RetroNAS"
+        -o printer-is-shared=true
+      when: cups_pdf_queue.rc | default(1) != 0
+      changed_when: true
+
+    - name: "{{ my_name }} - Check the current CUPS default printer"
+      ansible.builtin.command: lpstat -d
+      register: cups_default
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Set RetroNAS-PDF as default only when CUPS has no default"
+      ansible.builtin.command: lpadmin -d RetroNAS-PDF
+      when: >-
+        cups_default.stdout is not defined
+        or cups_default.stdout | trim == ''
+        or 'no system default' in (cups_default.stdout | lower)
+      changed_when: true
+
+    - name: "{{ my_name }} - reload systemd after installing papd.service"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - start atalkd before papd when AppleTalk is available"
+      ansible.builtin.systemd:
+        name: atalkd
+        state: started
+        enabled: true
+      when: appletalk_print_ok | bool
+
+    - name: "{{ my_name }} - enable and start papd after cups and atalkd"
+      ansible.builtin.systemd:
+        name: papd
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      when: appletalk_print_ok | bool
+
+    - name: "{{ my_name }} - leave papd stopped when the kernel has no AppleTalk"
+      ansible.builtin.systemd:
+        name: papd
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      failed_when: false
+      when: not (appletalk_print_ok | bool)
+
+    - name: "{{ my_name }} - next steps"
+      ansible.builtin.debug:
+        msg:
+          - "AppleTalk print server configured (papd -> CUPS)."
+          - "papd.conf: {{ papd_conf }}"
+          - "Chooser zone: {{ papd_zone }}"
+          - "On the Mac: AppleTalk on, Chooser, LaserWriter 8, pick the zone, then the printer."
+          - "{{ 'papd is running.' if (appletalk_print_ok | bool) else 'papd is stopped because AppleTalk is unavailable.' }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
