@@ -334,16 +334,48 @@ filesystem UUID to *Configure & Connect*. Connecting and mounting can be repeate
 ## Optional: Samba + Netatalk interoperability
 
 By default Netatalk 3/4 stores Mac metadata with `ea = sys`. To share the RetroNAS
-volume over both AFP and SMB without clobbering Finder info and resource forks, set
-`retronas_netatalk_samba_interop: true` in `ansible/retronas_vars.yml` (default
-`false`) and re-run the Samba and Netatalk installers. It sets `ea = samba` in
-Netatalk and enables `vfs objects = catia fruit streams_xattr` (plus matching
-`fruit:`/`streams_xattr:` options) in the Samba RetroNAS share.
+volume over both AFP and SMB without clobbering Finder info and resource forks, use
+*Install > smb-afp-interop* (index 111) after Samba and Netatalk 4 are installed.
+The older flag `retronas_netatalk_samba_interop: true` still works and now loads
+the same drop-in.
 
-**Warning:** `ea = sys` and `ea = samba` metadata are not compatible and there is no
-automatic conversion. Enable this before putting data on the volume, or migrate by
-copying files between volumes with an AFP client. See the
-[Netatalk manual](https://netatalk.io/manual/en/Configuration.html).
+The preset writes `/etc/samba/retronas_smb_afp_interop.conf` and includes it from
+the RetroNAS Samba share:
+
+```
+vfs objects = catia fruit streams_xattr
+fruit:metadata = netatalk
+fruit:resource = file
+fruit:encoding = native
+fruit:locking = netatalk
+veto files = /.AppleDB/.AppleDesktop/.AppleDouble/
+delete veto files = yes
+```
+
+Netatalk gets a volume preset with `ea = samba`, `multi protocol = yes`,
+`umask = 0002`, matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1
+(4.2 removed that option; `ea` alone selects the backend).
+
+**Why `ea = samba`, not `ea = sys`.** `ea = sys` is the right default for an
+AFP-only volume. Samba `vfs_streams_xattr` stores a trailing NUL on each xattr.
+Netatalk `ea = samba` writes that same format. The two formats are not compatible
+and there is no automatic conversion. Enable the preset on an empty volume, or
+migrate by copying files with an AFP client. The installer refuses a silent
+`sys` → `samba` switch when the share already has files unless
+`retronas_smb_afp_allow_ea_convert: true`. Set `retronas_smb_afp_ea: sys` only
+if you accept partial interop (Finder info and `._` resource forks can still
+line up; generic xattrs may not).
+
+Global Samba settings used by DOS, Win9x, LANMAN and PS2 OPL are not changed
+(`min protocol = CORE`, `lanman auth`, `ntlm auth`). The PS2 share keeps
+`retronas_ps2.conf`. Do not export a Time Machine volume over both AFP and SMB.
+
+Helper: `/opt/retronas/scripts/smb-afp-interop.sh` with `status`, `check`,
+`audit` (read-only `.AppleDouble` / `._` scan) and `guide`.
+
+See the [Samba vfs_fruit man page](https://www.samba.org/samba/docs/4.22/man-html/vfs_fruit.8.html)
+and the [Netatalk interop notes](https://netatalk.io/manual/en/Configuration.html).
+Tests: `scripts/maint/tests/test-smb-afp-interop.sh`.
 
 ## Optional: Netatalk 4 AppleTalk, Chooser zones, UniFi VLANs
 

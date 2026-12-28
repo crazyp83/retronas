@@ -3,8 +3,10 @@
 [retronas]
 path = {{ retronas_path }}
 rwlist = {{ retronas_user }}
-{% if retronas_netatalk_samba_interop | default(false) | bool %}
-## Samba interoperability (retronas_netatalk_samba_interop: true)
+{% if (retronas_smb_afp_interop | default(false)) or (retronas_netatalk_samba_interop | default(false)) %}
+## Samba interoperability (retronas_smb_afp_interop / retronas_netatalk_samba_interop)
 ## WARNING: do not switch a volume from "ea = sys" to "ea = samba" with data on it
-ea = samba
+ea = {{ retronas_smb_afp_ea | default('samba') }}
+multi protocol = yes
+umask = 0002
 {% endif %}

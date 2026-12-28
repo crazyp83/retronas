@@ -63,6 +63,28 @@
                 "args": ""
             },
             {
+                "index":"40",
+                "title": "AFP Interop Status",
+                "description": "Samba + Netatalk shared-folder interop status",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "smb-afp-interop",
+                "args": "status pause"
+            },
+            {
+                "index":"41",
+                "title": "AFP Interop Check",
+                "description": "Verify vfs_fruit, testparm, and Netatalk alignment",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "smb-afp-interop",
+                "args": "check pause"
+            },
+            {
                 "index":"99",
                 "title": "Documentation",
                 "description": "Read the service documentation",

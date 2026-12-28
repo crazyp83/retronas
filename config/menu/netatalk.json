@@ -140,6 +140,39 @@
                 "args": "unifi-guide pause"
             },
             {
+                "index":"40",
+                "title": "SMB Interop Status",
+                "description": "Samba + Netatalk shared-folder interop status",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "smb-afp-interop",
+                "args": "status pause"
+            },
+            {
+                "index":"41",
+                "title": "SMB Interop Check",
+                "description": "Verify ea, vfs_fruit, xattr support, and AppleDouble leftovers",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "smb-afp-interop",
+                "args": "check pause"
+            },
+            {
+                "index":"42",
+                "title": "SMB Interop Audit",
+                "description": "Read-only scan for orphaned .AppleDouble / ._ mismatches",
+                "id":"",
+                "prompt": "",
+                "type": "script",
+                "group":"",
+                "command": "smb-afp-interop",
+                "args": "audit pause"
+            },
+            {
                 "index":"99",
                 "title": "Documentation",
                 "description": "Read the service documentation",

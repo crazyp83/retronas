@@ -99,3 +99,8 @@ update_config_literal "retronas_appletalk_net_end"
 update_config_literal "retronas_appletalk_node"
 update_config_literal "retronas_appletalk_vlans"
 update_config_literal "retronas_appletalk_aurp"
+# Samba + Netatalk shared-folder interop preset
+update_config_literal "retronas_smb_afp_interop"
+update_config_literal "retronas_smb_afp_path"
+update_config_literal "retronas_smb_afp_ea"
+update_config_literal "retronas_smb_afp_allow_ea_convert"
