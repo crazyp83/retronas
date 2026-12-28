@@ -1,0 +1,25 @@
+#!/bin/sh
+# RetroNAS POSIX auto-updater for Debian, Ubuntu, and Red Hat family hosts.
+HUB="${RN_HUB:-http://retronas:{{ legacy_os_updates_port }}}"
+OS="${1:-debian}"
+REL="${2:-woody}"
+echo "RetroNAS Linux update helper"
+echo "Hub: $HUB"
+if [ "$OS" = "redhat" ] || [ "$OS" = "centos" ] || [ "$OS" = "rhel" ]; then
+  echo "Install the matching .repo from $HUB/clients/ then run yum update or up2date -u"
+  exit 0
+fi
+if [ "$OS" = "ubuntu" ]; then
+  SRC="$HUB/clients/sources.list.ubuntu-$REL"
+else
+  SRC="$HUB/clients/sources.list.debian-$REL"
+fi
+echo "Fetch $SRC and copy it to /etc/apt/sources.list"
+if command -v wget >/dev/null 2>&1; then
+  wget -O /tmp/rn-sources.list "$SRC" && echo "Wrote /tmp/rn-sources.list"
+elif command -v curl >/dev/null 2>&1; then
+  curl -o /tmp/rn-sources.list "$SRC" && echo "Wrote /tmp/rn-sources.list"
+else
+  echo "Need wget or curl, or copy the file from a browser."
+fi
+echo "Then: apt-get update && apt-get upgrade"

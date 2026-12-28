@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "title": "RetroNAS Universal Legacy OS Update & Package Hub",
+  "families": {
+    "linux-debian": {
+      "title": "Debian GNU/Linux (Woody through Stretch)",
+      "dir": "linux-debian",
+      "releases": ["woody", "sarge", "etch", "lenny", "squeeze", "wheezy", "jessie", "stretch"],
+      "client": "rn-linux-update.sh",
+      "notes": "Point apt at the local archive.debian.org-style HTTP mirror. Apply updates in release order; do not skip a Debian major release."
+    },
+    "linux-ubuntu": {
+      "title": "Ubuntu (4.10 Warty through 18.04 Bionic)",
+      "dir": "linux-ubuntu",
+      "releases": ["warty", "hoary", "breezy", "dapper", "edgy", "feisty", "gutsy", "hardy", "intrepid", "jaunty", "karmic", "lucid", "maverick", "natty", "oneiric", "precise", "quantal", "raring", "saucy", "trusty", "utopic", "vivid", "wily", "xenial", "yakkety", "zesty", "artful", "bionic"],
+      "client": "rn-linux-update.sh",
+      "notes": "Point apt at the local old-releases.ubuntu.com-style HTTP mirror. LTS to LTS upgrades still need the intervening release on older apt."
+    },
+    "linux-redhat": {
+      "title": "Red Hat Linux 6-9, Fedora Core 1-10, CentOS 3-7",
+      "dir": "linux-redhat",
+      "releases": ["redhat-6", "redhat-7", "redhat-8", "redhat-9", "fedora-core-1", "fedora-core-2", "fedora-core-3", "fedora-core-4", "fedora-core-5", "fedora-core-6", "fedora-core-7", "fedora-core-8", "fedora-core-9", "fedora-core-10", "centos-3", "centos-4", "centos-5", "centos-6", "centos-7"],
+      "client": "rn-linux-update.sh",
+      "notes": "Use the generated yum/up2date .repo files. vault.centos.org layout is mirrored over plain HTTP."
+    },
+    "bsd-freebsd": {
+      "title": "FreeBSD legacy packages and patches",
+      "dir": "bsd-freebsd",
+      "releases": ["4.11", "5.5", "6.4", "7.4", "8.4"],
+      "client": "rn-bsd-update.sh",
+      "notes": "freebsd-update and pkg_add read the local HTTP tree. Keep ABI directories matching the installed release."
+    },
+    "bsd-netbsd": {
+      "title": "NetBSD legacy packages and patches",
+      "dir": "bsd-netbsd",
+      "releases": ["3.1", "4.0", "5.2", "6.1"],
+      "client": "rn-bsd-update.sh",
+      "notes": "pkgsrc and sysinst can fetch from the local HTTP package tree."
+    },
+    "bsd-openbsd": {
+      "title": "OpenBSD legacy packages and patches",
+      "dir": "bsd-openbsd",
+      "releases": ["4.9", "5.9", "6.0"],
+      "client": "rn-bsd-update.sh",
+      "notes": "pkg_add and syspatch (where available) use the local HTTP tree."
+    },
+    "os2": {
+      "title": "OS/2 Warp 3, Warp 4, eComStation",
+      "dir": "os2",
+      "releases": ["warp3", "warp4", "ecs"],
+      "client": "RNUPDATE.CMD",
+      "notes": "Install FixPaks in numeric order. Refresh MPTS/TCP-IP after the Convenience Pack or FixPak that requires it."
+    },
+    "amigaos": {
+      "title": "AmigaOS 3.1 / 3.5 / 3.9 / 3.2",
+      "dir": "amigaos",
+      "releases": ["3.1", "3.5", "3.9", "3.2"],
+      "client": "RNUpdate.rexx",
+      "notes": "Install Boing Bags in order. Roadshow or AmiTCP updates come after the matching Boing Bag."
+    },
+    "beos-haiku": {
+      "title": "BeOS 5 and Haiku",
+      "dir": "beos-haiku",
+      "releases": ["beos5-pe", "beos5-pro", "haiku"],
+      "client": "rn-unix-update.sh",
+      "notes": "BeOS 5 needs the official updates, then BONE/net_server if used. Haiku uses a local .hpkg repository."
+    },
+    "nextstep": {
+      "title": "NeXTSTEP 3.3 and OPENSTEP 4.2",
+      "dir": "nextstep",
+      "releases": ["nextstep-3.3", "openstep-4.2"],
+      "client": "rn-unix-update.sh",
+      "notes": "Apply Y2K and networking patches after the base 3.3 or 4.2 install."
+    },
+    "irix": {
+      "title": "SGI IRIX 6.5",
+      "dir": "irix",
+      "releases": ["6.5"],
+      "client": "rn-unix-update.sh",
+      "notes": "inst and swmgr read a local dist tree over HTTP or NFS. Apply maintenance streams in order."
+    },
+    "solaris": {
+      "title": "Sun Solaris 2.6 / 7 / 8 / 9 / 10",
+      "dir": "solaris",
+      "releases": ["2.6", "7", "8", "9", "10"],
+      "client": "rn-unix-update.sh",
+      "notes": "Unpack the Recommended Patch Cluster and run the cluster install script, or patchadd the ordered list."
+    },
+    "riscos": {
+      "title": "RISC OS PackMan",
+      "dir": "riscos",
+      "releases": ["3.7", "4.02", "5.xx", "6.xx"],
+      "client": "rn-unix-update.sh",
+      "notes": "Point PackMan at the local Packages feed over HTTP."
+    }
+  },
+  "paths": {
+    "linux-debian": [
+      {"step": 1, "id": "woody-base", "filename": "dists/woody/Release", "title": "Debian 3.0 Woody archive metadata"},
+      {"step": 2, "id": "sarge-base", "filename": "dists/sarge/Release", "title": "Debian 3.1 Sarge archive metadata"},
+      {"step": 3, "id": "etch-base", "filename": "dists/etch/Release", "title": "Debian 4.0 Etch archive metadata"},
+      {"step": 4, "id": "lenny-base", "filename": "dists/lenny/Release", "title": "Debian 5.0 Lenny archive metadata"},
+      {"step": 5, "id": "squeeze-base", "filename": "dists/squeeze/Release", "title": "Debian 6.0 Squeeze archive metadata"},
+      {"step": 6, "id": "wheezy-base", "filename": "dists/wheezy/Release", "title": "Debian 7 Wheezy archive metadata"},
+      {"step": 7, "id": "jessie-base", "filename": "dists/jessie/Release", "title": "Debian 8 Jessie archive metadata"},
+      {"step": 8, "id": "stretch-base", "filename": "dists/stretch/Release", "title": "Debian 9 Stretch archive metadata"}
+    ],
+    "linux-ubuntu": [
+      {"step": 1, "id": "warty-base", "filename": "dists/warty/Release", "title": "Ubuntu 4.10 Warty archive metadata"},
+      {"step": 2, "id": "dapper-base", "filename": "dists/dapper/Release", "title": "Ubuntu 6.06 Dapper archive metadata"},
+      {"step": 3, "id": "hardy-base", "filename": "dists/hardy/Release", "title": "Ubuntu 8.04 Hardy archive metadata"},
+      {"step": 4, "id": "lucid-base", "filename": "dists/lucid/Release", "title": "Ubuntu 10.04 Lucid archive metadata"},
+      {"step": 5, "id": "precise-base", "filename": "dists/precise/Release", "title": "Ubuntu 12.04 Precise archive metadata"},
+      {"step": 6, "id": "trusty-base", "filename": "dists/trusty/Release", "title": "Ubuntu 14.04 Trusty archive metadata"},
+      {"step": 7, "id": "xenial-base", "filename": "dists/xenial/Release", "title": "Ubuntu 16.04 Xenial archive metadata"},
+      {"step": 8, "id": "bionic-base", "filename": "dists/bionic/Release", "title": "Ubuntu 18.04 Bionic archive metadata"}
+    ],
+    "linux-redhat": [
+      {"step": 1, "id": "rhl6-base", "filename": "redhat-6/RedHat/base/comps", "title": "Red Hat Linux 6 comps"},
+      {"step": 2, "id": "rhl9-base", "filename": "redhat-9/RedHat/base/comps.xml", "title": "Red Hat Linux 9 comps.xml"},
+      {"step": 3, "id": "fc1-base", "filename": "fedora-core-1/repodata/repomd.xml", "title": "Fedora Core 1 repomd"},
+      {"step": 4, "id": "fc6-base", "filename": "fedora-core-6/repodata/repomd.xml", "title": "Fedora Core 6 repomd"},
+      {"step": 5, "id": "centos3-base", "filename": "centos-3/os/i386/repodata/repomd.xml", "title": "CentOS 3 repomd"},
+      {"step": 6, "id": "centos5-base", "filename": "centos-5/os/i386/repodata/repomd.xml", "title": "CentOS 5 repomd"},
+      {"step": 7, "id": "centos6-base", "filename": "centos-6/os/i386/repodata/repomd.xml", "title": "CentOS 6 repomd"},
+      {"step": 8, "id": "centos7-base", "filename": "centos-7/os/x86_64/repodata/repomd.xml", "title": "CentOS 7 repomd"}
+    ],
+    "bsd-freebsd": [
+      {"step": 1, "id": "fbsd-4.11", "filename": "4.11/packagesite.tbz", "title": "FreeBSD 4.11 packagesite"},
+      {"step": 2, "id": "fbsd-5.5", "filename": "5.5/packagesite.tbz", "title": "FreeBSD 5.5 packagesite"},
+      {"step": 3, "id": "fbsd-6.4", "filename": "6.4/packagesite.tbz", "title": "FreeBSD 6.4 packagesite"},
+      {"step": 4, "id": "fbsd-7.4", "filename": "7.4/packagesite.tbz", "title": "FreeBSD 7.4 packagesite"},
+      {"step": 5, "id": "fbsd-8.4", "filename": "8.4/packagesite.txz", "title": "FreeBSD 8.4 packagesite"}
+    ],
+    "bsd-netbsd": [
+      {"step": 1, "id": "nbsd-3.1", "filename": "3.1/pkg_summary.gz", "title": "NetBSD 3.1 pkg_summary"},
+      {"step": 2, "id": "nbsd-4.0", "filename": "4.0/pkg_summary.gz", "title": "NetBSD 4.0 pkg_summary"},
+      {"step": 3, "id": "nbsd-5.2", "filename": "5.2/pkg_summary.gz", "title": "NetBSD 5.2 pkg_summary"},
+      {"step": 4, "id": "nbsd-6.1", "filename": "6.1/pkg_summary.gz", "title": "NetBSD 6.1 pkg_summary"}
+    ],
+    "bsd-openbsd": [
+      {"step": 1, "id": "obsd-4.9", "filename": "4.9/packages/index.txt", "title": "OpenBSD 4.9 package index"},
+      {"step": 2, "id": "obsd-5.9", "filename": "5.9/packages/index.txt", "title": "OpenBSD 5.9 package index"},
+      {"step": 3, "id": "obsd-6.0", "filename": "6.0/packages/index.txt", "title": "OpenBSD 6.0 package index"}
+    ],
+    "os2": [
+      {"step": 1, "id": "w3-fp40", "filename": "warp3/XR_W040.ZIP", "title": "OS/2 Warp 3 FixPak 40"},
+      {"step": 2, "id": "w3-tcpip", "filename": "warp3/MPTS_TCPIP.ZIP", "title": "OS/2 Warp 3 MPTS / TCP/IP update"},
+      {"step": 3, "id": "w4-fp15", "filename": "warp4/XR_M015.ZIP", "title": "OS/2 Warp 4 FixPak 15"},
+      {"step": 4, "id": "w4-mcp", "filename": "warp4/MCP.ZIP", "title": "OS/2 Warp 4 Convenience Pack / MCP"},
+      {"step": 5, "id": "w4-tcpip", "filename": "warp4/TCPIP432.ZIP", "title": "OS/2 Warp 4 TCP/IP 4.32 update"},
+      {"step": 6, "id": "ecs-base", "filename": "ecs/ECS_BASE.ZIP", "title": "eComStation base updates"},
+      {"step": 7, "id": "ecs-net", "filename": "ecs/ECS_TCPIP.ZIP", "title": "eComStation TCP/IP and MPTS updates"}
+    ],
+    "amigaos": [
+      {"step": 1, "id": "os31-bb", "filename": "3.1/BoingBag-3.1.lha", "title": "AmigaOS 3.1 recommended updates"},
+      {"step": 2, "id": "os35-bb1", "filename": "3.5/BoingBag35-1.lha", "title": "AmigaOS 3.5 Boing Bag 1"},
+      {"step": 3, "id": "os35-bb2", "filename": "3.5/BoingBag35-2.lha", "title": "AmigaOS 3.5 Boing Bag 2"},
+      {"step": 4, "id": "os39-bb1", "filename": "3.9/BoingBag39-1.lha", "title": "AmigaOS 3.9 Boing Bag 1"},
+      {"step": 5, "id": "os39-bb2", "filename": "3.9/BoingBag39-2.lha", "title": "AmigaOS 3.9 Boing Bag 2"},
+      {"step": 6, "id": "os39-bb3", "filename": "3.9/BoingBag39-3.lha", "title": "AmigaOS 3.9 Boing Bag 3"},
+      {"step": 7, "id": "os39-bb4", "filename": "3.9/BoingBag39-4.lha", "title": "AmigaOS 3.9 Boing Bag 4"},
+      {"step": 8, "id": "os32-upd", "filename": "3.2/AmigaOS-3.2-Update.lha", "title": "AmigaOS 3.2 update set"},
+      {"step": 9, "id": "roadshow", "filename": "net/Roadshow.lha", "title": "Roadshow TCP/IP stack update"},
+      {"step": 10, "id": "amitcp", "filename": "net/AmiTCP.lha", "title": "AmiTCP update"}
+    ],
+    "beos-haiku": [
+      {"step": 1, "id": "beos5-pe-upd", "filename": "beos5/BeOS5-PE-Update.zip", "title": "BeOS 5 Personal Edition update"},
+      {"step": 2, "id": "beos5-pro-upd", "filename": "beos5/BeOS5-Pro-Update.zip", "title": "BeOS 5 Pro update"},
+      {"step": 3, "id": "bone", "filename": "beos5/BONE.pkg", "title": "BONE / net_server networking update"},
+      {"step": 4, "id": "haiku-repo", "filename": "haiku/repo.info", "title": "Haiku local .hpkg repository info"},
+      {"step": 5, "id": "haiku-pkg", "filename": "haiku/packages/haiku-update.hpkg", "title": "Haiku update package"}
+    ],
+    "nextstep": [
+      {"step": 1, "id": "ns33-y2k", "filename": "nextstep-3.3/Y2K-3.3.tar", "title": "NeXTSTEP 3.3 Y2K patch"},
+      {"step": 2, "id": "ns33-net", "filename": "nextstep-3.3/Network-3.3.tar", "title": "NeXTSTEP 3.3 networking patch"},
+      {"step": 3, "id": "os42-y2k", "filename": "openstep-4.2/Y2K-4.2.tar", "title": "OPENSTEP 4.2 Y2K patch"},
+      {"step": 4, "id": "os42-patch", "filename": "openstep-4.2/OPENSTEP-4.2-Patch.tar", "title": "OPENSTEP 4.2 recommended patches"}
+    ],
+    "irix": [
+      {"step": 1, "id": "irix-65-base", "filename": "6.5/dist/sa", "title": "IRIX 6.5 base installation tools (sa)"},
+      {"step": 2, "id": "irix-6522", "filename": "6.5/6.5.22/README", "title": "IRIX 6.5.22 maintenance stream"},
+      {"step": 3, "id": "irix-6530", "filename": "6.5/6.5.30/README", "title": "IRIX 6.5.30 maintenance stream"},
+      {"step": 4, "id": "irix-nfs", "filename": "6.5/NFS.txt", "title": "IRIX NFS export notes for inst/swmgr"}
+    ],
+    "solaris": [
+      {"step": 1, "id": "sol26-rpc", "filename": "2.6/2.6_Recommended.zip", "title": "Solaris 2.6 Recommended Patch Cluster"},
+      {"step": 2, "id": "sol7-rpc", "filename": "7/7_Recommended.zip", "title": "Solaris 7 Recommended Patch Cluster"},
+      {"step": 3, "id": "sol8-rpc", "filename": "8/8_Recommended.zip", "title": "Solaris 8 Recommended Patch Cluster"},
+      {"step": 4, "id": "sol9-rpc", "filename": "9/9_Recommended.zip", "title": "Solaris 9 Recommended Patch Cluster"},
+      {"step": 5, "id": "sol10-rpc", "filename": "10/10_Recommended.zip", "title": "Solaris 10 Recommended Patch Cluster"}
+    ],
+    "riscos": [
+      {"step": 1, "id": "packman-index", "filename": "Packages", "title": "RISC OS PackMan Packages index"},
+      {"step": 2, "id": "packman-zip", "filename": "Packages.gz", "title": "RISC OS PackMan compressed index"},
+      {"step": 3, "id": "system-update", "filename": "System/Update.zip", "title": "RISC OS System update bundle"}
+    ]
+  }
+}

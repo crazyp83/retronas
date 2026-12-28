@@ -1,0 +1,39 @@
+# RetroNAS Universal Legacy OS Update & Package Hub
+# Lean storage: default is link, so the server does not keep update files
+# unless you opt in. Vintage clients always talk plain HTTP to this hub.
+
+port = {{ legacy_os_updates_port }}
+host = {{ legacy_os_updates_host }}
+root = {{ legacy_os_updates_path }}
+
+# Storage modes:
+#   link    default. Proxy or redirect to public archives. Zero local disk
+#           for files that are still online. Vintage apt/yum/browsers fetch
+#           through this hub over plain HTTP (TLS is stripped).
+#   cache   on-demand LRU cache. Files are stored when first requested and
+#           the oldest unpinned files are evicted when max_cache_mb is hit.
+#   mirror  keep files locally after sync, import, or pin.
+storage_mode = {{ legacy_os_updates_storage_mode }}
+max_cache_mb = {{ legacy_os_updates_max_cache_mb }}
+
+# Per-OS overrides. Uncomment a line to change one family only.
+[os_modes]
+# linux-debian = link
+# linux-ubuntu = link
+# linux-redhat = link
+# bsd-freebsd = link
+# bsd-netbsd = link
+# bsd-openbsd = link
+# os2 = link
+# amigaos = link
+# beos-haiku = link
+# nextstep = link
+# irix = link
+# solaris = link
+# riscos = link
+
+# Always available: download and host locally
+#   retronas-legacy-os-updates sync --os amigaos
+#   retronas-legacy-os-updates pin os39-bb1
+#   retronas-legacy-os-updates storage
+#   retronas-legacy-os-updates prune

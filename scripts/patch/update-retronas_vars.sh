@@ -165,3 +165,13 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Universal Legacy OS Update & Package Hub
+update_config_literal "retronas_legacy_os_updates_path"
+update_config_literal "retronas_legacy_os_updates_host"
+update_config_literal "retronas_legacy_os_updates_port"
+update_config_literal "retronas_legacy_os_updates_storage_mode"
+update_config_literal "retronas_legacy_os_updates_max_cache_mb"
+update_config_literal "retronas_legacy_os_updates_conf"
+update_config_literal "retronas_legacy_os_updates_sources"
+update_config_literal "retronas_legacy_os_updates_catalog"
