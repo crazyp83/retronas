@@ -150,7 +150,7 @@
       ansible.builtin.file:
         path: /etc/firewalld/policies/retronas-arcade-netboot-out.xml
         state: absent
-      when: arcade_fw_present.rc == 0
+      when: arcade_netboot_fw_state.rc == 0
 
     - name: "{{ my_name }} - Install outbound TCP {{ arcade_netboot_netdimm_port }} policy"
       ansible.builtin.template:

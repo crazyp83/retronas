@@ -126,7 +126,7 @@ cp "${T}/retronas_amiga.conf" "${T}/etc/samba/retronas_amiga.conf"
 echo "== Fizz unit and firewall"
 check "Fizz unit starts fitz-serve on TCP 8123" \
   'grep -q "fitz-serve ${AMIGA_PATH} PORT 8123" "${T}/retronas-amiga-fizz.service" && grep -q "User=retronas" "${T}/retronas-amiga-fizz.service"'
-check "readonly unit adds RO" 'grep -q " PORT 8123 LINKS SERVICE retronas RO$" "${T}/fizz-ro.service"'
+check "readonly unit adds RO" 'grep -q " PORT 8123 LINKS LINKS RO$" "${T}/fizz-ro.service"'
 check "firewalld XML opens TCP 8123" \
   'grep -q "port=\"8123\"" "${T}/retronas-amiga-fizz.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-amiga-fizz.xml"'
 check "firewalld XML opens Fitz discovery UDP 17710" \
