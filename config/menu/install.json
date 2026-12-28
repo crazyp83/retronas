@@ -1286,6 +1286,61 @@
       },
       {
         "index": "118",
+        "title": "3ds ciaserver",
+        "description": "Nintendo 3DS CIA/3DSX LAN installer (FBI QR and network push)",
+        "id": "3ds_ciaserver",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "3ds_ciaserver",
+        "args": ""
+      },
+      {
+        "index": "119",
+        "title": "vita-pkgj",
+        "description": "PS Vita PKGj custom repo (static HTTP + TSV lists)",
+        "id": "vita_pkgj",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vita_pkgj",
+        "args": ""
+      },
+      {
+        "index": "120",
+        "title": "switch-nut",
+        "description": "Nintendo Switch NUT / Tinfoil / DBI LAN game server",
+        "id": "switch_nut",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "switch_nut",
+        "args": ""
+      },
+      {
+        "index": "121",
+        "title": "ps3-pkg",
+        "description": "PS3 PKGi / FPKGi+ / ezRemote HTTP package server",
+        "id": "ps3_pkg",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ps3_pkg",
+        "args": ""
+      },
+      {
+        "index": "122",
+        "title": "landisc",
+        "description": "Multi-slot network CD-ROM / ISO server for DOS, Windows, and Mac OS",
+        "id": "landisc",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "landisc",
+        "args": ""
+      },
+      {
+        "index": "123",
         "title": "beigeboot",
         "description": "BeigeBoot Share & Discovery for DOS and Windows 98 (CIFS, SHA-256 manifest, services.json)",
         "id": "beigeboot",

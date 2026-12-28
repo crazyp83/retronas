@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Switch NUT</short>
+  <description>Nintendo Switch NUT / Tinfoil / DBI LAN game server. Default TCP {{ retronas_switch_nut_port | default(9000) }}.</description>
+  <port protocol="tcp" port="{{ retronas_switch_nut_port | default(9000) }}"/>
+</service>

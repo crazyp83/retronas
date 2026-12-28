@@ -232,6 +232,10 @@ check "README documents the preset and ea = samba" \
   'grep -q "smb-afp-interop" "${REPO}/README.md" && grep -q "ea = samba" "${REPO}/README.md" && grep -q "streams_xattr" "${REPO}/README.md"'
 check "defaults mention the new vars" \
   'grep -q "retronas_smb_afp_ea" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_smb_afp_allow_ea_convert" "${REPO}/ansible/retronas_vars.yml.default"'
+check "default retronas_smb_afp_ea is auto" \
+  'grep -q "^retronas_smb_afp_ea: \"auto\"$" "${REPO}/ansible/retronas_vars.yml.default"'
+check "playbook defaults the EA mode to auto" \
+  'grep -Eq "retronas_smb_afp_ea \| default\(.auto.\)" "${PB}" && ! grep -Eq "retronas_smb_afp_ea \| default\(.samba.\)" "${PB}"'
 check "playbook refuses a silent ea conversion" 'grep -q "allow_ea_convert" "${PB}" && grep -q "xattr" "${PB}"'
 check "playbook leaves a marker and drop-in" 'grep -q "smb-afp-interop.enabled" "${PB}" && grep -q "retronas_smb_afp_interop.conf" "${PB}"'
 check "PS2 share template still has no fruit" '! grep -q "fruit:" "${REPO}/ansible/templates/install_ps2_openps2loader/retronas_ps2.conf.j2"'
@@ -262,10 +266,99 @@ else
   skip "ansible-playbook --syntax-check"
 fi
 
+
+echo "== EA auto-selection"
+EA_TASKS="${REPO}/ansible/tasks/smb_afp_ea_mode.yml"
+check "EA selection tasks exist" '[ -f "${EA_TASKS}" ]'
+
+write_afp() {
+  # write_afp FILE [ea]
+  local file="$1" ea="${2:-}"
+  mkdir -p "$(dirname "${file}")"
+  {
+    echo "[Global]"
+    echo "hostname = retroafp"
+    echo
+    echo "[retronas]"
+    echo "path = ${RN_PATH}"
+    if [ -n "${ea}" ]; then
+      echo "ea = ${ea}"
+    fi
+  } > "${file}"
+}
+
+run_ea_select() {
+  # run_ea_select SHARE AFP REQUEST ALLOW OUT
+  local share="$1" afp="$2" request="$3" allow="$4" out="$5"
+  local pb="${T}/ea-select.yml"
+  cat > "${pb}" <<EOF
+- hosts: localhost
+  gather_facts: false
+  vars:
+    smb_afp_path: "${share}"
+    smb_afp_afp_conf: "${afp}"
+    smb_afp_ea: "${request}"
+    smb_afp_allow_ea_convert: ${allow}
+  tasks:
+    - ansible.builtin.include_tasks: "${EA_TASKS}"
+    - ansible.builtin.debug:
+        msg: "RESOLVED_EA={{ smb_afp_ea }}"
+EOF
+  (
+    cd "${REPO}/ansible" &&
+    ANSIBLE_CONFIG="${T}/ansible.cfg" \
+    ANSIBLE_LOCALHOST_WARNING=False \
+    ANSIBLE_RETRY_FILES_ENABLED=False \
+    "${ANSIBLE_PLAYBOOK}" -i localhost, -c local "${pb}"
+  ) >"${out}" 2>&1
+}
+
+if [ -n "${ANSIBLE_PLAYBOOK}" ] && command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1; then
+  printf '[defaults]\nroles_path = %s\ninventory = localhost,\n' "${REPO}/ansible/roles" > "${T}/ansible.cfg"
+
+  POP="${T}/ea-populated"
+  EMPTY="${T}/ea-empty"
+  mkdir -p "${POP}" "${EMPTY}"
+  echo rom > "${POP}/game.bin"
+
+  write_afp "${T}/afp-sys.conf" ""
+  run_ea_select "${POP}" "${T}/afp-sys.conf" "auto" "false" "${T}/ea-auto-pop.out"
+  check "default auto on a populated ea = sys share selects ea = sys" \
+    'grep -q "RESOLVED_EA=sys" "${T}/ea-auto-pop.out" && ! grep -q "fatal:" "${T}/ea-auto-pop.out" && grep -q "failed=0" "${T}/ea-auto-pop.out"'
+
+  run_ea_select "${POP}" "${T}/afp-sys.conf" "" "false" "${T}/ea-unset-pop.out"
+  check "unset EA mode on a populated ea = sys share selects ea = sys" \
+    'grep -q "RESOLVED_EA=sys" "${T}/ea-unset-pop.out" && grep -q "failed=0" "${T}/ea-unset-pop.out"'
+
+  run_ea_select "${EMPTY}" "${T}/afp-sys.conf" "auto" "false" "${T}/ea-auto-empty.out"
+  check "auto on an empty ea = sys share selects ea = samba" \
+    'grep -q "RESOLVED_EA=samba" "${T}/ea-auto-empty.out" && grep -q "failed=0" "${T}/ea-auto-empty.out"'
+
+  write_afp "${T}/afp-samba.conf" "samba"
+  run_ea_select "${POP}" "${T}/afp-samba.conf" "auto" "false" "${T}/ea-auto-samba.out"
+  check "auto keeps ea = samba when Netatalk already uses ea = samba" \
+    'grep -q "RESOLVED_EA=samba" "${T}/ea-auto-samba.out" && grep -q "failed=0" "${T}/ea-auto-samba.out"'
+
+  run_ea_select "${POP}" "${T}/afp-sys.conf" "samba" "false" "${T}/ea-explicit-samba.out"
+  check "explicit samba on a populated ea = sys share is refused" \
+    '! grep -q "RESOLVED_EA=samba" "${T}/ea-explicit-samba.out" && grep -q "refuse a silent ea = sys to ea = samba conversion" "${T}/ea-explicit-samba.out" && grep -Eq "failed=[1-9]" "${T}/ea-explicit-samba.out"'
+
+  run_ea_select "${POP}" "${T}/afp-sys.conf" "samba" "true" "${T}/ea-explicit-allow.out"
+  check "explicit samba is allowed with retronas_smb_afp_allow_ea_convert" \
+    'grep -q "RESOLVED_EA=samba" "${T}/ea-explicit-allow.out" && grep -q "failed=0" "${T}/ea-explicit-allow.out"'
+
+  run_ea_select "${POP}" "${T}/afp-sys.conf" "sys" "false" "${T}/ea-explicit-sys.out"
+  check "explicit sys on a populated ea = sys share stays sys" \
+    'grep -q "RESOLVED_EA=sys" "${T}/ea-explicit-sys.out" && grep -q "failed=0" "${T}/ea-explicit-sys.out"'
+else
+  skip "EA auto-selection (ansible-playbook missing)"
+fi
+
 if command -v shellcheck >/dev/null 2>&1
 then
   check "shellcheck helper" 'shellcheck -S warning -e SC2034 -x "${T}/smb-afp-interop.sh"'
   check "shellcheck test script" 'shellcheck -S warning -e SC2034 -x "$0"'
+  check "shellcheck reports 0 failures" 'shellcheck -S warning -e SC2034 -x "${T}/smb-afp-interop.sh" "$0"'
 else
   skip "shellcheck not installed"
 fi

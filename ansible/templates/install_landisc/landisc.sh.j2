@@ -1,0 +1,374 @@
+#!/bin/bash
+#
+# RetroNAS helper for LanDisc (multi-slot network CD-ROM / ISO server).
+#
+#   landisc.sh status     service, ports, URLs, Docker state
+#   landisc.sh check      same as status, exit 1 if something required is missing
+#   landisc.sh slots      query /api/v1/slots or print the slot endpoint URLs
+#   landisc.sh logs       recent retronas-landisc / compose logs
+#   landisc.sh update     git pull the LanDisc checkout and rebuild/up
+#   landisc.sh restart    restart retronas-landisc
+#   landisc.sh guide      DOS, Windows, Classic Mac OS, and macOS client notes
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   landisc.sh status status pause
+#
+ROOT_SCRIPTS="{{ retronas_root }}/scripts"
+LANDISC_DIR="${LANDISC_DIR:-{{ landisc_dir }}}"
+LANDISC_CONF_DIR="${LANDISC_CONF_DIR:-{{ landisc_conf_dir }}}"
+LANDISC_LIBRARY="${LANDISC_LIBRARY:-{{ landisc_library }}}"
+LANDISC_DATA_DIR="${LANDISC_DATA_DIR:-{{ landisc_data_dir }}}"
+LANDISC_COMPOSE="${LANDISC_COMPOSE:-{{ landisc_conf_dir }}/compose.yml}"
+HTTP_PORT="${LANDISC_HTTP_PORT:-{{ landisc_http_port }}}"
+TELNET_PORT="${LANDISC_TELNET_PORT:-{{ landisc_telnet_port }}}"
+SMB_PORT="${LANDISC_SMB_PORT:-{{ landisc_smb_port }}}"
+AFP_PORT="${LANDISC_AFP_PORT:-{{ landisc_afp_port }}}"
+SMB_ENABLED="${LANDISC_SMB_ENABLED:-{{ '1' if landisc_smb_enabled | bool else '0' }}}"
+AFP_ENABLED="${LANDISC_AFP_ENABLED:-{{ '1' if landisc_afp_enabled | bool else '0' }}}"
+NETWORK_MODE="${LANDISC_NETWORK_MODE:-{{ landisc_network_mode }}}"
+SERVER_NAME="${LANDISC_NAME:-{{ landisc_name }}}"
+SERVICE_NAME="retronas-landisc.service"
+SKIP_SYSTEMD="${LANDISC_SKIP_SYSTEMD:-0}"
+SKIP_DOCKER="${LANDISC_SKIP_DOCKER:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+host_ip() {
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+docker_ok() {
+  [ "${SKIP_DOCKER}" = "1" ] && return 0
+  have_cmd docker || return 1
+  docker compose version >/dev/null 2>&1
+}
+
+compose() {
+  docker compose -f "${LANDISC_COMPOSE}" "$@"
+}
+
+http_get() {
+  local url="$1"
+  if have_cmd python3; then
+    python3 - "$url" <<'PY'
+import sys, urllib.request
+url = sys.argv[1]
+try:
+    with urllib.request.urlopen(url, timeout=3) as resp:
+        sys.stdout.write(resp.read().decode("utf-8", "replace"))
+except Exception as exc:
+    sys.stderr.write(str(exc) + "\n")
+    sys.exit(1)
+PY
+    return $?
+  fi
+  if have_cmd curl; then
+    curl -fsS --max-time 3 "${url}"
+    return $?
+  fi
+  return 1
+}
+
+print_endpoints() {
+  local ip
+  ip="$(host_ip)"
+  echo "HTTP retro UI:   http://${ip}:${HTTP_PORT}/"
+  echo "HTTP legacy:     http://${ip}:${HTTP_PORT}/legacy"
+  echo "HTTP modern UI:  http://${ip}:${HTTP_PORT}/app/  and  /ui/"
+  echo "HTTP Mac views:  http://${ip}:${HTTP_PORT}/mac/disc1/"
+  echo "REST slots:      http://${ip}:${HTTP_PORT}/api/v1/slots"
+  echo "Telnet:          telnet ${ip} ${TELNET_PORT}"
+  if [ "${SMB_ENABLED}" = "1" ]; then
+    echo "SMB slots:       \\\\${ip}\\disc1   (TCP ${SMB_PORT}; use the IP, bridge mode has no NetBIOS)"
+  else
+    echo "SMB:             disabled. Share ${LANDISC_DATA_DIR} with host Samba if you want TCP 445."
+  fi
+  if [ "${AFP_ENABLED}" = "1" ]; then
+    echo "AFP sidecar:     afp://${ip}:${AFP_PORT}/   volume 'LanDisc Mac'"
+  else
+    echo "AFP sidecar:     disabled (native Netatalk can keep TCP 548)"
+  fi
+}
+
+print_status() {
+  echo "=== RetroNAS LanDisc ==="
+  echo "Install path:    ${LANDISC_DIR}"
+  echo "Compose file:    ${LANDISC_COMPOSE}"
+  echo "Library:         ${LANDISC_LIBRARY}"
+  echo "Cache:           ${LANDISC_DATA_DIR}"
+  echo "Network mode:    ${NETWORK_MODE}"
+  echo "Server name:     ${SERVER_NAME}"
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    echo "Service:         $(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
+  else
+    echo "Service:         (systemd skipped)"
+  fi
+  if docker_ok; then
+    echo "Docker:          ok"
+    if [ "${SKIP_DOCKER}" != "1" ] && [ -f "${LANDISC_COMPOSE}" ]; then
+      compose ps 2>/dev/null || true
+    fi
+  else
+    echo "Docker:          missing (install Docker Engine and the Compose plugin)"
+  fi
+  echo
+  print_endpoints
+}
+
+cmd_check() {
+  local rc=0
+  print_status
+  echo
+  echo "=== checks ==="
+  if [ -d "${LANDISC_DIR}/.git" ]; then
+    echo "ok       LanDisc git checkout"
+  else
+    echo "MISSING  LanDisc git checkout at ${LANDISC_DIR}"
+    rc=1
+  fi
+  if [ -f "${LANDISC_COMPOSE}" ]; then
+    echo "ok       compose.yml"
+  else
+    echo "MISSING  ${LANDISC_COMPOSE}"
+    rc=1
+  fi
+  if [ -f "${LANDISC_CONF_DIR}/landisc.yaml" ]; then
+    echo "ok       landisc.yaml"
+  else
+    echo "MISSING  ${LANDISC_CONF_DIR}/landisc.yaml"
+    rc=1
+  fi
+  if [ -d "${LANDISC_LIBRARY}" ]; then
+    echo "ok       library ${LANDISC_LIBRARY}"
+  else
+    echo "MISSING  library ${LANDISC_LIBRARY}"
+    rc=1
+  fi
+  if [ -d "${LANDISC_DATA_DIR}" ]; then
+    echo "ok       cache ${LANDISC_DATA_DIR}"
+  else
+    echo "MISSING  cache ${LANDISC_DATA_DIR}"
+    rc=1
+  fi
+  if docker_ok; then
+    echo "ok       docker compose"
+  else
+    echo "MISSING  docker compose"
+    rc=1
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    if systemctl is-active --quiet "${SERVICE_NAME}"; then
+      echo "ok       ${SERVICE_NAME} active"
+    else
+      echo "MISSING  ${SERVICE_NAME} is not active"
+      rc=1
+    fi
+  fi
+  if http_get "http://127.0.0.1:${HTTP_PORT}/api/v1/slots" >/dev/null 2>&1; then
+    echo "ok       HTTP API on port ${HTTP_PORT}"
+  else
+    echo "WARN     HTTP API on port ${HTTP_PORT} did not answer"
+  fi
+  return "${rc}"
+}
+
+cmd_slots() {
+  local url="http://127.0.0.1:${HTTP_PORT}/api/v1/slots"
+  local body=""
+  echo "=== LanDisc slots ==="
+  if body="$(http_get "${url}" 2>/dev/null)"; then
+    echo "${body}"
+  else
+    echo "LanDisc HTTP API is not answering at ${url}"
+    echo "Endpoint URLs:"
+    print_endpoints
+  fi
+}
+
+cmd_logs() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd journalctl; then
+    journalctl --no-pager -n 80 -u "${SERVICE_NAME}" || true
+  fi
+  if docker_ok && [ "${SKIP_DOCKER}" != "1" ] && [ -f "${LANDISC_COMPOSE}" ]; then
+    echo
+    echo "=== docker compose logs ==="
+    if [ "${AFP_ENABLED}" = "1" ]; then
+      compose --profile afp logs --tail=80 || true
+    else
+      compose logs --tail=80 || true
+    fi
+  fi
+}
+
+cmd_update() {
+  [ -d "${LANDISC_DIR}/.git" ] || die "LanDisc checkout missing at ${LANDISC_DIR}"
+  docker_ok || die "Docker and docker compose are required to update LanDisc"
+  echo "Updating ${LANDISC_DIR}"
+  git -C "${LANDISC_DIR}" pull --ff-only || die "git pull failed"
+  if [ "${AFP_ENABLED}" = "1" ]; then
+    compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+  else
+    compose up -d --build --remove-orphans || die "docker compose up failed"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl restart "${SERVICE_NAME}" || true
+  fi
+  echo "LanDisc updated."
+}
+
+cmd_restart() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl restart "${SERVICE_NAME}" || die "systemctl restart failed"
+    echo "Restarted ${SERVICE_NAME}"
+    return 0
+  fi
+  docker_ok || die "Docker and docker compose are required"
+  if [ "${AFP_ENABLED}" = "1" ]; then
+    compose --profile afp up -d --build --remove-orphans || die "docker compose up failed"
+  else
+    compose up -d --build --remove-orphans || die "docker compose up failed"
+  fi
+}
+
+cmd_guide() {
+  local ip
+  ip="$(host_ip)"
+  cat <<EOF
+=== LanDisc client guide ===
+
+Drop ISO / BIN-CUE / UDF / HFS images into:
+  ${LANDISC_LIBRARY}
+
+RetroNAS defaults use Docker bridge networking so native Samba (TCP 445),
+native Netatalk (TCP 548), EmulatorJS (TCP 8088), and Cockpit (TCP 9090)
+keep their ports. Connect by IP address. Bridge mode does not carry
+NetBIOS broadcasts, so \\\\${SERVER_NAME} may not resolve.
+
+Current ports on this machine:
+  HTTP    ${HTTP_PORT}
+  Telnet  ${TELNET_PORT}
+  SMB     $([ "${SMB_ENABLED}" = "1" ] && echo "${SMB_PORT}" || echo "disabled")
+  AFP     $([ "${AFP_ENABLED}" = "1" ] && echo "${AFP_PORT}" || echo "disabled")
+
+--- MS-DOS (_LANDISC / COMMAND.TXT and LANDISC.BAT) ---
+Load Microsoft Network Client 3.0, then map by IP (SMB port ${SMB_PORT}):
+  NET USE E: \\\\${ip}\\DISC1
+  NET USE Z: \\\\${ip}\\_LANDISC
+If the client cannot use a non-445 SMB port, disable LanDisc SMB
+(retronas_landisc_smb_enabled: false) and share ${LANDISC_DATA_DIR}
+with host Samba on TCP 445.
+
+Swap discs from pure DOS:
+  1. Edit Z:\\COMMAND.TXT in DOS EDIT, write one command per line, save:
+       LOAD disc1 dos/doom2.iso
+       EJECT disc2
+       STATUS
+     LanDisc writes RESULT.TXT and resets COMMAND.TXT.
+  2. Or copy a marker from Z:\\PICK into Z:\\SLOTS\\DISC1.
+  3. Or run the batch helper from the share:
+       LANDISC LOAD 1 DOOM2.ISO
+       LANDISC EJECT 1
+       LANDISC STATUS
+     Source: LANDISC.BAT in the LanDisc checkout (dos/LANDISC.BAT).
+
+--- Windows 9x / ME ---
+Map \\\\${ip}\\disc1 (TCP ${SMB_PORT}). Swap with the HTML 3.2 UI in
+Internet Explorer at http://${ip}:${HTTP_PORT}/ or /legacy, Telnet to
+port ${TELNET_PORT}, or the _LANDISC share.
+
+--- Windows 10 / 11 ---
+Use SMB on TCP ${SMB_PORT} and the modern UI:
+  http://${ip}:${HTTP_PORT}/app/
+  http://${ip}:${HTTP_PORT}/ui/
+Modern Windows disables guest logons by default. Enable insecure guest
+logons or connect with a user account. Port ${SMB_PORT} is not 445, so
+map with an explicit port if the client supports it, or share the slot
+cache through host Samba.
+
+--- Classic Mac OS ---
+HTML 3.2 UI (Netscape / IE): http://${ip}:${HTTP_PORT}/legacy
+Mac folder views:            http://${ip}:${HTTP_PORT}/mac/disc1/
+AFP (enable retronas_landisc_afp_enabled and reinstall):
+  Chooser, AppleShare, Server IP Address, Guest, volume "LanDisc Mac".
+  Default AFP port is ${AFP_PORT} so native Netatalk can keep TCP 548.
+  Mac OS 8.1-9.2.2 can use AFP over TCP. Older AppleTalk-only systems
+  need the RetroNAS AppleTalk bridge.
+
+--- macOS ---
+  smb://${ip}:${SMB_PORT}/disc1
+  http://${ip}:${HTTP_PORT}/ui/
+  http://${ip}:${HTTP_PORT}/mac/disc1/
+  http://${ip}:${HTTP_PORT}/images/
+  afp://${ip}:${AFP_PORT}/     (when the AFP sidecar is enabled)
+
+After a swap, refresh the client folder (F5 in Explorer, or reopen it
+on a Mac). Clients cache directory listings.
+
+Port collisions to avoid on a RetroNAS VM:
+  445   native Samba
+  548   native Netatalk
+  8088  EmulatorJS
+  9090  Cockpit
+EOF
+}
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  status)  print_status ;;
+  check)   cmd_check || RC=$? ;;
+  slots)   cmd_slots ;;
+  logs)    cmd_logs ;;
+  update)  cmd_update ;;
+  restart) cmd_restart ;;
+  guide|client) cmd_guide ;;
+  help|-h|--help) usage ;;
+  *)       usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

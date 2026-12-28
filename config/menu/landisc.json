@@ -1,0 +1,143 @@
+{
+  "menu": {
+    "title": "LanDisc",
+    "description": "Multi-slot network CD-ROM / ISO server for MS-DOS, Windows, Classic Mac OS, and macOS.||Drop images into the RetroNAS isos folder. Defaults use Docker bridge networking and remapped ports so native Samba (445), Netatalk (548), EmulatorJS (8088), and Cockpit (9090) stay free.||Requires Docker Engine and docker compose.",
+    "id": "landisc",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Clone LanDisc, render Compose files, open firewall ports, start retronas-landisc",
+        "id": "landisc",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "landisc",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show LanDisc ports, URLs, Docker state, and service status",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check",
+        "description": "Validate the checkout, Compose files, library, Docker, and service",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "check pause"
+      },
+      {
+        "index": "05",
+        "title": "Slots",
+        "description": "Query /api/v1/slots or print the LanDisc endpoint URLs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "slots pause"
+      },
+      {
+        "index": "06",
+        "title": "Logs",
+        "description": "Show recent retronas-landisc and Compose logs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "logs pause"
+      },
+      {
+        "index": "07",
+        "title": "Update",
+        "description": "git pull the LanDisc checkout and rebuild the containers",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "update pause"
+      },
+      {
+        "index": "08",
+        "title": "Guide",
+        "description": "DOS COMMAND.TXT / LANDISC.BAT, Windows SMB/HTTP, Classic Mac AFP, macOS URLs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "landisc",
+        "args": "guide pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-landisc service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-landisc",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-landisc service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-landisc",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-landisc service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-landisc",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-landisc service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-landisc",
+        "args": ""
+      }
+    ]
+  }
+}

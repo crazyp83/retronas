@@ -5,7 +5,8 @@
 ## file). Global Samba settings used by DOS, Win9x, PS2 OPL and other SMB1
 ## clients are left alone.
 ##
-## Pair with Netatalk "ea = {{ smb_afp_ea | default(retronas_smb_afp_ea | default('samba')) }}" on the same volume.
+## Pair with Netatalk "ea = {{ smb_afp_ea | default(retronas_smb_afp_ea | default('auto')) }}" on the same volume.
+## auto keeps ea = sys on a populated ea = sys share, and uses ea = samba on an empty share.
 ## Settings follow Samba 4.22 vfs_fruit and the Netatalk interop notes:
 ##   https://www.samba.org/samba/docs/4.22/man-html/vfs_fruit.8.html
 ##   https://netatalk.io/manual/en/Configuration.html

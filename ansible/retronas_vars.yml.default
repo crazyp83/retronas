@@ -59,14 +59,21 @@ retronas_net_mgmt_exclusive: false
 retronas_netatalk_samba_interop: false
 
 # Samba + Netatalk 4 shared-folder interop preset (Install > smb-afp-interop).
-# retronas_smb_afp_ea: samba   matches Samba streams_xattr (recommended)
+# retronas_smb_afp_ea: auto    default. Keep ea = sys when the share already
+#                             has files and Netatalk is using ea = sys, so
+#                             existing Finder metadata is preserved. Use
+#                             ea = samba on an empty/fresh share, or when
+#                             Netatalk already sets ea = samba.
+# retronas_smb_afp_ea: samba   matches Samba streams_xattr. Refused on a
+#                             populated ea = sys share unless
+#                             retronas_smb_afp_allow_ea_convert is true.
 # retronas_smb_afp_ea: sys     AFP-style xattrs; Finder/._ forks can still line
 #                             up with vfs_fruit, generic xattrs may not
 # retronas_smb_afp_allow_ea_convert: true lets the installer switch an existing
 #                             ea = sys volume to ea = samba (unsafe if it has data)
 retronas_smb_afp_interop: false
 retronas_smb_afp_path: "/data/retronas"
-retronas_smb_afp_ea: "samba"
+retronas_smb_afp_ea: "auto"
 retronas_smb_afp_allow_ea_convert: false
 
 # Netatalk 4 AppleTalk / Chooser zone (optional, see the README).
@@ -138,6 +145,10 @@ retronas_macip_interface: ""              # empty = default-route interface
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# PS3 PKGi / FPKGi+ / ezRemote HTTP package server (optional)
+#retronas_ps3_pkg_host: "0.0.0.0"
+#retronas_ps3_pkg_port: 8100
 
 # Floppy Disk Manager (optional), see the Floppy Disk Manager section of README.md
 #retronas_floppy_path: "/data/retronas/floppy"
@@ -227,6 +238,51 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_apple2_afp_volume: "A2FILES"
 #retronas_apple2_afp_boot_volume: "A2BOOT"     # keep this volume last in afp.conf
 #retronas_apple2_nbp_name: ""                  # empty = hostname, passed to a2boot -n
+
+# 3DS CIAServer (optional), see the 3DS CIAServer section of README.md
+# Complements 3DS QR Codes (nginx on port 80). Default HTTP port 8100.
+#retronas_3ds_ciaserver_host: "0.0.0.0"
+#retronas_3ds_ciaserver_port: 8100
+#retronas_3ds_ciaserver_base_url: ""          # empty = detect LAN IP, example: "http://192.168.1.10:8100"
+#retronas_3ds_ciaserver_path: "/data/retronas/3ds"
+#retronas_3ds_ciaserver_fbi_port: 5000        # FBI Receive URLs listener on the 3DS
+
+# PS Vita PKGj custom repo (optional), see the PS Vita PKGj section of README.md
+# Serves your own .pkg backups. RetroNAS does not include packages or zRIF licenses.
+#retronas_vita_pkgj_host: "0.0.0.0"
+#retronas_vita_pkgj_port: 8100
+#retronas_vita_pkgj_path: "/data/retronas/vita/pkgj"
+#retronas_vita_pkgj_advertise: ""              # empty = detect LAN IP for TSV URLs
+
+# Nintendo Switch NUT / Tinfoil / DBI LAN game server (optional), see the README.
+# Serves YOUR OWN .nsp/.nsz/.xci/.xcz backups. RetroNAS does not include titles or keys.
+# Leave user/pass empty to disable HTTP Basic Auth. Do not commit real passwords.
+#retronas_switch_nut_host: "0.0.0.0"
+#retronas_switch_nut_port: 9000
+#retronas_switch_nut_roms_dir: "/data/retronas/roms/nintendo/switch"
+#retronas_switch_nut_user: ""
+#retronas_switch_nut_pass: ""
+
+# LanDisc multi-slot network CD-ROM / ISO server (optional, see the LanDisc section of README.md)
+# Defaults use Docker bridge networking and remapped ports so a RetroNAS VM can keep
+# native Samba on TCP 445, native Netatalk on TCP 548, EmulatorJS on TCP 8088, and
+# Cockpit on TCP 9090. Docker Engine and `docker compose` must already be installed.
+#retronas_landisc_repo: "https://github.com/CraZyP-industries/landisc"
+#retronas_landisc_version: "main"
+#retronas_landisc_install_path: "/opt/retronas/bin/landisc"
+#retronas_landisc_library: "/data/retronas/isos"
+#retronas_landisc_data_dir: "/var/lib/landisc"
+#retronas_landisc_conf_dir: "/etc/retronas/landisc"
+#retronas_landisc_network_mode: "bridge"     # bridge (safe defaults) or host
+#retronas_landisc_http_port: 8089            # 8080 if that port is free; avoid 8088 (EmulatorJS) and 9090 (Cockpit)
+#retronas_landisc_telnet_port: 2323
+#retronas_landisc_smb_enabled: true
+#retronas_landisc_smb_port: 4455             # not 445 while native Samba is running
+#retronas_landisc_afp_enabled: false         # optional Netatalk sidecar; native Netatalk already uses 548
+#retronas_landisc_afp_port: 5480
+#retronas_landisc_name: "LANDISC"
+#retronas_landisc_workgroup: "WORKGROUP"
+#retronas_landisc_slots: 8
 
 # BeigeBoot Share & Discovery (optional), see the BeigeBoot section of README.md
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.

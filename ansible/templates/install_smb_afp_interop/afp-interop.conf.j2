@@ -6,8 +6,11 @@
 ##
 ## ea = samba appends a NUL byte to each xattr so Samba vfs_streams_xattr
 ## can read the same attributes. ea = sys (Netatalk default) does not.
-## Do not switch a volume that already holds ea = sys data unless you
-## migrate by copying files with an AFP client.
+## The installer defaults retronas_smb_afp_ea to auto: a populated share
+## that is still ea = sys stays ea = sys, which keeps existing Finder
+## metadata. An empty share, or a volume already on ea = samba, uses
+## ea = samba. Do not switch a volume that already holds ea = sys data
+## unless you migrate by copying files with an AFP client.
 
 [smb-afp-interop]
 ea = {{ smb_afp_ea }}

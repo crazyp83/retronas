@@ -15,6 +15,12 @@
 #   Netatalk: ea = samba   (NUL-terminated xattrs, matches streams_xattr)
 #             multi protocol = yes
 #
+# retronas_smb_afp_ea defaults to auto:
+#   populated share still on ea = sys  -> keep ea = sys (preserve Finder metadata)
+#   empty/fresh share, or already samba -> ea = samba
+# An explicit retronas_smb_afp_ea: samba on a populated ea = sys share is
+# refused unless retronas_smb_afp_allow_ea_convert is true.
+#
 # ea = sys is the Netatalk default for AFP-only volumes. It is NOT the
 # streams_xattr match. appledouble = ea is set only on Netatalk 4.0/4.1;
 # 4.2 removed that option and ea alone selects the backend.
@@ -34,7 +40,7 @@
     module_name: "smb_afp_interop"
 
     smb_afp_path: "{{ retronas_smb_afp_path | default(retronas_path) }}"
-    smb_afp_ea: "{{ retronas_smb_afp_ea | default('samba') }}"
+    smb_afp_ea: "{{ retronas_smb_afp_ea | default('auto') }}"
     smb_afp_allow_ea_convert: "{{ retronas_smb_afp_allow_ea_convert | default(false) }}"
     smb_afp_afp_conf: "{{ retronas_smb_afp_afp_conf | default('/opt/retronas/bin/netatalk4/etc/afp.conf') }}"
     smb_afp_afp_include: "/etc/retronas/afp-interop.conf"
@@ -60,14 +66,9 @@
     - name: "{{ my_name }} - resolve share path and EA mode"
       ansible.builtin.set_fact:
         smb_afp_path: "{{ retronas_smb_afp_path | default(retronas_path) }}"
-        smb_afp_ea: "{{ (retronas_smb_afp_ea | default('samba') | string | trim | lower) }}"
+        smb_afp_ea: "{{ (retronas_smb_afp_ea | default('auto') | string | trim | lower) }}"
         smb_afp_allow_ea_convert: "{{ retronas_smb_afp_allow_ea_convert | default(false) | bool }}"
         smb_afp_afp_conf: "{{ retronas_smb_afp_afp_conf | default(retronas_root + '/bin/netatalk4/etc/afp.conf') }}"
-
-    - name: "{{ my_name }} - reject an unknown EA mode"
-      ansible.builtin.fail:
-        msg: "retronas_smb_afp_ea must be samba or sys (got '{{ smb_afp_ea }}')"
-      when: smb_afp_ea not in ['samba', 'sys']
 
     - name: "{{ my_name }} - config directory"
       ansible.builtin.file:
@@ -148,50 +149,8 @@
         msg: "{{ smb_afp_path }} does not support user extended attributes. Samba streams_xattr and Netatalk ea = samba/sys both need them. Use a filesystem such as ext4 with user_xattr, or keep AFP and SMB on separate volumes."
       when: smb_afp_xattr_probe.rc != 0
 
-    - name: "{{ my_name }} - read the current Netatalk ea setting"
-      ansible.builtin.shell: |
-        python3 - <<'PY'
-        import configparser, sys
-        path = {{ smb_afp_afp_conf | to_json }}
-        cfg = configparser.ConfigParser(interpolation=None)
-        cfg.read(path)
-        value = ""
-        for section in ("retronas", "Global", "smb-afp-interop"):
-            if cfg.has_section(section) and cfg.has_option(section, "ea"):
-                value = cfg.get(section, "ea").strip().lower()
-                break
-        print(value or "sys")
-        PY
-      args:
-        executable: /bin/bash
-      register: smb_afp_current_ea
-      changed_when: false
-
-    - name: "{{ my_name }} - detect existing files on the share"
-      ansible.builtin.shell: |
-        find {{ smb_afp_path | quote }} -mindepth 1 \
-          \( -name '.AppleDB' -o -name '.AppleDesktop' -o -name '.AppleDouble' \
-             -o -name '.retronas-smb-afp-xattr-probe' \) -prune -o \
-          -print -quit | grep -q .
-      args:
-        executable: /bin/bash
-      register: smb_afp_has_data
-      changed_when: false
-      failed_when: false
-
-    - name: "{{ my_name }} - refuse a silent ea = sys to ea = samba conversion"
-      ansible.builtin.fail:
-        msg: >-
-          {{ smb_afp_path }} already has files and Netatalk is using ea = {{ smb_afp_current_ea.stdout | trim }}.
-          Switching to ea = samba can hide Finder metadata. Copy the volume with an AFP client
-          onto an empty share, or set retronas_smb_afp_allow_ea_convert: true if you accept the risk.
-          To keep ea = sys (partial interop: Finder info and ._ resource forks still line up,
-          generic xattrs may not), set retronas_smb_afp_ea: sys.
-      when:
-        - smb_afp_ea == 'samba'
-        - (smb_afp_current_ea.stdout | trim) != 'samba'
-        - smb_afp_has_data.rc == 0
-        - not smb_afp_allow_ea_convert
+    - name: "{{ my_name }} - choose ea = sys or ea = samba"
+      ansible.builtin.include_tasks: tasks/smb_afp_ea_mode.yml
 
     - name: "{{ my_name }} - detect whether this Netatalk still has appledouble"
       ansible.builtin.shell: |

@@ -371,19 +371,27 @@ veto files = /.AppleDB/.AppleDesktop/.AppleDouble/
 delete veto files = yes
 ```
 
-Netatalk gets a volume preset with `ea = samba`, `multi protocol = yes`,
-`umask = 0002`, matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1
-(4.2 removed that option; `ea` alone selects the backend).
+Netatalk gets a volume preset with `multi protocol = yes`, `umask = 0002`,
+matching veto names, and `appledouble = ea` on Netatalk 4.0/4.1 (4.2 removed
+that option; `ea` alone selects the backend). The `ea` value is chosen by
+`retronas_smb_afp_ea`, which defaults to `auto`.
 
-**Why `ea = samba`, not `ea = sys`.** `ea = sys` is the right default for an
-AFP-only volume. Samba `vfs_streams_xattr` stores a trailing NUL on each xattr.
-Netatalk `ea = samba` writes that same format. The two formats are not compatible
-and there is no automatic conversion. Enable the preset on an empty volume, or
-migrate by copying files with an AFP client. The installer refuses a silent
-`sys` → `samba` switch when the share already has files unless
-`retronas_smb_afp_allow_ea_convert: true`. Set `retronas_smb_afp_ea: sys` only
-if you accept partial interop (Finder info and `._` resource forks can still
-line up; generic xattrs may not).
+**Default `auto`.** On a share that already has files and is still using
+Netatalk `ea = sys`, the preset keeps `ea = sys`. That preserves existing
+Netatalk 4 Finder metadata (`user.org.netatalk.Metadata` and
+`user.org.netatalk.ResourceFork`). Finder info and `._` resource forks can
+still line up with Samba `vfs_fruit`; generic xattrs may not match
+`streams_xattr`. On an empty/fresh share, or when Netatalk already sets
+`ea = samba`, `auto` uses `ea = samba`.
+
+**Why not always `ea = samba`.** Samba `vfs_streams_xattr` stores a trailing
+NUL on each xattr. Netatalk `ea = samba` writes that same format. The two
+formats are not compatible and there is no automatic conversion. If you
+explicitly set `retronas_smb_afp_ea: samba` on a populated `ea = sys` share,
+the installer refuses that silent switch unless
+`retronas_smb_afp_allow_ea_convert: true`. Migrate by copying files with an
+AFP client onto an empty share. Set `retronas_smb_afp_ea: sys` to keep
+AFP-style xattrs even on an empty share.
 
 Global Samba settings used by DOS, Win9x, LANMAN and PS2 OPL are not changed
 (`min protocol = CORE`, `lanman auth`, `ntlm auth`). The PS2 share keeps
@@ -1215,9 +1223,279 @@ adds `uams_clrtxt.so` and `uams_randnum.so` if they are missing.
 
 Tests: `scripts/maint/tests/test-apple2-netboot.sh`.
 
+## Optional: 3DS CIAServer
+
+The *Install* menu entry *3ds ciaserver* (index `118`) serves your own Nintendo 3DS / 2DS
+`.cia` and `.3dsx` packages over the LAN so FBI, Boop, custom-install, or a phone browser
+can install them without pulling the SD card. RetroNAS does not include, download, or
+generate game packages.
+
+This module complements *3DS QR Codes*. That older module still uses nginx on port **80**
+and pre-generated PNG files under `3ds/qr`. CIAServer uses a dedicated Python HTTP server
+on TCP **8100** by default, with a live web index and per-file QR codes. The two can run
+together.
+
+Install it from *Install* > *3ds ciaserver* > *Install* (or run
+`ansible-playbook ansible/install_3ds_ciaserver.yml`). This installs
+`retronas-3ds-ciaserver.service`, `qrencode`, and opens TCP 8100 in the RetroNAS firewalld
+zones (configurable with `retronas_3ds_ciaserver_port`, `retronas_3ds_ciaserver_host`, and
+`retronas_3ds_ciaserver_base_url` in `retronas_vars.yml`).
+
+Copy packages to:
+
+* `<retronas_path>/3ds/cia` for `.cia` files (same folder as 3DS QR Codes)
+* `<retronas_path>/3ds/3dsx` for `.3dsx` files
+
+Open `http://<retronas-ip>:8100/` on a phone or PC. Each package shows a QR code whose
+payload is the exact LAN URL, for example `http://192.168.1.10:8100/files/cia/homebrew.cia`.
+On the 3DS: FBI → Remote Install → Scan QR Code.
+
+To push a URL instead of scanning:
+
+1. On the 3DS open FBI → Remote Install → Receive URLs over the network (TCP 5000 on the console).
+2. On RetroNAS run `/opt/retronas/scripts/3ds-ciaserver.sh push <3ds-ip> <file.cia>`.
+
+The helper implements the FBI `servefiles` protocol: a 4-byte big-endian payload length
+followed by the ASCII URL. Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`).
+Paths are confined to the 3DS package folder; `..` segments and symlinks that leave that
+folder are rejected.
+
+If the 3DS cannot guess the RetroNAS address, set
+`retronas_3ds_ciaserver_base_url: "http://<lan-ip>:8100"` and run the installer again.
+
+Helper commands: `3ds-ciaserver.sh status`, `check`, `list`, `push <3ds-ip> <file>`,
+`restart`, `guide`. Add `pause` when calling from a terminal if you want the menu-style wait.
+
+LAN only: there is no password. Do not expose this port to the internet.
+
+Tests: `scripts/maint/tests/test-3ds-ciaserver.sh`.
+
+## Optional: PS Vita PKGj custom repo
+
+The *Install* menu entry *vita-pkgj* (index `119`) hosts a LAN custom repo for
+[PKGj](https://github.com/blastrock/pkgj) and [Usagi PKGj](https://github.com/coelhomarcus/usagi-pkgj)
+on a PS Vita or PSTV with HENkaku / Enso. PKGj reads TSV lists and downloads `.pkg` files over HTTP.
+RetroNAS does not include, download, or generate game packages or zRIF licenses; it only indexes
+and serves files you place on this machine.
+
+Install it from *Install* > *vita-pkgj* > *Install* (or run
+`ansible-playbook ansible/install_vita_pkgj.yml`). This installs a Python 3 TSV generator and a
+standard-library HTTP server, enables `retronas-vita-pkgj.service`, and opens TCP port `8100` in
+the RetroNAS firewalld zones (configurable with `retronas_vita_pkgj_port`,
+`retronas_vita_pkgj_host`, `retronas_vita_pkgj_path`, and `retronas_vita_pkgj_advertise` in
+`retronas_vars.yml`).
+
+### Folder Layout
+
+Default repo folder: `<retronas_path>/vita/pkgj`
+
+* `psv/` PS Vita games → `PSV_GAMES.tsv` (`url_games`)
+* `dlc/` PS Vita DLC → `PSV_DLCS.tsv` (`url_dlcs`)
+* `psm/` PlayStation Mobile → `PSM_GAMES.tsv` (`url_psm_games`)
+* `psx/` PS1 classics as PKG → `PSX_GAMES.tsv` (`url_psx_games`)
+* `psp/` PSP games as PKG → `PSP_GAMES.tsv` (`url_psp_games`)
+
+The scanner reads the PKG header Content ID (`\x7fPKG` at offset `0x30`) for Title ID and region.
+If a header is missing, a Title ID in the filename is used. Optional zRIF sidecars (`Game.zrif` or
+`Game.txt` next to `Game.pkg`) are copied into the PSV / DLC / PSM lists. Use zRIFs from your own
+dumps. After adding files, run *Scan / Rebuild* (`vita-pkgj.sh scan`).
+
+### Configuring PKGj on the console
+
+1. Install PKGj or Usagi PKGj and enable unsafe homebrew in HENkaku settings.
+2. Run *Config* (`vita-pkgj.sh config`) and paste the lines into `ux0:pkgj/config.txt`
+   (or `ur0:pkgj/config.txt`), for example:
+
+```
+url_games http://<retronas-ip>:8100/PSV_GAMES.tsv
+url_dlcs http://<retronas-ip>:8100/PSV_DLCS.tsv
+url_psm_games http://<retronas-ip>:8100/PSM_GAMES.tsv
+url_psx_games http://<retronas-ip>:8100/PSX_GAMES.tsv
+url_psp_games http://<retronas-ip>:8100/PSP_GAMES.tsv
+```
+
+3. Refresh the PKGj database on the console. Package downloads support HTTP `HEAD` and `Range`
+   (`206 Partial Content`).
+
+Helper commands: `vita-pkgj.sh status`, `check`, `scan` / `rebuild`, `config`, `restart`, `guide`.
+
+Tests: `scripts/maint/tests/test-vita-pkgj.sh`.
+
+## Optional: Switch NUT / Tinfoil LAN Games Server
+
+The *Install* menu entry *switch-nut* (index `120`) starts a LAN HTTP server so a
+Nintendo Switch running custom firmware can install backups with Tinfoil or DBI.
+RetroNAS does not include, download, or generate game files, title keys, or firmware.
+Place dumps you are legally allowed to use in `<retronas_path>/roms/nintendo/switch`.
+
+Install it from *Install* > *switch-nut* > *Install* (or run
+`ansible-playbook ansible/install_switch_nut.yml`). This installs a Python 3
+standard-library HTTP server, enables `retronas-switch-nut.service`, and opens TCP
+port `9000` in the RetroNAS firewalld zones (configurable with
+`retronas_switch_nut_port` and `retronas_switch_nut_host` in `retronas_vars.yml`).
+
+Supported files: `.nsp`, `.nsz`, `.xci`, `.xcz`. The server rejects path traversal
+and symlinks that escape the Switch folder, and it honours HTTP `Range` requests
+so large XCI/NSP installs can resume.
+
+| Client | URL |
+| --- | --- |
+| Tinfoil File Browser / NUT HTML listing | `http://<retronas-ip>:9000/` |
+| Tinfoil custom shop index | `http://<retronas-ip>:9000/index.json` |
+| DBI ApacheHTTP | `RetroNAS=ApacheHTTP\|http://<retronas-ip>:9000/` |
+| DBI URLList | `RetroNAS=URLList\|http://<retronas-ip>:9000/?DBI` |
+
+Optional HTTP Basic Auth: set `retronas_switch_nut_user` and
+`retronas_switch_nut_pass` in `retronas_vars.yml`, then run the installer again.
+Credentials are written to `/etc/retronas/switch-nut.env` (mode `0600`) and must
+never be committed. DBI accepts `http://user:password@host:9000/` in `dbi.config`.
+
+Helper commands (`<retronas_root>/scripts/switch-nut.sh`):
+
+* `status` / `check` — URL, ROM folder, auth flag, and service state
+* `scan` — indexed NSP/NSZ/XCI/XCZ count and size
+* `tinfoil-config` — exact Tinfoil and DBI LAN setup lines
+* `restart` — restart `retronas-switch-nut`
+* `guide` — longer client notes
+
+Tests: `scripts/maint/tests/test-switch-nut.sh`.
+
+## Optional: PS3 PKGi / FPKGi+ / ezRemote
+
+RetroNAS can host **your own** PlayStation 3 `.pkg` backups for
+[PKGi PS3](https://github.com/bucanero/pkgi-ps3),
+[FPKGi+](https://github.com/jw-notes/FPKGiPLUS-PS3) and
+[ezRemote Client](https://github.com/cy33hc/ps3-ezremote-client) on CFW/HEN consoles.
+RetroNAS does not include, download, or generate packages, `.rap` files, or licence keys.
+
+Install it from *Install* > *ps3-pkg* > *Install* (index 121), or run
+`ansible-playbook ansible/install_ps3_pkg.yml`. This installs a Python 3 HTTP server
+(`/opt/retronas/bin/ps3_pkg/ps3-pkg-server.py`), enables `retronas-ps3-pkg.service`,
+opens TCP port `8100` in the retro and modern firewalld zones (override with
+`retronas_ps3_pkg_port` / `retronas_ps3_pkg_host`), and writes PKGi catalogs from the
+packages already on disk.
+
+### Folder layout
+
+Place files under `roms/sony/playstation3/pkg` (also linked at `ps3/pkg`):
+
+* `games/`, `updates/`, `dlc/`, `themes/` — categorised packages
+* `rap/` — optional `.rap` files named after the Content ID or Title ID
+* `.pkg` files in the top of the package folder are classified from the folder, the
+  filename, then the PKG Content Type / Package Type fields
+
+The scanner reads the public PS3 PKG header (`\x7fPKG`, Content ID at offset `0x30`)
+and matches a 16-byte `.rap` when one is present. Catalog `rap` columns are filled
+only from those local files. Scan output never prints RAP bytes.
+
+After you add or remove packages:
+
+```
+/opt/retronas/scripts/ps3-pkg.sh rebuild
+```
+
+Helper commands: `status`, `check`, `scan`, `rebuild`, `config`, `restart`, `guide`.
+
+### Console setup
+
+`ps3-pkg.sh config` prints a ready `config.txt` for
+`/dev_hdd0/game/NP00PKGI3/USRDIR/config.txt`:
+
+```
+url_games http://<retronas-ip>:8100/pkgi_games.txt
+url_dlcs http://<retronas-ip>:8100/pkgi_dlcs.txt
+url_updates http://<retronas-ip>:8100/pkgi_updates.txt
+url_themes http://<retronas-ip>:8100/pkgi_themes.txt
+```
+
+In PKGi choose **Refresh**. FPKGi+ can use the same PKGi lists, or the
+`GAMES.json` / `DLC.json` catalogs. In ezRemote Client connect to
+`http://<retronas-ip>:8100/` (HTTP directory listing). RAP files next to a PKG, or
+in `rap/`, are installed with the package.
+
+Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`). Paths that
+leave the package folder, and symlinks that escape it, are rejected.
+
+If RetroNAS nginx is installed, the same tree is also visible on the files vhost
+at `http://<retronas-ip>/roms/sony/playstation3/pkg/`. Use the dedicated port
+`8100` service for live catalogs and Range support. An optional nginx location
+snippet is written to `/etc/nginx/retronas-ps3-pkg.conf` when `/etc/nginx` exists.
+
+Tests: `scripts/maint/tests/test-ps3-pkg.sh`.
+
+## Optional: LanDisc (multi-slot network CD-ROM / ISO server)
+
+The *Install* menu entry *landisc* (index `122`) installs
+[LanDisc](https://github.com/CraZyP-industries/landisc) (MIT), a multi-slot
+network CD-ROM / ISO server for MS-DOS, Windows, Classic Mac OS, and macOS.
+LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and HFS/HFS+ images
+and presents each loaded disc as a normal network folder. RetroNAS does not
+include or download disc images.
+
+Install Docker Engine and the Compose plugin first. The LanDisc installer
+does not install Docker. On Debian you can use `docker.io` and
+`docker-compose-v2`, or the official Docker Engine packages. Then run
+*Install* > *landisc* > *Install* (or `ansible-playbook ansible/install_landisc.yml`).
+
+The installer clones LanDisc into `/opt/retronas/bin/landisc` (override with
+`retronas_landisc_install_path`), creates `<retronas_path>/isos` for images and
+`/var/lib/landisc` for slot views and cache, renders `landisc.yaml` plus a
+RetroNAS Compose file, and starts `retronas-landisc.service`.
+
+### Port-conflict safety
+
+A RetroNAS VM may already run native Samba on TCP 139/445 and native Netatalk 4
+on TCP 548. EmulatorJS uses TCP 8088 and Cockpit uses TCP 9090. LanDisc
+therefore defaults to Docker **bridge** networking and remapped host ports:
+
+| Setting | Default | Why |
+| --- | --- | --- |
+| `retronas_landisc_network_mode` | `bridge` | Host mode would bind container ports on the VM |
+| `retronas_landisc_http_port` | `8089` | Avoids EmulatorJS 8088 and Cockpit 9090; use 8080 if it is free |
+| `retronas_landisc_telnet_port` | `2323` | LanDisc Telnet menu |
+| `retronas_landisc_smb_enabled` | `true` | Set `false` to leave SMB to host Samba |
+| `retronas_landisc_smb_port` | `4455` | Avoids native Samba on 445 |
+| `retronas_landisc_afp_enabled` | `false` | Optional `--profile afp` sidecar |
+| `retronas_landisc_afp_port` | `5480` | Avoids native Netatalk on 548 |
+
+LanDisc Samba inside the container always listens on 445/139. Remapping the
+host SMB port only works in bridge mode. Host networking (`network_mode: host`)
+makes LanDisc Samba bind TCP 445 on the VM and collides with native Samba.
+Bridge mode does not carry NetBIOS broadcasts, so connect by IP address.
+
+If you want DOS / Win9x clients on TCP 445, set `retronas_landisc_smb_enabled: false`
+and share `/var/lib/landisc` (the slot views) with host Samba. Leave the AFP
+sidecar off while native Netatalk owns TCP 548, or enable it on port 5480.
+
+After changing `retronas_landisc_*` in `retronas_vars.yml`, run the installer
+again so Compose, the firewalld service `retronas-landisc`, and the unit match.
+
+### Using LanDisc
+
+Put ISO / CUE / IMG / TOAST files in `<retronas_path>/isos`. Then, with the
+defaults:
+
+* HTML 3.2 UI: `http://<retronas-ip>:8089/` or `/legacy`
+* Modern UI: `http://<retronas-ip>:8089/app/` and `/ui/`
+* Mac views: `http://<retronas-ip>:8089/mac/disc1/`
+* Telnet: `telnet <retronas-ip> 2323`
+* SMB: `\\<retronas-ip>\disc1` on TCP 4455
+* REST: `http://<retronas-ip>:8089/api/v1/slots`
+
+DOS clients can swap discs through the `_LANDISC` share (`COMMAND.TXT`) or
+`LANDISC.BAT`. Windows 9x can use the HTML 3.2 UI. Classic Mac OS can use
+HTTP, or AFP after you enable the sidecar. Modern macOS can use the UI, SMB,
+or `/mac/<slot>/`.
+
+Helper commands (`<retronas_root>/scripts/landisc.sh`): `status`, `check`,
+`slots`, `logs`, `update`, `restart`, `guide`. Add `pause` when calling from
+a terminal if you want the menu-style wait.
+
+Tests: `scripts/maint/tests/test-landisc.sh`.
+
 ## Optional: BeigeBoot Share & Discovery
 
-The *Install* menu entry *beigeboot* (index `118` on this branch) creates a
+The *Install* menu entry *beigeboot* (index `123`) creates a
 standardized folder layout for DOS and Windows 98 media, exports it as the
 Samba share `[beigeboot]`, and writes two JSON indexes that a boot floppy or
 companion tool can read.

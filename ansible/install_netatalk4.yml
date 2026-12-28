@@ -317,14 +317,43 @@
 
     # Opt-in Samba interoperability. See retronas_smb_afp_interop and
     # retronas_netatalk_samba_interop in retronas_vars.yml.default.
+    # When retronas_smb_afp_ea is auto, keep the ea mode already on the volume
+    # so a Netatalk reinstall does not convert sys <-> samba.
+    - name: "{{ my_name }} - read the current Netatalk ea setting before rewriting the interop preset"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import configparser
+        value = ""
+        for path in ("/etc/retronas/afp-interop.conf", "/opt/retronas/bin/netatalk4/etc/afp.conf"):
+            cfg = configparser.ConfigParser(interpolation=None)
+            try:
+                cfg.read(path)
+            except Exception:
+                continue
+            for section in ("smb-afp-interop", "retronas", "Global"):
+                if cfg.has_section(section) and cfg.has_option(section, "ea"):
+                    value = cfg.get(section, "ea").strip().lower()
+                    break
+            if value:
+                break
+        print(value if value in ("samba", "sys") else "sys")
+        PY
+      args:
+        executable: /bin/bash
+      register: netatalk4_current_ea
+      changed_when: false
+      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+
     # WARNING: ea = samba is NOT compatible with ea = sys, never switch a volume that already has data
     - name: "{{ my_name }} - set Samba compatible extended attributes"
       ansible.builtin.ini_file:
         dest: /opt/retronas/bin/netatalk4/etc/afp.conf
         section: "retronas"
         option: "ea"
-        value: "{{ retronas_smb_afp_ea | default('samba') }}"
-      when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+        value: "{{ retronas_smb_afp_ea | default('auto') }}"
+      when:
+        - (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+        - (retronas_smb_afp_ea | default('auto') | string | trim | lower) in ['samba', 'sys']
       notify: "{{ my_name }} - Restart service"
 
     - name: "{{ my_name }} - declare multi protocol when Samba shares the volume"
@@ -351,7 +380,7 @@
         group: root
         mode: "0644"
       vars:
-        smb_afp_ea: "{{ retronas_smb_afp_ea | default('samba') }}"
+        smb_afp_ea: "{{ (retronas_smb_afp_ea | string | trim | lower) if (retronas_smb_afp_ea | default('auto') | string | trim | lower) in ['samba', 'sys'] else (netatalk4_current_ea.stdout | default('sys') | trim) }}"
         smb_afp_set_appledouble: false
       when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
       notify: "{{ my_name }} - Restart service"
