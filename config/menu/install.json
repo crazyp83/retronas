@@ -129,7 +129,7 @@
       {
         "index": "012",
         "title": "cockpit",
-        "description": "Web based Linux system manager",
+        "description": "Web based Linux system manager and RetroNAS administration plugin",
         "id": "cockpit",
         "prompt": "",
         "type": "dialog",

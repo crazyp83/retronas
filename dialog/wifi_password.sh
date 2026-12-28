@@ -6,6 +6,23 @@ source ${LIBDIR}/common.sh
 MENU_NAME=update-wifi-password
 cd ${DIDIR}
 
+if [ "${1:-}" = "--password" ]
+then
+  PASS_ONE="${2:-}"
+  PASS_TWO="${PASS_ONE}"
+  if [ "${3:-}" = "--password2" ]
+  then
+    PASS_TWO="${4:-}"
+  fi
+  if [ -z "${PASS_ONE}" ] || [ "${PASS_ONE}" != "${PASS_TWO}" ]
+  then
+    echo "Passwords are empty or do not match"
+    exit 1
+  fi
+  /opt/retronas/scripts/static/wifi-update-passwd.sh "${PASS_ONE}"
+  exit $?
+fi
+
 rn_wifi_password() {
   source ${LIBDIR}/common.sh
 

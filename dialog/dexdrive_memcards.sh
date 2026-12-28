@@ -89,4 +89,27 @@ rn_dexdrive_image() {
 
 }
 
+if [ "${1:-}" = "--noninteractive" ] || [ "${2:-}" = "--noninteractive" ]
+then
+  MEMCARD=""
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --noninteractive) shift ;;
+      --memcard) MEMCARD="${2:-}"; shift 2 ;;
+      N64) shift ;;
+      *) shift ;;
+    esac
+  done
+  if [ -z "${MEMCARD}" ]
+  then
+    echo "memcard file is required"
+    exit 1
+  fi
+  mkdir -p "${TDIR}"
+  echo "${MEMCARD}" > "${TDIR}/rn_dexdrive"
+  rn_dexdrive_image
+  exit $?
+fi
+
 rn_dexdrive_game

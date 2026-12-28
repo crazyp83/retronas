@@ -31,4 +31,21 @@ rn_dexdrive_serial_edit() {
 
 }
 
+if [ "${1:-}" = "--noninteractive" ]
+then
+  DEVICE="${3:-$DEVICE}"
+  if [ "${2:-}" = "--device" ]
+  then
+    DEVICE="${3:-}"
+  fi
+  if [ -z "${DEVICE}" ]
+  then
+    echo "device is required"
+    exit 1
+  fi
+  sed -r "s#^(.*)\s(.*)\s(.*)#\1 \2 ${DEVICE}#" -i /etc/systemd/system/linux-dexdrive.service
+  systemctl daemon-reload
+  exit 0
+fi
+
 rn_dexdrive_serial_edit

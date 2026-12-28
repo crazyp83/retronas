@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RetroNAS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="../base1/patternfly.css">
+  <link rel="stylesheet" href="retronas.css">
+  <script src="../base1/cockpit.js"></script>
+  <script src="retronas.js" defer></script>
+</head>
+<body class="pf-v5-c-page rn-body">
+  <header class="rn-top">
+    <div>
+      <h1>RetroNAS</h1>
+      <p class="rn-muted" id="rn-subtitle">Administration without the terminal menu</p>
+    </div>
+    <div class="rn-top-actions">
+      <span id="rn-privilege" class="rn-pill">Checking privileges…</span>
+      <button type="button" class="pf-v5-c-button pf-m-secondary" id="rn-refresh">Refresh</button>
+    </div>
+  </header>
+
+  <div class="rn-shell">
+    <nav class="rn-nav" aria-label="RetroNAS pages">
+      <button type="button" data-page="dashboard" class="is-active">Dashboard</button>
+      <button type="button" data-page="modules">Modules</button>
+      <button type="button" data-page="services">Services</button>
+      <button type="button" data-page="configuration">Configuration</button>
+      <button type="button" data-page="tools">Tools</button>
+      <button type="button" data-page="updates">Updates</button>
+      <button type="button" data-page="logs">Logs</button>
+      <button type="button" data-page="menus">Menus</button>
+    </nav>
+
+    <main class="rn-main">
+      <section id="page-dashboard" class="rn-page is-active"></section>
+      <section id="page-modules" class="rn-page" hidden></section>
+      <section id="page-services" class="rn-page" hidden></section>
+      <section id="page-configuration" class="rn-page" hidden></section>
+      <section id="page-tools" class="rn-page" hidden></section>
+      <section id="page-updates" class="rn-page" hidden></section>
+      <section id="page-logs" class="rn-page" hidden></section>
+      <section id="page-menus" class="rn-page" hidden></section>
+    </main>
+  </div>
+
+  <aside id="rn-drawer" class="rn-drawer" hidden>
+    <div class="rn-drawer-head">
+      <h2 id="rn-drawer-title">Output</h2>
+      <button type="button" class="pf-v5-c-button pf-m-secondary" id="rn-drawer-close">Close</button>
+    </div>
+    <pre id="rn-drawer-log" class="rn-log" aria-live="polite"></pre>
+  </aside>
+</body>
+</html>

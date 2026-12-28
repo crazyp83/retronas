@@ -21,7 +21,7 @@
             {
                 "index": "02",
                 "title": "webui",
-                "description": "Experimental retronas webui (cockpit)", 
+                "description": "RetroNAS Cockpit administration plugin", 
                 "id":"cockpit-retronas",
                 "prompt": "",
                 "type": "install",

@@ -1,9 +1,12 @@
-_CONFIG=/opt/retronas/config/retronas.cfg
+_CONFIG="${RN_CONFIG:-/opt/retronas/config/retronas.cfg}"
 source $_CONFIG
 source ${LIBDIR}/common.sh
 cd ${DIDIR}
 MENU_NAME=$1
 CLEAR
+
+# Cockpit / automation: RETRONAS_NONINTERACTIVE=1 RETRONAS_VALUE=... skips dialog.
+# The terminal menu is unchanged when those variables are unset.
 
 ### this needs to be smarter oneday
 case $MENU_NAME in
@@ -200,5 +203,32 @@ rn_input_confirm() {
             ;;
     esac
 }
+
+rn_input_noninteractive() {
+    NEWVALUE="${RETRONAS_VALUE:-}"
+    if [ -z "${NEWVALUE}" ]
+    then
+        echo "RETRONAS_VALUE is required in non-interactive mode"
+        exit 1
+    fi
+    [ "${#DATASET[@]}" -eq 0 ] && DATASET=($(ls -lad "${NEWVALUE}" 2>/dev/null | awk '{print $9}'))
+    echo ${DATASET[*]} | grep -qF "${NEWVALUE}"
+    if [ $? -eq 0 ] || [ ${#DATASET[@]} -eq 0 ]
+    then
+        source $_CONFIG
+        sed -i "/${PATTERN}/d" "${ANCFG}"
+        echo "${PATTERN} \"${NEWVALUE}\"" >> "${ANCFG}"
+        source $_CONFIG
+        echo "Updated ${PATTERN} ${NEWVALUE}"
+        exit 0
+    fi
+    echo "${NEWVALUE} is not a valid choice"
+    exit 1
+}
+
+if [ "${RETRONAS_NONINTERACTIVE:-0}" = "1" ]
+then
+    rn_input_noninteractive
+fi
 
 rn_input $MENU_NAME

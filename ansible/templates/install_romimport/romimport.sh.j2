@@ -62,10 +62,12 @@ _usage() {
   echo ""
   echo "Clean up only ever removes files whose SHA256 matches the database AND whose"
   echo "imported copy exists with identical content. You must type DELETE to confirm."
+  echo "-D confirm cleanup without a prompt (same as typing DELETE; Cockpit / automation)"
   exit 0
 }
 
-OPTSTRING="hlt:vcCn"
+OPTSTRING="hlt:vcCnD"
+CONFIRM_DELETE=0
 while getopts $OPTSTRING ARG
 do
   case $ARG in
@@ -91,6 +93,9 @@ do
       ;;
     n)
       DRYRUN=1
+      ;;
+    D)
+      CONFIRM_DELETE=1
       ;;
   esac
 done
@@ -187,18 +192,26 @@ cleanup_imported() {
     return 0
   fi
 
-  if [ ! -t 0 ]
+  if [ "${CONFIRM_DELETE}" -eq 1 ] || [ "${ROMIMPORT_CONFIRM:-}" = "DELETE" ]
+  then
+    ANSWER="DELETE"
+    COUNT=$(tr -cd '\0' < "${LIST}" | wc -c)
+    echo ""
+    echo "The ${COUNT} file(s) listed above will be PERMANENTLY deleted from ${INPUT}."
+    echo "Their imported copies are verified and stay in the ROM folders."
+    echo "Confirmed without a prompt (-D / ROMIMPORT_CONFIRM=DELETE)."
+  elif [ ! -t 0 ]
   then
     echo "Refusing to delete without an interactive terminal. Nothing was deleted."
     rm -f "${LIST}"
     return 1
+  else
+    COUNT=$(tr -cd '\0' < "${LIST}" | wc -c)
+    echo ""
+    echo "The ${COUNT} file(s) listed above will be PERMANENTLY deleted from ${INPUT}."
+    echo "Their imported copies are verified and stay in the ROM folders."
+    read -r -p "Type DELETE to continue, anything else cancels: " ANSWER
   fi
-
-  COUNT=$(tr -cd '\0' < "${LIST}" | wc -c)
-  echo ""
-  echo "The ${COUNT} file(s) listed above will be PERMANENTLY deleted from ${INPUT}."
-  echo "Their imported copies are verified and stay in the ROM folders."
-  read -r -p "Type DELETE to continue, anything else cancels: " ANSWER
   if [ "${ANSWER}" != "DELETE" ]
   then
     echo "Cancelled. No files were deleted."

@@ -63,6 +63,27 @@ On first launch, read the security terms and type `AGREE`. Docker hosts can
 follow [DOCKER.md](DOCKER.md). TrueNAS, Unraid, Synology, and OpenMediaVault
 setups are covered on the [project site](https://crazyp83.github.io/retronas/).
 
+### Cockpit administration (port 9090)
+
+Install the **cockpit** module from the RetroNAS menu. That playbook also
+installs the RetroNAS Cockpit plugin, so the machine can be administered
+from `https://retronas.local:9090` without the dialog menu.
+
+The plugin pages are generated from `config/menu/*.json`:
+
+* Dashboard — service status, `retronas_path` disk usage, versions, updates
+* Modules — search and filter the catalog, install, reinstall, remove, live Ansible logs
+* Services — start, stop, restart, enable, disable, journal
+* Configuration — RetroNAS vars, firewalld zones, AI lookup env (secrets masked)
+* Tools — helper scripts with form fields instead of dialog prompts
+* Updates and logs
+
+Refresh only the plugin with
+`sudo ansible-playbook /opt/retronas/ansible/install_cockpit-retronas.yml`.
+Details: [doc/Cockpit.md](doc/Cockpit.md) and
+[the Cockpit docs page](https://crazyp83.github.io/retronas/cockpit.html).
+Cockpit remains on the existing firewalld rules, including `retronas-mgmt`.
+
 Companion repositories:
 
 * [LanDisc](https://github.com/CraZyP-industries/landisc) — multi-slot network CD-ROM / ISO server

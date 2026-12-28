@@ -13,6 +13,52 @@ then
     exit 0
 fi
 
+usage() {
+    echo "usage: git-switch-branch.sh"
+    echo "       git-switch-branch.sh --list"
+    echo "       git-switch-branch.sh --branch NAME --yes"
+}
+
+switch_to() {
+    local BRANCH="$1"
+    if [ -z "${BRANCH}" ]
+    then
+        echo "branch name is required"
+        exit 1
+    fi
+    cd /opt/retronas
+    git clean -d -f
+    git reset --hard
+    git checkout "${BRANCH}" 1>/dev/null
+    echo "Changed branched to ${BRANCH}, please restart RetroNAS (press CTRL-C key combination)"
+    PAUSE
+}
+
+if [ "${1:-}" = "--list" ]
+then
+    cd /opt/retronas
+    git fetch --prune origin &> /dev/null || true
+    git branch --remotes | awk -F'/' '!/HEAD/{print $2}'
+    exit 0
+fi
+
+if [ "${1:-}" = "--branch" ]
+then
+    BRANCH="${2:-}"
+    if [ "${3:-}" != "--yes" ] && [ "${RETRONAS_NONINTERACTIVE:-0}" != "1" ]
+    then
+        echo "refusing to switch without --yes"
+        exit 1
+    fi
+    switch_to "${BRANCH}"
+    exit 0
+fi
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]
+then
+    usage
+    exit 0
+fi
 
 # Get Available branches
 SELECT_BRANCH() {
@@ -26,24 +72,20 @@ SELECT_BRANCH() {
     select BRANCH in $(git branch --remotes | awk -F'/' '!/HEAD/{print $2}' ) exit
     do  
 
-    [ $BRANCH == "exit" ] && echo "Exiting..." && exit 0
+    [ "$BRANCH" == "exit" ] && echo "Exiting..." && exit 0
 
-    read -p "Are you sure? [y/N]: " ANSWER
+    read -r -p "Are you sure? [y/N]: " ANSWER
 
     case $ANSWER in
         y|Y)
         if [ ! -z "$BRANCH" ]
         then
-            git clean -d -f
-            git reset --hard
-            git checkout $BRANCH 1>/dev/null
-            echo "Changed branched to $BRANCH, please restart RetroNAS (press CTRL-C key combination)"
-            PAUSE
+            switch_to "$BRANCH"
         fi
         exit
         ;;
         *)  
-        SELECT_BRANCH $OLDRNBRANCH
+        SELECT_BRANCH "$OLDRNBRANCH"
         ;;
     esac
     done

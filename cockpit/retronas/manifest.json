@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "retronas",
+  "tools": {
+    "index": {
+      "label": "RetroNAS",
+      "order": 5
+    }
+  },
+  "content-security-policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data:; connect-src 'self' ws: wss: http: https:"
+}

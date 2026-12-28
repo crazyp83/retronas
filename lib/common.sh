@@ -315,11 +315,19 @@ EXIT_CANCEL() {
 
 ### Clear function, standardised
 CLEAR() {
+    if [ "${RETRONAS_NONINTERACTIVE:-0}" = "1" ]
+    then
+        return 0
+    fi
     clear
 }
 
 ### Wait for user input
 PAUSE() {
+    if [ "${RETRONAS_NONINTERACTIVE:-0}" = "1" ]
+    then
+        return 0
+    fi
     echo "${PAUSEMSG}"
     read -s
 }

@@ -1,8 +1,8 @@
 {
-    "menu": 
+    "menu":
     {
         "title": "cockpit",
-        "description": "Install cockpit",
+        "description": "Install Cockpit and the RetroNAS administration plugin. Open https://THIS-HOST:9090 after install. The plugin is installed by default with Cockpit.",
         "id":"cockpit",
         "prompt": "",
         "type": "menu",
@@ -10,7 +10,7 @@
             {
                 "index": "01",
                 "title": "Back",
-                "description": "Return to previous menu", 
+                "description": "Return to previous menu",
                 "id":"",
                 "prompt": "",
                 "type": "menu",
@@ -21,12 +21,23 @@
             {
                 "index":"02",
                 "title": "Install",
-                "description": "Install cockpit",
+                "description": "Install Cockpit and the RetroNAS administration plugin",
                 "id":"cockpit",
                 "prompt": "",
                 "type": "install",
                 "group":"",
                 "command": "cockpit",
+                "args": ""
+            },
+            {
+                "index":"03",
+                "title": "Install RetroNAS plugin",
+                "description": "Install or refresh the RetroNAS Cockpit pages only",
+                "id":"cockpit-retronas",
+                "prompt": "",
+                "type": "install",
+                "group":"",
+                "command": "cockpit-retronas",
                 "args": ""
             },
             {

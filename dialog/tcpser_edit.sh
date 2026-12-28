@@ -21,6 +21,23 @@ cd ${DIDIR}
 
 MODE=${1:-PHYSICAL}
 
+rn_parse_noninteractive() {
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --noninteractive) shift ;;
+      --device) DEVICE="${2:-}"; shift 2 ;;
+      --listen) LISTEN="${2:-}"; shift 2 ;;
+      --speed) SPEED="${2:-}"; shift 2 ;;
+      --init) INIT="${2:-}"; shift 2 ;;
+      --addn) ADDN="${2:-}"; shift 2 ;;
+      --mode) MODE="${2:-}"; shift 2 ;;
+      PHYSICAL|VIRTUAL) MODE="$1"; shift ;;
+      *) shift ;;
+    esac
+  done
+}
+
 rn_tcpser_edit() {
 
   [ $MODE == "VIRTUAL" ] && DEVICE=25232
@@ -75,6 +92,15 @@ rn_tcpser_write_envfile() {
   fi
 
 }
+
+if [ "${1:-}" = "--noninteractive" ] || [ "${2:-}" = "--noninteractive" ]
+then
+  rn_parse_noninteractive "$@"
+  CHOICE=("${DEVICE}" "${LISTEN}" "${SPEED}" "${INIT}" "${ADDN}" "${MODE}")
+  DATA=("${DEVICE}" "${LISTEN}" "${SPEED}" "${INIT}" "${ADDN}" "${MODE}")
+  rn_tcpser_write_envfile
+  exit $?
+fi
 
 rn_tcpser_edit
 

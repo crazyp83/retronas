@@ -1,10 +1,27 @@
 #!/bin/bash
 
-_CONFIG=/opt/retronas/config/retronas.cfg
+_CONFIG="${RN_CONFIG:-/opt/retronas/config/retronas.cfg}"
 source $_CONFIG
 source ${LIBDIR}/common.sh
 MENU_NAME=update-password
 cd ${DIDIR}
+
+if [ "${1:-}" = "--password" ]
+then
+  PASS_ONE="${2:-}"
+  PASS_TWO="${4:-$PASS_ONE}"
+  if [ "${3:-}" = "--password2" ]
+  then
+    PASS_TWO="${4:-}"
+  fi
+  if [ -z "${PASS_ONE}" ] || [ "${PASS_ONE}" != "${PASS_TWO}" ]
+  then
+    echo "Passwords are empty or do not match"
+    exit 1
+  fi
+  /opt/retronas/scripts/static/update-passwd.sh "${PASS_ONE}"
+  exit $?
+fi
 
 rn_retronas_password() {
   source ${LIBDIR}/common.sh
