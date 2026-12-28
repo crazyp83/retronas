@@ -280,7 +280,15 @@ file stops changing, then unpacks it into the share using the configured
 backend.
 
 Optional config.yaml keys read_only, auth_token, and unar are supported
-in v0.3.0 and may be omitted. Existing v0.2.0 config files keep working.
+in v0.3.0 and may be omitted. Optional v0.4.0 keys mdns, mdns_name, and
+max_upload_mb may also be omitted; the defaults are true, ResFork, and
+512. Existing v0.2.0 and v0.3.0 config files keep working.
+
+v0.4.0 accepts POST /api/upload (multipart or a raw body with X-Filename)
+into the watch folder, and the Web UI has an Upload File button. The
+daemon advertises _resfork._tcp.local. with pure-Go Bonjour/mDNS so
+companion apps can find it on the LAN. Compressed UDIF .dmg images and
+Disk Copy 6 NDIF images decompress in pure Go.
 
 backend xattr stores Finder info in user.org.netatalk.Metadata and the
 resource fork in user.org.netatalk.ResourceFork. That matches Netatalk 4
@@ -294,9 +302,9 @@ Useful commands:
   resfork inspect -r ${root}
   resfork migrate --from auto --to xattr --dry-run -r ${root}
 
-The web UI can browse the share, audit a folder, preview a migration, and
-search the Type/Creator catalog. TCP ${port} is opened in firewalld when
-the RetroNAS zones are active.
+The web UI can browse the share, upload a file, audit a folder, preview a
+migration, and search the Type/Creator catalog. TCP ${port} is opened in
+firewalld when the RetroNAS zones are active.
 EOF
 }
 
