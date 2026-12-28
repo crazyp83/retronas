@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "WFC-pi Wi-Fi Revival AP",
+    "description": "Headless Nintendo WFC revival access point for DS / Wii / vWii.||Dedicated 2.4 GHz open or WEP AP with DHCP and Kaeru / Wiimmfi DNS forwarding.||Never bridge this radio onto the main LAN. Use a USB Wi-Fi dongle, not the RetroNAS LAN NIC.||On a VM with no Wi-Fi, packages and configs still install; hostapd stays stopped.",
+    "id": "wfc_pi",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Install hostapd, dnsmasq, iw, isolated AP configs, helper, and systemd units",
+        "id": "wfc_pi",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "wfc_pi",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show AP, DNS, isolation warnings, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "wfc_pi",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Wi-Fi",
+        "description": "List wireless interfaces, 2.4 GHz support, bridges, and reserved LAN NICs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "wfc_pi",
+        "args": "list-ifaces pause"
+      },
+      {
+        "index": "05",
+        "title": "Clients",
+        "description": "Show DHCP leases and associated stations",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "wfc_pi",
+        "args": "client-info pause"
+      },
+      {
+        "index": "06",
+        "title": "Start",
+        "description": "Start the isolated WFC-pi AP if a dedicated Wi-Fi interface is ready",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "wfc_pi",
+        "args": "start pause"
+      },
+      {
+        "index": "07",
+        "title": "Stop",
+        "description": "Stop hostapd and the dedicated WFC dnsmasq",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "wfc_pi",
+        "args": "stop pause"
+      },
+      {
+        "index": "20",
+        "title": "Hostapd status",
+        "description": "Query retronas-wfc-hostapd service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-wfc-hostapd",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Dnsmasq status",
+        "description": "Query retronas-wfc-dnsmasq service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-wfc-dnsmasq",
+        "args": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+# Optional hostapd MAC accept list for the WFC-pi AP.
+# One MAC per line. Empty means any client may associate (open/WEP).
+{{ wfc_mac_filter | default('') | replace(',', ' ') }}

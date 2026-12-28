@@ -1,0 +1,28 @@
+# RetroNAS WFC-pi hostapd. Isolated 2.4 GHz AP for Nintendo DS / Wii / vWii.
+# Open or WEP only. Never bridge this interface onto the main LAN.
+interface={{ wfc_wifi_iface | default('wlan_wfc', true) or 'wlan_wfc' }}
+driver=nl80211
+ssid={{ wfc_ssid }}
+hw_mode={{ wfc_hwmode }}
+channel={{ wfc_channel }}
+country_code={{ wfc_country }}
+ieee80211d=1
+ieee80211n=0
+wmm_enabled=0
+ignore_broadcast_ssid=0
+ap_isolate=1
+{% if wfc_security == 'wep' and wfc_wep_key %}
+auth_algs=2
+wep_default_key=0
+wep_key0={{ wfc_wep_key }}
+{% else %}
+auth_algs=1
+{% endif %}
+{% if wfc_mac_filter %}
+macaddr_acl=1
+accept_mac_file=/etc/hostapd/retronas-wfc.accept
+{% else %}
+macaddr_acl=0
+{% endif %}
+ctrl_interface=/var/run/hostapd
+ctrl_interface_group=0

@@ -4,6 +4,8 @@ scripts/*.sh
 src
 log
 doc
+!doc/
+!doc/wfc_pi.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

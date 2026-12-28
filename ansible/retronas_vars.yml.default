@@ -288,3 +288,23 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# WFC-pi Nintendo DS / Wii / vWii revival access point (optional, see doc/wfc_pi.md).
+# Dedicated 2.4 GHz open/WEP AP. Leave the interface empty until you pick a USB
+# dongle. Never reuse the LAN / modern Wi-Fi NIC and never bridge this AP onto
+# the main LAN. Default DNS is Kaeru WFC; Wiimmfi is the secondary.
+retronas_wfc_wifi_iface: ""
+retronas_wfc_ssid: "WFC-pi"
+retronas_wfc_channel: 6
+retronas_wfc_country: "AU"
+retronas_wfc_hwmode: "g"
+retronas_wfc_security: "open"               # open or wep (DS cannot use WPA)
+retronas_wfc_wep_key: ""                    # only when security is wep; do not commit a real key
+retronas_wfc_ip: "10.99.3.1"
+retronas_wfc_prefix: 24
+retronas_wfc_dhcp_start: "10.99.3.50"
+retronas_wfc_dhcp_end: "10.99.3.150"
+retronas_wfc_dns_primary: "178.62.43.212"   # Kaeru WFC
+retronas_wfc_dns_secondary: "95.217.77.181" # Wiimmfi
+retronas_wfc_mac_filter: ""                 # optional space/comma separated console MACs
+retronas_wfc_isolate: true

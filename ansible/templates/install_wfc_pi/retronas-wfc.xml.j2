@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone target="%%REJECT%%">
+  <short>WFC-pi</short>
+  <description>Isolated Nintendo DS / Wii / vWii open or WEP revival access point. Never bridge onto the main LAN.</description>
+  <service name="dhcp"/>
+  <service name="dns"/>
+  <service name="retronas-wfc-pi"/>
+  <protocol value="icmp"/>
+  <masquerade/>
+{% if wfc_wifi_iface %}
+  <interface name="{{ wfc_wifi_iface }}"/>
+{% endif %}
+</zone>

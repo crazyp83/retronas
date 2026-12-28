@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policy target="ACCEPT">
+  <short>WFC-pi to modern</short>
+  <description>WFC clients may reach the internet through the modern uplink. LAN isolation is enforced by nftables (RFC1918 drop) so open/WEP Wi-Fi is never bridged onto the main LAN.</description>
+  <ingress-zone name="retronas-wfc"/>
+  <egress-zone name="retronas-modern"/>
+  <masquerade/>
+</policy>
