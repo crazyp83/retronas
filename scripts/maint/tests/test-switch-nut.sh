@@ -105,7 +105,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "switch_nut"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "114", matches[0]
+assert matches[0]["index"] == "120", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "switch_nut", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -132,7 +132,7 @@ assert len(z) == 1 and {r["zone"] for r in z[0]["rules"]} == {"retro", "modern"}
 print("menu ok")
 PY
 }
-check "install.json index 114 and switch_nut.json" t_menu
+check "install.json index 120 and switch_nut.json" t_menu
 check "README documents Switch NUT" 'grep -q "Optional: Switch NUT" "${REPO}/README.md" && grep -q "test-switch-nut.sh" "${REPO}/README.md"'
 
 echo "== helper CLI"

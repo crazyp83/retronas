@@ -8,6 +8,15 @@
 - ansible.builtin.import_role:
     name: retronas.role.templates
 
+- name: "{{ my_name }} - write Samba + Netatalk interop drop-in"
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/install_smb_afp_interop/retronas_smb_afp_interop.conf.j2"
+    dest: /etc/samba/retronas_smb_afp_interop.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: (retronas_smb_afp_interop | default(false) | bool) or (retronas_netatalk_samba_interop | default(false) | bool)
+
 - name: "{{ my_name }} - configure samba config"
   ansible.builtin.ini_file:
     path: /etc/samba/smb.conf

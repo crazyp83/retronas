@@ -1,0 +1,58 @@
+#!/bin/bash
+#
+# Ensure Netatalk 4 a2boot is present under {{ apple2_netatalk_prefix }}.
+# a2boot is built only when Netatalk is configured with -Dwith-appletalk=true.
+# This helper never downloads Apple boot blocks or GS/OS files.
+#
+set -u
+
+PREFIX="{{ apple2_netatalk_prefix }}"
+A2BOOT="${PREFIX}/sbin/a2boot"
+INSTALL_NETATALK4="{{ retronas_root }}/scripts/install_netatalk4.sh"
+CONFDIR="{{ apple2_a2boot_confdir }}"
+DROP_A2BOOT="{{ apple2_dir }}/a2boot"
+
+echo "Apple II NetBoot: checking ${A2BOOT}"
+
+if [ -x "${A2BOOT}" ]; then
+  echo "a2boot binary is present"
+  "${A2BOOT}" -v 2>/dev/null || true
+else
+  echo "a2boot is missing under ${PREFIX}"
+  if [ -x "${PREFIX}/sbin/netatalk" ] || [ -x "${PREFIX}/sbin/afpd" ]; then
+    echo "Netatalk 4 is installed without a2boot (AppleTalk build flag likely off)."
+  else
+    echo "Netatalk 4 is not installed at ${PREFIX}."
+  fi
+  if [ -x "${INSTALL_NETATALK4}" ]; then
+    echo "Rebuilding Netatalk 4 with AppleTalk (-Dwith-appletalk=true) so a2boot is produced."
+    if ! bash "${INSTALL_NETATALK4}"; then
+      echo "WARNING: Netatalk 4 rebuild failed. Apple II folders will still be created."
+      echo "Install or reinstall netatalk4, then run the Apple II NetBoot installer again."
+    fi
+  else
+    echo "WARNING: ${INSTALL_NETATALK4} is missing. Install netatalk4 first."
+  fi
+fi
+
+mkdir -p "${CONFDIR}" "${DROP_A2BOOT}"
+
+# Keep a single drop folder: link the compiled a2boot path at the RetroNAS tree
+# unless the admin already placed real files in the Netatalk confdir.
+if [ -L "${CONFDIR}" ]; then
+  :
+elif [ -d "${CONFDIR}" ] && [ -z "$(ls -A "${CONFDIR}" 2>/dev/null || true)" ]; then
+  rmdir "${CONFDIR}" 2>/dev/null || true
+  ln -sfn "${DROP_A2BOOT}" "${CONFDIR}"
+elif [ ! -e "${CONFDIR}" ]; then
+  ln -sfn "${DROP_A2BOOT}" "${CONFDIR}"
+fi
+
+if [ -x "${A2BOOT}" ]; then
+  echo "a2boot is ready: ${A2BOOT}"
+  exit 0
+fi
+
+echo "WARNING: a2boot is still missing. Directories and AFP volumes are still configured."
+echo "a2boot stays stopped until Netatalk 4 is built with AppleTalk support."
+exit 0

@@ -1,0 +1,316 @@
+# TimeLord / Tardis AppleTalk time server and MacIP Gateway for Classic Macs.
+#
+# TimeLord (timelord) answers Tardis / TimeLord Chooser clients so System 6/7/8/9
+# machines with a dead PRAM battery pick up the correct clock at boot.
+# MacIP Gateway (macipgw) encapsulates IPv4 in AppleTalk DDP, opens a TUN
+# interface, and NATs that subnet onto the LAN so LocalTalk / EtherTalk Macs
+# get TCP/IP without an Ethernet MacTCP stack.
+#
+# Both daemons ship with Netatalk 4 when it is built with -Dwith-appletalk=true
+# (the RetroNAS Netatalk 4 installer already does this). This playbook reuses
+# /opt/retronas/bin/netatalk4 and only rebuilds Netatalk 4 when the binaries
+# are missing.
+#
+# AppleTalk needs a host kernel with CONFIG_ATALK. If /proc/net/atalk (or
+# /proc/net/appletalk) is missing, the playbook warns, leaves timelord and
+# macipgw stopped and disabled, and does not fail. MacIP also needs
+# /dev/net/tun; if TUN is missing, macipgw stays stopped and disabled.
+#
+# systemd order: atalkd must be active before timelord and macipgw.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "timelord-macip"
+    my_file: "install_timelord_macip"
+    module_name: "timelord_macip"
+
+    netatalk4_prefix: "{{ retronas_root }}/bin/netatalk4"
+
+    # Distinct local names. Never assign retronas_timelord_* / retronas_macip_* to themselves.
+    timelord_enable: "{{ retronas_timelord_enable | default(true) }}"
+    timelord_localtime: "{{ retronas_timelord_localtime | default(true) }}"
+    timelord_nbp_name: "{{ retronas_timelord_nbp_name | default('') }}"
+    macip_enable: "{{ retronas_macip_enable | default(true) }}"
+    macip_network: "{{ retronas_macip_network | default('192.168.151.0') }}"
+    macip_netmask: "{{ retronas_macip_netmask | default('255.255.255.0') }}"
+    macip_nameserver: "{{ retronas_macip_nameserver | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+    macip_zone_cfg: "{{ retronas_macip_zone | default('') }}"
+    macip_nat: "{{ retronas_macip_nat | default(true) }}"
+    macip_interface_cfg: "{{ retronas_macip_interface | default('') }}"
+    appletalk_zone: "{{ retronas_appletalk_zone | default('RetroNAS') }}"
+
+    packages:
+      - iptables
+      - kmod
+      - procps
+
+    templates:
+      - { name: "timelord-macip.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "macipgw.conf", dest: "{{ netatalk4_prefix }}/etc" }
+      - { name: "timelord.service", dest: "/etc/systemd/system" }
+      - { name: "macipgw.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-macip.conf", dest: "/etc/sysctl.d" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve MacIP zone and outbound interface"
+      ansible.builtin.set_fact:
+        macip_zone: "{{ macip_zone_cfg if (macip_zone_cfg | length > 0) else appletalk_zone }}"
+        macip_iface: "{{ macip_interface_cfg if (macip_interface_cfg | length > 0) else (ansible_default_ipv4.interface | default(retronas_net_retro_interface | default('eth0'))) }}"
+
+    - name: "{{ my_name }} - validate MacIP IPv4 settings"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import ipaddress, sys
+        net = "{{ macip_network }}"
+        mask = "{{ macip_netmask }}"
+        dns = "{{ macip_nameserver }}"
+        try:
+            network = ipaddress.IPv4Network("%s/%s" % (net, mask), strict=False)
+            ipaddress.IPv4Address(dns)
+        except Exception as exc:
+            print(exc)
+            sys.exit(1)
+        if network.prefixlen < 8 or network.prefixlen > 30:
+            print("MacIP prefix length must be between /8 and /30")
+            sys.exit(1)
+        print(network)
+        PY
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - name: "{{ my_name }} - look for Netatalk 4 AppleTalk daemons"
+      ansible.builtin.stat:
+        path: "{{ netatalk4_prefix }}/sbin/{{ item }}"
+      loop:
+        - atalkd
+        - timelord
+        - macipgw
+      register: timelord_macip_bins
+
+    - name: "{{ my_name }} - record whether Netatalk 4 daemons are present"
+      ansible.builtin.set_fact:
+        timelord_macip_need_netatalk4: "{{ timelord_macip_bins.results | selectattr('stat.exists', 'equalto', false) | list | length > 0 }}"
+
+    - name: "{{ my_name }} - install Netatalk 4 when timelord or macipgw is missing"
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - localhost,
+          - install_netatalk4.yml
+        chdir: "{{ retronas_root }}/ansible"
+      when: timelord_macip_need_netatalk4 | bool
+
+    - name: "{{ my_name }} - re-check Netatalk 4 AppleTalk daemons"
+      ansible.builtin.stat:
+        path: "{{ netatalk4_prefix }}/sbin/{{ item }}"
+      loop:
+        - atalkd
+        - timelord
+        - macipgw
+      register: timelord_macip_bins_after
+
+    - name: "{{ my_name }} - stop if Netatalk 4 did not install the AppleTalk daemons"
+      ansible.builtin.fail:
+        msg: >-
+          {{ item.item }} is missing from {{ netatalk4_prefix }}/sbin after the
+          Netatalk 4 install. Re-run Install > netatalk4, then this installer.
+      when: not item.stat.exists
+      loop: "{{ timelord_macip_bins_after.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "{{ my_name }} - ensure Netatalk 4 config directory"
+      ansible.builtin.file:
+        path: "{{ netatalk4_prefix }}/etc"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - install atalkd unit when it is missing"
+      ansible.builtin.template:
+        src: "templates/install_netatalk4/atalkd.service.j2"
+        dest: /etc/systemd/system/atalkd.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: timelord_macip_atalkd_unit
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - probe AppleTalk kernel support"
+      ansible.builtin.shell: |
+        # Linux exposes AppleTalk under /proc/net/atalk (Debian 13
+        # 6.12.122+deb13-amd64). Accept /proc/net/appletalk too, in case a
+        # kernel uses that name.
+        atalk_proc_present() {
+          [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]
+        }
+        if atalk_proc_present; then
+          echo yes
+          exit 0
+        fi
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe appletalk >/dev/null 2>&1 || true
+        fi
+        if atalk_proc_present; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: timelord_macip_atalk_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - probe TUN device"
+      ansible.builtin.shell: |
+        if [ -c /dev/net/tun ]; then
+          echo yes
+          exit 0
+        fi
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe tun >/dev/null 2>&1 || true
+        fi
+        if [ -c /dev/net/tun ]; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: timelord_macip_tun_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record kernel probe results"
+      ansible.builtin.set_fact:
+        timelord_macip_appletalk_ok: "{{ (timelord_macip_atalk_probe.stdout | default('no') | trim) == 'yes' }}"
+        timelord_macip_tun_ok: "{{ (timelord_macip_tun_probe.stdout | default('no') | trim) == 'yes' }}"
+
+    - name: "{{ my_name }} - warn when AppleTalk is unavailable"
+      ansible.builtin.debug:
+        msg: >-
+          AppleTalk is not available on this kernel (/proc/net/atalk and
+          /proc/net/appletalk are missing). TimeLord and MacIP Gateway stay
+          installed but stopped and disabled. AFP-over-TCP from Netatalk 4 is
+          unchanged. Use a Debian kernel with CONFIG_ATALK (Debian 13 has it
+          as a module) and re-run this installer.
+      when: not (timelord_macip_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - warn when TUN is unavailable"
+      ansible.builtin.debug:
+        msg: >-
+          /dev/net/tun is missing, so MacIP Gateway cannot open a tunnel.
+          macipgw stays stopped and disabled. TimeLord can still run if
+          AppleTalk is available.
+      when: not (timelord_macip_tun_ok | bool)
+
+    - name: "{{ my_name }} - persist IPv4 forwarding for MacIP NAT"
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/retronas-macip.conf
+      when:
+        - macip_enable | bool
+        - macip_nat | bool
+        - timelord_macip_appletalk_ok | bool
+        - timelord_macip_tun_ok | bool
+      failed_when: false
+
+    - name: "{{ my_name }} - look for firewalld RetroNAS zones"
+      ansible.builtin.stat:
+        path: /etc/firewalld/zones/retronas-retro.xml
+      register: timelord_macip_firewalld
+
+    - name: "{{ my_name }} - enable firewalld masquerade for MacIP NAT"
+      ansible.posix.firewalld:
+        zone: "retronas-{{ item }}"
+        masquerade: true
+        permanent: true
+        immediate: true
+        state: enabled
+      loop:
+        - retro
+        - modern
+      when:
+        - macip_enable | bool
+        - macip_nat | bool
+        - timelord_macip_appletalk_ok | bool
+        - timelord_macip_tun_ok | bool
+        - timelord_macip_firewalld.stat.exists
+      failed_when: false
+
+    - name: "{{ my_name }} - start atalkd before TimeLord and MacIP"
+      ansible.builtin.service:
+        name: atalkd
+        state: started
+        enabled: true
+      when: timelord_macip_appletalk_ok | bool
+
+    - name: "{{ my_name }} - start TimeLord"
+      ansible.builtin.service:
+        name: timelord
+        state: started
+        enabled: true
+      when:
+        - timelord_enable | bool
+        - timelord_macip_appletalk_ok | bool
+
+    - name: "{{ my_name }} - start MacIP Gateway"
+      ansible.builtin.service:
+        name: macipgw
+        state: started
+        enabled: true
+      when:
+        - macip_enable | bool
+        - timelord_macip_appletalk_ok | bool
+        - timelord_macip_tun_ok | bool
+
+    - name: "{{ my_name }} - leave TimeLord stopped when disabled or AppleTalk is missing"
+      ansible.builtin.service:
+        name: timelord
+        state: stopped
+        enabled: false
+      failed_when: false
+      when: not (timelord_enable | bool) or not (timelord_macip_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - leave MacIP Gateway stopped when disabled or kernel support is missing"
+      ansible.builtin.service:
+        name: macipgw
+        state: stopped
+        enabled: false
+      failed_when: false
+      when: >-
+        not (macip_enable | bool)
+        or not (timelord_macip_appletalk_ok | bool)
+        or not (timelord_macip_tun_ok | bool)
+
+    - name: "{{ my_name }} - leave atalkd alone when AppleTalk is missing"
+      ansible.builtin.debug:
+        msg: "atalkd was not started by this installer because AppleTalk is unavailable."
+      when: not (timelord_macip_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - result"
+      ansible.builtin.debug:
+        msg:
+          - "TimeLord enabled: {{ timelord_enable }} (AppleTalk {{ 'yes' if timelord_macip_appletalk_ok | bool else 'no' }})."
+          - "MacIP Gateway enabled: {{ macip_enable }} (TUN {{ 'yes' if timelord_macip_tun_ok | bool else 'no' }}), subnet {{ macip_network }}/{{ macip_netmask }}, DNS {{ macip_nameserver }}, zone {{ macip_zone }}."
+          - "Check with: {{ retronas_root }}/scripts/timelord-macip.sh status"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

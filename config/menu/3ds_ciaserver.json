@@ -1,0 +1,132 @@
+{
+  "menu": {
+    "title": "3DS CIAServer",
+    "description": "Nintendo 3DS / 2DS CIA and 3DSX LAN installer.||Serves packages from the RetroNAS 3ds folder on TCP 8100 by default.||Works with FBI Scan QR Code and FBI Receive URLs over the network. Complements 3DS QR Codes on port 80.",
+    "id": "3ds_ciaserver",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the 3DS CIAServer HTTP service and retronas-3ds-ciaserver.service",
+        "id": "3ds_ciaserver",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "3ds_ciaserver",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the CIAServer URL, package folder, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "3ds-ciaserver",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Check",
+        "description": "Validate the server, package folder, qrencode, and service",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "3ds-ciaserver",
+        "args": "check pause"
+      },
+      {
+        "index": "05",
+        "title": "List",
+        "description": "List available .cia and .3dsx packages and their LAN URLs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "3ds-ciaserver",
+        "args": "list pause"
+      },
+      {
+        "index": "06",
+        "title": "Guide",
+        "description": "FBI QR, FBI network push, and Boop notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "3ds-ciaserver",
+        "args": "guide pause"
+      },
+      {
+        "index": "07",
+        "title": "Restart helper",
+        "description": "Restart retronas-3ds-ciaserver.service from the helper",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "3ds-ciaserver",
+        "args": "restart pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-3ds-ciaserver service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-3ds-ciaserver",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-3ds-ciaserver service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-3ds-ciaserver",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-3ds-ciaserver service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-3ds-ciaserver",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-3ds-ciaserver service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-3ds-ciaserver",
+        "args": ""
+      }
+    ]
+  }
+}

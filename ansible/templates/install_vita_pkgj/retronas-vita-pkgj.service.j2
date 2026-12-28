@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS PS Vita PKGj custom repo
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStartPre=/usr/bin/python3 {{ retronas_root }}/bin/vita_pkgj/vita-pkgj-scan.py --root {{ vita_pkgj_path }} --port {{ vita_pkgj_port }}{% if vita_pkgj_advertise %} --host {{ vita_pkgj_advertise }}{% endif %}{{ '' }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/vita_pkgj/vita-pkgj-server.py --host {{ vita_pkgj_host }} --port {{ vita_pkgj_port }} --root {{ vita_pkgj_path }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

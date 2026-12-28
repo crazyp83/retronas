@@ -1,0 +1,17 @@
+[Unit]
+Description=Netatalk Apple II / IIGS NetBoot (a2boot)
+Documentation=man:a2boot(8)
+Documentation=https://netatalk.io/
+After=network.target atalkd.service netatalk.service
+Wants=atalkd.service netatalk.service
+
+[Service]
+Type=forking
+GuessMainPID=no
+ExecStart={{ apple2_netatalk_prefix }}/sbin/a2boot{% if apple2_nbp_name %} -n {{ apple2_nbp_name }}{% endif %}
+
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
