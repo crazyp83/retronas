@@ -8,12 +8,19 @@ set -eu
 
 SRCDIR="{{ skyscraper_src }}"
 PREFIX="{{ skyscraper_prefix }}"
-STAMP="${PREFIX}/.built-{{ skyscraper_commit }}"
+# BUNDLE_QRC=1 compiles the default data files (peas.json, platforms_idmap.csv,
+# artwork.xml, ...) into the binary as Qt resources. Without it Skyscraper fails
+# with ":/peas.json device not open" unless the data files were installed with
+# "make install". The recipe suffix makes older builds without bundled
+# resources rebuild once.
+BUILD_RECIPE="qrc1"
+STAMP="${PREFIX}/.built-{{ skyscraper_commit }}-${BUILD_RECIPE}"
 COMMIT="{{ skyscraper_commit }}"
+DATADIR="${PREFIX}/etc/skyscraper"
 
 mkdir -p "${PREFIX}"
 
-if [ -f "${STAMP}" ] && [ -x "${PREFIX}/Skyscraper" ]
+if [ -f "${STAMP}" ] && [ -x "${PREFIX}/Skyscraper" ] && [ -f "${DATADIR}/peas.json" ]
 then
   echo "Skyscraper already built for ${COMMIT}"
   exit 0
@@ -42,9 +49,9 @@ rm -f .qmake.stash
 
 if [ "${QMAKE}" = "qmake" ]
 then
-  QT_SELECT=5 "${QMAKE}" PREFIX="${PREFIX}"
+  BUNDLE_QRC=1 QT_SELECT=5 "${QMAKE}" PREFIX="${PREFIX}"
 else
-  "${QMAKE}" PREFIX="${PREFIX}"
+  BUNDLE_QRC=1 "${QMAKE}" PREFIX="${PREFIX}"
 fi
 make -j"$(nproc)"
 
@@ -56,5 +63,18 @@ if [ -f "${SRCDIR}/LICENSE" ]
 then
   install -m 0644 "${SRCDIR}/LICENSE" "${PREFIX}/LICENSE"
 fi
+
+# Keep a readable copy of the default data files next to the binary as well.
+mkdir -p "${DATADIR}"
+for f in aliasMap.csv artwork.xml hints.xml mameMap.csv mobygames_platforms.json \
+  peas.json platforms_idmap.csv screenscraper_platforms.json \
+  tgdb_developers.json tgdb_genres.json tgdb_platforms.json tgdb_publishers.json \
+  config.ini.example
+do
+  if [ -f "${SRCDIR}/${f}" ]
+  then
+    install -m 0644 "${SRCDIR}/${f}" "${DATADIR}/${f}"
+  fi
+done
 touch "${STAMP}"
 echo "BUILT Skyscraper ${COMMIT}"

@@ -142,7 +142,7 @@
 
     - name: "{{ my_name }} - Check for a previous build of this version"
       ansible.builtin.stat:
-        path: "{{ skyscraper_prefix }}/.built-{{ skyscraper_commit }}"
+        path: "{{ skyscraper_prefix }}/.built-{{ skyscraper_commit }}-qrc1"
       register: skyscraper_built
 
     - name: "{{ my_name }} - Check if an existing source checkout is usable"
@@ -197,6 +197,15 @@
     - name: "{{ my_name }} - Write config.ini platform folders"
       ansible.builtin.command: "{{ retronas_root }}/scripts/skyscraper.sh write-config"
       when: skyscraper_config_ready.rc | default(1) != 0
+
+    # write-config runs as root and replaces config.ini through mktemp, which
+    # leaves it root:root. Make sure the retronas user can read it every run.
+    - name: "{{ my_name }} - config.ini readable by the RetroNAS user"
+      ansible.builtin.file:
+        path: "{{ skyscraper_config }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0640"
 
     - name: "{{ my_name }} - Result"
       ansible.builtin.debug:
