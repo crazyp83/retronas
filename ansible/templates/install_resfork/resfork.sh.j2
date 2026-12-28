@@ -1,0 +1,318 @@
+#!/bin/bash
+#
+# RetroNAS helper for ResFork (Classic Mac resource forks and Type/Creator).
+#
+#   resfork.sh status          binary, config, service, and web UI
+#   resfork.sh check           binary, config, service active, GET /healthz HTTP 200
+#   resfork.sh audit [path]    run resfork audit (default: the macintosh share)
+#   resfork.sh fix-tc [path]   dry-run Type/Creator repair unless --apply
+#   resfork.sh restart         restart resfork.service
+#   resfork.sh guide           share layout, backends, and web UI notes
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   resfork.sh status status pause
+#
+BIN="${RESFORK_BIN:-{{ resfork_bin }}}"
+CONF="${RESFORK_CONF:-{{ resfork_conf }}}"
+SERVICE="resfork"
+DEFAULT_ROOT="{{ resfork_path }}"
+DEFAULT_WATCH="{{ resfork_watch }}"
+DEFAULT_PORT="{{ resfork_port }}"
+DEFAULT_BACKEND="{{ resfork_backend }}"
+{% raw %}
+set -u
+
+PAUSE=0
+APPLY=0
+CMD=""
+REST=()
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ "${arg}" = "--apply" ] || [ "${arg}" = "apply" ]; then
+    APPLY=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+conf_value() {
+  local key="$1"
+  local fallback="$2"
+  local line val
+  if [ -r "${CONF}" ]; then
+    line="$(grep -E "^[[:space:]]*${key}:" "${CONF}" | tail -n 1 || true)"
+    if [ -n "${line}" ]; then
+      val="${line#*:}"
+      val="${val#"${val%%[![:space:]]*}"}"
+      val="${val%"${val##*[![:space:]]}"}"
+      val="${val#\"}"
+      val="${val%\"}"
+      val="${val#\'}"
+      val="${val%\'}"
+      if [ -n "${val}" ]; then
+        printf '%s' "${val}"
+        return 0
+      fi
+    fi
+  fi
+  printf '%s' "${fallback}"
+}
+
+listen_port() {
+  local listen port
+  listen="$(conf_value listen "0.0.0.0:${DEFAULT_PORT}")"
+  port="${listen##*:}"
+  if [[ "${port}" =~ ^[0-9]+$ ]]; then
+    printf '%s' "${port}"
+  else
+    printf '%s' "${DEFAULT_PORT}"
+  fi
+}
+
+share_root() {
+  conf_value root "${DEFAULT_ROOT}"
+}
+
+watch_dir() {
+  conf_value watch "${DEFAULT_WATCH}"
+}
+
+backend_name() {
+  conf_value backend "${DEFAULT_BACKEND}"
+}
+
+health_code() {
+  local port="$1"
+  if have_cmd curl; then
+    curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 \
+      "http://127.0.0.1:${port}/healthz" || true
+    return 0
+  fi
+  python3 - "${port}" <<'PY'
+import sys, urllib.request
+port = sys.argv[1]
+try:
+    with urllib.request.urlopen("http://127.0.0.1:%s/healthz" % port, timeout=5) as resp:
+        sys.stdout.write(str(resp.getcode()))
+except Exception:
+    sys.stdout.write("000")
+PY
+}
+
+need_bin() {
+  [ -x "${BIN}" ] || die "resfork is not installed: ${BIN}"
+}
+
+cmd_status() {
+  local port root watch backend code
+  port="$(listen_port)"
+  root="$(share_root)"
+  watch="$(watch_dir)"
+  backend="$(backend_name)"
+  echo "=== ResFork (Classic Mac resource forks) ==="
+  echo "Binary: ${BIN}"
+  if [ -x "${BIN}" ]; then
+    "${BIN}" version || true
+  else
+    echo "ERROR: binary missing"
+  fi
+  echo "Config: ${CONF}"
+  echo "Share root: ${root}"
+  echo "Watch folder: ${watch}"
+  echo "Backend: ${backend}"
+  echo "Web UI: http://<retronas-ip>:${port}/"
+  echo
+  echo "=== ${SERVICE}.service ==="
+  if have_cmd systemctl; then
+    systemctl status "${SERVICE}" --no-pager 2>&1 | head -n 20 || true
+  else
+    echo "systemctl not available"
+  fi
+  echo
+  code="$(health_code "${port}")"
+  if [ "${code}" = "200" ]; then
+    echo "GET /healthz: HTTP 200"
+  else
+    echo "GET /healthz: HTTP ${code}"
+  fi
+}
+
+cmd_check() {
+  local rc=0
+  local port root watch code
+  port="$(listen_port)"
+  root="$(share_root)"
+  watch="$(watch_dir)"
+  if [ ! -x "${BIN}" ]; then
+    echo "ERROR: resfork is not installed: ${BIN}"
+    rc=1
+  else
+    echo "binary: ${BIN}"
+  fi
+  if [ ! -r "${CONF}" ]; then
+    echo "ERROR: config missing: ${CONF}"
+    rc=1
+  else
+    echo "config: ${CONF}"
+  fi
+  if [ ! -d "${root}" ]; then
+    echo "ERROR: share root missing: ${root}"
+    rc=1
+  else
+    echo "root: ${root}"
+  fi
+  if [ ! -d "${watch}" ]; then
+    echo "ERROR: watch folder missing: ${watch}"
+    rc=1
+  else
+    echo "watch: ${watch}"
+  fi
+  if [ "${RESFORK_SKIP_SYSTEMD:-0}" != "1" ] && have_cmd systemctl; then
+    if systemctl is-active --quiet "${SERVICE}"; then
+      echo "service: active"
+    else
+      echo "ERROR: ${SERVICE}.service is not active"
+      rc=1
+    fi
+  fi
+  if [ "${RESFORK_SKIP_HEALTH:-0}" != "1" ]; then
+    code="$(health_code "${port}")"
+    if [ "${code}" = "200" ]; then
+      echo "GET /healthz: HTTP 200"
+    else
+      echo "ERROR: GET http://127.0.0.1:${port}/healthz returned HTTP ${code}"
+      rc=1
+    fi
+  fi
+  return "${rc}"
+}
+
+target_path() {
+  local path="${REST[0]:-}"
+  if [ -z "${path}" ]; then
+    path="$(share_root)"
+  fi
+  printf '%s' "${path}"
+}
+
+cmd_audit() {
+  local path
+  need_bin
+  path="$(target_path)"
+  [ -e "${path}" ] || die "path does not exist: ${path}"
+  echo "resfork audit -r ${path}"
+  "${BIN}" audit -r "${path}"
+}
+
+cmd_fix_tc() {
+  local path
+  need_bin
+  path="$(target_path)"
+  [ -e "${path}" ] || die "path does not exist: ${path}"
+  if [ "${APPLY}" -eq 1 ]; then
+    echo "resfork fix-tc -r ${path}"
+    "${BIN}" fix-tc -r "${path}"
+  else
+    echo "resfork fix-tc --dry-run -r ${path}"
+    echo "Dry run only. Re-run with --apply to write Type/Creator codes."
+    "${BIN}" fix-tc --dry-run -r "${path}"
+  fi
+}
+
+cmd_restart() {
+  have_cmd systemctl || die "systemctl is not available"
+  systemctl restart "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service"
+}
+
+cmd_guide() {
+  local port root watch backend
+  port="$(listen_port)"
+  root="$(share_root)"
+  watch="$(watch_dir)"
+  backend="$(backend_name)"
+  cat <<EOF
+=== ResFork guide ===
+
+ResFork reads and writes Classic Mac OS data forks, resource forks, and
+Finder Type/Creator codes on a Linux NAS share.
+
+Share root:    ${root}
+Watch folder:  ${watch}
+Backend:       ${backend}
+Web UI:        http://<retronas-ip>:${port}/
+Health check:  GET http://127.0.0.1:${port}/healthz
+Config:        ${CONF}
+Service:       resfork.service (runs as the RetroNAS user)
+
+Drop MacBinary (.bin), BinHex (.hqx), AppleSingle (.as), or AppleDouble
+files into the watch folder. The daemon waits until a file stops changing,
+then unpacks it into the share using the configured backend.
+
+backend xattr stores Finder info in user.org.netatalk.Metadata and the
+resource fork in user.org.netatalk.ResourceFork. That matches Netatalk 4
+ea = sys and Samba vfs_fruit fruit:metadata = netatalk. If the filesystem
+cannot store user xattrs, the installer falls back to appledouble.
+
+Useful commands:
+  resfork.sh audit
+  resfork.sh fix-tc
+  resfork.sh fix-tc --apply
+  resfork inspect -r ${root}
+  resfork migrate --from auto --to xattr --dry-run -r ${root}
+
+The web UI can browse the share, audit a folder, preview a migration, and
+search the Type/Creator catalog. TCP ${port} is opened in firewalld when
+the RetroNAS zones are active.
+EOF
+}
+
+usage() {
+  sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  status)  cmd_status ;;
+  check)   cmd_check || RC=$? ;;
+  audit)   cmd_audit || RC=$? ;;
+  fix-tc|fixtc) cmd_fix_tc || RC=$? ;;
+  restart) cmd_restart || RC=$? ;;
+  guide)   cmd_guide ;;
+  help|-h|--help) usage ;;
+  *)       usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

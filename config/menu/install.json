@@ -1404,6 +1404,17 @@
         "group": "",
         "command": "ipxbox",
         "args": ""
+      },
+      {
+        "index": "129",
+        "title": "resfork",
+        "description": "Classic Mac resource forks, Type/Creator, watch folder and web UI",
+        "id": "resfork",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "resfork",
+        "args": ""
       }
     ]
   }

@@ -17,6 +17,17 @@
                 "group":"",
                 "command": "EXIT_OK",
                 "args": ""
+            },
+            {
+                "index": "02",
+                "title": "resfork",
+                "description": "ResFork watch daemon and web UI (TCP 8480)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "resfork",
+                "args": ""
             }
         ]
     }

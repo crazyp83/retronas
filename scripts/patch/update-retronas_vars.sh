@@ -155,3 +155,13 @@ update_config_literal "retronas_gamecube_swiss_http_host"
 update_config_literal "retronas_gamecube_swiss_http_port"
 update_config_literal "retronas_gamecube_swiss_fsp_enable"
 update_config_literal "retronas_gamecube_swiss_fsp_port"
+
+# ResFork Classic Mac resource forks and Type/Creator
+update_config_literal "retronas_resfork_version"
+update_config_literal "retronas_resfork_port"
+update_config_literal "retronas_resfork_backend"
+update_config_literal "retronas_resfork_build_from_source"
+update_config_literal "retronas_resfork_auto_fix_tc"
+update_config_literal "retronas_resfork_poll_interval"
+update_config_literal "retronas_resfork_path"
+update_config_literal "retronas_resfork_watch"

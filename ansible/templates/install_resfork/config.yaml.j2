@@ -1,0 +1,9 @@
+# /etc/retronas/resfork/config.yaml
+# ResFork {{ resfork_version }} serve settings. Keys match v0.2.0.
+# Command-line flags on resfork.service override these values.
+listen: {{ resfork_listen }}
+watch: {{ resfork_watch }}
+root: {{ resfork_path }}
+backend: {{ resfork_backend }}
+auto_fix_tc: {{ 'true' if resfork_auto_fix_tc | bool else 'false' }}
+poll_interval: {{ resfork_poll_interval }}
