@@ -82,13 +82,13 @@ jobs:
         run: |
           set -euo pipefail
           if ansible-galaxy collection install community.general ansible.posix; then
-            ansible-galaxy collection list community.general ansible.posix
+            ansible-galaxy collection list
             exit 0
           fi
           echo "Galaxy install failed; retrying once"
           sleep 10
           if ansible-galaxy collection install community.general ansible.posix; then
-            ansible-galaxy collection list community.general ansible.posix
+            ansible-galaxy collection list
             exit 0
           fi
           echo "Galaxy unavailable; building collections from GitHub"
@@ -97,8 +97,8 @@ jobs:
           git clone --depth 1 https://github.com/ansible-collections/ansible.posix.git "$tmp/ansible.posix"
           ansible-galaxy collection build -f --output-path "$tmp" "$tmp/community.general"
           ansible-galaxy collection build -f --output-path "$tmp" "$tmp/ansible.posix"
-          ansible-galaxy collection install "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
-          ansible-galaxy collection list community.general ansible.posix
+          ansible-galaxy collection install --no-deps "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
+          ansible-galaxy collection list
       - name: yamllint
         run: |
           mapfile -t yml < <(git ls-files '*.yml' '*.yaml')
