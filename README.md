@@ -1598,4 +1598,46 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: Shared AI Lookup (SearXNG + LiteLLM)
+
+The *Install* menu entry *ai-lookup* (index `124`) installs a shared online
+lookup service for LanDisc, PS2 OPL Artwork, GameCube Swiss, Dial-in PPP,
+and other RetroNAS tools. Consumers read `/etc/retronas/ai-lookup.env`
+(mode `0640`, group `retronas`) or call:
+
+```
+/opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<searxng query>"] [--json]
+```
+
+The helper returns non-zero with a clear message when lookup is disabled or
+unconfigured. Full contract: [doc/ai_lookup.md](doc/ai_lookup.md).
+
+Two modes:
+
+| Mode | What it does |
+| --- | --- |
+| `existing` | Point the env file at a LAN SearXNG and/or OpenAI-compatible / LiteLLM endpoint. Docker is not required. |
+| `local-docker` | Run SearXNG on `127.0.0.1:8888` (JSON format enabled) and LiteLLM on `127.0.0.1:4000` with `retronas-ai-lookup.service`. Needs Docker Engine and `docker compose`. |
+
+Default env values:
+
+```
+RETRONAS_AI_LOOKUP_ENABLED=1
+RETRONAS_SEARXNG_URL=http://127.0.0.1:8888
+RETRONAS_LLM_URL=http://127.0.0.1:4000/v1
+RETRONAS_LLM_API_KEY=
+RETRONAS_LLM_MODEL=gpt-4o-mini
+```
+
+Leave API keys empty in git. Put a real key in the env file or pass it to
+`retronas-ai-lookup configure`. Local Docker secrets are generated once
+under `/opt/retronas/etc/ai-lookup/secrets.env` (mode `0600`).
+
+Helper: *Status*, *Configure*, *Test*, *Enable*, *Disable*, *Start*, *Stop*.
+`test` checks SearXNG JSON search and LiteLLM `/v1/models` or `/health`.
+
+Ansible defaults: `retronas_ai_lookup_*` in `ansible/retronas_vars.yml`.
+
+Tests: `scripts/test-ai-lookup.sh`.
+
 
