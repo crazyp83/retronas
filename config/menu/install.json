@@ -1525,6 +1525,17 @@
         "group": "",
         "command": "mister_autosync",
         "args": ""
+      },
+      {
+        "index": "140",
+        "title": "segacd-transfer",
+        "description": "Sega CD / Mega-CD Transfer Suite staging, BRAM backups, and serial/Link Cable dumps",
+        "id": "segacd_transfer",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "segacd_transfer",
+        "args": ""
       }
     ]
   }

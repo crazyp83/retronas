@@ -1,0 +1,919 @@
+#!/usr/bin/python3
+#
+# RetroNAS Sega CD / Mega-CD Transfer Suite helper.
+#
+#   retronas-segacd-transfer status         workspace, share, serial, saves
+#   retronas-segacd-transfer list-saves     BRAM / RAM cart / SRAM dumps
+#   retronas-segacd-transfer backup-bram    archive dumps from incoming/ or FILE
+#   retronas-segacd-transfer serial-bridge  USB-serial / Link Cable capture
+#   retronas-segacd-transfer stage-iso      copy CHD / CUE+BIN / ISO into staging
+#   retronas-segacd-transfer client-info    cable, baud, share, client tools
+#   retronas-segacd-transfer serial-check   probe for a usable serial device
+#
+# Add "pause" anywhere to wait for Enter (used by the RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-segacd-transfer status status pause
+#
+# Exit 78 means no serial device is attached or a setting is wrong, so
+# systemd does not restart the serial-bridge unit in a loop.
+#
+from __future__ import print_function
+
+import argparse
+import datetime
+import glob
+import os
+import select
+import shutil
+import stat
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+EXIT_CONFIG = 78
+BRAM_INTERNAL = 8192
+BRAM_CART_OFFICIAL = 131072
+BRAM_CART_MAX = 524288
+BLOCK = 64
+SAVE_EXTS = (".brm", ".crm", ".srm", ".sav", ".bin")
+STAGE_MAP = {
+    ".chd": "chd",
+    ".cue": "cue",
+    ".bin": "bin",
+    ".iso": "iso",
+    ".img": "iso",
+}
+XMODEM_SOH = 0x01
+XMODEM_EOT = 0x04
+XMODEM_ACK = 0x06
+XMODEM_NAK = 0x15
+XMODEM_CAN = 0x18
+XMODEM_BLOCK = 128
+
+CONF = os.environ.get("SEGACD_TRANSFER_CONF", "/etc/retronas/segacd-transfer.conf")
+SKIP_SYSTEMD = os.environ.get("SEGACD_TRANSFER_SKIP_SYSTEMD", "0") == "1"
+DEV_ROOT = os.environ.get("SEGACD_TRANSFER_DEV_ROOT", "/dev")
+UNIT = "retronas-segacd-serial-bridge.service"
+
+DEFAULTS = {
+    "TRANSFER_PATH": "{{ segacd_transfer_path }}",
+    "SHARE_NAME": "segacd-transfer",
+    "SERIAL_DEVICE": "{{ segacd_transfer_serial_device | default('') }}",
+    "BAUD": "{{ segacd_transfer_baud | default(115200) }}",
+    "IDLE_SECONDS": "3",
+    "DAEMON": "no",
+}
+
+BAUD_MAP = {
+    9600: termios.B9600,
+    19200: termios.B19200,
+    38400: termios.B38400,
+    57600: termios.B57600,
+    115200: termios.B115200,
+}
+
+
+def load_config():
+    values = dict(DEFAULTS)
+    path_override = os.environ.get("SEGACD_TRANSFER_PATH")
+    if os.path.isfile(CONF):
+        with open(CONF, "r") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                value = value.strip()
+                if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+                    value = value[1:-1]
+                values[key.strip()] = value
+    if path_override:
+        values["TRANSFER_PATH"] = path_override
+    env_dev = os.environ.get("SEGACD_TRANSFER_SERIAL_DEVICE")
+    if env_dev is not None:
+        values["SERIAL_DEVICE"] = env_dev
+    return values
+
+
+def workspace(cfg):
+    return cfg["TRANSFER_PATH"]
+
+
+def systemd_available():
+    if SKIP_SYSTEMD:
+        return False
+    return os.path.exists("/bin/systemctl") or os.path.exists("/usr/bin/systemctl")
+
+
+def run(cmd):
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out, _ = proc.communicate()
+        return proc.returncode, out.decode("utf-8", "replace")
+    except OSError as exc:
+        return 1, str(exc)
+
+
+def parse_cli(argv):
+    pause = False
+    daemon = False
+    rest = []
+    command = ""
+    for arg in argv:
+        if arg == "pause":
+            pause = True
+            continue
+        if arg == "--daemon":
+            daemon = True
+            continue
+        if not command:
+            command = arg
+            continue
+        if arg == command:
+            continue
+        rest.append(arg)
+    return command or "status", rest, pause, daemon
+
+
+def maybe_pause(pause):
+    if not pause:
+        return
+    sys.stdout.write("\nPress [Enter] to continue...")
+    sys.stdout.flush()
+    try:
+        sys.stdin.readline()
+    except Exception:
+        pass
+    sys.stdout.write("\n")
+
+
+def ensure_layout(root):
+    folders = [
+        "saves/bram",
+        "saves/ramcart",
+        "saves/srm",
+        "saves/archive",
+        "staging/chd",
+        "staging/cue",
+        "staging/bin",
+        "staging/iso",
+        "clients",
+        "incoming",
+        "outgoing",
+        "logs",
+    ]
+    for rel in folders:
+        path = os.path.join(root, rel)
+        if not os.path.isdir(path):
+            os.makedirs(path)
+
+
+def list_files(folder, exts=None):
+    found = []
+    if not os.path.isdir(folder):
+        return found
+    for dirpath, _dirnames, filenames in os.walk(folder):
+        for name in sorted(filenames):
+            if name.startswith("."):
+                continue
+            if exts and os.path.splitext(name)[1].lower() not in exts:
+                continue
+            found.append(os.path.join(dirpath, name))
+    return found
+
+
+def classify_save(path, size):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".crm" or size == BRAM_CART_OFFICIAL or (BRAM_INTERNAL < size <= BRAM_CART_MAX and ext != ".srm"):
+        kind = "ramcart"
+    elif ext == ".srm":
+        kind = "srm"
+    elif size == BRAM_INTERNAL or ext == ".brm":
+        kind = "bram"
+    else:
+        kind = "other"
+    return kind
+
+
+def dest_for_kind(root, kind):
+    if kind == "ramcart":
+        return os.path.join(root, "saves", "ramcart")
+    if kind == "srm":
+        return os.path.join(root, "saves", "srm")
+    return os.path.join(root, "saves", "bram")
+
+
+def read_repeat_u16(buf, offset):
+    values = []
+    for i in range(4):
+        pos = offset + i * 2
+        values.append((buf[pos] << 8) | buf[pos + 1])
+    if len(set(values)) != 1:
+        return None
+    return values[0]
+
+
+def inspect_bram(path):
+    info = {
+        "path": path,
+        "size": 0,
+        "formatted": False,
+        "volume": "",
+        "files": [],
+        "free_blocks": None,
+        "file_count": None,
+        "kind": "other",
+    }
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return info
+    info["size"] = size
+    info["kind"] = classify_save(path, size)
+    if size < BLOCK or size % BLOCK != 0:
+        return info
+    footer = data[-BLOCK:]
+    marker = footer[0x20:0x2B]
+    media = footer[0x30:0x40]
+    if marker != b"SEGA_CD_ROM" or not media.startswith(b"RAM_CARTRIDGE"):
+        return info
+    info["formatted"] = True
+    info["volume"] = footer[0:11].decode("ascii", "replace").rstrip()
+    info["free_blocks"] = read_repeat_u16(footer, 0x10)
+    info["file_count"] = read_repeat_u16(footer, 0x18)
+    count = info["file_count"] or 0
+    top = size - BLOCK
+    names = []
+    for index in range(count):
+        pos = top - 0x20 - (index * 0x20)
+        if pos < BLOCK:
+            break
+        raw = data[pos:pos + 11]
+        name = decode_bram_name(raw)
+        if name:
+            names.append(name)
+    info["files"] = names
+    return info
+
+
+def decode_bram_name(raw):
+    chars = []
+    for byte in raw:
+        value = byte
+        if value >= 0x80:
+            value = value  # keep as-is; names are typically ASCII
+        if 32 <= value < 127:
+            chars.append(chr(value))
+        elif value == 0:
+            break
+        else:
+            chars.append("?")
+    return "".join(chars).rstrip()
+
+
+def format_bram(size=BRAM_INTERNAL):
+    if size < BLOCK * 3 or size % BLOCK != 0:
+        raise ValueError("BRAM size must be a multiple of 64 and at least 192 bytes")
+    data = bytearray(size)
+    top = size - BLOCK
+    free_blocks = (size // BLOCK) - 3
+    data[top:top + 11] = b"___________"
+    data[top + 0x0B:top + 0x10] = bytes([0x00, 0x00, 0x00, 0x00, 0x40])
+    packed = bytes([(free_blocks >> 8) & 0xFF, free_blocks & 0xFF])
+    for i in range(4):
+        data[top + 0x10 + i * 2:top + 0x12 + i * 2] = packed
+        data[top + 0x18 + i * 2:top + 0x1A + i * 2] = b"\x00\x00"
+    data[top + 0x20:top + 0x2C] = b"SEGA_CD_ROM\x00"
+    data[top + 0x2C:top + 0x30] = bytes([0x01, 0x00, 0x00, 0x00])
+    data[top + 0x30:top + 0x40] = b"RAM_CARTRIDGE___"
+    return bytes(data)
+
+
+def is_char_device(path):
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return stat.S_ISCHR(mode)
+
+
+def glob_dev(pattern):
+    return sorted(glob.glob(os.path.join(DEV_ROOT, pattern)))
+
+
+def discover_serial_devices(include_uart=False):
+    found = []
+    seen = set()
+
+    def add(path):
+        real = os.path.realpath(path) if os.path.exists(path) else path
+        if real in seen:
+            return
+        if not os.path.exists(path):
+            return
+        if not is_char_device(path) and not os.environ.get("SEGACD_TRANSFER_ALLOW_REGULAR") == "1":
+            # PTY slaves are character devices; tests may also point at a PTY path.
+            if not path.startswith(DEV_ROOT):
+                return
+        seen.add(real)
+        found.append(path)
+
+    by_id = os.path.join(DEV_ROOT, "serial", "by-id")
+    if os.path.isdir(by_id):
+        for name in sorted(os.listdir(by_id)):
+            add(os.path.join(by_id, name))
+    for pattern in ("ttyUSB*", "ttyACM*"):
+        for path in glob_dev(pattern):
+            add(path)
+    if include_uart:
+        for pattern in ("ttyAMA0", "serial0", "ttyS0"):
+            path = os.path.join(DEV_ROOT, pattern)
+            if os.path.exists(path):
+                add(path)
+    extra = os.environ.get("SEGACD_TRANSFER_EXTRA_DEVICES", "")
+    if extra:
+        for path in extra.split(":"):
+            if path:
+                add(path)
+    return found
+
+
+def resolve_serial_device(cfg):
+    configured = (cfg.get("SERIAL_DEVICE") or "").strip()
+    if configured:
+        if os.path.exists(configured):
+            return configured, None
+        return None, "Configured SERIAL_DEVICE %s is not present." % configured
+    devices = discover_serial_devices(include_uart=False)
+    if devices:
+        return devices[0], None
+    return None, (
+        "No serial device is attached. USB-to-serial adapters appear as "
+        "/dev/ttyUSB* or /dev/ttyACM*. Phantom /dev/ttyS* ports on a VM are "
+        "ignored. This is expected in a VM without a passed-through adapter. "
+        "Set SERIAL_DEVICE in /etc/retronas/segacd-transfer.conf after you "
+        "plug in a cable."
+    )
+
+
+def baud_constant(baud):
+    try:
+        value = int(baud)
+    except (TypeError, ValueError):
+        return None
+    return BAUD_MAP.get(value)
+
+
+def open_serial(path, baud):
+    speed = baud_constant(baud)
+    if speed is None:
+        raise ValueError("BAUD %s is not supported (use 9600, 19200, 38400, 57600, 115200)" % baud)
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        attrs = termios.tcgetattr(fd)
+        attrs[0] = 0
+        attrs[1] = 0
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0
+        attrs[4] = speed
+        attrs[5] = speed
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        tty.setraw(fd)
+    except termios.error:
+        # PTY devices used in tests may reject some UART ioctls.
+        pass
+    return fd
+
+
+def timestamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+
+
+def unique_dest(folder, name):
+    dest = os.path.join(folder, name)
+    if not os.path.exists(dest):
+        return dest
+    stem, ext = os.path.splitext(name)
+    return os.path.join(folder, "%s-%s%s" % (stem, timestamp(), ext))
+
+
+def copy_save(src, root):
+    size = os.path.getsize(src)
+    kind = classify_save(src, size)
+    dest_dir = dest_for_kind(root, kind)
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = unique_dest(dest_dir, os.path.basename(src))
+    shutil.copy2(src, dest)
+    archive_dir = os.path.join(root, "saves", "archive", timestamp())
+    os.makedirs(archive_dir, exist_ok=True)
+    shutil.copy2(dest, os.path.join(archive_dir, os.path.basename(dest)))
+    return dest, kind
+
+
+def cmd_status(cfg, _rest, _daemon):
+    root = workspace(cfg)
+    print("== Sega CD / Mega-CD Transfer Suite")
+    print("Workspace: %s" % root)
+    print("Share: %s (\\\\retrosmb\\%s)" % (cfg["SHARE_NAME"], cfg["SHARE_NAME"]))
+    print("Config: %s" % CONF)
+    print("Baud: %s 8N1 (USB-serial / modern dumpers)" % cfg["BAUD"])
+    if os.path.isdir(root):
+        print("Layout: present")
+    else:
+        print("Layout: missing, run the installer")
+    print("")
+    print("== Saves")
+    for label, rel in (
+        ("internal BRAM", "saves/bram"),
+        ("RAM cartridge", "saves/ramcart"),
+        ("cartridge SRAM", "saves/srm"),
+        ("incoming", "incoming"),
+    ):
+        files = list_files(os.path.join(root, rel), SAVE_EXTS)
+        print("%s: %d file(s) in %s" % (label, len(files), rel))
+    print("")
+    print("== Staging")
+    for rel in ("staging/chd", "staging/cue", "staging/bin", "staging/iso"):
+        files = list_files(os.path.join(root, rel))
+        print("%s: %d file(s)" % (rel, len(files)))
+    print("")
+    print("== Serial")
+    device, error = resolve_serial_device(cfg)
+    if device:
+        print("Device: %s" % device)
+        extras = discover_serial_devices(include_uart=False)
+        if extras:
+            print("Detected: %s" % ", ".join(extras))
+    else:
+        print("Device: none attached")
+        print(error)
+    print("")
+    print("== Serial bridge service")
+    if systemd_available():
+        rc, out = run(["systemctl", "--no-pager", "--lines=0", "status", UNIT])
+        shown = False
+        for line in out.splitlines():
+            if "Active:" in line or "Loaded:" in line or "retronas-segacd-serial-bridge" in line:
+                print(line)
+                shown = True
+        if not shown:
+            print(out.strip() or "retronas-segacd-serial-bridge.service is not active")
+        rc_en, enabled = run(["systemctl", "is-enabled", UNIT])
+        print("Enabled: %s" % (enabled.strip() or ("yes" if rc_en == 0 else "no")))
+    else:
+        print("systemd skipped")
+        print("The serial-bridge unit is installed disabled until a serial device is configured.")
+    return 0
+
+
+def cmd_list_saves(cfg, _rest, _daemon):
+    root = workspace(cfg)
+    print("== Sega CD saves")
+    total = 0
+    for rel in ("saves/bram", "saves/ramcart", "saves/srm", "saves/archive", "incoming"):
+        folder = os.path.join(root, rel)
+        files = list_files(folder, SAVE_EXTS)
+        print("-- %s" % rel)
+        if not files:
+            print("  (empty)")
+            continue
+        for path in files:
+            total += 1
+            info = inspect_bram(path)
+            relpath = os.path.relpath(path, root)
+            line = "  %s  %d bytes  %s" % (relpath, info["size"], info["kind"])
+            if info["formatted"]:
+                line += "  formatted"
+                if info["file_count"] is not None:
+                    line += "  files=%d" % info["file_count"]
+                if info["files"]:
+                    line += "  [%s]" % ", ".join(info["files"])
+            elif info["size"] == BRAM_INTERNAL:
+                line += "  8KB internal BRAM"
+            elif info["size"] == BRAM_CART_OFFICIAL:
+                line += "  128KB RAM cart"
+            print(line)
+    print("%d save dump(s)" % total)
+    return 0
+
+
+def cmd_backup_bram(cfg, rest, _daemon):
+    root = workspace(cfg)
+    ensure_layout(root)
+    sources = []
+    init = False
+    for arg in rest:
+        if arg in ("--init", "init"):
+            init = True
+        else:
+            sources.append(arg)
+    copied = []
+    if init:
+        blank = os.path.join(root, "saves", "bram", "internal-blank.brm")
+        if not os.path.exists(blank):
+            with open(blank, "wb") as handle:
+                handle.write(format_bram(BRAM_INTERNAL))
+            print("Wrote blank 8KB internal BRAM: %s" % blank)
+        cart = os.path.join(root, "saves", "ramcart", "cart-blank.crm")
+        if not os.path.exists(cart):
+            with open(cart, "wb") as handle:
+                handle.write(format_bram(BRAM_CART_OFFICIAL))
+            print("Wrote blank 128KB RAM cartridge: %s" % cart)
+    if not sources:
+        incoming = os.path.join(root, "incoming")
+        sources = list_files(incoming, SAVE_EXTS)
+    if not sources and not init:
+        print("No BRAM dumps to archive. Copy .brm / .crm / .srm files into incoming/")
+        print("or pass a file: retronas-segacd-transfer backup-bram FILE")
+        print("Create blank formatted images with: retronas-segacd-transfer backup-bram --init")
+        return 0
+    for src in sources:
+        if not os.path.isfile(src):
+            sys.stderr.write("Not a file: %s\n" % src)
+            return 1
+        dest, kind = copy_save(src, root)
+        copied.append(dest)
+        info = inspect_bram(dest)
+        extra = " formatted" if info["formatted"] else ""
+        print("Backed up %s -> %s (%s, %d bytes%s)" % (src, dest, kind, info["size"], extra))
+    print("%d dump(s) archived" % len(copied))
+    return 0
+
+
+def xmodem_checksum(block):
+    return sum(block) & 0xFF
+
+
+def read_exact(fd, count, timeout):
+    buf = bytearray()
+    deadline = time.time() + timeout
+    while len(buf) < count:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], remaining)
+        if not ready:
+            return None
+        try:
+            chunk = os.read(fd, count - len(buf))
+        except OSError:
+            return None
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def receive_xmodem(fd, dest, idle_seconds):
+    os.write(fd, bytes([XMODEM_NAK]))
+    expected = 1
+    blocks = []
+    while True:
+        header = read_exact(fd, 1, idle_seconds + 5)
+        if header is None:
+            return None
+        marker = header[0]
+        if marker == XMODEM_EOT:
+            os.write(fd, bytes([XMODEM_ACK]))
+            break
+        if marker == XMODEM_CAN:
+            return None
+        if marker != XMODEM_SOH:
+            return None
+        rest = read_exact(fd, 2 + XMODEM_BLOCK + 1, idle_seconds + 5)
+        if rest is None:
+            return None
+        seq = rest[0]
+        seq_inv = rest[1]
+        payload = rest[2:2 + XMODEM_BLOCK]
+        checksum = rest[-1]
+        if seq != expected or ((seq + seq_inv) & 0xFF) != 0xFF or xmodem_checksum(payload) != checksum:
+            os.write(fd, bytes([XMODEM_NAK]))
+            continue
+        blocks.append(payload)
+        expected = (expected + 1) & 0xFF
+        os.write(fd, bytes([XMODEM_ACK]))
+    data = b"".join(blocks).rstrip(b"\x1a")
+    with open(dest, "wb") as handle:
+        handle.write(data)
+    return dest
+
+
+def capture_raw(fd, dest, idle_seconds):
+    data = bytearray()
+    last = time.time()
+    started = False
+    while True:
+        ready, _, _ = select.select([fd], [], [], 0.2)
+        if ready:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                chunk = b""
+            if chunk:
+                data.extend(chunk)
+                last = time.time()
+                started = True
+                continue
+        if started and (time.time() - last) >= idle_seconds:
+            break
+        if not started and (time.time() - last) >= max(idle_seconds * 4, 8):
+            break
+    if not data:
+        return None
+    with open(dest, "wb") as handle:
+        handle.write(bytes(data))
+    return dest
+
+
+def cmd_serial_check(cfg, _rest, _daemon):
+    device, error = resolve_serial_device(cfg)
+    if device:
+        print("Serial device: %s" % device)
+        return 0
+    print(error)
+    return EXIT_CONFIG
+
+
+def cmd_serial_bridge(cfg, rest, daemon_flag):
+    root = workspace(cfg)
+    ensure_layout(root)
+    device, error = resolve_serial_device(cfg)
+    if not device:
+        print(error)
+        print("serial-bridge is idle until a USB-to-serial adapter or Genesis Link Cable dumper is attached.")
+        return EXIT_CONFIG
+    baud = cfg.get("BAUD") or "115200"
+    try:
+        idle = float(cfg.get("IDLE_SECONDS") or "3")
+    except ValueError:
+        print("IDLE_SECONDS is not a number")
+        return EXIT_CONFIG
+    daemon = daemon_flag or (cfg.get("DAEMON") or "no").lower() in ("yes", "true", "1")
+    once = "--once" in rest or not daemon
+    print("Opening %s at %s 8N1" % (device, baud))
+    try:
+        fd = open_serial(device, baud)
+    except (OSError, ValueError) as exc:
+        print("Could not open serial device %s: %s" % (device, exc))
+        return EXIT_CONFIG
+    log_path = os.path.join(root, "logs", "serial-bridge.log")
+    try:
+        while True:
+            stamp = timestamp()
+            dest = os.path.join(root, "incoming", "serial-%s.bin" % stamp)
+            print("Waiting for a dump on %s" % device)
+            ready, _, _ = select.select([fd], [], [], idle + 5 if once else None)
+            if not ready:
+                if once:
+                    print("No data received on %s" % device)
+                    return 1
+                continue
+            try:
+                first = os.read(fd, 1)
+            except OSError:
+                first = b""
+            if not first:
+                if once:
+                    print("Serial device closed")
+                    return 1
+                continue
+            if first[0] == XMODEM_SOH:
+                # Put the SOH back by receiving the rest of the first block.
+                rest_block = read_exact(fd, 2 + XMODEM_BLOCK + 1, idle + 5)
+                if rest_block is None:
+                    print("Incomplete XMODEM header")
+                    if once:
+                        return 1
+                    continue
+                # Reconstruct by writing a temp flow: handle first block then continue.
+                seq = rest_block[0]
+                seq_inv = rest_block[1]
+                payload = rest_block[2:2 + XMODEM_BLOCK]
+                checksum = rest_block[-1]
+                blocks = []
+                if seq == 1 and ((seq + seq_inv) & 0xFF) == 0xFF and xmodem_checksum(payload) == checksum:
+                    blocks.append(payload)
+                    os.write(fd, bytes([XMODEM_ACK]))
+                    expected = 2
+                    ok = True
+                    while True:
+                        header = read_exact(fd, 1, idle + 5)
+                        if header is None:
+                            ok = False
+                            break
+                        if header[0] == XMODEM_EOT:
+                            os.write(fd, bytes([XMODEM_ACK]))
+                            break
+                        if header[0] != XMODEM_SOH:
+                            ok = False
+                            break
+                        body = read_exact(fd, 2 + XMODEM_BLOCK + 1, idle + 5)
+                        if body is None:
+                            ok = False
+                            break
+                        if body[0] != expected or ((body[0] + body[1]) & 0xFF) != 0xFF or xmodem_checksum(body[2:2 + XMODEM_BLOCK]) != body[-1]:
+                            os.write(fd, bytes([XMODEM_NAK]))
+                            continue
+                        blocks.append(body[2:2 + XMODEM_BLOCK])
+                        expected = (expected + 1) & 0xFF
+                        os.write(fd, bytes([XMODEM_ACK]))
+                    if not ok:
+                        print("XMODEM receive failed")
+                        if once:
+                            return 1
+                        continue
+                    data = b"".join(blocks).rstrip(b"\x1a")
+                    with open(dest, "wb") as handle:
+                        handle.write(data)
+                    print("Received XMODEM dump: %s (%d bytes)" % (dest, len(data)))
+                else:
+                    os.write(fd, bytes([XMODEM_NAK]))
+                    print("XMODEM checksum failed")
+                    if once:
+                        return 1
+                    continue
+            else:
+                # Raw capture: keep the first byte.
+                data = bytearray(first)
+                last = time.time()
+                while True:
+                    ready, _, _ = select.select([fd], [], [], 0.2)
+                    if ready:
+                        try:
+                            chunk = os.read(fd, 4096)
+                        except OSError:
+                            chunk = b""
+                        if chunk:
+                            data.extend(chunk)
+                            last = time.time()
+                            continue
+                    if (time.time() - last) >= idle:
+                        break
+                with open(dest, "wb") as handle:
+                    handle.write(bytes(data))
+                print("Received raw dump: %s (%d bytes)" % (dest, len(data)))
+            with open(log_path, "a") as log:
+                log.write("%s %s\n" % (stamp, dest))
+            # Classify into saves if the size matches BRAM.
+            size = os.path.getsize(dest)
+            if size in (BRAM_INTERNAL, BRAM_CART_OFFICIAL, BRAM_CART_MAX) or dest.endswith(".brm"):
+                copy_save(dest, root)
+            if once:
+                return 0
+    finally:
+        os.close(fd)
+
+
+def companion_bins(cue_path):
+    bins = []
+    folder = os.path.dirname(os.path.abspath(cue_path))
+    try:
+        with open(cue_path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                text = line.strip()
+                if text.upper().startswith("FILE "):
+                    parts = text.split('"')
+                    if len(parts) >= 2:
+                        bins.append(os.path.join(folder, parts[1]))
+    except OSError:
+        pass
+    return bins
+
+
+def stage_one(src, root):
+    if not os.path.isfile(src):
+        raise IOError("Not a file: %s" % src)
+    ext = os.path.splitext(src)[1].lower()
+    if ext not in STAGE_MAP:
+        raise IOError("Unsupported image type %s (use .chd, .cue, .bin, .iso)" % src)
+    dest_dir = os.path.join(root, "staging", STAGE_MAP[ext])
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = unique_dest(dest_dir, os.path.basename(src))
+    shutil.copy2(src, dest)
+    staged = [dest]
+    if ext == ".cue":
+        for blob in companion_bins(src):
+            if os.path.isfile(blob):
+                bin_dir = os.path.join(root, "staging", "bin")
+                os.makedirs(bin_dir, exist_ok=True)
+                bin_dest = unique_dest(bin_dir, os.path.basename(blob))
+                shutil.copy2(blob, bin_dest)
+                staged.append(bin_dest)
+            else:
+                print("CUE references missing track: %s" % blob)
+    return staged
+
+
+def cmd_stage_iso(cfg, rest, _daemon):
+    root = workspace(cfg)
+    ensure_layout(root)
+    if not rest:
+        print("== Staged disc images")
+        total = 0
+        for rel in ("staging/chd", "staging/cue", "staging/bin", "staging/iso"):
+            files = list_files(os.path.join(root, rel))
+            print("-- %s" % rel)
+            if not files:
+                print("  (empty)")
+                continue
+            for path in files:
+                total += 1
+                print("  %s  %d bytes" % (os.path.relpath(path, root), os.path.getsize(path)))
+        print("%d staged file(s)" % total)
+        print("Stage an image: retronas-segacd-transfer stage-iso FILE.chd|FILE.cue|FILE.iso")
+        return 0
+    count = 0
+    for src in rest:
+        try:
+            staged = stage_one(src, root)
+        except IOError as exc:
+            sys.stderr.write("%s\n" % exc)
+            return 1
+        for path in staged:
+            print("Staged %s -> %s" % (src, path))
+            count += 1
+    print("%d file(s) staged" % count)
+    return 0
+
+
+def cmd_client_info(cfg, _rest, _daemon):
+    root = workspace(cfg)
+    print("== Sega CD Transfer Suite client info")
+    print("Workspace: %s" % root)
+    print("Samba: \\\\<retronas>\\%s   or   \\\\<server-ip>\\%s" % (cfg["SHARE_NAME"], cfg["SHARE_NAME"]))
+    print("Windows / DOS Transfer Suite PCs can open saves and staged images on that share.")
+    print("")
+    print("Hardware")
+    print("  Original Sega CD Transfer cable:")
+    print("    Mega Drive / Genesis player-2 port (DB-9) to PC parallel port (DB-25).")
+    print("    Pinout: MD 1-4 -> PC 2-5, MD 6 -> PC 15, MD 7 -> PC 14,")
+    print("            MD 8 -> PC 21, MD 9 -> PC 13 (optional). MD pin 5 (+5V) is not connected.")
+    print("    Plug the cable into the player 2 controller port. Transfers are 64 KB or less")
+    print("    with transfer.exe; dump.exe reads cartridges and the Mega-CD BIOS.")
+    print("  USB-to-serial / Genesis Link Cable dumpers:")
+    print("    Modern Arduino / Pro Micro dumpers speak USB serial at %s 8N1." % cfg["BAUD"])
+    print("    Backup RAM cartridge dumps often use XMODEM (RAM_DUMP.BIN / RAM_WRTE.BIN).")
+    print("    Set SERIAL_DEVICE to /dev/ttyUSB0, /dev/ttyACM0, or /dev/serial/by-id/...")
+    print("")
+    print("BRAM")
+    print("  Internal Backup RAM is 8 KB. Formatted dumps end with SEGA_CD_ROM / RAM_CARTRIDGE.")
+    print("  Official RAM carts are 128 KB (.crm). Keep dumps in saves/bram and saves/ramcart.")
+    print("")
+    print("Client tools")
+    print("  Copy your own dump.exe / transfer.exe (or a modern dumper) into:")
+    print("    %s" % os.path.join(root, "clients"))
+    print("  RetroNAS does not download Transfer Suite binaries.")
+    print("")
+    print("Serial on this host")
+    device, error = resolve_serial_device(cfg)
+    if device:
+        print("  Device: %s" % device)
+    else:
+        print("  Device: none attached")
+        print("  %s" % error)
+    clients = list_files(os.path.join(root, "clients"))
+    print("")
+    print("Client files present: %d" % len(clients))
+    for path in clients:
+        print("  %s" % os.path.relpath(path, root))
+    return 0
+
+
+def usage():
+    print("Usage: retronas-segacd-transfer status|list-saves|backup-bram|serial-bridge|stage-iso|client-info|serial-check [pause]")
+    return 1
+
+
+def main(argv=None):
+    command, rest, pause, daemon = parse_cli(sys.argv[1:] if argv is None else argv)
+    cfg = load_config()
+    commands = {
+        "status": cmd_status,
+        "list-saves": cmd_list_saves,
+        "backup-bram": cmd_backup_bram,
+        "serial-bridge": cmd_serial_bridge,
+        "stage-iso": cmd_stage_iso,
+        "client-info": cmd_client_info,
+        "serial-check": cmd_serial_check,
+    }
+    handler = commands.get(command)
+    if handler is None:
+        rc = usage()
+        maybe_pause(pause)
+        return rc
+    rc = handler(cfg, rest, daemon)
+    if rc is None:
+        rc = 0
+    maybe_pause(pause)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

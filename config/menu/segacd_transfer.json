@@ -1,0 +1,132 @@
+{
+  "menu": {
+    "title": "Sega CD Transfer Suite",
+    "description": "Sega CD / Mega-CD Transfer Suite staging and BRAM save backups.||Workspace: sega/segacd-transfer (internal .brm, RAM cart .crm, CHD/CUE+BIN). Samba share segacd-transfer for Windows/DOS Transfer Suite PCs.||USB-to-serial / Genesis Link Cable dumpers use 115200 8N1. The serial-bridge service stays disabled until a serial device is configured. A VM without an adapter is reported cleanly.||Copy your own Transfer Suite tools and disc images. RetroNAS does not download them.",
+    "id": "segacd_transfer",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the Transfer Suite folders, Samba share, helper, and disabled serial-bridge unit",
+        "id": "segacd_transfer",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "segacd_transfer",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show workspace, share, saves, staging, and serial hardware",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Saves",
+        "description": "List BRAM, RAM cartridge, and SRAM dumps",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "list-saves pause"
+      },
+      {
+        "index": "05",
+        "title": "Backup BRAM",
+        "description": "Archive dumps from incoming/ into saves/ and saves/archive",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "backup-bram pause"
+      },
+      {
+        "index": "06",
+        "title": "Serial Bridge",
+        "description": "Capture a USB-serial / Link Cable dump (reports cleanly when no adapter is attached)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "serial-bridge pause"
+      },
+      {
+        "index": "07",
+        "title": "Stage ISO",
+        "description": "List staged CHD / CUE+BIN / ISO images, or copy files into staging",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "stage-iso pause"
+      },
+      {
+        "index": "08",
+        "title": "Client Info",
+        "description": "Cable pinout, baud, Samba share, and Transfer Suite client tools",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-segacd-transfer",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start Serial Bridge",
+        "description": "Start the serial-bridge service after a serial device is configured",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-segacd-serial-bridge",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Service Status",
+        "description": "Query the serial-bridge service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-segacd-serial-bridge",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop Serial Bridge",
+        "description": "Stop the serial-bridge service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-segacd-serial-bridge",
+        "args": ""
+      }
+    ]
+  }
+}

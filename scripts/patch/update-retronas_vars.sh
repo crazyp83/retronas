@@ -205,3 +205,8 @@ update_config_literal "retronas_webproxy_hub_advertise"
 update_config_literal "retronas_webproxy_hub_default"
 update_config_literal "retronas_webproxy_hub_switch"
 update_config_literal "retronas_webproxy_wpad_port80"
+# Sega CD / Mega-CD Transfer Suite
+update_config_literal "retronas_segacd_transfer_path"
+update_config_literal "retronas_segacd_transfer_guest"
+update_config_literal "retronas_segacd_transfer_serial_device"
+update_config_literal "retronas_segacd_transfer_baud"

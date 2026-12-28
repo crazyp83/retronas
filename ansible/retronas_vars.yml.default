@@ -476,3 +476,9 @@ retronas_webproxy_hub_advertise: ""         # empty = detect a LAN address
 retronas_webproxy_hub_default: "auto"       # auto, macproxy, waybackproxy, webone
 retronas_webproxy_hub_switch: false         # true lets LAN clients change the PAC default at /switch
 retronas_webproxy_wpad_port80: false        # true serves /wpad.dat on TCP 80 when that is safe
+# Sega CD / Mega-CD Transfer Suite (optional), see doc/segacd_transfer.md.
+# Workspace, Samba share [segacd-transfer], BRAM backups, serial-bridge unit.
+retronas_segacd_transfer_path: "/data/retronas/sega/segacd-transfer"
+retronas_segacd_transfer_guest: true        # true = guest-friendly DOS/Win98 share
+retronas_segacd_transfer_serial_device: ""  # empty = auto-detect USB serial adapters
+retronas_segacd_transfer_baud: 115200
