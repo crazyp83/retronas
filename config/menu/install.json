@@ -1132,6 +1132,72 @@
       },
       {
         "index": "104",
+        "title": "floppy manager",
+        "description": "1.44 MB FAT12 floppy images, FlashFloppy / Gotek export, USB floppy read/write",
+        "id": "floppy_manager",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "floppy_manager",
+        "args": ""
+      },
+      {
+        "index": "105",
+        "title": "vanilla-wiiu",
+        "description": "Wii U GamePad pipe (Vanilla, ALPHA, needs 5 GHz Wi-Fi)",
+        "id": "vanilla_wiiu",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "vanilla_wiiu",
+        "args": ""
+      },
+      {
+        "index": "106",
+        "title": "usb-cdrom",
+        "description": "USB CD-ROM gadget for ISO images (Pi Zero / Pi 4 / UDC boards)",
+        "id": "usb_cdrom",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "usb_cdrom",
+        "args": ""
+      },
+      {
+        "index": "107",
+        "title": "iscsi-target",
+        "description": "Disk Image Manager and iSCSI Target Mode (LIO, TCP 3260)",
+        "id": "iscsi_target",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "iscsi_target",
+        "args": ""
+      },
+      {
+        "index": "108",
+        "title": "wsdd2",
+        "description": "WS-Discovery so Windows 10/11 PCs find Samba shares under Network",
+        "id": "wsdd2",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "wsdd2",
+        "args": ""
+      },
+      {
+        "index": "109",
+        "title": "serial-mouse",
+        "description": "USB mouse to serial mouse emulator for DOS and vintage PCs",
+        "id": "serial_mouse",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "serial_mouse",
+        "args": ""
+      },
+      {
+        "index": "110",
         "title": "macos9-netboot",
         "description": "Mac OS 9 NetBoot (BOOTP/BSDP, TFTP, AFP/NFS)",
         "id": "macos9_netboot",

@@ -1,0 +1,21 @@
+## Automatically created by RetroNAS
+## Changes will be lost. Settings are in {{ retronas_root }}/etc/retronas-usb-cdrom.conf
+[Unit]
+Description=RetroNAS USB CD-ROM gadget (read-only ISO images)
+Documentation=https://www.kernel.org/doc/html/latest/usb/gadget_configfs.html
+After=local-fs.target systemd-modules-load.service
+RequiresMountsFor={{ usb_cdrom_path }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ retronas_root }}/scripts/retronas-usb-cdrom.sh start
+ExecStop={{ retronas_root }}/scripts/retronas-usb-cdrom.sh stop
+# Missing UDC is reported by the helper and is not treated as a crash.
+# Restart=no so a host without a USB Device Controller cannot loop.
+Restart=no
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

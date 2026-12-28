@@ -544,7 +544,7 @@ assert scripts["Enable"]["args"].startswith("enable")
 assert scripts["Disable"]["args"].startswith("disable")
 install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 e = [i for i in install if i.get("command") == "macos9_netboot"]
-assert len(e) == 1 and e[0]["index"] == "104" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "110" and e[0]["type"] == "dialog"
 # templates listed in the playbook exist
 import yaml
 play = [p for p in yaml.safe_load(open(repo + "/ansible/install_macos9_netboot.yml")) if isinstance(p, dict) and "vars" in p][0]
@@ -561,7 +561,7 @@ for root, dirs, files in os.walk(repo):
             raise SystemExit("copyrighted Apple file present: " + fn)
 print("menu+playbook ok")
 PY
-check "menu JSON, install index 104, templates, no Apple images in git" '[ $? -eq 0 ]'
+check "menu JSON, install index 110, templates, no Apple images in git" '[ $? -eq 0 ]'
 check "README documents Missing mode root cause" 'grep -q "Missing mode" "${REPO}/README.md" && grep -q "empty filename" "${REPO}/README.md"'
 check "defaults mention macos9" 'grep -q "retronas_macos9_afp_share" "${REPO}/ansible/retronas_vars.yml.default"'
 check "playbook imports tftpd-hpa and stays off by default" 'grep -q "install_tftpd-hpa.yml" "${PB}" && grep -q "disabled" "${PB}"'

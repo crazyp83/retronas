@@ -12,6 +12,13 @@
 #     FreeDOS 1.4 boot floppy -> {{ retronas_path }}/pxe/images/freedos-1.4-boot.img (+ .opts)
 #     netboot.xyz BIOS + UEFI -> {{ retronas_path }}/pxe/netboot.xyz/ (BIOS: PXELINUX menu entry,
 #                                UEFI: second boot choice from dnsmasq, see pxe-rebuild-menu.sh)
+# - Further optional extras (PXE boot menu, same helper):
+#     PLOP Boot Manager 5.0.15 -> {{ retronas_path }}/pxe/plop/ (BIOS chainload of USB/CD on PCs
+#                                without USB boot; also PCMCIA and USB 4K-sector builds)
+#     iPXE (Debian ipxe package) -> {{ retronas_path }}/pxe/ipxe/ plus a small HTTP server
+#                                (retronas-pxe-http) so iPXE can boot over HTTP or TFTP
+#     User floppy images (.img/.ima) -> {{ retronas_path }}/pxe/floppies, scanned by
+#                                pxe-scan-floppies.sh / Rebuild Boot Menu and booted with memdisk
 #
 # Debian 12 (bookworm) and 13 (trixie) package files used here (checked against both releases):
 #   pxelinux        /usr/lib/PXELINUX/pxelinux.0
@@ -37,6 +44,9 @@
       - dnsmasq
       - curl
       - unzip
+      - python3
+
+    pxe_http_port: "{{ retronas_pxe_http_port | default(8099) }}"
 
     my_services:
       - dnsmasq
@@ -53,6 +63,7 @@
       - { path: "{{ pxe_path }}" }
       - { path: "{{ pxe_path }}/pxelinux.cfg" }
       - { path: "{{ pxe_path }}/images" }
+      - { path: "{{ pxe_path }}/floppies" }
       - { path: "{{ pxe_path }}/efi64" }
 
     # BIOS (PXELINUX) files, copied next to pxelinux.0 because PXELINUX loads them relative to itself
@@ -83,17 +94,25 @@
     pxe_efi64_links:
       - { src: "../pxelinux.cfg", dest: "pxelinux.cfg" }
       - { src: "../images",       dest: "images" }
+      - { src: "../floppies",     dest: "floppies" }
 
     # edited by hand? These are never overwritten by a re-run
     templates:
       - { name: "default",             sub: "pxelinux.cfg", dest: "{{ pxe_path }}/pxelinux.cfg", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", force: no }
       - { name: "pxe-rebuild-menu.sh",                              dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "pxe-fetch-extras.sh",                              dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "pxe-scan-floppies.sh",                             dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "pxe-http-server.py",                               dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-pxe-http.service",                        dest: "/etc/systemd/system" }
 
   tasks:
 
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - HTTP port for iPXE (override with retronas_pxe_http_port)"
+      ansible.builtin.set_fact:
+        pxe_http_port: "{{ retronas_pxe_http_port | default(8099) }}"
 
     - name: "{{ my_name }} - Gather network facts"
       ansible.builtin.setup:
@@ -189,6 +208,10 @@
     - ansible.builtin.import_role:
         name: retronas.role.templates
 
+    - name: "{{ my_name }} - reload systemd for the optional iPXE HTTP unit"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
     - name: "{{ my_name }} - build the image menu"
       ansible.builtin.command: "{{ retronas_root }}/scripts/pxe-rebuild-menu.sh"
       register: pxe_menu
@@ -227,7 +250,7 @@
 
     - name: "{{ my_name }} - samba not installed"
       ansible.builtin.debug:
-        msg: "Samba is not installed, install it to get the 'pxe' share. {{ pxe_path }}/images is also inside the main retronas share."
+        msg: "Samba is not installed, install it to get the 'pxe' share. {{ pxe_path }}/images and {{ pxe_path }}/floppies are also inside the main retronas share."
       when: not pxe_smb.stat.exists
 
     - ansible.builtin.import_role:

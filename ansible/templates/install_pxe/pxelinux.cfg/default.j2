@@ -17,8 +17,10 @@ LABEL local
   MENU DEFAULT
   LOCALBOOT 0
 
-# generated entries for the files in the images folder, plus netboot.xyz when it is installed
-# (PXE boot menu > Install FreeDOS Boot Image / Install / Update netboot.xyz)
+# generated entries for the files in the images and floppies folders, plus netboot.xyz,
+# PLOP Boot Manager and iPXE when those extras are installed
+# (PXE boot menu > Install FreeDOS Boot Image / Install / Update netboot.xyz /
+#  Install PLOP Boot Manager / Install / Update iPXE / Refresh Floppy Images)
 INCLUDE pxelinux.cfg/images.cfg
 
 # Your own entries, for example a FreeDOS floppy image copied to images/freedos.img

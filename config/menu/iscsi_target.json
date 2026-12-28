@@ -1,0 +1,187 @@
+{
+  "menu": {
+    "title": "Disk Images + iSCSI Target",
+    "description": "Create raw disk images and export them over iSCSI (Linux LIO, TCP 3260).||Retro PCs, virtual machines and other iSCSI initiators attach the images as local disks. RetroNAS never formats an image.||USB gadget mode on Pi Zero-class boards is documented separately and is not enabled here.",
+    "id": "iscsi_target",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the image manager, targetcli-fb and the iSCSI target service",
+        "id": "iscsi_target",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "iscsi_target",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "List Images",
+        "description": "List raw images in the images folder",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "list pause"
+      },
+      {
+        "index": "04",
+        "title": "Create Image",
+        "description": "Create a sparse raw .img (size presets include floppy, Xbox, PS2, FAT32)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "create pause"
+      },
+      {
+        "index": "05",
+        "title": "Inspect Image",
+        "description": "Show size, sparse allocation, partition table and filesystem hints",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "inspect pause"
+      },
+      {
+        "index": "06",
+        "title": "Resize Image",
+        "description": "Grow an image (unmap it from iSCSI first)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "resize pause"
+      },
+      {
+        "index": "07",
+        "title": "Remove Image",
+        "description": "Delete an image after typing DELETE (refuses mapped images)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "remove pause"
+      },
+      {
+        "index": "08",
+        "title": "Size Presets",
+        "description": "Show floppy, Zip, Xbox, PS2, FAT16 and FAT32 size presets",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "disk-image-manager",
+        "args": "presets pause"
+      },
+      {
+        "index": "09",
+        "title": "List Targets",
+        "description": "List images currently exported as iSCSI LUNs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "iscsi-target",
+        "args": "list pause"
+      },
+      {
+        "index": "10",
+        "title": "Map Image",
+        "description": "Export an image as an iSCSI LUN on TCP 3260",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "iscsi-target",
+        "args": "map pause"
+      },
+      {
+        "index": "11",
+        "title": "Unmap Image",
+        "description": "Stop exporting an image (the file is kept)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "iscsi-target",
+        "args": "unmap pause"
+      },
+      {
+        "index": "12",
+        "title": "Target Status",
+        "description": "Show the IQN, portal, mapped LUNs and live LIO state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "iscsi-target",
+        "args": "status pause"
+      },
+      {
+        "index": "13",
+        "title": "USB Gadget Notes",
+        "description": "How to offer a managed image with g_mass_storage on Pi Zero-class boards",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "iscsi-target",
+        "args": "gadget pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Apply the saved LUN map and start the target",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-iscsi-target",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query the iSCSI target service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-iscsi-target",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the RetroNAS iSCSI restore service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-iscsi-target",
+        "args": ""
+      }
+    ]
+  }
+}

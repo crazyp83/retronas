@@ -500,9 +500,268 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: Floppy Disk Manager
+
+The *Install* menu entry *floppy manager* (index `104` on this branch) installs `mtools` and `dosfstools` and the
+helper `floppy-manager.sh`. It builds standard **1.44 MB FAT12** floppy images (`512 x 18 x 80 x 2`, 1 474 560 bytes)
+and works on the image files directly, so creating, listing and filling a disk does **not** need a loop mount or root.
+
+Folders under `<retronas_path>/floppy` on RetroNAS storage. FlashFloppy export goes to `floppy/flashfloppy`:
+
+| Folder | Use |
+| --- | --- |
+| `images` | 1.44 MB `.img` files |
+| `files` | files to copy onto an image or a USB floppy |
+| `floppy/flashfloppy` | FlashFloppy / Gotek export. Copy this folder to a **FAT32** USB stick |
+
+*Create Image* writes a blank FAT12 volume with `mkfs.fat`. *Inspect Image* uses `mdir`. *Add Files* / *Extract Files* /
+*Populate From Folder* use `mcopy`. Override the folder, FAT label and FlashFloppy host in `retronas_vars.yml`
+(`retronas_floppy_path`, `retronas_floppy_label`, `retronas_floppy_flashfloppy_host`).
+
+**FlashFloppy / Gotek.** *FlashFloppy Export* copies images under their own names (native navigation).
+*FlashFloppy Indexed Export* writes `DSKA0000.IMG`, `DSKA0001.IMG`, ... and a `SLOTS.TXT` map. Both write `FF.CFG`
+(`interface` / `host`, default `ibmpc`), `IMG.CFG` (1.44 MB geometry) and `IMAGE_A.CFG`. If the stick already has an
+`FF/` folder, put the CFG files there.
+
+**USB floppy drives.** *List USB Floppy Drives* accepts classic `/dev/fdN` devices and USB `sdX` drives that are
+removable, floppy-sized (at most 2.88 MB) and not a system disk. *Read USB Floppy* dumps the disk to an image.
+*Write USB Floppy*, *Copy Files To USB Floppy* and *Mount USB Floppy* run the same checks again immediately before
+the operation, refuse a disk that is already mounted, and ask you to type the device name. *Mount USB Floppy* also
+needs root and mounts the disk read-write on `/mnt/retronas-floppy`. A large USB stick, the root disk, NVMe, loop
+and similar devices are rejected even if `--yes` is passed.
+
+Tests: `scripts/maint/tests/test-floppy-manager.sh` (no root or physical floppy drive required).
+
+## Optional: Wii U GamePad pipe (Vanilla, ALPHA)
+
+The *Install* menu entry *vanilla-wiiu* turns a RetroNAS host into a headless **Vanilla pipe**: the Linux
+helper that talks to a Wii U over the GamePad's 5 GHz Wi-Fi link and relays the session to Vanilla clients
+(PC, Steam Deck, Android, and other Vanilla frontends). RetroNAS builds only `vanilla-pipe` from
+[vanilla-wiiu/vanilla](https://github.com/vanilla-wiiu/vanilla), pinned to commit
+`9f205694e2f940278ae335adb370c8b660aa7195` (the `continuous` tag of 2026-12-10). It does not install the
+Vanilla GUI.
+
+> **ALPHA:** Vanilla is a work-in-progress software clone of the Wii U GamePad. No warranty is provided
+> and everything should be considered alpha at best.
+
+**You need a compatible 5 GHz Wi-Fi adapter.** The Wii U GamePad uses 802.11n on 5 GHz with a small
+protocol tweak that only a SoftMAC driver can apply. The adapter must:
+
+* support **5 GHz 802.11n** (802.11ac/ax is fine if the radio can run at 5 GHz)
+* use a **SoftMAC** driver so Linux, not the firmware, owns the 802.11 state
+* be dedicated to the pipe if possible; do not take over the Wi-Fi that carries the RetroNAS LAN
+
+These do **not** work: 2.4 GHz-only adapters, most FullMAC chipsets, most Broadcom radios, and the
+Raspberry Pi onboard Wi-Fi (`CYW43455` / `brcmfmac`). On a Pi, plug in a compatible USB adapter.
+See the [Vanilla wireless compatibility list](https://github.com/vanilla-wiiu/vanilla/wiki/Wireless-Compatibility).
+
+Niche adapters (upstream [Discussion #151](https://github.com/vanilla-wiiu/vanilla/discussions/151)):
+Realtek **RTL8812BU** (TP-Link Archer T4U Plus / T3U Plus) fails with the out-of-tree `88x2bu` driver
+and works with **rtw88**. Other Realtek USB sticks in that discussion needed the same driver change.
+
+After install:
+
+1. List adapters with *vanilla-wiiu > List Wi-Fi* or `/opt/retronas/scripts/vanilla-pipe.sh list`.
+2. Set `WIRELESS_INTERFACE` in `/etc/retronas/vanilla-pipe.conf` (written once, not overwritten).
+3. Start with *vanilla-wiiu > Start*.
+4. On the Vanilla client: *Settings > Connection > Via Server*, then this host's IP.
+
+`retronas-vanilla-pipe.service` runs `vanilla-pipe -udp <interface>` as root. If no compatible interface
+is configured or present, the helper exits **78** and systemd does not restart it in a loop. With the
+RetroNAS firewalld zones, UDP 50110, 50120-50123 (GamePad streams) and 51000/51100 (Vanilla clients)
+are opened in the retro and modern zones.
+
+The pipe is not useful inside Docker unless a compatible USB Wi-Fi adapter is passed through to a
+privileged container with host networking. A VM needs the same adapter passed through.
+
+Tests: `scripts/maint/tests/test-vanilla-wiiu.sh`.
+
+## Optional: USB CD-ROM emulator
+
+The *Install* menu entry *usb-cdrom* lets a RetroNAS machine present `.iso` images as a **read-only USB CD-ROM drive**.
+This is the same idea as community CD-berry setups (Raspberry Pi Zero as a solid-state CD-ROM), implemented with the
+standard Linux USB gadget interfaces only: configfs `libcomposite` + `mass_storage` (`cdrom=1`, `ro=1`), with the
+legacy `g_mass_storage cdrom=1 ro=1` module as a fallback. No third-party gadget scripts are included.
+
+**Hardware:** the board must provide a USB Device Controller (`/sys/class/udc` is not empty). Known working layouts:
+
+* Raspberry Pi Zero / Zero W / Zero 2 W: use the **data** USB port (not PWR) and enable `dtoverlay=dwc2` in `config.txt`.
+* Raspberry Pi 4: the USB-C port can act as a device; `dwc2` (or the board's UDC driver) must be loaded.
+* Other SBCs with a UDC (for example some Rock Pi boards).
+
+Standard USB-A ports, most PCs and x86_64 virtual machines have **no UDC**. On those hosts the installer still
+finishes, `retronas-usb-cdrom.service` does not crash-loop, and *usb-cdrom > UDC Status* prints a clear message.
+
+Copy disc images into `<retronas_path>/cdrom` (default `/data/retronas/cdrom`, override with
+`retronas_usb_cdrom_path` in `ansible/retronas_vars.yml`). Then use *usb-cdrom > Select ISO* to present a disc,
+*Eject* to unload it, or *Swap ISO* to change discs. Only `.iso` files inside that folder are accepted; the helper
+checks ISO9660 / UDF volume descriptors and rejects path tricks.
+
+The existing *linux-gadgets* mass-storage menu is unchanged. Only one gadget can own the UDC at a time, so stop
+the other gadget before starting the CD-ROM drive.
+
+Tests: `scripts/maint/tests/test-usb-cdrom.sh` (no root or real UDC required).
+
+## Optional: Disk Image Manager + iSCSI Target Mode
+
+The *Install* menu entry *iscsi-target* (index `107`) adds two tools that share one folder,
+`<retronas_path>/images` (for example `/data/retronas/images`):
+
+1. **Disk Image Manager** (`disk-image-manager.sh`) creates, lists, inspects, grows and safely removes raw
+   disk images (`.img`, and it will also list `.ima` / `.iso` files you copy in). Images are sparse by
+   default so a 40 GiB file does not use 40 GiB until the client writes to it. `--full` allocates every
+   byte. Names may only use letters, numbers, `.`, `_` and `-`. Create and grow refuse to fill the disk
+   (64 MiB is kept free by default). Shrink needs `--shrink --yes`. Remove asks you to type `DELETE`.
+   RetroNAS never formats, partitions or mounts an image.
+2. **iSCSI Target Mode** (`iscsi-target.sh`) exports those images as LUNs with Debian's Linux LIO stack
+   (`targetcli-fb` / `rtslib-fb`) on **TCP 3260**. Retro PCs (Windows iSCSI initiator), virtual machines
+   and Linux `open-iscsi` clients attach an image as a local disk. The existing *open-iscsi* menu is the
+   initiator side (RetroNAS connecting *to* a NAS). This module is the target side (clients connecting
+   *to* RetroNAS).
+
+Nothing is exported until you map an image. `retronas-iscsi-target.service` restores the saved map at boot.
+With the RetroNAS firewalld zones, TCP 3260 is opened in the `retronas-retro` zone only.
+
+Default IQN: `iqn.2026-12.local.retronas:<hostname>`. Demo mode is on by default: any initiator that can
+reach the port can attach a mapped image. Use it on a private retro network only. To require an initiator
+IQN list or CHAP, edit `/etc/retronas/retronas-iscsi-target.conf` (written once, never overwritten) and
+run `iscsi-target.sh apply`.
+
+Size presets cover niche media as well as PC disks: 360K/720K/1.2M/1.44M/2.88M floppies, Zip 100/250,
+FAT16 2 GiB, original Xbox 8/10 GiB, Windows 98/XP disks, 32 GiB FAT32 (Wii / PS3 USB), and 40/80 GiB
+PlayStation 2 HDD images (`ps2-40`, `ps2-80`). `.iso` and `.ima` files are exported read-only.
+
+The image manager can run as the RetroNAS user when that user can write the images folder. Mapping a LUN
+needs root (`targetcli`).
+
+### USB gadget (optional, Pi Zero-class only)
+
+The same raw images can be offered as a USB disk with Linux `g_mass_storage` on boards that have USB OTG
+(Raspberry Pi Zero / Zero W / Zero 2 W, some Pi 4 ports, Rock Pi 4). That path stays in the existing
+*linux-gadgets* module. This installer never loads `g_mass_storage`, so x86_64 PCs and virtual machines
+are left alone.
+
+On a Pi, enable the `dwc2` overlay yourself (RetroNAS does not edit `config.txt`), then either pick the
+image in *linux-gadgets > Mass Storage* or run:
+
+```
+sudo modprobe g_mass_storage file=/data/retronas/images/NAME.img stall=0 ro=0 removable=1
+```
+
+`disk-image-manager.sh gadget NAME` prints the same notes and reports whether the module exists on this
+kernel. Do not map an image over iSCSI and export it as a USB gadget at the same time.
+
+Clients: point an iSCSI initiator at `<retronas-ip>:3260` and log in to the IQN from *Target Status*.
+On Linux, *open-iscsi > Targets* can discover and log in. Windows 7 and later include an initiator;
+Windows 2000/XP/Vista need Microsoft's iSCSI initiator package.
+
+Tests: `scripts/maint/tests/test-iscsi-target.sh` (no root, no LIO kernel modules, mock `targetcli`).
+
+## Optional: WS-Discovery (wsdd2) for Windows 10/11
+
+Windows 10 and 11 no longer use the SMBv1 Computer Browser, so a Samba server often does not show up under
+**Network** in File Explorer. The *Install* menu entry *wsdd2* installs Debian 13's `wsdd2` daemon, which answers
+WS-Discovery probes and LLMNR name lookups. Install *samba* as well: `wsdd2.service` is bound to `smbd`, and the
+advertised workgroup and NetBIOS name are read from Samba (`testparm`) unless you override them.
+
+| What Windows uses | Port | Who listens |
+| --- | --- | --- |
+| WS-Discovery multicast | UDP 3702 | `wsdd2` |
+| WS-Discovery metadata | TCP 3702 | `wsdd2` (Debian 13). Python `wsdd` on older releases uses TCP 5357 instead; `wsdd2` does **not** listen on 5357, so RetroNAS does not open it |
+| LLMNR | UDP 5355 and TCP 5355 | `wsdd2`. If `systemd-resolved` is installed, its LLMNR is turned off so the two daemons do not fight over 5355 |
+| NetBIOS name / datagram / session | UDP 137, UDP 138, TCP 139 | Samba `nmbd`, not `wsdd2`. The Samba installer already opens the firewalld `samba` service on the retro zone |
+| SMB | TCP 445 | Samba |
+
+With the firewalld zones the `retronas-wsdd2` service is opened in both the `retronas-retro` and `retronas-modern`
+zones, because Windows 10/11 PCs usually sit on the modern network. If you set up the zones after installing wsdd2,
+the zones installer opens the ports again when `/usr/sbin/wsdd2` is present.
+
+The names default to the Samba workgroup, the Samba NetBIOS name (RetroNAS sets `retrosmb` when Samba is installed
+through its own menu) and the system host name. Override them in `retronas_vars.yml` with `retronas_wsdd2_workgroup`,
+`retronas_wsdd2_netbios_name`, `retronas_wsdd2_hostname` and optionally `retronas_wsdd2_interface`, then run the
+installer again. A reinstall always restarts `wsdd2`: SIGHUP rebinds interfaces but does not re-read the names.
+
+On the Windows PC, turn on Network discovery and make sure the network is Private. Discovery is link-local multicast,
+so a Docker bridge or a routed network between the PC and RetroNAS will hide the server. *wsdd2 > Check* shows the
+service, the Samba names and the listening ports.
+
+Test script: `scripts/maint/tests/test-wsdd2.sh`.
+
+## Optional: Serial Mouse Emulator
+
+The *Install* menu entry *serial-mouse* lets a USB mouse on the RetroNAS machine act as a classic
+serial mouse for DOS and vintage PCs. The emulator reads the USB mouse and writes Microsoft,
+Logitech, Microsoft wheel or Mouse Systems packets to a serial port. Protocol behaviour follows
+[USB-Mouse-to-Serial](https://github.com/mborjesson/USB-Mouse-to-Serial) (GPL-2.0), pinned at
+`1eb1688e2a018eed1353d46bbb6ec56df06e1839`. That upstream program builds on Debian 13, but a missing
+serial port exits 1 (systemd would restart in a loop), a missing mouse waits forever, and PTY
+devices have no modem-control ioctls. RetroNAS therefore builds `retronas-serial-mouse`, which
+speaks the same protocols and exits 78 when hardware or config is missing.
+
+**Hardware you need**
+
+* A Raspberry Pi or other Linux RetroNAS host
+* A USB mouse plugged into that host
+* A serial port, or a USB-to-RS232 adapter (some cheap adapters mishandle 1200 baud 7N1)
+* A null-modem cable from that port to COM1/COM2 of the vintage PC
+* A DOS mouse driver (Microsoft Mouse, CuteMouse, or a Mouse Systems driver)
+
+On a Raspberry Pi the GPIO UART (`/dev/serial0`) is often the Linux serial console. Prefer a USB
+serial adapter, or disable the console before using the onboard UART. Do not share the port with
+tcpser, Munt serial MIDI, or printing capture.
+
+**Settings** are in `/etc/retronas/serial-mouse.conf` (written once, not overwritten). Default
+protocol is Microsoft 2-button at 1200 baud. Restart with *serial-mouse > Start* after a change.
+*serial-mouse > Devices* lists mice and serial ports.
+
+Without a mouse or serial port the installer still finishes and tells you what is missing.
+`retronas-serial-mouse.service` then exits 78 and does not restart in a loop. Plug the hardware in
+and choose *Start*.
+
+Tests: `scripts/maint/tests/test-serial-mouse.sh` (no physical mouse or serial adapter required).
+
+## Optional: PXE extras (PLOP, iPXE, floppy images)
+
+These extras sit on top of the existing *PXE boot* module. They do not change the FreeDOS or netboot.xyz
+installers, and they stay inside the *PXE boot* submenu. Nothing here is needed for the base PXE install.
+Run them from *PXE boot* or call `/opt/retronas/scripts/pxe-fetch-extras.sh <command>` /
+`/opt/retronas/scripts/pxe-scan-floppies.sh`.
+
+| PXE menu entry | Command | What it does |
+| --- | --- | --- |
+| Install PLOP Boot Manager | `plop` | downloads `plpbt-5.0.15.zip` from the official PLOP site ([download.plop.at](https://download.plop.at/files/bootmngr/plpbt-5.0.15.zip)), checks a pinned SHA-256, and installs `plop/plpbt.bin` plus the niche PCMCIA and USB 4K-sector builds. Also copies the 1.44 MB PLOP floppy images into `pxe/floppies` so they can boot through memdisk. A file that is already there is never replaced. |
+| Refresh PLOP Boot Manager | `plop -f` | the same, but replaces the installed PLOP files |
+| Remove PLOP Boot Manager | `remove-plop` | deletes the PLOP boot files and floppy images, then rebuilds the menu |
+| Install / Update iPXE | `ipxe` | copies iPXE from the Debian `ipxe` package (`/usr/lib/ipxe`: `undionly.kpxe`, `undionly.kkpxe`, `ipxe.pxe`, `ipxe.lkrn`, `ipxe.efi`, `snponly.efi`) into `pxe/ipxe`, writes the HTTP/TFTP boot menu, and starts `retronas-pxe-http` |
+| Remove iPXE | `remove-ipxe` | deletes the iPXE files and menu entries and stops the HTTP server |
+| Refresh Floppy Images | `pxe-scan-floppies.sh` | scans `pxe/floppies` for `.img` / `.ima` files and rebuilds the PXE menu |
+
+**PLOP Boot Manager** is for older PCs whose BIOS can PXE boot but cannot boot from USB or CD. After PXE
+starts PLOP (`LINUX plop/plpbt.bin`), pick USB or CD in the PLOP menu. The PCMCIA build is for older
+laptops, the experimental USB 4K-sector build is for later USB sticks. PLOP is BIOS only.
+
+**iPXE** chainloads from the PXELINUX menu. The main BIOS entry uses `ipxe.lkrn` with `autoexec.ipxe`,
+which loads `pxe/ipxe/menu.ipxe`. Extra BIOS entries chainload `undionly.kpxe` (NIC PXE stack),
+`undionly.kkpxe` (keep PXE) and `ipxe.pxe` (iPXE native drivers). Clients that already run iPXE are
+tagged by dnsmasq (`/etc/dnsmasq.d/retronas-pxe.ipxe.conf`) and offered the iPXE menu. UEFI x64 clients
+get extra boot choices for `ipxe.efi` and `snponly.efi`, because `syslinux.efi` cannot start other EFI
+programs. The iPXE menu tries HTTP first (`retronas-pxe-http`, TCP port 8099 by default, override with
+`retronas_pxe_http_port`) and falls back to TFTP. The HTTP server only serves the `pxe` folder, with
+Range requests for large images. With the RetroNAS firewalld zones, installing iPXE opens that TCP port
+in the retro zone.
+
+**Floppy images:** drop user-provided `.img` or `.ima` files into `<retronas_path>/pxe/floppies` (also
+inside the Samba share `pxe`) and run *Refresh Floppy Images* or *Rebuild Boot Menu*. Each image becomes
+a memdisk entry. Known floppy sizes (160K, 180K, 320K, 360K, 720K, 1.2M, 1.44M, 1.68M DMF, 1.72M DMF,
+2.88M) get the memdisk `floppy` option. A `<image>.opts` file next to an image overrides that. File names
+follow the same rules as `pxe/images` (letters, numbers and `. _ - +` only). Like every memdisk image,
+floppy boot is BIOS only. Images in `pxe/images` keep working as before.
+
+Tests: `scripts/maint/tests/test-pxe-extras.sh` (also runs `test-pxe-menu.sh`). No root required.
+
 ## Optional: Mac OS 9 NetBoot
 
-The *Install* menu entry *macos9-netboot* (index 104 on this branch) lets New World ROM Macs
+The *Install* menu entry *macos9-netboot* (index 110) lets New World ROM Macs
 (tray-loading iMac G3, Power Mac G3/G4, early iBook and PowerBook) start Mac OS 9 from the network.
 Hold **N** at boot.
 

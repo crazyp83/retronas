@@ -1,0 +1,261 @@
+#!/bin/bash
+#
+# RetroNAS helper for the Vanilla Wii U GamePad pipe (vanilla-pipe). ALPHA software.
+#
+#   vanilla-pipe.sh list     list wireless interfaces, drivers and 5 GHz capability
+#   vanilla-pipe.sh status   ALPHA notice, hardware requirements, config, service and log
+#   vanilla-pipe.sh check    exit 0 when a compatible interface is configured, else 78
+#   vanilla-pipe.sh start    (retronas-vanilla-pipe.service) check, then run vanilla-pipe -udp
+#
+# Add "pause" to wait for Enter at the end (used by the RetroNAS menu).
+#
+VANILLA_PIPE_CONF="${VANILLA_PIPE_CONF:-/etc/retronas/vanilla-pipe.conf}"
+VANILLA_PIPE_BIN="${VANILLA_PIPE_BIN:-{{ vanilla_prefix }}/vanilla-pipe}"
+SYS_CLASS_NET="${SYS_CLASS_NET:-/sys/class/net}"
+IW_BIN="${IW_BIN:-iw}"
+{% raw %}
+set -u
+
+EXIT_CONFIG=78   # RestartPreventExitStatus in retronas-vanilla-pipe.service
+
+WIRELESS_INTERFACE=""
+# shellcheck disable=SC1090
+[ -r "${VANILLA_PIPE_CONF}" ] && . "${VANILLA_PIPE_CONF}"
+
+die() { echo "ERROR: $1" >&2; exit "${EXIT_CONFIG}"; }
+
+alpha_banner() {
+  echo "ALPHA: Vanilla is a work-in-progress Wii U GamePad clone. No warranty is provided."
+  echo "This host runs vanilla-pipe only. Vanilla clients use Settings > Connection > Via Server."
+}
+
+hw_banner() {
+  echo "Wi-Fi requirements: SoftMAC adapter with 5 GHz 802.11n (802.11ac/ax is fine if it can use 5 GHz)."
+  echo "2.4 GHz-only radios, FullMAC chipsets, most Broadcom parts and the Raspberry Pi onboard"
+  echo "Wi-Fi (CYW43455 / brcmfmac) cannot speak the Wii U GamePad protocol."
+  echo "Niche: RTL8812BU (TP-Link Archer T4U Plus / T3U Plus) fails with the 88x2bu driver;"
+  echo "use rtw88 instead (Vanilla Discussion #151). Check the Vanilla wireless compatibility wiki."
+}
+
+iface_is_wireless() {
+  local iface="$1"
+  [ -d "${SYS_CLASS_NET}/${iface}/wireless" ] || [ -e "${SYS_CLASS_NET}/${iface}/phy80211" ]
+}
+
+iface_driver() {
+  local iface="$1"
+  if [ -L "${SYS_CLASS_NET}/${iface}/device/driver" ]
+  then
+    basename "$(readlink -f "${SYS_CLASS_NET}/${iface}/device/driver")"
+  else
+    echo "unknown"
+  fi
+}
+
+iface_phy() {
+  local iface="$1"
+  if [ -e "${SYS_CLASS_NET}/${iface}/phy80211" ]
+  then
+    basename "$(readlink -f "${SYS_CLASS_NET}/${iface}/phy80211")"
+  else
+    echo ""
+  fi
+}
+
+# 0 = 5 GHz present, 1 = not present, 2 = could not tell
+iface_5ghz() {
+  local iface="$1" phy info
+  phy="$(iface_phy "${iface}")"
+  if [ -z "${phy}" ] || ! command -v "${IW_BIN}" >/dev/null 2>&1
+  then
+    return 2
+  fi
+  info="$("${IW_BIN}" phy "${phy}" info 2>/dev/null || true)"
+  if printf '%s\n' "${info}" | grep -qE '[[:space:]]5[0-9]{3}(\.0)? MHz'
+  then
+    return 0
+  fi
+  if printf '%s\n' "${info}" | grep -qE '[[:space:]]2[0-9]{3}(\.0)? MHz'
+  then
+    return 1
+  fi
+  return 2
+}
+
+driver_note() {
+  case "$1" in
+    brcmfmac|brcmsmac) echo "Broadcom/Infineon FullMAC, usually incompatible (Pi onboard Wi-Fi)" ;;
+    88x2bu|rtl88x2bu)  echo "RTL8812BU with 88x2bu: Discussion #151 says this driver fails; use rtw88" ;;
+    rtw88*|rtw_*)      echo "Realtek rtw88 family, often works if the radio has 5 GHz" ;;
+    iwlwifi)           echo "Intel SoftMAC, commonly works when 5 GHz is present" ;;
+    mt76*)             echo "MediaTek mt76, check the Vanilla compatibility list (MT7922 does not work)" ;;
+    ath9k|ath10k*|ath11k*|ath12k*) echo "Qualcomm Atheros, check the Vanilla compatibility list" ;;
+    *)                 echo "see Vanilla wireless compatibility" ;;
+  esac
+}
+
+list_ifaces() {
+  local path iface driver five note found=0
+  echo "Wireless interfaces on this host:"
+  printf '%-16s %-16s %-8s %s\n' "INTERFACE" "DRIVER" "5GHZ" "NOTES"
+  for path in "${SYS_CLASS_NET}"/*
+  do
+    [ -e "${path}" ] || continue
+    iface="$(basename "${path}")"
+    iface_is_wireless "${iface}" || continue
+    found=1
+    driver="$(iface_driver "${iface}")"
+    if iface_5ghz "${iface}"
+    then
+      five="yes"
+    else
+      case $? in
+        1) five="no" ;;
+        *) five="unknown" ;;
+      esac
+    fi
+    note="$(driver_note "${driver}")"
+    printf '%-16s %-16s %-8s %s\n' "${iface}" "${driver}" "${five}" "${note}"
+  done
+  if [ "${found}" -eq 0 ]
+  then
+    echo "(none found)"
+    echo "Plug in a compatible 5 GHz USB adapter, or pass a PCI/USB SoftMAC radio through to this host."
+  fi
+}
+
+# Sets REASON and returns 0 when the configured interface can be used, else 1.
+# Missing configuration is a clean "not ready" rather than a crash.
+check_iface() {
+  local iface="${WIRELESS_INTERFACE:-}"
+  REASON=""
+  if [ -z "${iface}" ]
+  then
+    REASON="No wireless interface is configured. Set WIRELESS_INTERFACE in ${VANILLA_PIPE_CONF}."
+    return 1
+  fi
+  if ! printf '%s' "${iface}" | grep -qE '^[A-Za-z0-9._-]{1,15}$'
+  then
+    REASON="WIRELESS_INTERFACE='${iface}' is not a valid Linux interface name."
+    return 1
+  fi
+  if [ ! -e "${SYS_CLASS_NET}/${iface}" ]
+  then
+    REASON="Wireless interface '${iface}' is not present. Plug the adapter in, then start the service."
+    return 1
+  fi
+  if ! iface_is_wireless "${iface}"
+  then
+    REASON="Interface '${iface}' is not a wireless adapter."
+    return 1
+  fi
+  if iface_5ghz "${iface}"
+  then
+    :
+  else
+    case $? in
+      1)
+        REASON="Interface '${iface}' has no 5 GHz channels. The Wii U GamePad uses 5 GHz 802.11n only."
+        return 1
+        ;;
+    esac
+  fi
+  return 0
+}
+
+cmd_list() {
+  alpha_banner
+  echo
+  hw_banner
+  echo
+  list_ifaces
+  echo
+  echo "Then set WIRELESS_INTERFACE in ${VANILLA_PIPE_CONF} and restart retronas-vanilla-pipe."
+}
+
+cmd_status() {
+  local rc=0
+  alpha_banner
+  echo
+  hw_banner
+  echo
+  echo "Config file: ${VANILLA_PIPE_CONF}"
+  echo "WIRELESS_INTERFACE=${WIRELESS_INTERFACE:-}"
+  echo "Binary: ${VANILLA_PIPE_BIN}"
+  if [ -x "${VANILLA_PIPE_BIN}" ]
+  then
+    echo "vanilla-pipe binary: present"
+  else
+    echo "vanilla-pipe binary: missing (run Install)"
+  fi
+  echo
+  list_ifaces
+  echo
+  if check_iface
+  then
+    echo "Configured interface: ${WIRELESS_INTERFACE} is usable for the pipe."
+  else
+    echo "Configured interface: not ready."
+    echo "${REASON}"
+    rc=78
+  fi
+  echo
+  if command -v systemctl >/dev/null 2>&1
+  then
+    systemctl status retronas-vanilla-pipe.service --no-pager --full 2>&1 | head -n 20 || true
+    echo
+    journalctl --no-pager -o cat -n 15 -u retronas-vanilla-pipe.service 2>/dev/null || true
+  fi
+  echo
+  echo "Vanilla client ports (UDP): 51000 and 51100. GamePad streams (UDP): 50110, 50120-50123."
+  return "${rc}"
+}
+
+cmd_check() {
+  if check_iface
+  then
+    echo "OK: ${WIRELESS_INTERFACE} is configured for vanilla-pipe."
+    return 0
+  fi
+  echo "${REASON}" >&2
+  echo "List adapters with: $0 list" >&2
+  return "${EXIT_CONFIG}"
+}
+
+cmd_start() {
+  check_iface || die "${REASON}"
+  [ -x "${VANILLA_PIPE_BIN}" ] || die "vanilla-pipe is not installed at ${VANILLA_PIPE_BIN}"
+  if [ "$(id -u)" -ne 0 ]
+  then
+    die "vanilla-pipe must run as root"
+  fi
+  echo "Starting vanilla-pipe -udp ${WIRELESS_INTERFACE}"
+  exec "${VANILLA_PIPE_BIN}" -udp "${WIRELESS_INTERFACE}"
+}
+
+usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+COMMAND="${1:-}"
+[ $# -gt 0 ] && shift
+PAUSE=0
+if [ $# -gt 0 ] && [ "${!#}" = "pause" ]
+then
+  PAUSE=1
+fi
+
+RC=0
+case "${COMMAND}" in
+  list)   cmd_list ;;
+  status) cmd_status || RC=$? ;;
+  check)  cmd_check || RC=$? ;;
+  start)  cmd_start ;;
+  *)      usage ;;
+esac
+
+if [ "${PAUSE}" -eq 1 ]
+then
+  echo
+  read -r -p "Press [Enter] to continue..."
+fi
+exit "${RC}"
+{% endraw %}
