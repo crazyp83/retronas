@@ -165,7 +165,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i["id"] == "vanilla_wiiu"]
 assert len(entry) == 1 and entry[0]["type"] == "dialog" and entry[0]["command"] == "vanilla_wiiu", entry
-assert entry[0]["index"] == "104", entry
+assert entry[0]["index"] == "105", entry
 assert "ALPHA" in entry[0]["description"] and "5 GHz" in entry[0]["description"]
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"
