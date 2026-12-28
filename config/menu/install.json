@@ -1283,6 +1283,17 @@
         "group": "",
         "command": "apple2_netboot",
         "args": ""
+      },
+      {
+        "index": "118",
+        "title": "3ds ciaserver",
+        "description": "Nintendo 3DS CIA/3DSX LAN installer (FBI QR and network push)",
+        "id": "3ds_ciaserver",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "3ds_ciaserver",
+        "args": ""
       }
     ]
   }

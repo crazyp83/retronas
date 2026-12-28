@@ -1223,3 +1223,51 @@ adds `uams_clrtxt.so` and `uams_randnum.so` if they are missing.
 
 Tests: `scripts/maint/tests/test-apple2-netboot.sh`.
 
+## Optional: 3DS CIAServer
+
+The *Install* menu entry *3ds ciaserver* (index `118`) serves your own Nintendo 3DS / 2DS
+`.cia` and `.3dsx` packages over the LAN so FBI, Boop, custom-install, or a phone browser
+can install them without pulling the SD card. RetroNAS does not include, download, or
+generate game packages.
+
+This module complements *3DS QR Codes*. That older module still uses nginx on port **80**
+and pre-generated PNG files under `3ds/qr`. CIAServer uses a dedicated Python HTTP server
+on TCP **8100** by default, with a live web index and per-file QR codes. The two can run
+together.
+
+Install it from *Install* > *3ds ciaserver* > *Install* (or run
+`ansible-playbook ansible/install_3ds_ciaserver.yml`). This installs
+`retronas-3ds-ciaserver.service`, `qrencode`, and opens TCP 8100 in the RetroNAS firewalld
+zones (configurable with `retronas_3ds_ciaserver_port`, `retronas_3ds_ciaserver_host`, and
+`retronas_3ds_ciaserver_base_url` in `retronas_vars.yml`).
+
+Copy packages to:
+
+* `<retronas_path>/3ds/cia` for `.cia` files (same folder as 3DS QR Codes)
+* `<retronas_path>/3ds/3dsx` for `.3dsx` files
+
+Open `http://<retronas-ip>:8100/` on a phone or PC. Each package shows a QR code whose
+payload is the exact LAN URL, for example `http://192.168.1.10:8100/files/cia/homebrew.cia`.
+On the 3DS: FBI → Remote Install → Scan QR Code.
+
+To push a URL instead of scanning:
+
+1. On the 3DS open FBI → Remote Install → Receive URLs over the network (TCP 5000 on the console).
+2. On RetroNAS run `/opt/retronas/scripts/3ds-ciaserver.sh push <3ds-ip> <file.cia>`.
+
+The helper implements the FBI `servefiles` protocol: a 4-byte big-endian payload length
+followed by the ASCII URL. Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`).
+Paths are confined to the 3DS package folder; `..` segments and symlinks that leave that
+folder are rejected.
+
+If the 3DS cannot guess the RetroNAS address, set
+`retronas_3ds_ciaserver_base_url: "http://<lan-ip>:8100"` and run the installer again.
+
+Helper commands: `3ds-ciaserver.sh status`, `check`, `list`, `push <3ds-ip> <file>`,
+`restart`, `guide`. Add `pause` when calling from a terminal if you want the menu-style wait.
+
+LAN only: there is no password. Do not expose this port to the internet.
+
+Tests: `scripts/maint/tests/test-3ds-ciaserver.sh`.
+
+
