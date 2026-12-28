@@ -1,0 +1,574 @@
+{% raw %}#!/usr/bin/env python3
+"""RetroNAS MSX GR8NET / MSX-DOS HTTP/1.0 and FTP disk/ROM server.
+
+Serves the RetroNAS msx folder over HTTP/1.0 (plain text and HTML 3.2 indexes)
+and a read-only FTP listener. GR8NET NETBROWSE / DSKSETIMG / HTTP: / HTTR:,
+HGET / HTGET, Nextor, and MSX-DOS 2 clients can fetch .dsk, .rom, and .com
+files. Python 3 standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import os
+import posixpath
+import socket
+import socketserver
+import sys
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CHUNK_SIZE = 64 * 1024
+TEXT_INDEX_NAMES = {"index.txt", "INDEX.TXT", "files.txt", "FILES.TXT"}
+
+
+def parse_range_header(header, file_size):
+    if not header or not header.startswith("bytes=") or file_size <= 0:
+        return None
+    spec = header[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            suffix = int(end_s)
+            if suffix <= 0:
+                return None
+            start = max(file_size - suffix, 0)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or end < start or start >= file_size:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def safe_join(root, url_path):
+    decoded = urllib.parse.unquote(url_path or "")
+    if "\x00" in decoded:
+        return None
+    decoded = decoded.replace("\\", "/")
+    parts = []
+    for segment in decoded.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == ".." or segment.startswith(".."):
+            return None
+        parts.append(segment)
+    candidate = os.path.join(root, *parts) if parts else root
+    root_abs = os.path.abspath(root)
+    cand_abs = os.path.abspath(candidate)
+    if cand_abs != root_abs and not cand_abs.startswith(root_abs + os.sep):
+        return None
+    return candidate
+
+
+def list_names(target):
+    names = []
+    try:
+        entries = os.listdir(target)
+    except OSError:
+        return names
+    for name in entries:
+        if name.startswith("."):
+            continue
+        names.append(name)
+    names.sort(key=lambda n: n.lower())
+    return names
+
+
+def wants_text(handler, url_path, query):
+    base = posixpath.basename(url_path.rstrip("/"))
+    if base.lower() in {n.lower() for n in TEXT_INDEX_NAMES}:
+        return True
+    fmt = (query.get("format") or query.get("fmt") or [""])[0].lower()
+    if fmt in ("txt", "text", "plain"):
+        return True
+    accept = (handler.headers.get("Accept") or "").lower()
+    if "text/plain" in accept and "text/html" not in accept:
+        return True
+    return False
+
+
+class MsxHTTPRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "RetroNAS-MSX-NET/1.0"
+    sys_version = ""
+    root = "/"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path or "/"
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        if path == "/health":
+            body = b"RetroNAS MSX GR8NET HTTP/1.0\n"
+            self._send_bytes(200, "text/plain; charset=us-ascii", body, head_only)
+            return
+
+        target = safe_join(self.root, path)
+        if target is None:
+            self.send_error(400, "Bad path")
+            return
+
+        base = posixpath.basename(path.rstrip("/"))
+        parent = os.path.dirname(target.rstrip(os.sep)) or self.root
+        if base.lower() in {n.lower() for n in TEXT_INDEX_NAMES} and os.path.isdir(parent):
+            listing_path = path.rsplit("/", 1)[0] or "/"
+            if not listing_path.endswith("/"):
+                listing_path += "/"
+            self._list_dir(listing_path, parent, head_only, text=True)
+            return
+
+        if os.path.isdir(target):
+            self._list_dir(path, target, head_only, text=wants_text(self, path, query))
+            return
+        if os.path.isfile(target):
+            self._send_file(target, head_only)
+            return
+        self.send_error(404, "Not found")
+
+    def _list_dir(self, url_path, target, head_only, text=False):
+        names = list_names(target)
+        if not url_path.endswith("/"):
+            url_path += "/"
+        if text:
+            lines = []
+            if url_path != "/":
+                lines.append("..")
+            for name in names:
+                full = os.path.join(target, name)
+                lines.append(name + ("/" if os.path.isdir(full) else ""))
+            body = ("\r\n".join(lines) + "\r\n").encode("ascii", "replace")
+            self._send_bytes(200, "text/plain; charset=us-ascii", body, head_only)
+            return
+
+        rows = []
+        if url_path != "/":
+            parent = posixpath.dirname(url_path.rstrip("/")) or "/"
+            if not parent.endswith("/"):
+                parent += "/"
+            rows.append('<LI><A HREF="%s">..</A></LI>' % html.escape(parent, quote=True))
+        for name in names:
+            href = url_path + name
+            full = os.path.join(target, name)
+            label = html.escape(name)
+            if os.path.isdir(full):
+                href += "/"
+                label += "/"
+            rows.append(
+                '<LI><A HREF="%s">%s</A></LI>'
+                % (html.escape(href, quote=True), label)
+            )
+        title = html.escape("Index of " + url_path)
+        body = (
+            "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\r\n"
+            "<HTML>\r\n"
+            "<HEAD><TITLE>%s</TITLE></HEAD>\r\n"
+            "<BODY>\r\n"
+            "<H1>%s</H1>\r\n"
+            "<UL>\r\n%s\r\n</UL>\r\n"
+            "<P>RetroNAS MSX GR8NET HTTP/1.0</P>\r\n"
+            "</BODY>\r\n"
+            "</HTML>\r\n"
+            % (title, title, "\r\n".join(rows))
+        ).encode("ascii", "replace")
+        self._send_bytes(200, "text/html; charset=us-ascii", body, head_only)
+
+    def _send_file(self, target, head_only):
+        try:
+            file_size = os.path.getsize(target)
+            handle = open(target, "rb")
+        except OSError:
+            self.send_error(404, "Not found")
+            return
+        range_pair = parse_range_header(self.headers.get("Range"), file_size)
+        try:
+            if range_pair is None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(file_size))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if not head_only:
+                    self._copy(handle, file_size)
+            else:
+                start, end = range_pair
+                length = end - start + 1
+                handle.seek(start)
+                self.send_response(206)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, file_size))
+                self.send_header("Content-Length", str(length))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if not head_only:
+                    self._copy(handle, length)
+        finally:
+            handle.close()
+
+    def _send_bytes(self, code, content_type, body, head_only):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _copy(self, handle, remaining):
+        while remaining > 0:
+            chunk = handle.read(min(CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            self.wfile.write(chunk)
+            remaining -= len(chunk)
+
+
+class ThreadingHTTPServerV4(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class FtpSession(threading.Thread):
+    def __init__(self, conn, addr, root, pasv_min, pasv_max, advertise):
+        super().__init__(daemon=True)
+        self.conn = conn
+        self.addr = addr
+        self.root = os.path.abspath(root)
+        self.cwd = "/"
+        self.pasv_min = pasv_min
+        self.pasv_max = pasv_max
+        self.advertise = advertise
+        self.pasv_sock = None
+        self.authed = False
+        self.rest = 0
+
+    def send(self, line):
+        self.conn.sendall((line + "\r\n").encode("ascii", "replace"))
+
+    def readline(self):
+        buf = b""
+        while b"\n" not in buf:
+            chunk = self.conn.recv(1)
+            if not chunk:
+                return None
+            buf += chunk
+            if len(buf) > 4096:
+                break
+        return buf.decode("latin-1", "replace").strip("\r\n")
+
+    def fs_path(self, arg):
+        raw = arg or ""
+        if raw.startswith("/"):
+            virt = raw
+        else:
+            virt = posixpath.join(self.cwd, raw)
+        virt = posixpath.normpath(virt)
+        if not virt.startswith("/"):
+            virt = "/" + virt
+        target = safe_join(self.root, virt)
+        return virt, target
+
+    def close_pasv(self):
+        if self.pasv_sock is not None:
+            try:
+                self.pasv_sock.close()
+            except OSError:
+                pass
+            self.pasv_sock = None
+
+    def open_pasv(self):
+        self.close_pasv()
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        bound = False
+        for port in range(self.pasv_min, self.pasv_max + 1):
+            try:
+                sock.bind(("0.0.0.0", port))
+                bound = True
+                break
+            except OSError:
+                continue
+        if not bound:
+            sock.close()
+            return None
+        sock.listen(1)
+        sock.settimeout(20)
+        self.pasv_sock = sock
+        return sock.getsockname()[1]
+
+    def accept_data(self):
+        if self.pasv_sock is None:
+            return None
+        try:
+            data, _addr = self.pasv_sock.accept()
+        except OSError:
+            data = None
+        self.close_pasv()
+        return data
+
+    def run(self):
+        try:
+            self.send("220 RetroNAS MSX FTP ready")
+            while True:
+                line = self.readline()
+                if line is None:
+                    break
+                if not line:
+                    continue
+                parts = line.split(" ", 1)
+                cmd = parts[0].upper()
+                arg = parts[1] if len(parts) > 1 else ""
+                if cmd == "USER":
+                    self.authed = True
+                    self.send("230 Anonymous login ok")
+                elif cmd == "PASS":
+                    self.send("230 Already logged in")
+                elif cmd in ("QUIT", "BYE"):
+                    self.send("221 Goodbye")
+                    break
+                elif cmd == "SYST":
+                    self.send("215 UNIX Type: L8")
+                elif cmd == "FEAT":
+                    self.send("211-Features")
+                    self.send(" PASV")
+                    self.send(" SIZE")
+                    self.send(" UTF8")
+                    self.send("211 End")
+                elif cmd == "NOOP":
+                    self.send("200 OK")
+                elif cmd == "TYPE":
+                    self.send("200 Type set")
+                elif cmd == "PWD" or cmd == "XPWD":
+                    self.send('257 "%s"' % self.cwd)
+                elif cmd == "CWD" or cmd == "XCWD":
+                    virt, target = self.fs_path(arg or "/")
+                    if target and os.path.isdir(target):
+                        self.cwd = virt if virt.endswith("/") or virt == "/" else virt
+                        if self.cwd != "/" and self.cwd.endswith("/"):
+                            self.cwd = self.cwd.rstrip("/")
+                        if not self.cwd.startswith("/"):
+                            self.cwd = "/" + self.cwd
+                        self.send("250 CWD ok")
+                    else:
+                        self.send("550 No such directory")
+                elif cmd == "CDUP":
+                    virt, target = self.fs_path("..")
+                    if target and os.path.isdir(target):
+                        self.cwd = virt
+                        self.send("250 CWD ok")
+                    else:
+                        self.send("550 No such directory")
+                elif cmd == "PASV":
+                    port = self.open_pasv()
+                    if port is None:
+                        self.send("425 Cannot open passive port")
+                        continue
+                    host = self.advertise or self.conn.getsockname()[0]
+                    if host in ("0.0.0.0", "::"):
+                        host = self.conn.getsockname()[0]
+                    nums = host.split(".")
+                    if len(nums) != 4:
+                        nums = ["127", "0", "0", "1"]
+                    p1, p2 = divmod(port, 256)
+                    self.send(
+                        "227 Entering Passive Mode (%s,%s,%s,%s,%d,%d)"
+                        % (nums[0], nums[1], nums[2], nums[3], p1, p2)
+                    )
+                elif cmd in ("LIST", "NLST"):
+                    self._list(cmd, arg)
+                elif cmd == "RETR":
+                    self._retr(arg)
+                elif cmd == "SIZE":
+                    virt, target = self.fs_path(arg)
+                    if target and os.path.isfile(target):
+                        self.send("213 %d" % os.path.getsize(target))
+                    else:
+                        self.send("550 No such file")
+                elif cmd == "REST":
+                    try:
+                        self.rest = max(int(arg), 0)
+                        self.send("350 Restarting at %d" % self.rest)
+                    except ValueError:
+                        self.send("501 Bad restart")
+                elif cmd in ("STOR", "APPE", "DELE", "MKD", "RMD", "RNFR", "RNTO"):
+                    self.send("550 Read-only server")
+                else:
+                    self.send("502 Command not implemented")
+        except OSError:
+            pass
+        finally:
+            self.close_pasv()
+            try:
+                self.conn.close()
+            except OSError:
+                pass
+
+    def _list(self, cmd, arg):
+        virt, target = self.fs_path(arg or self.cwd)
+        if target is None or not os.path.isdir(target):
+            self.send("550 No such directory")
+            return
+        data = self.accept_data()
+        if data is None:
+            self.send("425 Use PASV first")
+            return
+        self.send("150 Opening data connection")
+        try:
+            names = list_names(target)
+            lines = []
+            for name in names:
+                full = os.path.join(target, name)
+                if cmd == "NLST":
+                    lines.append(name)
+                elif os.path.isdir(full):
+                    lines.append("drwxr-xr-x 1 msx msx 0 Jan 1 00:00 %s" % name)
+                else:
+                    try:
+                        size = os.path.getsize(full)
+                    except OSError:
+                        size = 0
+                    lines.append("-rw-r--r-- 1 msx msx %d Jan 1 00:00 %s" % (size, name))
+            payload = ("\r\n".join(lines) + ("\r\n" if lines else "")).encode("utf-8", "replace")
+            data.sendall(payload)
+            self.send("226 Transfer complete")
+        except OSError:
+            self.send("426 Transfer failed")
+        finally:
+            try:
+                data.close()
+            except OSError:
+                pass
+
+    def _retr(self, arg):
+        virt, target = self.fs_path(arg)
+        if target is None or not os.path.isfile(target):
+            self.send("550 No such file")
+            self.rest = 0
+            return
+        data = self.accept_data()
+        if data is None:
+            self.send("425 Use PASV first")
+            self.rest = 0
+            return
+        self.send("150 Opening data connection")
+        try:
+            with open(target, "rb") as handle:
+                if self.rest:
+                    handle.seek(self.rest)
+                while True:
+                    chunk = handle.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    data.sendall(chunk)
+            self.send("226 Transfer complete")
+        except OSError:
+            self.send("426 Transfer failed")
+        finally:
+            self.rest = 0
+            try:
+                data.close()
+            except OSError:
+                pass
+
+
+class FtpServer(threading.Thread):
+    def __init__(self, host, port, root, pasv_min, pasv_max, advertise):
+        super().__init__(daemon=True)
+        self.host = host
+        self.port = port
+        self.root = root
+        self.pasv_min = pasv_min
+        self.pasv_max = pasv_max
+        self.advertise = advertise
+        self.sock = None
+        self._stop = threading.Event()
+
+    def run(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind((self.host, self.port))
+        self.sock.listen(16)
+        self.sock.settimeout(1)
+        sys.stderr.write("FTP serving %s on %s:%s\n" % (self.root, self.host, self.port))
+        while not self._stop.is_set():
+            try:
+                conn, addr = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            FtpSession(
+                conn, addr, self.root, self.pasv_min, self.pasv_max, self.advertise
+            ).start()
+
+    def stop(self):
+        self._stop.set()
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS MSX GR8NET HTTP/1.0 and FTP server")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8122)
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--ftp-enable", action="store_true")
+    parser.add_argument("--ftp-port", type=int, default=2122)
+    parser.add_argument("--ftp-pasv-min", type=int, default=21220)
+    parser.add_argument("--ftp-pasv-max", type=int, default=21229)
+    parser.add_argument("--advertise", default="")
+    args = parser.parse_args(argv)
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        sys.stderr.write("root is not a directory: %s\n" % root)
+        return 1
+    MsxHTTPRequestHandler.root = root
+    socketserver.TCPServer.allow_reuse_address = True
+    httpd = ThreadingHTTPServerV4((args.host, args.port), MsxHTTPRequestHandler)
+    ftp = None
+    if args.ftp_enable:
+        ftp = FtpServer(
+            args.host,
+            args.ftp_port,
+            root,
+            args.ftp_pasv_min,
+            args.ftp_pasv_max,
+            args.advertise,
+        )
+        ftp.start()
+    sys.stderr.write("HTTP/1.0 serving %s on %s:%s\n" % (root, args.host, args.port))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        if ftp is not None:
+            ftp.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+{% endraw %}

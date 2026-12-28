@@ -53,6 +53,7 @@
       - { name: "retronas-meatloaf.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-c64-netboot.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-cassette-web.xml",          sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-msx-net.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -244,6 +245,11 @@
         rules:
           - { zone: "retro",  service: "retronas-cassette-web" }
           - { zone: "modern", service: "retronas-cassette-web" }
+      - name: "msx_net"
+        path: "/etc/systemd/system/retronas-msx-net.service"
+        rules:
+          - { zone: "retro",  service: "retronas-msx-net" }
+          - { zone: "modern", service: "retronas-msx-net" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

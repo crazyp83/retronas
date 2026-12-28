@@ -1,0 +1,21 @@
+[Unit]
+Description=RetroNAS MSXPi server bridge (GPIO / serial / network)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ msx_net_path }}/msxpi
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=MSXPI_HOME={{ msx_net_path }}/msxpi
+Environment=MSXPI_PORT={{ msx_net_msxpi_port }}
+Environment=MSXPI_BRIDGE={{ msx_net_msxpi_bridge }}
+ExecStart={{ retronas_root }}/bin/msxpi-server run
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

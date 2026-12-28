@@ -695,3 +695,21 @@ retronas_cbm_tape_gpio_sense: 9
 retronas_cbm_tape_gpio_motor: 25
 retronas_cbm_tape_motor_asserted: "0"
 retronas_cbm_tape_gpio_selected: ""
+
+# MSX GR8NET & MSXPi (optional), see doc/msx_net.md
+# HTTP/1.0 + FTP disk/ROM server. Default HTTP TCP 8122, FTP TCP 2122.
+# Folders: {{ retronas_path }}/msx/{dsk,rom,cas,msxpi,gr8net}
+retronas_msx_net_path: "/data/retronas/msx"
+retronas_msx_net_http_enable: true
+retronas_msx_net_http_host: "0.0.0.0"
+retronas_msx_net_http_port: 8122
+retronas_msx_net_ftp_enable: true
+retronas_msx_net_ftp_port: 2122
+retronas_msx_net_ftp_pasv_min: 21220
+retronas_msx_net_ftp_pasv_max: 21229
+retronas_msx_net_smb_enable: true
+retronas_msx_net_share: "msx"
+retronas_msx_net_msxpi_enable: false
+retronas_msx_net_msxpi_bridge: "network"
+retronas_msx_net_msxpi_port: 5000
+retronas_msx_net_msxpi_serial: "/dev/ttyAMA0"

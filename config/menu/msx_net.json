@@ -1,0 +1,100 @@
+{
+    "menu":
+    {
+        "title": "MSX GR8NET & MSXPi",
+        "description": "HTTP/1.0 and FTP disk/ROM server for GR8NET, Nextor, and MSX-DOS 2, plus MSXPi staging.||Default HTTP TCP 8122. Copy your own .dsk, .rom, .cas, and .com files into the msx folders.||RetroNAS does not include MSX software.",
+        "id": "msx_net",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Configure",
+                "description": "Create the MSX folders, HTTP/1.0 + FTP server, MSXPi staging, and retronas-msx helper",
+                "id": "msx_net",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "msx_net",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Show folders, HTTP/FTP ports, Samba share, and MSXPi staging",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-msx",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List",
+                "description": "List files in dsk/, rom/, cas/, msxpi/, and gr8net/",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-msx",
+                "args": "list pause"
+            },
+            {
+                "index": "05",
+                "title": "Client Info",
+                "description": "Print exact GR8NET, MSX-DOS, Nextor, and MSXPi commands",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "retronas-msx",
+                "args": "client-info pause"
+            },
+            {
+                "index": "20",
+                "title": "Start HTTP/FTP",
+                "description": "Start the MSX GR8NET HTTP/1.0 and FTP server",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-msx-net",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "HTTP/FTP Status",
+                "description": "Query the MSX GR8NET HTTP/FTP service",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-msx-net",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop HTTP/FTP",
+                "description": "Stop the MSX GR8NET HTTP/FTP server",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-msx-net",
+                "args": ""
+            }
+        ]
+    }
+}

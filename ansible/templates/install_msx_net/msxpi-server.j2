@@ -1,0 +1,57 @@
+#!/bin/bash
+#
+# RetroNAS MSXPi staging wrapper.
+# Runs a user-staged msxpi-server.py for GPIO, serial, or network bridges.
+#
+set -u
+
+CONF="${MSX_NET_CONF:-/etc/retronas/msx-net.conf}"
+MSX_NET_PATH="{{ msx_net_path }}"
+MSX_NET_MSXPI_HOME="{{ msx_net_path }}/msxpi"
+MSX_NET_MSXPI_BRIDGE="{{ msx_net_msxpi_bridge }}"
+MSX_NET_MSXPI_PORT="{{ msx_net_msxpi_port }}"
+MSX_NET_MSXPI_SERIAL="{{ msx_net_msxpi_serial }}"
+{% raw %}
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+
+HOME_DIR="${MSX_NET_MSXPI_HOME:-${MSX_NET_PATH}/msxpi}"
+SERVER="${HOME_DIR}/msxpi-server.py"
+CMD="${1:-run}"
+
+usage() {
+  echo "Usage: msxpi-server run|status"
+}
+
+if [ "${CMD}" = "status" ]; then
+  echo "MSXPi home:   ${HOME_DIR}"
+  echo "MSXPi bridge: ${MSX_NET_MSXPI_BRIDGE}"
+  echo "MSXPi port:   ${MSX_NET_MSXPI_PORT}"
+  echo "MSXPi serial: ${MSX_NET_MSXPI_SERIAL}"
+  if [ -f "${SERVER}" ]; then
+    echo "MSXPi server: ${SERVER}"
+  else
+    echo "MSXPi server: missing ${SERVER}"
+  fi
+  exit 0
+fi
+
+if [ "${CMD}" != "run" ]; then
+  usage
+  exit 2
+fi
+
+if [ ! -f "${SERVER}" ]; then
+  echo "msxpi-server.py is not staged in ${HOME_DIR}" >&2
+  echo "Copy the MSXPi server files from https://github.com/costarc/MSXPi" >&2
+  exit 78
+fi
+
+export MSXPI_HOME="${HOME_DIR}"
+export MSXPI_PORT="${MSX_NET_MSXPI_PORT}"
+export MSXPI_BRIDGE="${MSX_NET_MSXPI_BRIDGE}"
+cd "${HOME_DIR}" || exit 1
+exec /usr/bin/python3 "${SERVER}"
+{% endraw %}

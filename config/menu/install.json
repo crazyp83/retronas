@@ -1712,6 +1712,17 @@
         "group": "",
         "command": "cbm_tape",
         "args": ""
+      },
+      {
+        "index": "157",
+        "title": "msx-net",
+        "description": "MSX GR8NET & MSXPi HTTP/1.0 and FTP disk/ROM server",
+        "id": "msx_net",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "msx_net",
+        "args": ""
       }
     ]
   }

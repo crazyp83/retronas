@@ -7,6 +7,7 @@ scripts/*.sh
 !scripts/test-meatloaf.sh
 !scripts/test-c64-netboot.sh
 !scripts/test-cbm-tape.sh
+!scripts/test-msx-net.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -34,6 +35,7 @@ doc
 !/doc/meatloaf.md
 !/doc/c64_netboot.md
 !/doc/cbm_tape.md
+!/doc/msx_net.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

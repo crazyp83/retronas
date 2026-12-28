@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS MSX GR8NET HTTP/1.0 and FTP disk/ROM server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ msx_net_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/msx_net/msx-net-server.py --host {{ msx_net_http_host }} --port {{ msx_net_http_port }} --root {{ msx_net_path }}{% if msx_net_ftp_enable %} --ftp-enable --ftp-port {{ msx_net_ftp_port }} --ftp-pasv-min {{ msx_net_ftp_pasv_min }} --ftp-pasv-max {{ msx_net_ftp_pasv_max }}{% endif %}
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
