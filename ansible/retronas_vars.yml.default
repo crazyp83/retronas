@@ -150,3 +150,12 @@ retronas_appletalk_aurp: false
 #retronas_emulatorjs_asset_mode: "local"      # local (self-hosted, offline LAN) or cdn
 #retronas_emulatorjs_cdn: "https://cdn.emulatorjs.org/stable/data/"
 #retronas_emulatorjs_version: "4.2.3"
+
+# Skyscraper ROM artwork and metadata scraper (optional), see the Skyscraper section of README.md
+# Credentials are NOT stored here. Use Skyscraper > Set Credentials, which writes a 0600 file.
+#retronas_skyscraper_roms: "/data/retronas/roms"
+#retronas_skyscraper_cache: "/data/retronas/skyscraper-cache"
+#retronas_skyscraper_home: "/data/retronas/skyscraper-home"
+#retronas_skyscraper_conf_dir: "/etc/retronas/skyscraper"
+#retronas_skyscraper_frontend: "emulationstation"
+#retronas_skyscraper_source: "screenscraper"

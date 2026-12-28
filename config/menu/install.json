@@ -1217,6 +1217,17 @@
         "group": "",
         "command": "emulatorjs",
         "args": ""
+      },
+      {
+        "index": "112",
+        "title": "skyscraper",
+        "description": "ROM artwork and metadata scraper (EmulationStation / RetroPie / Pegasus)",
+        "id": "skyscraper",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "skyscraper",
+        "args": ""
       }
     ]
   }
