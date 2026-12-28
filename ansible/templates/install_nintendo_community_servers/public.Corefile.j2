@@ -1,0 +1,17 @@
+# Public DNS for local Pretendo / SSSL. Consoles that use this RetroNAS box as
+# primary DNS on port {{ ncs_pretendo_dns_port }} are steered to {{ ncs_public_host }}.
+# Other queries are forwarded to public resolvers.
+nintendo.net, nintendo.com, pretendo.cc, pretendo.network {
+    rewrite name exact nasc.pretendo.cc nasc.pretendo.cc
+    hosts {
+        {{ ncs_public_host }} nasc.pretendo.cc
+        {{ ncs_public_host }} account.pretendo.cc
+        {{ ncs_public_host }} nasc.nintendo.net
+        fallthrough
+    }
+    forward . 1.1.1.1 8.8.8.8
+}
+
+. {
+    forward . 1.1.1.1 8.8.8.8
+}

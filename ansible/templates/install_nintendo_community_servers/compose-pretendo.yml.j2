@@ -1,0 +1,356 @@
+# RetroNAS Compose file for unofficial pretendo-docker.
+# Build contexts and env files live in the cloned checkout at {{ ncs_pretendo_dir }}.
+# Host ports are remapped so RetroNAS HTTP 80, HTTPS 443, and DNS 53 stay free.
+name: retronas-nintendo-pretendo
+services:
+  mitmproxy-pretendo:
+    image: ghcr.io/matthewl246/mitmproxy-pretendo:local
+    container_name: retronas-pretendo-mitmproxy
+    restart: unless-stopped
+    ports:
+      - "{{ ncs_pretendo_proxy_port }}:8080"
+      - "127.0.0.1:{{ ncs_pretendo_mitmweb_port }}:8081"
+    volumes:
+      - {{ ncs_state_dir }}/pretendo/mitmproxy:/home/mitmproxy/.mitmproxy
+    command: mitmweb --web-host 0.0.0.0
+    tty: true
+
+  nginx-sssl:
+    build: {{ ncs_pretendo_dir }}/repos/SSSL-DNS/nginx
+    container_name: retronas-pretendo-nginx-sssl
+    restart: unless-stopped
+    ports:
+      - "{{ ncs_pretendo_https_port }}:443"
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/nginx-sssl.conf:/opt/nginx/conf/nginx.conf:ro
+      - {{ ncs_pretendo_dir }}/console-files/cert-chain.pem:/opt/nginx/ssl/ca.pem:ro
+      - {{ ncs_pretendo_dir }}/console-files/ssl-cert-private-key.pem:/opt/nginx/ssl/private.key:ro
+
+  coredns-public:
+    image: coredns/coredns:latest
+    container_name: retronas-pretendo-coredns-public
+    restart: unless-stopped
+    ports:
+      - "{{ ncs_pretendo_dns_port }}:53/udp"
+      - "{{ ncs_pretendo_dns_port }}:53/tcp"
+    volumes:
+      - {{ ncs_conf_dir }}/public.Corefile:/etc/coredns/Corefile:ro
+    command: -conf /etc/coredns/Corefile
+
+  coredns-internal:
+    image: coredns/coredns:latest
+    container_name: retronas-pretendo-coredns-internal
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/internal.Corefile:/etc/coredns/Corefile:ro
+    networks:
+      internal:
+        ipv4_address: 172.20.0.200
+    command: -conf /etc/coredns/Corefile
+
+  nginx:
+    image: nginx:mainline-alpine
+    container_name: retronas-pretendo-nginx
+    depends_on:
+      - coredns-internal
+      - mitmproxy-pretendo
+    restart: unless-stopped
+    ports:
+      - "{{ ncs_pretendo_http_port }}:80"
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/nginx.conf:/etc/nginx/nginx.conf:ro
+      - {{ ncs_pretendo_dir }}/config/nginx:/etc/nginx/conf.d/:ro
+    networks:
+      default:
+      internal:
+        dns: 172.20.0.200
+
+  mongodb:
+    image: mongo:latest
+    container_name: retronas-pretendo-mongodb
+    depends_on:
+      - coredns-internal
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/mongod.conf:/etc/mongod.conf:ro
+      - {{ ncs_state_dir }}/pretendo/mongodb:/data/db
+    networks:
+      internal:
+        dns: 172.20.0.200
+    command: --config "/etc/mongod.conf" --replSet rs
+
+  minio:
+    image: minio/minio:latest
+    container_name: retronas-pretendo-minio
+    depends_on:
+      - coredns-internal
+      - nginx
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - {{ ncs_state_dir }}/pretendo/minio:/data
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/minio.env
+      - {{ ncs_pretendo_dir }}/environment/minio.local.env
+    command: server --console-address ":8083"
+
+  redis:
+    image: redis:alpine
+    container_name: retronas-pretendo-redis
+    depends_on:
+      - coredns-internal
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_state_dir }}/pretendo/redis:/data
+    networks:
+      internal:
+        dns: 172.20.0.200
+    command: redis-server --save 60 1
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: retronas-pretendo-mailpit
+    depends_on:
+      - coredns-internal
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8084:8084"
+    volumes:
+      - {{ ncs_state_dir }}/pretendo/mailpit:/data
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/mailpit.env
+
+  postgres:
+    image: postgres:alpine
+    container_name: retronas-pretendo-postgres
+    depends_on:
+      - coredns-internal
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - {{ ncs_state_dir }}/pretendo/postgres:/var/lib/postgresql/data
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/postgres.env
+      - {{ ncs_pretendo_dir }}/environment/postgres.local.env
+
+  account:
+    build: {{ ncs_pretendo_dir }}/repos/account
+    container_name: retronas-pretendo-account
+    depends_on:
+      - coredns-internal
+      - nginx
+      - mongodb
+      - minio
+      - redis
+      - mailpit
+    restart: unless-stopped
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/account.env
+      - {{ ncs_pretendo_dir }}/environment/account.local.env
+
+  website:
+    build: {{ ncs_pretendo_dir }}/repos/website
+    container_name: retronas-pretendo-website
+    depends_on:
+      - account
+      - mongodb
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/website-config.json:/home/node/app/config.json:ro
+    networks:
+      internal:
+        dns: 172.20.0.200
+
+  friends:
+    build: {{ ncs_pretendo_dir }}/repos/friends
+    container_name: retronas-pretendo-friends
+    depends_on:
+      - account
+      - postgres
+    restart: unless-stopped
+    ports:
+      - "6000:6000/udp"
+      - "6001:6001/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/friends.env
+      - {{ ncs_pretendo_dir }}/environment/friends.local.env
+
+  miiverse-api:
+    build: {{ ncs_pretendo_dir }}/repos/miiverse-api
+    container_name: retronas-pretendo-miiverse-api
+    depends_on:
+      - account
+      - mongodb
+      - friends
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/mongoose-connect-options.json:/home/node/app/mongoose-connect-options.json:ro
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/miiverse-api.env
+      - {{ ncs_pretendo_dir }}/environment/miiverse-api.local.env
+
+  juxtaposition-ui:
+    build: {{ ncs_pretendo_dir }}/repos/juxtaposition-ui
+    container_name: retronas-pretendo-juxtaposition-ui
+    depends_on:
+      - account
+      - mongodb
+      - redis
+      - friends
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/juxtaposition-config.js:/app/config.js:ro
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/juxtaposition-ui.env
+      - {{ ncs_pretendo_dir }}/environment/juxtaposition-ui.local.env
+
+  boss:
+    build: {{ ncs_pretendo_dir }}/repos/BOSS
+    container_name: retronas-pretendo-boss
+    depends_on:
+      - account
+      - mongodb
+    restart: unless-stopped
+    volumes:
+      - {{ ncs_pretendo_dir }}/config/mongoose-connect-options.json:/home/node/app/mongoose-connect-options.json:ro
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/boss.env
+      - {{ ncs_pretendo_dir }}/environment/boss.local.env
+
+  wiiu-chat-authentication:
+    build: {{ ncs_pretendo_dir }}/repos/wiiu-chat-authentication
+    container_name: retronas-pretendo-wiiu-chat-auth
+    depends_on:
+      - account
+      - mongodb
+    restart: unless-stopped
+    ports:
+      - "6002:6002/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/wiiu-chat.env
+      - {{ ncs_pretendo_dir }}/environment/wiiu-chat.local.env
+
+  wiiu-chat-secure:
+    build: {{ ncs_pretendo_dir }}/repos/wiiu-chat-secure
+    container_name: retronas-pretendo-wiiu-chat-secure
+    depends_on:
+      - account
+      - mongodb
+      - wiiu-chat-authentication
+    restart: unless-stopped
+    ports:
+      - "6003:6003/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/wiiu-chat.env
+      - {{ ncs_pretendo_dir }}/environment/wiiu-chat.local.env
+
+  super-mario-maker:
+    build: {{ ncs_pretendo_dir }}/repos/super-mario-maker
+    container_name: retronas-pretendo-smm
+    depends_on:
+      - account
+      - minio
+      - postgres
+    restart: unless-stopped
+    ports:
+      - "6004:6004/udp"
+      - "6005:6005/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/super-mario-maker.env
+      - {{ ncs_pretendo_dir }}/environment/super-mario-maker.local.env
+
+  splatoon:
+    build: {{ ncs_pretendo_dir }}/repos/splatoon
+    container_name: retronas-pretendo-splatoon
+    depends_on:
+      - account
+      - mongodb
+    restart: unless-stopped
+    ports:
+      - "6006:6006/udp"
+      - "6007:6007/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/splatoon.env
+      - {{ ncs_pretendo_dir }}/environment/splatoon.local.env
+
+  minecraft-wiiu:
+    build: {{ ncs_pretendo_dir }}/repos/minecraft-wiiu
+    container_name: retronas-pretendo-minecraft
+    depends_on:
+      - account
+    restart: unless-stopped
+    ports:
+      - "6008:6008/udp"
+      - "6009:6009/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/minecraft-wiiu.env
+      - {{ ncs_pretendo_dir }}/environment/minecraft-wiiu.local.env
+
+  pikmin-3:
+    build: {{ ncs_pretendo_dir }}/repos/pikmin-3
+    container_name: retronas-pretendo-pikmin3
+    depends_on:
+      - account
+      - postgres
+    restart: unless-stopped
+    ports:
+      - "6010:6010/udp"
+      - "6011:6011/udp"
+    networks:
+      internal:
+        dns: 172.20.0.200
+    env_file:
+      - {{ ncs_pretendo_dir }}/environment/pikmin-3.env
+      - {{ ncs_pretendo_dir }}/environment/pikmin-3.local.env
+
+networks:
+  default:
+  internal:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.20.0.0/24

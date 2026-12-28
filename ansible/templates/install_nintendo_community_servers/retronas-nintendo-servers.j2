@@ -1,0 +1,295 @@
+#!/bin/bash
+#
+# RetroNAS helper for self-hosted 3DS / Wii U community servers.
+#
+#   retronas-nintendo-servers status       stacks, ports, Docker, service
+#   retronas-nintendo-servers start        start retronas-nintendo-community
+#   retronas-nintendo-servers stop         stop retronas-nintendo-community
+#   retronas-nintendo-servers logs         recent unit and Compose logs
+#   retronas-nintendo-servers client-info  3DS / Wii U client setup (ALPHA)
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   nintendo-community.sh status status pause
+#
+ROOT_BIN="{{ retronas_root }}/bin"
+CONF_DIR="${NCS_CONF_DIR:-{{ ncs_conf_dir }}}"
+DATA_DIR="${NCS_DATA_DIR:-{{ ncs_data_dir }}}"
+STATE_DIR="${NCS_STATE_DIR:-{{ ncs_state_dir }}}"
+THREEDS_DIR="${NCS_3DS_DIR:-{{ ncs_3ds_dir }}}"
+PRETENDO_DIR="${NCS_PRETENDO_DIR:-{{ ncs_pretendo_dir }}}"
+THREEDS_ENABLED="${NCS_3DS_ENABLED:-{{ '1' if ncs_3ds_enabled | bool else '0' }}}"
+PRETENDO_ENABLED="${NCS_PRETENDO_ENABLED:-{{ '1' if ncs_pretendo_enabled | bool else '0' }}}"
+PUBLIC_HOST="${NCS_PUBLIC_HOST:-{{ ncs_public_host }}}"
+THREEDS_HTTP_PORT="${NCS_3DS_HTTP_PORT:-{{ ncs_3ds_http_port }}}"
+THREEDS_HTTPS_PORT="${NCS_3DS_HTTPS_PORT:-{{ ncs_3ds_https_port }}}"
+THREEDS_FFE_AUTH="${NCS_3DS_FFE_AUTH_PORT:-{{ ncs_3ds_ffe_auth_port }}}"
+THREEDS_FFE_SECURE="${NCS_3DS_FFE_SECURE_PORT:-{{ ncs_3ds_ffe_secure_port }}}"
+THREEDS_FL_AUTH="${NCS_3DS_FL_AUTH_PORT:-{{ ncs_3ds_fl_auth_port }}}"
+THREEDS_FL_SECURE="${NCS_3DS_FL_SECURE_PORT:-{{ ncs_3ds_fl_secure_port }}}"
+PRETENDO_PROXY_PORT="${NCS_PRETENDO_PROXY_PORT:-{{ ncs_pretendo_proxy_port }}}"
+PRETENDO_HTTP_PORT="${NCS_PRETENDO_HTTP_PORT:-{{ ncs_pretendo_http_port }}}"
+PRETENDO_HTTPS_PORT="${NCS_PRETENDO_HTTPS_PORT:-{{ ncs_pretendo_https_port }}}"
+PRETENDO_DNS_PORT="${NCS_PRETENDO_DNS_PORT:-{{ ncs_pretendo_dns_port }}}"
+PRETENDO_MITMWEB_PORT="${NCS_PRETENDO_MITMWEB_PORT:-{{ ncs_pretendo_mitmweb_port }}}"
+SERVICE_NAME="retronas-nintendo-community.service"
+SKIP_SYSTEMD="${NCS_SKIP_SYSTEMD:-0}"
+SKIP_DOCKER="${NCS_SKIP_DOCKER:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+host_ip() {
+  if [ -n "${PUBLIC_HOST}" ] && [ "${PUBLIC_HOST}" != "127.0.0.1" ]; then
+    echo "${PUBLIC_HOST}"
+    return
+  fi
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+docker_ok() {
+  [ "${SKIP_DOCKER}" = "1" ] && return 0
+  have_cmd docker || return 1
+  docker compose version >/dev/null 2>&1
+}
+
+print_banner() {
+  echo "=== RetroNAS Nintendo community servers ==="
+  echo "Status:          ALPHA / niche. Unofficial. Not affiliated with Nintendo or Pretendo."
+  echo "Data:            ${DATA_DIR}"
+  echo "State:           ${STATE_DIR}"
+  echo "Config:          ${CONF_DIR}"
+}
+
+print_status() {
+  local ip
+  ip="$(host_ip)"
+  print_banner
+  echo "Public host:     ${ip}"
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    echo "Service:         $(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
+  else
+    echo "Service:         (systemd skipped)"
+  fi
+  if docker_ok; then
+    echo "Docker:          ok"
+  else
+    echo "Docker:          missing (install Docker Engine and the Compose plugin)"
+  fi
+  echo
+  if [ "${THREEDS_ENABLED}" = "1" ]; then
+    echo "3DS fbf-3ds-servers: enabled"
+    echo "  checkout:      ${THREEDS_DIR}"
+    echo "  HTTP:          http://${ip}:${THREEDS_HTTP_PORT}/"
+    echo "  NASC/TLS:      ${ip}:${THREEDS_HTTPS_PORT}"
+    echo "  FFE UDP:       ${THREEDS_FFE_AUTH}/${THREEDS_FFE_SECURE}"
+    echo "  Fantasy Life:  ${THREEDS_FL_AUTH}/${THREEDS_FL_SECURE}"
+    if [ "${SKIP_DOCKER}" != "1" ] && docker_ok && [ -f "${CONF_DIR}/compose-3ds.yml" ]; then
+      docker compose -f "${CONF_DIR}/compose-3ds.yml" ps 2>/dev/null || true
+    fi
+  else
+    echo "3DS fbf-3ds-servers: disabled"
+  fi
+  echo
+  if [ "${PRETENDO_ENABLED}" = "1" ]; then
+    echo "Pretendo pretendo-docker: enabled"
+    echo "  checkout:      ${PRETENDO_DIR}"
+    echo "  Proxy:         ${ip}:${PRETENDO_PROXY_PORT}"
+    echo "  HTTP:          http://${ip}:${PRETENDO_HTTP_PORT}/"
+    echo "  HTTPS/SSSL:    ${ip}:${PRETENDO_HTTPS_PORT}"
+    echo "  DNS:           ${ip} port ${PRETENDO_DNS_PORT} (not 53; RetroNAS dnsmasq keeps 53)"
+    echo "  mitmweb:       http://127.0.0.1:${PRETENDO_MITMWEB_PORT}/"
+    if [ "${SKIP_DOCKER}" != "1" ] && docker_ok && [ -f "${CONF_DIR}/compose-pretendo.yml" ]; then
+      docker compose -f "${CONF_DIR}/compose-pretendo.yml" ps 2>/dev/null || true
+    fi
+  else
+    echo "Pretendo pretendo-docker: disabled"
+  fi
+}
+
+cmd_start() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl start "${SERVICE_NAME}" || die "systemctl start failed"
+    echo "Started ${SERVICE_NAME}"
+    return 0
+  fi
+  docker_ok || die "Docker and docker compose are required"
+  "${CONF_DIR}/nintendo-community-compose.sh" start || die "compose start failed"
+}
+
+cmd_stop() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
+    systemctl stop "${SERVICE_NAME}" || die "systemctl stop failed"
+    echo "Stopped ${SERVICE_NAME}"
+    return 0
+  fi
+  docker_ok || die "Docker and docker compose are required"
+  "${CONF_DIR}/nintendo-community-compose.sh" stop || die "compose stop failed"
+}
+
+cmd_logs() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd journalctl; then
+    journalctl --no-pager -n 80 -u "${SERVICE_NAME}" || true
+  fi
+  if docker_ok && [ "${SKIP_DOCKER}" != "1" ]; then
+    if [ "${THREEDS_ENABLED}" = "1" ] && [ -f "${CONF_DIR}/compose-3ds.yml" ]; then
+      echo
+      echo "=== 3DS compose logs ==="
+      docker compose -f "${CONF_DIR}/compose-3ds.yml" logs --tail=80 || true
+    fi
+    if [ "${PRETENDO_ENABLED}" = "1" ] && [ -f "${CONF_DIR}/compose-pretendo.yml" ]; then
+      echo
+      echo "=== Pretendo compose logs ==="
+      docker compose -f "${CONF_DIR}/compose-pretendo.yml" logs --tail=80 || true
+    fi
+  fi
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(host_ip)"
+  cat <<EOF
+=== Nintendo community servers: client setup ===
+
+ALPHA / NICHE STATUS
+These stacks are unofficial, experimental, and aimed at a small group of
+homebrew users. Pretendo Docker is an archived community project (with later
+unofficial forks). fbf-3ds-servers currently hosts a handful of 3DS titles
+(Final Fantasy Explorers, Fantasy Life) and proxies everything else to
+Pretendo. Expect breakage. RetroNAS provides no warranty.
+
+RetroNAS does not include game files, tickets, encryption keys, or Nintendo
+certificates. You must own the games. Make a NAND backup before any console
+change.
+
+This host: ${ip}
+
+--- 3DS / 2DS: Luma3DS + Nimbus, then optional fbf-3ds-servers ---
+1. Homebrew the console and install Luma3DS 13 or newer.
+2. Hold SELECT at boot and enable:
+     Enable loading external FIRMS and modules
+     Enable game patching
+3. Install Nimbus (Universal-Updater or the Nimbus CIA/3DSX plus IPS patches).
+4. In Nimbus, choose Pretendo and sign in online at least once if you will
+   use the public Pretendo Network.
+5. For THIS local fbf-3ds-servers stack (hosted games only):
+     HTTP register/dashboard: http://${ip}:${THREEDS_HTTP_PORT}/
+     NASC/TLS:                ${ip}:${THREEDS_HTTPS_PORT}
+     Game UDP:                ${THREEDS_FFE_AUTH}-${THREEDS_FFE_SECURE} (FFE),
+                              ${THREEDS_FL_AUTH}-${THREEDS_FL_SECURE} (Fantasy Life)
+   The official Connect app is built against the public FreakyBigFoot host.
+   A local server needs SERVER_HOST / SERVER_IP rebuilt into that app, as
+   documented by fbf-3ds-servers. Join hosted games with the in-game search
+   and a passcode; friends-list join does not see these sessions.
+
+--- 3DS / 2DS: local Pretendo (SYSTEM-SAVE EDITS REQUIRED) ---
+Using a local Pretendo server on a 3DS is NOT the same as public Pretendo.
+Nimbus creates a second Friends account in the test environment. A local
+server needs a third identity, which Nimbus cannot create by itself.
+
+You MUST edit 3DS system save data (Friends / account modules). This is
+potentially dangerous. Back up NAND with GodMode9 first.
+
+Typical pretendo-docker flow:
+  1. Install Nimbus as for public Pretendo. Do not create a new local PNID yet.
+  2. System Settings -> Internet Settings -> Connection Settings ->
+     your slot -> Change Settings -> Proxy Settings -> Yes -> Detailed Setup.
+     Proxy: ${ip}    Port: ${PRETENDO_PROXY_PORT}    No authentication.
+  3. Follow pretendo-docker 3DS notes: upload the local Juxt certificate,
+     then reset the Nimbus test account so the console can create a
+     local_server Friends account. That reset is a system-save edit.
+  4. Friends List may show a misleading "restricted by Nintendo" error until
+     the local account exists. The console is not banned.
+
+If you only want public Pretendo, do not point the 3DS at this host.
+
+--- Wii U: Inkay (Aroma) ---
+1. Homebrew the Wii U with Aroma.
+2. Install Inkay from Aroma Updater.
+3. For THIS local Pretendo stack, Inkay's public Pretendo patches are not
+   enough. pretendo-docker expects:
+     - a custom Inkay build that trusts THIS server's mitmproxy certificate
+       (compile-custom-inkay.sh in the pretendo-docker checkout)
+     - Internet settings proxy ${ip} port ${PRETENDO_PROXY_PORT}, no auth
+4. Create a NEW local PNID. Accounts on this box do not exist on the public
+   Pretendo Network, and the reverse is also true.
+
+--- Wii U: DNS / SSSL (hackless path) ---
+Public Pretendo SSSL uses Pretendo's DNS. For a local server:
+  System Settings -> Internet -> Connect to the Internet -> your connection
+  -> Change Settings -> DNS
+  Primary DNS:   ${ip}
+  Secondary DNS: leave unused or a public resolver
+Because RetroNAS already uses UDP/TCP 53 for dnsmasq, this module publishes
+Pretendo DNS on port ${PRETENDO_DNS_PORT}. A Wii U can only be pointed at
+port 53. Either:
+  - run a LAN DNS forwarder that sends Nintendo / Pretendo names to
+    ${ip}:${PRETENDO_DNS_PORT}, or
+  - temporarily give Pretendo DNS port 53 if dnsmasq is not in use
+    (retronas_nintendo_community_pretendo_dns_port).
+SSSL also needs the patched Nintendo CA from pretendo-docker
+(patch-sssl-certificate.sh) and HTTPS on ${PRETENDO_HTTPS_PORT} remapped
+from 443. Consoles that expect 443 need a port-forward or a host where 443
+is free.
+
+Do not mix a local PNID with public Pretendo. Shutting this stack down and
+returning to public Pretendo requires the official Pretendo setup again.
+
+Helper: ${ROOT_BIN}/retronas-nintendo-servers status
+EOF
+}
+
+usage() {
+  sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  status)  print_status ;;
+  start)   cmd_start ;;
+  stop)    cmd_stop ;;
+  logs)    cmd_logs ;;
+  client-info|client|guide) cmd_client_info ;;
+  help|-h|--help) usage ;;
+  *)       usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

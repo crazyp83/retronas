@@ -1569,6 +1569,17 @@
         "group": "",
         "command": "xbox_stellar_netiso",
         "args": ""
+      },
+      {
+        "index": "144",
+        "title": "nintendo-community",
+        "description": "Self-hosted 3DS / Wii U community servers (fbf-3ds-servers and local Pretendo, ALPHA)",
+        "id": "nintendo_community_servers",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "nintendo_community_servers",
+        "args": ""
       }
     ]
   }

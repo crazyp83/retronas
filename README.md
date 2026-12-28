@@ -2128,4 +2128,34 @@ Tests: `scripts/maint/tests/test-wfc-pi.sh`.
 
 Tests: `tests/test-xbox-stellar-netiso.sh`.
 
+## Optional: Self-hosted 3DS / Wii U community servers (ALPHA)
+
+The *Install* menu entry *nintendo-community* (index `124`) installs two
+unofficial Docker Compose stacks: [fbf-3ds-servers](https://github.com/FreakyBigFoot/fbf-3ds-servers)
+for local 3DS community game servers, and
+[pretendo-docker](https://github.com/MatthewL246/pretendo-docker) for a local
+Pretendo Network. Both are **ALPHA / niche**. RetroNAS does not include game
+files, tickets, or Nintendo certificates.
+
+Install Docker Engine and the Compose plugin first. This module does not
+install Docker. Data lives under `<retronas_path>/nintendo-community/` and
+`/var/lib/retronas/nintendo-community/`. Secrets are generated on the host
+and must never be committed.
+
+Default ports are remapped so RetroNAS HTTP 80, HTTPS 443, and DNS 53 stay
+free: 3DS HTTP `8181`, 3DS NASC `8444`, Pretendo proxy `8180`, Pretendo HTTP
+`8183`, Pretendo HTTPS `8443`, Pretendo DNS `5354`. Game UDP stays on
+61001/61002 (Final Fantasy Explorers) and 61021/61022 (Fantasy Life), plus
+Pretendo UDP 6000-6011.
+
+Helper: `/opt/retronas/bin/retronas-nintendo-servers` (`status`, `start`,
+`stop`, `logs`, `client-info`). `client-info` documents Luma3DS / Nimbus,
+Wii U Inkay / DNS, and that **local 3DS Pretendo requires system-save
+edits**. Make a NAND backup first.
+
+Full notes: `doc/nintendo_community_servers.md`.
+
+Tests: `scripts/maint/tests/test-nintendo-community-servers.sh`.
+
+
 

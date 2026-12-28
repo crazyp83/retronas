@@ -1,0 +1,419 @@
+# Self-hosted 3DS / Wii U community servers for RetroNAS.
+#
+# Optional local stacks, both run with Docker Compose:
+#   * fbf-3ds-servers  - FreakyBigFoot 3DS community game servers (FFE, Fantasy Life)
+#   * pretendo-docker  - unofficial local Pretendo Network (Wii U / 3DS)
+#
+# These projects are unofficial, niche, and ALPHA. RetroNAS does not include
+# game files, Pretendo accounts, or Nintendo certificates. Docker Engine and
+# the Compose plugin are required. This playbook does not install Docker.
+# If they are missing, a real install fails with guidance; --check /
+# --syntax-check stay usable.
+#
+# Data lives under {{ retronas_path }}/nintendo-community/ and
+# /var/lib/retronas/nintendo-community/. Secrets are generated on the host
+# and never committed.
+#
+#   ansible-playbook ansible/install_nintendo_community_servers.yml
+#
+# After a change to retronas_nintendo_community_* in retronas_vars.yml, run
+# the installer again so Compose files, the firewall service, and the unit match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "nintendo_community_servers"
+    my_file: "install_nintendo_community_servers"
+    module_name: "nintendo_community_servers"
+    service_name: "retronas-nintendo-community"
+
+    ncs_data_dir: "{{ retronas_nintendo_community_data_dir | default(retronas_path + '/nintendo-community') }}"
+    ncs_state_dir: "{{ retronas_nintendo_community_state_dir | default('/var/lib/retronas/nintendo-community') }}"
+    ncs_conf_dir: "{{ retronas_nintendo_community_conf_dir | default('/etc/retronas/nintendo-community') }}"
+    ncs_secrets_dir: "{{ ncs_state_dir }}/secrets"
+
+    ncs_3ds_enabled: "{{ retronas_nintendo_community_3ds_enabled | default(true) }}"
+    ncs_pretendo_enabled: "{{ retronas_nintendo_community_pretendo_enabled | default(true) }}"
+
+    ncs_3ds_repo: "{{ retronas_nintendo_community_3ds_repo | default('https://github.com/FreakyBigFoot/fbf-3ds-servers') }}"
+    ncs_3ds_version: "{{ retronas_nintendo_community_3ds_version | default('main') }}"
+    ncs_3ds_dir: "{{ retronas_nintendo_community_3ds_install_path | default(retronas_root + '/bin/fbf-3ds-servers') }}"
+    ncs_3ds_http_port: "{{ retronas_nintendo_community_3ds_http_port | default(8181) }}"
+    ncs_3ds_https_port: "{{ retronas_nintendo_community_3ds_https_port | default(8444) }}"
+    ncs_3ds_ffe_auth_port: "{{ retronas_nintendo_community_3ds_ffe_auth_port | default(61001) }}"
+    ncs_3ds_ffe_secure_port: "{{ retronas_nintendo_community_3ds_ffe_secure_port | default(61002) }}"
+    ncs_3ds_fl_auth_port: "{{ retronas_nintendo_community_3ds_fl_auth_port | default(61021) }}"
+    ncs_3ds_fl_secure_port: "{{ retronas_nintendo_community_3ds_fl_secure_port | default(61022) }}"
+    ncs_3ds_relay_range: "{{ retronas_nintendo_community_3ds_relay_range | default(true) }}"
+    ncs_3ds_relay_start: "{{ retronas_nintendo_community_3ds_relay_start | default(49152) }}"
+    ncs_3ds_relay_end: "{{ retronas_nintendo_community_3ds_relay_end | default(60999) }}"
+
+    ncs_pretendo_repo: "{{ retronas_nintendo_community_pretendo_repo | default('https://github.com/MatthewL246/pretendo-docker') }}"
+    ncs_pretendo_version: "{{ retronas_nintendo_community_pretendo_version | default('main') }}"
+    ncs_pretendo_dir: "{{ retronas_nintendo_community_pretendo_install_path | default(retronas_root + '/bin/pretendo-docker') }}"
+    ncs_pretendo_proxy_port: "{{ retronas_nintendo_community_pretendo_proxy_port | default(8180) }}"
+    ncs_pretendo_mitmweb_port: "{{ retronas_nintendo_community_pretendo_mitmweb_port | default(8182) }}"
+    ncs_pretendo_http_port: "{{ retronas_nintendo_community_pretendo_http_port | default(8183) }}"
+    ncs_pretendo_https_port: "{{ retronas_nintendo_community_pretendo_https_port | default(8443) }}"
+    ncs_pretendo_dns_port: "{{ retronas_nintendo_community_pretendo_dns_port | default(5354) }}"
+    ncs_public_host: "{{ retronas_nintendo_community_public_host | default('') }}"
+
+    packages:
+      - git
+      - ca-certificates
+      - python3
+      - curl
+      - openssl
+
+    templates:
+      - { name: "retronas-nintendo-servers", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "nintendo-community.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "compose-3ds.yml", dest: "{{ ncs_conf_dir }}" }
+      - { name: "compose-pretendo.yml", dest: "{{ ncs_conf_dir }}" }
+      - { name: "fbf-3ds.Dockerfile", dest: "{{ ncs_conf_dir }}" }
+      - { name: "fbf-3ds.env", dest: "{{ ncs_conf_dir }}", mode: "0600" }
+      - { name: "pretendo-secrets.sh", dest: "{{ ncs_conf_dir }}", mode: "0755" }
+      - { name: "nintendo-community-compose.sh", dest: "{{ ncs_conf_dir }}", mode: "0755" }
+      - { name: "public.Corefile", dest: "{{ ncs_conf_dir }}" }
+      - { name: "README.txt", dest: "{{ ncs_data_dir }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "retronas-nintendo-community.service", dest: "/etc/systemd/system" }
+
+    firewalld_templates:
+      - { name: retronas-nintendo-community }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-nintendo-community }
+      - { zone: modern, service: retronas-nintendo-community }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve data directories from RetroNAS vars"
+      ansible.builtin.set_fact:
+        ncs_data_dir: "{{ retronas_nintendo_community_data_dir | default(retronas_path + '/nintendo-community') }}"
+        ncs_state_dir: "{{ retronas_nintendo_community_state_dir | default('/var/lib/retronas/nintendo-community') }}"
+        ncs_conf_dir: "{{ retronas_nintendo_community_conf_dir | default('/etc/retronas/nintendo-community') }}"
+        ncs_3ds_enabled: "{{ retronas_nintendo_community_3ds_enabled | default(true) }}"
+        ncs_pretendo_enabled: "{{ retronas_nintendo_community_pretendo_enabled | default(true) }}"
+        ncs_3ds_dir: "{{ retronas_nintendo_community_3ds_install_path | default(retronas_root + '/bin/fbf-3ds-servers') }}"
+        ncs_pretendo_dir: "{{ retronas_nintendo_community_pretendo_install_path | default(retronas_root + '/bin/pretendo-docker') }}"
+        ncs_public_host: "{{ retronas_nintendo_community_public_host | default('') }}"
+
+    - name: "{{ my_name }} - secrets directory fact"
+      ansible.builtin.set_fact:
+        ncs_secrets_dir: "{{ ncs_state_dir }}/secrets"
+
+    - name: "{{ my_name }} - Create RetroNAS config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ ncs_conf_dir }}"
+        - "{{ retronas_root }}/bin"
+
+    - name: "{{ my_name }} - Check stacks, ports, and paths"
+      ansible.builtin.assert:
+        that:
+          - (ncs_3ds_enabled | bool) or (ncs_pretendo_enabled | bool)
+          - ncs_3ds_http_port | int >= 1
+          - ncs_3ds_http_port | int <= 65535
+          - ncs_3ds_https_port | int >= 1
+          - ncs_3ds_https_port | int <= 65535
+          - ncs_3ds_ffe_auth_port | int >= 1
+          - ncs_3ds_ffe_secure_port | int <= 65535
+          - ncs_3ds_fl_auth_port | int >= 1
+          - ncs_3ds_fl_secure_port | int <= 65535
+          - ncs_pretendo_proxy_port | int >= 1
+          - ncs_pretendo_proxy_port | int <= 65535
+          - ncs_pretendo_http_port | int >= 1
+          - ncs_pretendo_https_port | int <= 65535
+          - ncs_pretendo_dns_port | int >= 1
+          - ncs_pretendo_dns_port | int <= 65535
+          - ncs_3ds_relay_start | int >= 1
+          - ncs_3ds_relay_end | int <= 65535
+          - ncs_3ds_relay_start | int < ncs_3ds_relay_end | int
+          - ncs_data_dir | length > 1
+          - ncs_state_dir | length > 1
+        fail_msg: >-
+          Enable at least one of retronas_nintendo_community_3ds_enabled or
+          retronas_nintendo_community_pretendo_enabled. Ports must be 1-65535
+          and the 3DS relay range must be a valid UDP interval.
+
+    - name: "{{ my_name }} - Warn about RetroNAS port collisions"
+      ansible.builtin.debug:
+        msg: "{{ ncs_port_warnings }}"
+      vars:
+        ncs_port_warnings: >-
+          {{
+            (
+              (['3DS HTTP port ' ~ ncs_3ds_http_port ~ ' collides with RetroNAS HTTP on TCP 80. Keep 8181 unless nginx/lighttpd/3DS QR are unused.'] if (ncs_3ds_enabled | bool) and (ncs_3ds_http_port | int) == 80 else [])
+              + (['3DS HTTPS/NASC port ' ~ ncs_3ds_https_port ~ ' collides with RetroNAS HTTPS on TCP 443. Keep 8444 unless you remapped host TLS.'] if (ncs_3ds_enabled | bool) and (ncs_3ds_https_port | int) == 443 else [])
+              + (['Pretendo HTTP port ' ~ ncs_pretendo_http_port ~ ' collides with RetroNAS HTTP on TCP 80. Keep 8183.'] if (ncs_pretendo_enabled | bool) and (ncs_pretendo_http_port | int) == 80 else [])
+              + (['Pretendo HTTPS port ' ~ ncs_pretendo_https_port ~ ' collides with RetroNAS HTTPS on TCP 443. Keep 8443.'] if (ncs_pretendo_enabled | bool) and (ncs_pretendo_https_port | int) == 443 else [])
+              + (['Pretendo DNS port ' ~ ncs_pretendo_dns_port ~ ' collides with RetroNAS DNS 53 (dnsmasq). Keep 5354.'] if (ncs_pretendo_enabled | bool) and (ncs_pretendo_dns_port | int) == 53 else [])
+              + (['Pretendo proxy port ' ~ ncs_pretendo_proxy_port ~ ' is 8080; fine if free, otherwise pick another retronas_nintendo_community_pretendo_proxy_port.'] if (ncs_pretendo_enabled | bool) and (ncs_pretendo_proxy_port | int) == 8080 else [])
+              + (['3DS HTTP port collides with EmulatorJS (8088).'] if (ncs_3ds_enabled | bool) and (ncs_3ds_http_port | int) == 8088 else [])
+              + (['Pretendo proxy collides with LanDisc HTTP (8089).'] if (ncs_pretendo_enabled | bool) and (ncs_pretendo_proxy_port | int) == 8089 else [])
+              + ['No unexpected RetroNAS port-collision warnings for the current Nintendo community defaults.']
+            )
+          }}
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Data, state, and install parent directories"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ ncs_data_dir }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+        - { path: "{{ ncs_data_dir }}/3ds", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+        - { path: "{{ ncs_data_dir }}/pretendo", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+        - { path: "{{ ncs_state_dir }}", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/3ds", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/3ds/postgres", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/3ds/certs", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/mongodb", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/postgres", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/minio", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/redis", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/mailpit", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_state_dir }}/pretendo/mitmproxy", owner: root, group: root, mode: "0750" }
+        - { path: "{{ ncs_secrets_dir }}", owner: root, group: root, mode: "0700" }
+        - { path: "{{ ncs_3ds_dir | dirname }}", owner: root, group: root, mode: "0755" }
+        - { path: "{{ ncs_pretendo_dir | dirname }}", owner: root, group: root, mode: "0755" }
+
+    - name: "{{ my_name }} - Check whether Docker and docker compose are installed"
+      ansible.builtin.shell: |
+        set -e
+        command -v docker >/dev/null
+        docker compose version >/dev/null
+      args:
+        executable: /bin/bash
+      register: ncs_docker_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Docker is required"
+      ansible.builtin.fail:
+        msg: >-
+          Nintendo community servers need Docker Engine and the Compose plugin
+          (`docker compose`). Install Docker, then run this installer again.
+          RetroNAS does not install Docker as part of this module. On Debian:
+          apt-get install docker.io docker-compose-v2
+          (or the official Docker Engine packages). Syntax and --check runs
+          can continue without Docker.
+      when:
+        - ncs_docker_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Docker missing during check mode"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Docker or docker compose is not installed. A real Nintendo
+          community servers install will stop here until Docker Engine and
+          `docker compose` are available.
+      when:
+        - ncs_docker_check.rc | default(1) != 0
+        - ansible_check_mode
+
+    - name: "{{ my_name }} - Detect a LAN IPv4 address when public host is empty"
+      ansible.builtin.shell: hostname -I 2>/dev/null | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: ncs_detected_ip
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Set public host"
+      ansible.builtin.set_fact:
+        ncs_public_host: "{{ ncs_public_host if (ncs_public_host | length > 0) else (ncs_detected_ip.stdout | default('127.0.0.1') | trim) }}"
+
+    - name: "{{ my_name }} - Check whether the 3DS source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ ncs_3ds_dir }} rev-parse --verify HEAD"
+      register: ncs_3ds_git_check
+      changed_when: false
+      failed_when: false
+      when: ncs_3ds_enabled | bool
+
+    - name: "{{ my_name }} - Remove an incomplete 3DS source folder"
+      ansible.builtin.file:
+        path: "{{ ncs_3ds_dir }}"
+        state: absent
+      when:
+        - ncs_3ds_enabled | bool
+        - ncs_3ds_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Clone or update fbf-3ds-servers"
+      ansible.builtin.git:
+        repo: "{{ ncs_3ds_repo }}"
+        dest: "{{ ncs_3ds_dir }}"
+        version: "{{ ncs_3ds_version }}"
+        force: true
+        recursive: false
+        update: true
+      when: ncs_3ds_enabled | bool
+
+    - name: "{{ my_name }} - Check whether the Pretendo source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ ncs_pretendo_dir }} rev-parse --verify HEAD"
+      register: ncs_pretendo_git_check
+      changed_when: false
+      failed_when: false
+      when: ncs_pretendo_enabled | bool
+
+    - name: "{{ my_name }} - Remove an incomplete Pretendo source folder"
+      ansible.builtin.file:
+        path: "{{ ncs_pretendo_dir }}"
+        state: absent
+      when:
+        - ncs_pretendo_enabled | bool
+        - ncs_pretendo_git_check.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Clone or update pretendo-docker with submodules"
+      ansible.builtin.git:
+        repo: "{{ ncs_pretendo_repo }}"
+        dest: "{{ ncs_pretendo_dir }}"
+        version: "{{ ncs_pretendo_version }}"
+        force: true
+        recursive: true
+        update: true
+      when: ncs_pretendo_enabled | bool
+
+    - name: "{{ my_name }} - Generate 3DS Postgres password if missing"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        if [ ! -s "{{ ncs_secrets_dir }}/fbf-postgres.pass" ]; then
+          openssl rand -hex 24 > "{{ ncs_secrets_dir }}/fbf-postgres.pass"
+        fi
+      args:
+        executable: /bin/bash
+      when:
+        - ncs_3ds_enabled | bool
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Read 3DS Postgres password"
+      ansible.builtin.slurp:
+        src: "{{ ncs_secrets_dir }}/fbf-postgres.pass"
+      register: ncs_fbf_pg_pass_b64
+      when:
+        - ncs_3ds_enabled | bool
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Set 3DS Postgres password fact"
+      ansible.builtin.set_fact:
+        ncs_fbf_postgres_password: "{{ (ncs_fbf_pg_pass_b64.content | default('') | b64decode | trim) if (ncs_3ds_enabled | bool and not ansible_check_mode and (ncs_fbf_pg_pass_b64.content is defined)) else 'check-mode-placeholder' }}"
+      no_log: true
+
+    - name: "{{ my_name }} - Generate 3DS NASC self-signed certificate if missing"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        CERTDIR="{{ ncs_state_dir }}/3ds/certs"
+        if [ ! -s "${CERTDIR}/nasc.crt" ] || [ ! -s "${CERTDIR}/nasc.key" ]; then
+          openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+            -subj "/CN=retronas-nintendo-community" \
+            -keyout "${CERTDIR}/nasc.key" \
+            -out "${CERTDIR}/nasc.crt"
+        fi
+      args:
+        executable: /bin/bash
+      when:
+        - ncs_3ds_enabled | bool
+        - not ansible_check_mode
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Generate Pretendo local secrets if missing"
+      ansible.builtin.command: "{{ ncs_conf_dir }}/pretendo-secrets.sh"
+      environment:
+        NCS_PRETENDO_DIR: "{{ ncs_pretendo_dir }}"
+        NCS_SECRETS_DIR: "{{ ncs_secrets_dir }}"
+        NCS_PUBLIC_HOST: "{{ ncs_public_host }}"
+      when:
+        - ncs_pretendo_enabled | bool
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Copy 3DS Dockerfile into the checkout"
+      ansible.builtin.copy:
+        src: "{{ ncs_conf_dir }}/fbf-3ds.Dockerfile"
+        dest: "{{ ncs_3ds_dir }}/Dockerfile.retronas"
+        remote_src: true
+        mode: "0644"
+      when:
+        - ncs_3ds_enabled | bool
+        - not ansible_check_mode
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-nintendo-community"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: ncs_start
+      failed_when: false
+      when: ncs_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: ncs_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: ncs_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 30 -u {{ service_name }}.service"
+      register: ncs_log
+      changed_when: false
+      failed_when: false
+      when:
+        - ncs_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - ncs_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['Nintendo community servers are installed but retronas-nintendo-community.service does not run:'] + (ncs_log.stdout_lines | default([])) }}"
+      when:
+        - ncs_docker_check.rc | default(1) == 0
+        - not ansible_check_mode
+        - ncs_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "ALPHA / niche: unofficial 3DS and Wii U community servers. No game files are included."
+          - "Data: {{ ncs_data_dir }}"
+          - "State: {{ ncs_state_dir }}"
+          - "{{ ('3DS fbf-3ds-servers: HTTP ' ~ ncs_3ds_http_port ~ ', NASC/TLS ' ~ ncs_3ds_https_port ~ ', UDP ' ~ ncs_3ds_ffe_auth_port ~ '-' ~ ncs_3ds_ffe_secure_port ~ ' and ' ~ ncs_3ds_fl_auth_port ~ '-' ~ ncs_3ds_fl_secure_port) if (ncs_3ds_enabled | bool) else '3DS fbf-3ds-servers: disabled' }}"
+          - "{{ ('Pretendo proxy ' ~ ncs_public_host ~ ':' ~ ncs_pretendo_proxy_port ~ ', DNS ' ~ ncs_pretendo_dns_port ~ ', HTTP ' ~ ncs_pretendo_http_port) if (ncs_pretendo_enabled | bool) else 'Pretendo: disabled' }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-nintendo-servers status"
+          - "Client notes: {{ retronas_root }}/bin/retronas-nintendo-servers client-info"
+          - "Docs: doc/nintendo_community_servers.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

@@ -511,3 +511,30 @@ retronas_wfc_isolate: true
 #retronas_xbox_stellar_netiso_host: "0.0.0.0"
 #retronas_xbox_stellar_netiso_http_port: 8103
 #retronas_xbox_stellar_netiso_share: "xbox-netiso"
+# Self-hosted 3DS / Wii U community servers (optional, ALPHA / niche).
+# fbf-3ds-servers and unofficial pretendo-docker. Docker Engine and
+# `docker compose` must already be installed. Defaults remap ports so
+# RetroNAS HTTP 80, HTTPS 443, and DNS 53 stay free. Secrets are generated
+# on the host and must never be committed.
+#retronas_nintendo_community_data_dir: "/data/retronas/nintendo-community"
+#retronas_nintendo_community_state_dir: "/var/lib/retronas/nintendo-community"
+#retronas_nintendo_community_conf_dir: "/etc/retronas/nintendo-community"
+#retronas_nintendo_community_3ds_enabled: true
+#retronas_nintendo_community_pretendo_enabled: true
+#retronas_nintendo_community_3ds_repo: "https://github.com/FreakyBigFoot/fbf-3ds-servers"
+#retronas_nintendo_community_3ds_version: "main"
+#retronas_nintendo_community_pretendo_repo: "https://github.com/MatthewL246/pretendo-docker"
+#retronas_nintendo_community_pretendo_version: "main"
+#retronas_nintendo_community_public_host: ""          # empty = detect LAN IPv4
+#retronas_nintendo_community_3ds_http_port: 8181      # not 80
+#retronas_nintendo_community_3ds_https_port: 8444     # not 443
+#retronas_nintendo_community_3ds_ffe_auth_port: 61001
+#retronas_nintendo_community_3ds_ffe_secure_port: 61002
+#retronas_nintendo_community_3ds_fl_auth_port: 61021
+#retronas_nintendo_community_3ds_fl_secure_port: 61022
+#retronas_nintendo_community_3ds_relay_range: true
+#retronas_nintendo_community_pretendo_proxy_port: 8180
+#retronas_nintendo_community_pretendo_http_port: 8183  # not 80
+#retronas_nintendo_community_pretendo_https_port: 8443 # not 443
+#retronas_nintendo_community_pretendo_dns_port: 5354   # not 53
+
