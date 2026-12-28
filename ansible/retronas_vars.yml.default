@@ -713,3 +713,19 @@ retronas_msx_net_msxpi_enable: false
 retronas_msx_net_msxpi_bridge: "network"
 retronas_msx_net_msxpi_port: 5000
 retronas_msx_net_msxpi_serial: "/dev/ttyAMA0"
+
+# DriveWire for Tandy CoCo 1/2/3 and Dragon 32/64 (optional, see doc/drivewire.md)
+# TCP 65504 is the DriveWire / BECKER port used by XRoar, VCC, CoCoSDC and FujiNet.
+# TCP 6809 is the optional Web UI / telnet management port.
+retronas_drivewire_path: ""                   # empty = {{ retronas_path }}/coco/drivewire
+retronas_drivewire_tcp_enable: true
+retronas_drivewire_tcp_host: "0.0.0.0"
+retronas_drivewire_tcp_port: 65504
+retronas_drivewire_serial_enable: "auto"
+retronas_drivewire_serial_port: "auto"
+retronas_drivewire_serial_baud: 115200
+retronas_drivewire_ui_enable: true
+retronas_drivewire_ui_host: "0.0.0.0"
+retronas_drivewire_ui_port: 6809
+retronas_drivewire_backend: "python"
+retronas_drivewire_build_rs: false

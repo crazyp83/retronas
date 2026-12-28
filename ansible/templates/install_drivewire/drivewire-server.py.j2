@@ -1,0 +1,937 @@
+#!/usr/bin/env python3
+"""RetroNAS DriveWire 3/4 server for Tandy CoCo and Dragon.
+
+Speaks the DriveWire disk protocol used by HDB-DOS and NitrOS-9 over:
+  * TCP Becker port (default 65504) for XRoar, VCC, MAME, CoCoSDC, FujiNet
+  * optional serial device such as /dev/ttyUSB0
+
+A Unix control socket lets retronas-drivewire mount and unmount images
+while the service is running. Optional HTTP / telnet management listens
+on TCP 6809.
+
+pyDriveWire (n6il/pyDriveWire) is the reference Python DriveWire 4 server.
+It still requires Python 2, so this Python 3 server implements the same
+wire protocol, ports, and disk images. drivewire-rs is an optional
+alternate backend when that binary is installed.
+"""
+from __future__ import print_function
+
+import argparse
+import configparser
+import datetime
+import errno
+import json
+import os
+import select
+import socket
+import struct
+import sys
+import threading
+import time
+import traceback
+
+try:
+    import termios
+except ImportError:
+    termios = None
+
+SECTOR = 256
+E_OK = 0
+E_CRC = 243
+E_READ = 244
+E_WRITE = 245
+E_NOTRDY = 246
+DISK_EXTS = (".dsk", ".os9", ".vdk", ".jvc")
+LIST_EXTS = (".dsk", ".os9", ".cas", ".rom", ".vdk", ".jvc")
+
+OP_NOP = 0x00
+OP_TIME = 0x23
+OP_SERREAD = 0x43
+OP_SERGETSTAT = 0x44
+OP_SERINIT = 0x45
+OP_PRINTFLUSH = 0x46
+OP_GETSTAT = 0x47
+OP_INIT = 0x49
+OP_PRINT = 0x50
+OP_READ = 0x52
+OP_SETSTAT = 0x53
+OP_TERM = 0x54
+OP_WRITE = 0x57
+OP_DWINIT = 0x5A
+OP_SERREADM = 0x63
+OP_SERWRITEM = 0x64
+OP_REREAD = 0x72
+OP_REWRITE = 0x77
+OP_SERWRITE = 0xC3
+OP_SERSETSTAT = 0xC4
+OP_SERTERM = 0xC5
+OP_READEX = 0xD2
+OP_REREADEX = 0xF2
+OP_RESET3 = 0xF8
+OP_RESET2 = 0xFE
+OP_RESET1 = 0xFF
+
+BAUD_MAP = {}
+if termios is not None:
+    for name, value in (
+        ("B38400", 38400),
+        ("B57600", 57600),
+        ("B115200", 115200),
+        ("B230400", 230400),
+        ("B460800", 460800),
+        ("B921600", 921600),
+    ):
+        const = getattr(termios, name, None)
+        if const is not None:
+            BAUD_MAP[value] = const
+
+
+def checksum16(data):
+    total = 0
+    for byte in bytearray(data):
+        total = (total + byte) & 0xFFFF
+    return total
+
+
+def log(msg):
+    sys.stderr.write("drivewire: %s\n" % msg)
+    sys.stderr.flush()
+
+
+class DiskImage(object):
+    def __init__(self, path):
+        self.path = path
+        self.fp = open(path, "r+b")
+        self.fp.seek(0, os.SEEK_END)
+        size = self.fp.tell()
+        self.sectors = size // SECTOR
+        self.lock = threading.Lock()
+
+    def close(self):
+        try:
+            self.fp.close()
+        except Exception:
+            pass
+
+    def read_sector(self, lsn):
+        if lsn < 0 or lsn >= self.sectors:
+            return None
+        with self.lock:
+            self.fp.seek(lsn * SECTOR)
+            data = self.fp.read(SECTOR)
+        if len(data) < SECTOR:
+            data = data + (b"\x00" * (SECTOR - len(data)))
+        return data
+
+    def write_sector(self, lsn, data):
+        if lsn < 0:
+            return False
+        with self.lock:
+            self.fp.seek(lsn * SECTOR)
+            self.fp.write(data)
+            self.fp.flush()
+            if lsn >= self.sectors:
+                self.sectors = lsn + 1
+        return True
+
+
+class DriveWireServer(object):
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.path = cfg["path"]
+        self.mounts_file = cfg["mounts"]
+        self.ctl_path = cfg["ctl_socket"]
+        self.drives = {}
+        self.drive_lock = threading.RLock()
+        self.clients = []
+        self.client_lock = threading.Lock()
+        self.print_buf = bytearray()
+        self.vserial_out = [bytearray() for _ in range(16)]
+        self.running = True
+        self.started = time.time()
+        self.last_client = ""
+        self.serial_status = "disabled"
+        self.tcp_status = "disabled"
+        self.ui_status = "disabled"
+
+    def persist_mounts(self):
+        data = {}
+        with self.drive_lock:
+            for slot, image in self.drives.items():
+                data[str(slot)] = image.path
+        folder = os.path.dirname(self.mounts_file)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        tmp = self.mounts_file + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(tmp, self.mounts_file)
+
+    def load_mounts(self):
+        if not os.path.isfile(self.mounts_file):
+            return
+        try:
+            with open(self.mounts_file) as fh:
+                data = json.load(fh)
+        except Exception as exc:
+            log("could not read mounts: %s" % exc)
+            return
+        for slot, path in data.items():
+            try:
+                self.mount(int(slot), path, persist=False)
+            except Exception as exc:
+                log("restore mount %s %s failed: %s" % (slot, path, exc))
+
+    def resolve_image(self, image):
+        if os.path.isabs(image) and os.path.isfile(image):
+            return os.path.realpath(image)
+        candidates = [
+            image,
+            os.path.join(self.path, image),
+            os.path.join(self.path, "dsk", image),
+            os.path.join(self.path, "os9", image),
+        ]
+        for cand in candidates:
+            if os.path.isfile(cand):
+                return os.path.realpath(cand)
+        raise IOError("image not found: %s" % image)
+
+    def mount(self, slot, image, persist=True):
+        slot = int(slot)
+        if slot < 0 or slot > 255:
+            raise ValueError("drive must be 0-255")
+        path = self.resolve_image(image)
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in DISK_EXTS:
+            raise ValueError("mountable images are .dsk .os9 .vdk .jvc")
+        disk = DiskImage(path)
+        with self.drive_lock:
+            old = self.drives.get(slot)
+            if old is not None:
+                old.close()
+            self.drives[slot] = disk
+        if persist:
+            self.persist_mounts()
+        return path
+
+    def unmount(self, slot, persist=True):
+        slot = int(slot)
+        with self.drive_lock:
+            old = self.drives.pop(slot, None)
+        if old is not None:
+            old.close()
+        if persist:
+            self.persist_mounts()
+        return old is not None
+
+    def list_images(self):
+        found = []
+        if not os.path.isdir(self.path):
+            return found
+        for root, _dirs, files in os.walk(self.path):
+            for name in sorted(files):
+                ext = os.path.splitext(name)[1].lower()
+                if ext in LIST_EXTS:
+                    full = os.path.join(root, name)
+                    rel = os.path.relpath(full, self.path)
+                    found.append((rel, ext, os.path.getsize(full)))
+        return found
+
+    def status_text(self):
+        lines = [
+            "RetroNAS DriveWire",
+            "path: %s" % self.path,
+            "tcp: %s" % self.tcp_status,
+            "serial: %s" % self.serial_status,
+            "ui: %s" % self.ui_status,
+            "backend: %s" % self.cfg.get("backend", "python"),
+            "last client: %s" % (self.last_client or "none"),
+        ]
+        with self.drive_lock:
+            if not self.drives:
+                lines.append("drives: none mounted")
+            else:
+                for slot in sorted(self.drives):
+                    image = self.drives[slot]
+                    lines.append(
+                        "drive %d: %s (%d sectors)"
+                        % (slot, image.path, image.sectors)
+                    )
+        with self.client_lock:
+            lines.append("sessions: %d" % len(self.clients))
+        return "\n".join(lines) + "\n"
+
+    def client_info_text(self):
+        host = self.cfg.get("advertise_host") or "<retronas-ip>"
+        tcp_port = self.cfg["tcp_port"]
+        ui_port = self.cfg["ui_port"]
+        serial = self.cfg.get("serial_port") or "/dev/ttyUSB0"
+        baud = self.cfg.get("serial_baud") or 115200
+        return (
+            "DriveWire / Becker clients\n"
+            "TCP DriveWire / BECKER port: %s:%s (default 65504)\n"
+            "Web UI / telnet: %s:%s\n"
+            "Serial device: %s at %s baud 8-N-1\n"
+            "\n"
+            "XRoar:\n"
+            "  xroar -machine coco3 -cart becker -becker-ip %s -becker-port %s\n"
+            "VCC: BitBanger / Becker Interface, IP %s port %s\n"
+            "CoCoSDC / FujiNet: point DriveWire at %s port %s\n"
+            "Real CoCo: 4-pin DIN serial cable to USB-serial, HDB-DOS ROM hdbdw3cc3\n"
+            % (
+                host,
+                tcp_port,
+                host,
+                ui_port,
+                serial,
+                baud,
+                host,
+                tcp_port,
+                host,
+                tcp_port,
+                host,
+                tcp_port,
+            )
+        )
+
+    def handle_control(self, conn):
+        try:
+            data = b""
+            while b"\n" not in data and len(data) < 4096:
+                chunk = conn.recv(1024)
+                if not chunk:
+                    break
+                data += chunk
+            line = data.decode("utf-8", "replace").strip()
+            if not line:
+                conn.sendall(b"ERROR empty command\n")
+                return
+            parts = line.split()
+            cmd = parts[0].upper()
+            if cmd == "STATUS":
+                conn.sendall(self.status_text().encode("utf-8") + b"OK\n")
+            elif cmd == "LIST":
+                out = []
+                for rel, ext, size in self.list_images():
+                    out.append("%s %s %d" % (ext, rel, size))
+                conn.sendall(("\n".join(out) + ("\n" if out else "") + "OK\n").encode("utf-8"))
+            elif cmd == "MOUNT" and len(parts) >= 3:
+                path = self.mount(parts[1], " ".join(parts[2:]))
+                conn.sendall(("OK mounted %s on %s\n" % (path, parts[1])).encode("utf-8"))
+            elif cmd == "UNMOUNT" and len(parts) >= 2:
+                self.unmount(parts[1])
+                conn.sendall(("OK unmounted %s\n" % parts[1]).encode("utf-8"))
+            elif cmd == "CONFIG":
+                payload = json.dumps(self.cfg, indent=2, sort_keys=True) + "\nOK\n"
+                conn.sendall(payload.encode("utf-8"))
+            elif cmd in ("CLIENTINFO", "CLIENT-INFO"):
+                conn.sendall(self.client_info_text().encode("utf-8") + b"OK\n")
+            else:
+                conn.sendall(b"ERROR unknown command\n")
+        except Exception as exc:
+            try:
+                conn.sendall(("ERROR %s\n" % exc).encode("utf-8"))
+            except Exception:
+                pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def serve_control(self):
+        folder = os.path.dirname(self.ctl_path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        if os.path.exists(self.ctl_path):
+            os.unlink(self.ctl_path)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(self.ctl_path)
+        os.chmod(self.ctl_path, 0o660)
+        sock.listen(8)
+        sock.settimeout(1.0)
+        while self.running:
+            try:
+                conn, _addr = sock.accept()
+            except socket.timeout:
+                continue
+            except Exception:
+                if self.running:
+                    traceback.print_exc()
+                break
+            threading.Thread(target=self.handle_control, args=(conn,), daemon=True).start()
+        try:
+            sock.close()
+        except Exception:
+            pass
+        if os.path.exists(self.ctl_path):
+            try:
+                os.unlink(self.ctl_path)
+            except Exception:
+                pass
+
+    def read_exact(self, conn, n, timeout=2.0):
+        buf = b""
+        deadline = time.time() + timeout
+        while len(buf) < n:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+            ready, _, _ = select.select([conn], [], [], remaining)
+            if not ready:
+                return None
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                return None
+            buf += chunk
+        return buf
+
+    def handle_guest(self, conn, peer):
+        self.last_client = str(peer)
+        with self.client_lock:
+            self.clients.append(peer)
+        log("guest connected: %s" % peer)
+        try:
+            conn.settimeout(None)
+            while self.running:
+                opb = self.read_exact(conn, 1, timeout=3600)
+                if not opb:
+                    break
+                op = opb[0]
+                if not self.dispatch(conn, op):
+                    break
+        except Exception as exc:
+            log("guest %s error: %s" % (peer, exc))
+        finally:
+            with self.client_lock:
+                if peer in self.clients:
+                    self.clients.remove(peer)
+            try:
+                conn.close()
+            except Exception:
+                pass
+            log("guest disconnected: %s" % peer)
+
+    def dispatch(self, conn, op):
+        if op in (OP_NOP, OP_INIT, OP_TERM, OP_RESET1, OP_RESET2, OP_RESET3):
+            return True
+        if op == OP_DWINIT:
+            driver = self.read_exact(conn, 1)
+            if driver is None:
+                return False
+            # Any DW4 response is enough for NitrOS-9 to load DW4 extensions.
+            conn.sendall(b"\x04")
+            return True
+        if op == OP_TIME:
+            now = datetime.datetime.now()
+            conn.sendall(
+                bytes(
+                    [
+                        (now.year - 1900) & 0xFF,
+                        now.month,
+                        now.day,
+                        now.hour,
+                        now.minute,
+                        now.second,
+                    ]
+                )
+            )
+            return True
+        if op in (OP_READ, OP_REREAD):
+            return self.op_read(conn, extended=False)
+        if op in (OP_READEX, OP_REREADEX):
+            return self.op_read(conn, extended=True)
+        if op in (OP_WRITE, OP_REWRITE):
+            return self.op_write(conn)
+        if op in (OP_GETSTAT, OP_SETSTAT):
+            return self.read_exact(conn, 2) is not None
+        if op == OP_PRINT:
+            b = self.read_exact(conn, 1)
+            if b is None:
+                return False
+            self.print_buf.extend(b)
+            return True
+        if op == OP_PRINTFLUSH:
+            self.print_buf = bytearray()
+            return True
+        if op == OP_SERREAD:
+            conn.sendall(self.serread_reply())
+            return True
+        if op == OP_SERREADM:
+            hdr = self.read_exact(conn, 2)
+            if hdr is None:
+                return False
+            channel, count = hdr[0], hdr[1]
+            conn.sendall(self.serreadm_reply(channel, count))
+            return True
+        if op == OP_SERWRITE:
+            return self.read_exact(conn, 2) is not None
+        if op == OP_SERWRITEM:
+            hdr = self.read_exact(conn, 2)
+            if hdr is None:
+                return False
+            return self.read_exact(conn, hdr[1]) is not None
+        if op in (OP_SERINIT, OP_SERTERM):
+            return self.read_exact(conn, 1) is not None
+        if op == OP_SERGETSTAT:
+            return self.read_exact(conn, 2) is not None
+        if op == OP_SERSETSTAT:
+            hdr = self.read_exact(conn, 2)
+            if hdr is None:
+                return False
+            if hdr[1] == 0x28:
+                return self.read_exact(conn, 26) is not None
+            return True
+        if 0x80 <= op <= 0x8F:
+            return self.read_exact(conn, 1) is not None
+        log("unknown opcode 0x%02x (skipped)" % op)
+        return True
+
+    def serread_reply(self):
+        for idx, buf in enumerate(self.vserial_out):
+            if not buf:
+                continue
+            if len(buf) < 3:
+                byte = buf.pop(0)
+                return bytes([0x01 + idx, byte])
+            count = min(len(buf), 255)
+            return bytes([0x11 + idx, count])
+        return b"\x00\x00"
+
+    def serreadm_reply(self, channel, count):
+        out = bytearray()
+        if 0 <= channel < 16:
+            buf = self.vserial_out[channel]
+            for _ in range(count):
+                out.append(buf.pop(0) if buf else 0)
+        else:
+            out.extend(b"\x00" * count)
+        return bytes(out)
+
+    def parse_lsn(self, hdr):
+        drive = hdr[0]
+        lsn = (hdr[1] << 16) | (hdr[2] << 8) | hdr[3]
+        return drive, lsn
+
+    def sector_for(self, drive, lsn):
+        with self.drive_lock:
+            image = self.drives.get(drive)
+        if image is None:
+            return E_NOTRDY, b"\x00" * SECTOR
+        data = image.read_sector(lsn)
+        if data is None:
+            return E_READ, b"\x00" * SECTOR
+        return E_OK, data
+
+    def op_read(self, conn, extended):
+        hdr = self.read_exact(conn, 4)
+        if hdr is None:
+            return False
+        drive, lsn = self.parse_lsn(hdr)
+        rc, data = self.sector_for(drive, lsn)
+        csum = checksum16(data)
+        if extended:
+            # HDB-DOS READEX: host sends 256 data bytes, guest returns the
+            # checksum, host replies with a status byte.
+            conn.sendall(data)
+            guest = self.read_exact(conn, 2)
+            if guest is None:
+                return False
+            guest_sum = (guest[0] << 8) | guest[1]
+            if rc != E_OK:
+                conn.sendall(bytes([rc]))
+            elif guest_sum != csum:
+                conn.sendall(bytes([E_CRC]))
+            else:
+                conn.sendall(bytes([E_OK]))
+            return True
+        # pyDriveWire / DW3 OP_READ: status, checksum, then 256 data bytes.
+        conn.sendall(bytes([rc]) + struct.pack(">H", csum) + data)
+        return True
+
+    def op_write(self, conn):
+        hdr = self.read_exact(conn, 4)
+        if hdr is None:
+            return False
+        data = self.read_exact(conn, SECTOR)
+        if data is None:
+            return False
+        guest = self.read_exact(conn, 2)
+        if guest is None:
+            return False
+        drive, lsn = self.parse_lsn(hdr)
+        guest_sum = (guest[0] << 8) | guest[1]
+        if guest_sum != checksum16(data):
+            conn.sendall(bytes([E_CRC]))
+            return True
+        with self.drive_lock:
+            image = self.drives.get(drive)
+        if image is None:
+            conn.sendall(bytes([E_NOTRDY]))
+            return True
+        ok = image.write_sector(lsn, data)
+        conn.sendall(bytes([E_OK if ok else E_WRITE]))
+        return True
+
+    def serve_tcp(self):
+        host = self.cfg["tcp_host"]
+        port = int(self.cfg["tcp_port"])
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(4)
+        sock.settimeout(1.0)
+        self.tcp_status = "listening %s:%d" % (host, port)
+        log(self.tcp_status)
+        while self.running:
+            try:
+                conn, addr = sock.accept()
+            except socket.timeout:
+                continue
+            except Exception:
+                if self.running:
+                    traceback.print_exc()
+                break
+            threading.Thread(
+                target=self.handle_guest, args=(conn, "tcp:%s:%s" % addr), daemon=True
+            ).start()
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+    def open_serial(self, device, baud):
+        if termios is None:
+            raise RuntimeError("termios is required for serial DriveWire")
+        fd = os.open(device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        attrs = termios.tcgetattr(fd)
+        attrs[0] = 0
+        attrs[1] = 0
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0
+        speed = BAUD_MAP.get(int(baud), getattr(termios, "B115200", None))
+        if speed is None:
+            os.close(fd)
+            raise RuntimeError("unsupported baud %s" % baud)
+        attrs[4] = speed
+        attrs[5] = speed
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 1
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+        return fd
+
+    def serve_serial(self):
+        device = self.cfg.get("serial_port") or ""
+        baud = int(self.cfg.get("serial_baud") or 115200)
+        if device in ("", "auto"):
+            device = first_serial_device()
+        if not device or not os.path.exists(device):
+            self.serial_status = "no serial device"
+            log(self.serial_status)
+            return
+        try:
+            fd = self.open_serial(device, baud)
+        except Exception as exc:
+            self.serial_status = "open failed: %s" % exc
+            log(self.serial_status)
+            return
+        self.serial_status = "open %s %d" % (device, baud)
+        log(self.serial_status)
+        sock = SerialSocket(fd)
+        try:
+            self.handle_guest(sock, "serial:%s" % device)
+        finally:
+            sock.close()
+
+    def serve_ui(self):
+        host = self.cfg["ui_host"]
+        port = int(self.cfg["ui_port"])
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(8)
+        sock.settimeout(1.0)
+        self.ui_status = "listening %s:%d" % (host, port)
+        log(self.ui_status)
+        while self.running:
+            try:
+                conn, addr = sock.accept()
+            except socket.timeout:
+                continue
+            except Exception:
+                if self.running:
+                    traceback.print_exc()
+                break
+            threading.Thread(
+                target=self.handle_ui, args=(conn, addr), daemon=True
+            ).start()
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+    def handle_ui(self, conn, addr):
+        try:
+            conn.settimeout(0.4)
+            peek = b""
+            try:
+                peek = conn.recv(16, socket.MSG_PEEK)
+            except socket.timeout:
+                peek = b""
+            conn.settimeout(30)
+            if peek.startswith((b"GET ", b"HEAD ", b"POST ", b"PUT ")):
+                self.handle_http(conn)
+            else:
+                self.handle_telnet(conn)
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def handle_http(self, conn):
+        data = b""
+        while b"\r\n\r\n" not in data and len(data) < 8192:
+            chunk = conn.recv(1024)
+            if not chunk:
+                break
+            data += chunk
+        line = data.split(b"\r\n", 1)[0].decode("latin1", "replace")
+        parts = line.split()
+        path = parts[1] if len(parts) >= 2 else "/"
+        if path.startswith("/health"):
+            body = b"RetroNAS DriveWire OK\n"
+            ctype = "text/plain"
+        elif path.startswith("/status"):
+            body = self.status_text().encode("utf-8")
+            ctype = "text/plain"
+        else:
+            rows = []
+            for rel, ext, size in self.list_images():
+                rows.append("<li>%s (%s, %d bytes)</li>" % (rel, ext, size))
+            drives = []
+            with self.drive_lock:
+                for slot in sorted(self.drives):
+                    image = self.drives[slot]
+                    drives.append(
+                        "<li>drive %d: %s</li>" % (slot, image.path)
+                    )
+            html = (
+                "<!DOCTYPE html><html><head><title>RetroNAS DriveWire</title>"
+                "<meta charset='utf-8'></head><body>"
+                "<h1>RetroNAS DriveWire</h1>"
+                "<p>TCP/Becker %s &middot; serial %s</p>"
+                "<h2>Mounted drives</h2><ul>%s</ul>"
+                "<h2>Images</h2><ul>%s</ul>"
+                "<p>Helper: retronas-drivewire status|list|mount|unmount|config|client-info</p>"
+                "</body></html>"
+                % (
+                    self.tcp_status,
+                    self.serial_status,
+                    "".join(drives) or "<li>none</li>",
+                    "".join(rows) or "<li>none</li>",
+                )
+            )
+            body = html.encode("utf-8")
+            ctype = "text/html"
+        hdr = (
+            "HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
+            "Connection: close\r\n\r\n" % (ctype, len(body))
+        )
+        conn.sendall(hdr.encode("ascii") + body)
+
+    def handle_telnet(self, conn):
+        conn.sendall(b"RetroNAS DriveWire telnet. Commands: status, list, mount, unmount, config, client-info, quit\r\n")
+        buf = b""
+        while self.running:
+            conn.sendall(b"dw> ")
+            chunk = conn.recv(256)
+            if not chunk:
+                break
+            buf += chunk.replace(b"\x00", b"")
+            if b"\n" not in buf and b"\r" not in buf:
+                continue
+            line = buf.replace(b"\r", b"\n").split(b"\n", 1)[0].decode("utf-8", "replace").strip()
+            buf = b""
+            if not line:
+                continue
+            if line in ("quit", "exit"):
+                conn.sendall(b"bye\r\n")
+                break
+            reply = self.telnet_command(line)
+            conn.sendall(reply.replace("\n", "\r\n").encode("utf-8") + b"\r\n")
+
+    def telnet_command(self, line):
+        parts = line.split()
+        cmd = parts[0].lower()
+        try:
+            if cmd == "status":
+                return self.status_text()
+            if cmd == "list":
+                rows = ["%s %s %d" % (ext, rel, size) for rel, ext, size in self.list_images()]
+                return "\n".join(rows) if rows else "no images"
+            if cmd == "mount" and len(parts) >= 3:
+                path = self.mount(parts[1], " ".join(parts[2:]))
+                return "mounted %s on %s" % (path, parts[1])
+            if cmd == "unmount" and len(parts) >= 2:
+                self.unmount(parts[1])
+                return "unmounted %s" % parts[1]
+            if cmd == "config":
+                return json.dumps(self.cfg, indent=2, sort_keys=True)
+            if cmd in ("client-info", "clientinfo"):
+                return self.client_info_text()
+            return "unknown command"
+        except Exception as exc:
+            return "error: %s" % exc
+
+    def run(self):
+        os.makedirs(self.path, exist_ok=True)
+        self.load_mounts()
+        threads = [
+            threading.Thread(target=self.serve_control, daemon=True),
+        ]
+        if self.cfg.get("tcp_enable", True):
+            threads.append(threading.Thread(target=self.serve_tcp, daemon=True))
+        if self.cfg.get("ui_enable", True):
+            threads.append(threading.Thread(target=self.serve_ui, daemon=True))
+        if self.cfg.get("serial_enable") in (True, "true", "1", "auto", "yes"):
+            threads.append(threading.Thread(target=self.serve_serial, daemon=True))
+        else:
+            self.serial_status = "disabled"
+        for thread in threads:
+            thread.start()
+        log("DriveWire server ready")
+        try:
+            while self.running:
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            self.running = False
+        self.running = False
+
+
+class SerialSocket(object):
+    """Minimal socket-like wrapper around a serial file descriptor."""
+
+    def __init__(self, fd):
+        self.fd = fd
+
+    def settimeout(self, _value):
+        return None
+
+    def recv(self, n, flags=0):
+        while True:
+            ready, _, _ = select.select([self.fd], [], [], 1.0)
+            if not ready:
+                continue
+            try:
+                data = os.read(self.fd, n)
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    continue
+                raise
+            if data:
+                return data
+
+    def sendall(self, data):
+        view = memoryview(data)
+        while view:
+            _, ready, _ = select.select([], [self.fd], [], 1.0)
+            if not ready:
+                continue
+            written = os.write(self.fd, view)
+            view = view[written:]
+
+    def close(self):
+        try:
+            os.close(self.fd)
+        except Exception:
+            pass
+
+
+def first_serial_device():
+    for prefix in ("/dev/ttyUSB", "/dev/ttyACM"):
+        for idx in range(0, 8):
+            path = "%s%d" % (prefix, idx)
+            if os.path.exists(path):
+                return path
+    return ""
+
+
+def load_config(path):
+    cfg = {
+        "path": "/data/retronas/coco/drivewire",
+        "tcp_enable": True,
+        "tcp_host": "0.0.0.0",
+        "tcp_port": 65504,
+        "serial_enable": "auto",
+        "serial_port": "auto",
+        "serial_baud": 115200,
+        "ui_enable": True,
+        "ui_host": "0.0.0.0",
+        "ui_port": 6809,
+        "backend": "python",
+        "ctl_socket": "/run/retronas-drivewire/ctl.sock",
+        "mounts": "/var/lib/retronas-drivewire/mounts.json",
+        "advertise_host": "",
+    }
+    if path and os.path.isfile(path):
+        parser = configparser.ConfigParser()
+        parser.read(path)
+        if parser.has_section("drivewire"):
+            sec = parser["drivewire"]
+            for key in list(cfg):
+                if key in sec:
+                    cfg[key] = sec.get(key)
+    for key in ("tcp_port", "ui_port", "serial_baud"):
+        cfg[key] = int(cfg[key])
+    for key in ("tcp_enable", "ui_enable"):
+        cfg[key] = str(cfg[key]).lower() in ("1", "true", "yes", "on")
+    return cfg
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS DriveWire server")
+    parser.add_argument("--config", default="/etc/retronas/drivewire.conf")
+    parser.add_argument("--path")
+    parser.add_argument("--tcp-host")
+    parser.add_argument("--tcp-port", type=int)
+    parser.add_argument("--ui-host")
+    parser.add_argument("--ui-port", type=int)
+    parser.add_argument("--ctl-socket")
+    parser.add_argument("--mounts")
+    parser.add_argument("--serial-port")
+    parser.add_argument("--no-ui", action="store_true")
+    parser.add_argument("--no-tcp", action="store_true")
+    args = parser.parse_args(argv)
+    cfg = load_config(args.config)
+    if args.path:
+        cfg["path"] = args.path
+    if args.tcp_host:
+        cfg["tcp_host"] = args.tcp_host
+    if args.tcp_port:
+        cfg["tcp_port"] = args.tcp_port
+    if args.ui_host:
+        cfg["ui_host"] = args.ui_host
+    if args.ui_port:
+        cfg["ui_port"] = args.ui_port
+    if args.ctl_socket:
+        cfg["ctl_socket"] = args.ctl_socket
+    if args.mounts:
+        cfg["mounts"] = args.mounts
+    if args.serial_port:
+        cfg["serial_port"] = args.serial_port
+        cfg["serial_enable"] = "true"
+    if args.no_ui:
+        cfg["ui_enable"] = False
+    if args.no_tcp:
+        cfg["tcp_enable"] = False
+    DriveWireServer(cfg).run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,16 @@
+# RetroNAS DriveWire settings. Re-run Install > drivewire after edits.
+[drivewire]
+path = {{ drivewire_path }}
+tcp_enable = {{ 'true' if drivewire_tcp_enable | bool else 'false' }}
+tcp_host = {{ drivewire_tcp_host }}
+tcp_port = {{ drivewire_tcp_port }}
+serial_enable = {{ drivewire_serial_enable }}
+serial_port = {{ drivewire_serial_port }}
+serial_baud = {{ drivewire_serial_baud }}
+ui_enable = {{ 'true' if drivewire_ui_enable | bool else 'false' }}
+ui_host = {{ drivewire_ui_host }}
+ui_port = {{ drivewire_ui_port }}
+backend = {{ drivewire_backend }}
+ctl_socket = {{ drivewire_ctl_socket }}
+mounts = {{ drivewire_mounts }}
+advertise_host =

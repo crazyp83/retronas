@@ -1,0 +1,221 @@
+#!/bin/bash
+#
+# RetroNAS DriveWire helper for Tandy CoCo 1/2/3 and Dragon 32/64.
+#
+#   retronas-drivewire status
+#   retronas-drivewire list
+#   retronas-drivewire mount <drive> <image>
+#   retronas-drivewire unmount <drive>
+#   retronas-drivewire config
+#   retronas-drivewire client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   drivewire.sh status status pause
+#
+CONF="${DRIVEWIRE_CONF:-{{ drivewire_conf }}}"
+CTL="${DRIVEWIRE_CTL:-{{ drivewire_ctl_socket }}}"
+PATH_DEFAULT="{{ drivewire_path }}"
+TCP_PORT_DEFAULT="{{ drivewire_tcp_port }}"
+UI_PORT_DEFAULT="{{ drivewire_ui_port }}"
+SERVICE="retronas-drivewire"
+SERVER="{{ drivewire_server }}"
+VENV_PY="{{ drivewire_venv }}/bin/python"
+PYDW_SRC="{{ drivewire_pydw_src }}"
+RS_BIN="{{ drivewire_rs_bin }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+conf_get() {
+  local key="$1" fallback="$2" line val
+  if [ -r "${CONF}" ]; then
+    line="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "${CONF}" | tail -n 1 || true)"
+    if [ -n "${line}" ]; then
+      val="${line#*=}"
+      val="${val#"${val%%[![:space:]]*}"}"
+      val="${val%"${val##*[![:space:]]}"}"
+      if [ -n "${val}" ]; then
+        printf '%s\n' "${val}"
+        return
+      fi
+    fi
+  fi
+  printf '%s\n' "${fallback}"
+}
+
+ctl_send() {
+  local sock="$1"
+  shift
+  python3 - "$sock" "$*" <<'PY'
+import socket, sys
+sock_path, cmd = sys.argv[1], sys.argv[2]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(3)
+s.connect(sock_path)
+s.sendall((cmd + "\n").encode("utf-8"))
+chunks = []
+while True:
+    data = s.recv(4096)
+    if not data:
+        break
+    chunks.append(data)
+    if b"\nOK\n" in b"".join(chunks) or b"".join(chunks).startswith(b"ERROR"):
+        if b"".join(chunks).endswith(b"\n"):
+            break
+s.close()
+text = b"".join(chunks).decode("utf-8", "replace")
+if text.endswith("OK\n"):
+    text = text[:-3]
+sys.stdout.write(text)
+if text.startswith("ERROR"):
+    sys.exit(1)
+PY
+}
+
+have_ctl() {
+  [ -S "${CTL}" ]
+}
+
+cmd_status() {
+  echo "RetroNAS DriveWire"
+  echo "config: ${CONF}"
+  echo "image path: $(conf_get path "${PATH_DEFAULT}")"
+  echo "tcp port: $(conf_get tcp_port "${TCP_PORT_DEFAULT}")"
+  echo "ui port: $(conf_get ui_port "${UI_PORT_DEFAULT}")"
+  echo "serial: $(conf_get serial_enable auto) $(conf_get serial_port auto) $(conf_get serial_baud 115200)"
+  echo "backend: $(conf_get backend python)"
+  if [ -d "${PYDW_SRC}" ]; then
+    echo "pyDriveWire source: ${PYDW_SRC}"
+  else
+    echo "pyDriveWire source: missing"
+  fi
+  if [ -x "${RS_BIN}" ]; then
+    echo "drivewire-rs: ${RS_BIN}"
+  else
+    echo "drivewire-rs: not built"
+  fi
+  if command -v systemctl >/dev/null 2>&1 && [ "${DRIVEWIRE_SKIP_SYSTEMD:-0}" != "1" ]; then
+    echo "service: $(systemctl is-active "${SERVICE}.service" 2>/dev/null || echo unknown)"
+  fi
+  if have_ctl; then
+    echo "--- live ---"
+    ctl_send "${CTL}" STATUS || true
+  else
+    echo "control socket: ${CTL} (not running)"
+  fi
+}
+
+cmd_list() {
+  if have_ctl; then
+    ctl_send "${CTL}" LIST
+    return
+  fi
+  local root
+  root="$(conf_get path "${PATH_DEFAULT}")"
+  if [ ! -d "${root}" ]; then
+    echo "no image directory: ${root}"
+    return
+  fi
+  find "${root}" -type f \( -iname '*.dsk' -o -iname '*.os9' -o -iname '*.cas' -o -iname '*.rom' -o -iname '*.vdk' -o -iname '*.jvc' \) | sort
+}
+
+cmd_mount() {
+  [ "${#REST[@]}" -ge 2 ] || die "usage: mount <drive> <image>"
+  have_ctl || die "DriveWire is not running (missing ${CTL})"
+  ctl_send "${CTL}" "MOUNT ${REST[0]} ${REST[1]}"
+}
+
+cmd_unmount() {
+  [ "${#REST[@]}" -ge 1 ] || die "usage: unmount <drive>"
+  have_ctl || die "DriveWire is not running (missing ${CTL})"
+  ctl_send "${CTL}" "UNMOUNT ${REST[0]}"
+}
+
+cmd_config() {
+  echo "config file: ${CONF}"
+  if [ -r "${CONF}" ]; then
+    cat "${CONF}"
+  else
+    echo "(missing)"
+  fi
+  echo "server: ${SERVER}"
+  echo "python: ${VENV_PY}"
+  if have_ctl; then
+    echo "--- live ---"
+    ctl_send "${CTL}" CONFIG || true
+  fi
+}
+
+cmd_client_info() {
+  if have_ctl; then
+    ctl_send "${CTL}" CLIENTINFO
+    return
+  fi
+  local tcp ui serial baud
+  tcp="$(conf_get tcp_port "${TCP_PORT_DEFAULT}")"
+  ui="$(conf_get ui_port "${UI_PORT_DEFAULT}")"
+  serial="$(conf_get serial_port auto)"
+  baud="$(conf_get serial_baud 115200)"
+  cat <<EOF
+DriveWire / Becker clients
+TCP DriveWire / BECKER port: ${tcp} (default 65504)
+Web UI / telnet: ${ui}
+Serial device: ${serial} at ${baud} baud 8-N-1
+
+XRoar:
+  xroar -machine coco3 -cart becker -becker-ip <retronas-ip> -becker-port ${tcp}
+VCC: enable Becker Interface, port ${tcp}
+CoCoSDC / FujiNet: DriveWire host <retronas-ip> port ${tcp}
+Real CoCo: 4-pin DIN serial cable to USB-serial (${serial})
+EOF
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  list) cmd_list ;;
+  mount) cmd_mount ;;
+  unmount) cmd_unmount ;;
+  config) cmd_config ;;
+  client-info|clientinfo) cmd_client_info ;;
+  -h|--help|help)
+    echo "usage: retronas-drivewire status|list|mount <drive> <image>|unmount <drive>|config|client-info"
+    ;;
+  *)
+    echo "unknown command: ${CMD}" >&2
+    maybe_pause
+    exit 2
+    ;;
+esac
+
+maybe_pause
+{% endraw %}

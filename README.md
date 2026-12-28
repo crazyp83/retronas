@@ -2509,4 +2509,22 @@ Helper: `/opt/retronas/bin/retronas-msx status|list|client-info`.
 
 Full notes: `doc/msx_net.md`. Tests: `scripts/test-msx-net.sh`.
 
+## Optional: DriveWire (Tandy CoCo and Dragon)
+
+The *Install* menu entry *drivewire* (index 130) installs a DriveWire 3/4
+server for Tandy Color Computer 1/2/3 and Dragon 32/64. The installer
+creates a Python venv, clones pinned pyDriveWire v0.6, and runs a Python 3
+DriveWire server because upstream pyDriveWire still requires Python 2.
+drivewire-rs can be built when cargo is available.
+
+Images live in `<retronas_path>/coco/drivewire` (`.dsk`, `.os9`, `.cas`,
+`.rom`). The service `retronas-drivewire.service` listens on TCP **65504**
+(DriveWire / BECKER) for XRoar, VCC, CoCoSDC and FujiNet, and optionally
+on TCP **6809** for the Web UI / telnet console. Real CoCos use a serial
+cable to `/dev/ttyUSB*` or `/dev/ttyACM*`.
+
+Helper: `/opt/retronas/bin/retronas-drivewire` with `status`, `list`,
+`mount <drive> <image>`, `unmount <drive>`, `config`, and `client-info`.
+
+Full notes: `doc/drivewire.md`. Tests: `scripts/test-drivewire.sh`.
 
