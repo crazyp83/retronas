@@ -1,0 +1,40 @@
+# RetroNAS serial mouse emulator settings.
+# Written once by install_serial_mouse.yml and NOT overwritten when you run the installer again.
+# Restart after a change:  systemctl restart retronas-serial-mouse
+#
+# Hardware:
+#   - a USB mouse plugged into this machine
+#   - a serial port, or a USB-to-RS232 adapter
+#   - a null-modem cable from that port to the COM port of the DOS / vintage PC
+# On a Raspberry Pi the GPIO UART is often the Linux console. Prefer a USB serial adapter,
+# or disable the serial console before using /dev/serial0.
+
+# Serial device that talks to the vintage PC. Empty = first USB serial adapter, then ttyAMA0/serial0.
+# Prefer a stable name such as /dev/serial/by-id/usb-...
+SERIAL_DEVICE="{{ retronas_serial_mouse_device | default('') }}"
+
+# USB mouse. Empty = first mouse found under /dev/input.
+MOUSE_DEVICE=""
+
+# microsoft     Microsoft 2-button, 1200 baud 7N1 (widest DOS support)
+# logitech      Logitech 3-button
+# wheel         Microsoft 3-button wheel (CuteMouse, Windows 3.x/9x)
+# mousesystems  Mouse Systems 3-button, 1200 baud 8N1
+PROTOCOL="{{ retronas_serial_mouse_protocol | default('microsoft') }}"
+
+# Classic serial mice use 1200. Leave this unless a driver asks for another rate.
+BAUD="1200"
+
+# yes = grab the USB mouse so the RetroNAS console does not also move
+GRAB="yes"
+
+# yes = swap left and right buttons
+SWAP_BUTTONS="no"
+
+# Movement multiplier (1.0 = as reported by the USB mouse)
+SCALE="1.0"
+
+# auto = honour DSR/CTS on a real UART, ignore missing modem lines on a PTY or adapter
+# yes  = wait until the vintage PC raises DTR/RTS (seen as DSR/CTS)
+# no   = always send packets
+REQUIRE_MODEM="auto"
