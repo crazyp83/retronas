@@ -1,0 +1,32 @@
+# RetroNAS local SearXNG + LiteLLM stack.
+# Bound to localhost only. Other RetroNAS tools read /etc/retronas/ai-lookup.env.
+services:
+  searxng:
+    image: {{ ai_lookup_searxng_image }}
+    container_name: retronas-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:{{ ai_lookup_searxng_port }}:8080"
+    volumes:
+      - {{ ai_lookup_dir }}/searxng:/etc/searxng:rw
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:{{ ai_lookup_searxng_port }}/
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  litellm:
+    image: {{ ai_lookup_litellm_image }}
+    container_name: retronas-litellm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:{{ ai_lookup_llm_port }}:4000"
+    volumes:
+      - {{ ai_lookup_dir }}/litellm/config.yaml:/app/config.yaml:ro
+    env_file:
+      - {{ ai_lookup_dir }}/secrets.env
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0"]
+    depends_on:
+      - searxng

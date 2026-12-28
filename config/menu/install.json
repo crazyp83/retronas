@@ -1371,6 +1371,17 @@
         "group": "",
         "command": "ps2_opl_art",
         "args": ""
+      },
+      {
+        "index": "126",
+        "title": "ai-lookup",
+        "description": "Shared SearXNG + LiteLLM lookup for LanDisc and other RetroNAS tools",
+        "id": "ai_lookup",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ai_lookup",
+        "args": ""
       }
     ]
   }

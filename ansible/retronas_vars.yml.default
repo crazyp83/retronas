@@ -321,3 +321,24 @@ retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 sh
 # Optional shared AI lookup (disabled unless /etc/retronas/ai-lookup.env sets RETRONAS_AI_LOOKUP_ENABLED=1)
 #retronas_opl_art_ai_env: "/etc/retronas/ai-lookup.env"
 #retronas_opl_art_ai_bin: "/opt/retronas/bin/retronas-ai-lookup"
+
+# Shared AI lookup (optional), see doc/ai_lookup.md and the README.
+# Other modules read /etc/retronas/ai-lookup.env or call
+#   /opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<q>"] [--json]
+# retronas_ai_lookup_mode: existing      use a LAN SearXNG / LiteLLM endpoint
+# retronas_ai_lookup_mode: local-docker  run SearXNG + LiteLLM on localhost
+# Leave API keys empty here. Put a real key in the env file or pass it to configure.
+retronas_ai_lookup_enabled: true
+retronas_ai_lookup_mode: "existing"
+retronas_ai_lookup_env: "/etc/retronas/ai-lookup.env"
+retronas_ai_lookup_dir: "/opt/retronas/etc/ai-lookup"
+retronas_ai_lookup_searxng_url: "http://127.0.0.1:8888"
+retronas_ai_lookup_llm_url: "http://127.0.0.1:4000/v1"
+retronas_ai_lookup_llm_api_key: ""
+retronas_ai_lookup_llm_model: "gpt-4o-mini"
+retronas_ai_lookup_upstream_api_key: ""
+retronas_ai_lookup_upstream_api_base: ""
+retronas_ai_lookup_searxng_port: 8888
+retronas_ai_lookup_llm_port: 4000
+retronas_ai_lookup_searxng_image: "searxng/searxng:latest"
+retronas_ai_lookup_litellm_image: "ghcr.io/berriai/litellm:main-stable"
