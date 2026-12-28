@@ -391,3 +391,11 @@ update_config_literal "retronas_econet_aun_dynamic_ack"
 update_config_literal "retronas_workstation_netboot_path"
 update_config_literal "retronas_workstation_netboot_server_ip"
 update_config_literal "retronas_workstation_sun_arch"
+
+# Arcade NetBoot (Sega NAOMI / Chihiro / Triforce)
+update_config_literal "retronas_arcade_netboot_root"
+update_config_literal "retronas_arcade_netboot_host"
+update_config_literal "retronas_arcade_netboot_port"
+update_config_literal "retronas_arcade_netboot_netdimm_port"
+update_config_literal "retronas_arcade_netboot_keepalive"
+update_config_literal "retronas_arcade_netboot_connect_timeout"

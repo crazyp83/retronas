@@ -1,0 +1,207 @@
+# Arcade NetBoot Servers (Sega NAOMI / Chihiro / Triforce).
+#
+# Creates {{ retronas_path }}/arcade/netboot/{naomi,naomi2,atomiswave,chihiro,triforce}
+# for decrypted .bin / .dat NetDIMM images, installs a triforcetools-compatible
+# TCP 10703 sender, and starts a plain-HTML launcher on TCP 8124 so a phone
+# or browser can push a game to a cabinet.
+#
+# Zero-key PIC mode sets the DIMM keycode to zeros and disconnects.
+# Keep-alive mode holds the session and refreshes TIME_SetLimit so a cabinet
+# without a zero-key PIC does not raise Gateway Error 33.
+#
+# RetroNAS does not include arcade ROM images.
+# Protocol notes follow the public-domain triforcetools packet layout
+# (debugmode) used by PiForce Tools and WiPi Netbooter.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "arcade_netboot"
+    my_file: "install_arcade_netboot"
+    module_name: "arcade_netboot"
+    service_name: "retronas-arcade-netboot"
+
+    arcade_netboot_root: "{{ retronas_arcade_netboot_root | default(retronas_path + '/arcade/netboot', true) }}"
+    arcade_netboot_host: "{{ retronas_arcade_netboot_host | default('0.0.0.0') }}"
+    arcade_netboot_port: "{{ retronas_arcade_netboot_port | default(8124) }}"
+    arcade_netboot_netdimm_port: "{{ retronas_arcade_netboot_netdimm_port | default(10703) }}"
+    arcade_netboot_keepalive: "{{ retronas_arcade_netboot_keepalive | default(true) }}"
+    arcade_netboot_connect_timeout: "{{ retronas_arcade_netboot_connect_timeout | default(8) }}"
+    arcade_netboot_state: "/var/lib/retronas/arcade-netboot"
+    arcade_netboot_cabinets: "/var/lib/retronas/arcade-netboot/cabinets.json"
+    arcade_netboot_bin: "{{ retronas_root }}/bin/retronas-arcade-netboot"
+
+    packages:
+      - python3
+      - curl
+
+    paths:
+      - { name: "arcade", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "netboot", dest: "{{ retronas_path }}/arcade", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "naomi", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "naomi2", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "atomiswave", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "chihiro", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "triforce", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "retronas", dest: "/var/lib", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+      - { name: "arcade-netboot", dest: "/var/lib/retronas", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0755" }
+
+    templates:
+      - { name: "retronas-arcade-netboot", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "arcade_netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "arcade-netboot.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-arcade-netboot.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ arcade_netboot_root }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-arcade-netboot }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-arcade-netboot }
+      - { zone: modern, service: retronas-arcade-netboot }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        arcade_netboot_root: "{{ retronas_arcade_netboot_root | default(retronas_path + '/arcade/netboot', true) }}"
+        arcade_netboot_host: "{{ retronas_arcade_netboot_host | default('0.0.0.0') }}"
+        arcade_netboot_port: "{{ retronas_arcade_netboot_port | default(8124) }}"
+        arcade_netboot_netdimm_port: "{{ retronas_arcade_netboot_netdimm_port | default(10703) }}"
+        arcade_netboot_keepalive: "{{ retronas_arcade_netboot_keepalive | default(true) | bool }}"
+        arcade_netboot_connect_timeout: "{{ retronas_arcade_netboot_connect_timeout | default(8) }}"
+        arcade_netboot_bin: "{{ retronas_root }}/bin/retronas-arcade-netboot"
+
+    - name: "{{ my_name }} - Check ports and root path"
+      ansible.builtin.assert:
+        that:
+          - arcade_netboot_port | int >= 1
+          - arcade_netboot_port | int <= 65535
+          - arcade_netboot_netdimm_port | int >= 1
+          - arcade_netboot_netdimm_port | int <= 65535
+          - arcade_netboot_root | length > 1
+          - arcade_netboot_connect_timeout | int >= 1
+        fail_msg: >-
+          retronas_arcade_netboot_port and retronas_arcade_netboot_netdimm_port
+          must be 1-65535, and the netboot root path must be set.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Recreate system folders after resolved root"
+      ansible.builtin.file:
+        path: "{{ arcade_netboot_root }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - naomi
+        - naomi2
+        - atomiswave
+        - chihiro
+        - triforce
+
+    - name: "{{ my_name }} - Seed empty cabinet list"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/cabinets.json.j2"
+        dest: "{{ arcade_netboot_cabinets }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: false
+
+    - name: "{{ my_name }} - Check the helper runs"
+      ansible.builtin.command: "{{ arcade_netboot_bin }} --version"
+      register: arcade_netboot_version
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Check firewalld is running"
+      ansible.builtin.command: /usr/bin/firewall-cmd --state
+      register: arcade_netboot_fw_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Install outbound TCP {{ arcade_netboot_netdimm_port }} policy"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas-arcade-netboot-out.xml.j2"
+        dest: /etc/firewalld/policies/retronas-arcade-netboot-out.xml
+        owner: root
+        group: root
+        mode: "0644"
+      when: arcade_netboot_fw_state.rc == 0
+
+    - name: "{{ my_name }} - Reload firewalld after the outbound policy"
+      ansible.builtin.service:
+        name: firewalld
+        state: reloaded
+      when: arcade_netboot_fw_state.rc == 0
+
+    - name: "{{ my_name }} - Enable the outbound NetDIMM policy"
+      ansible.builtin.command: firewall-cmd --permanent --add-policy=retronas-arcade-netboot-out
+      register: arcade_netboot_fw_policy
+      changed_when: arcade_netboot_fw_policy.rc == 0
+      failed_when: false
+      when: arcade_netboot_fw_state.rc == 0
+
+    - name: "{{ my_name }} - Reload firewalld to pick up the outbound policy"
+      ansible.builtin.service:
+        name: firewalld
+        state: reloaded
+      when: arcade_netboot_fw_state.rc == 0
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start the launcher"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+
+    - name: "{{ my_name }} - GET /healthz"
+      ansible.builtin.command: "curl -fsS -o /dev/null -w %{http_code} http://127.0.0.1:{{ arcade_netboot_port }}/healthz"
+      register: arcade_netboot_health
+      changed_when: false
+      failed_when: false
+      retries: 8
+      delay: 1
+      until: arcade_netboot_health.stdout | default('') == '200'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Arcade NetBoot launcher is on TCP {{ arcade_netboot_port }}."
+          - "Web UI: http://<retronas-ip>:{{ arcade_netboot_port }}/"
+          - "ROM root: {{ arcade_netboot_root }}"
+          - "Outbound NetDIMM transfers use TCP {{ arcade_netboot_netdimm_port }}."
+          - "Helper: {{ arcade_netboot_bin }} status|list|add-cabinet|send|client-info"
+          - "Copy your own decrypted .bin / .dat images. RetroNAS does not include arcade ROMs."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

@@ -2361,6 +2361,26 @@ Firewalld service `retronas-workstation-netboot` opens UDP 67, 69, 111, and
 
 See `doc/workstation_netboot.md`. Tests: `scripts/test-workstation-netboot.sh`.
 
+## Optional: Arcade NetBoot (Sega NAOMI / Chihiro / Triforce)
+
+The *Install* menu entry *arcade-netboot* (index 130) creates
+`arcade/netboot/{naomi,naomi2,atomiswave,chihiro,triforce}` for decrypted
+`.bin` / `.dat` NetDIMM images and starts a plain-HTML launcher on TCP
+**8124**. Pick a game from a phone or browser and RetroNAS pushes it to
+the cabinet with a triforcetools-compatible sender on TCP **10703**.
+
+A zero-key PIC lets the sender disconnect after the transfer. Without
+that PIC, keep-alive holds the session and refreshes the DIMM time limit
+so the cabinet does not raise Gateway Error 33. TCP 8124 is opened in
+the retro and modern firewalld zones. Outbound TCP 10703 is allowed by
+the `retronas-arcade-netboot-out` policy.
+
+Helper: `/opt/retronas/bin/retronas-arcade-netboot` with `status`,
+`list`, `add-cabinet`, `send`, and `client-info`.
+
+Full notes: `doc/arcade_netboot.md`. Tests: `scripts/test-arcade-netboot.sh`.
+
+
 
 
 ## Optional: Install Media & Hardware/VM Optimizer Hub

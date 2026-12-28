@@ -1,0 +1,100 @@
+{
+    "menu":
+    {
+        "title": "Arcade NetBoot",
+        "description": "Sega NAOMI / NAOMI 2 / Atomiswave / Chihiro / Triforce NetDIMM sender.||Copy decrypted .bin or .dat images into arcade/netboot. Open the launcher on TCP 8124 from a phone or browser.||Zero-key PIC mode disconnects after the transfer. Keep-alive holds TCP 10703 so a cabinet without that PIC does not raise Error 33.",
+        "id": "arcade_netboot",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Configure",
+                "description": "Create the netboot folders, helper, web launcher, and firewall rules",
+                "id": "arcade_netboot",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "arcade_netboot",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Folders, ROM count, cabinets, web port, and NetDIMM port",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "arcade_netboot",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List",
+                "description": "Cabinets and .bin / .dat images",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "arcade_netboot",
+                "args": "list pause"
+            },
+            {
+                "index": "05",
+                "title": "Client Info",
+                "description": "NetDIMM IP setup, zero-key PIC, keep-alive, and satellite mode",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "arcade_netboot",
+                "args": "client-info pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start the Arcade NetBoot web launcher",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "retronas-arcade-netboot",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Service",
+                "description": "Query retronas-arcade-netboot.service",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-arcade-netboot",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop the Arcade NetBoot web launcher",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-arcade-netboot",
+                "args": ""
+            }
+        ]
+    }
+}
