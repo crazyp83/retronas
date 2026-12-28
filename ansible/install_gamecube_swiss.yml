@@ -49,10 +49,13 @@
       - { name: "retronas-gamecube-swiss-http.service", dest: "/etc/systemd/system" }
       - { name: "README.txt", dest: "{{ gamecube_swiss_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
 
-    firewalld_templates:
+    # Keep these off the play-level firewalld_* names. Including
+    # retronas.role.samba clears my_file and would otherwise try to
+    # render this service template from templates//.
+    gamecube_swiss_firewalld_templates:
       - { name: retronas-gamecube-swiss-http }
 
-    firewalld_rules:
+    gamecube_swiss_firewalld_rules:
       - { zone: retro, service: retronas-gamecube-swiss-http }
       - { zone: modern, service: retronas-gamecube-swiss-http }
 
@@ -172,6 +175,12 @@
         state: "{{ 'started' if gamecube_swiss_http_enable else 'stopped' }}"
         enabled: "{{ gamecube_swiss_http_enable }}"
         daemon_reload: true
+
+    - name: "{{ my_name }} - restore template directory after the Samba role"
+      ansible.builtin.set_fact:
+        my_file: "install_gamecube_swiss"
+        firewalld_templates: "{{ gamecube_swiss_firewalld_templates }}"
+        firewalld_rules: "{{ gamecube_swiss_firewalld_rules }}"
 
     - ansible.builtin.include_role:
         name: retronas.role.firewalld.port
