@@ -1,0 +1,13 @@
+#!/bin/bash
+#
+# RetroNAS menu wrapper for the Meatloaf HTTP disk server helper.
+#   meatloaf.sh status|list|inspect|client-info [pause]
+#
+HELPER="{{ retronas_root }}/bin/retronas-meatloaf"
+{% raw %}
+set -u
+if [ ! -x "${HELPER}" ]; then
+  HELPER="$(dirname "$0")/../bin/retronas-meatloaf"
+fi
+exec "${HELPER}" "$@"
+{% endraw %}

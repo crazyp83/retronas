@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "meatloaf",
+        "description": "Commodore 64/128/VIC-20/Plus/4 Meatloaf HTTP disk and PRG server",
+        "id": "meatloaf",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "meatloaf",
+        "args": ""
       }
     ]
   }

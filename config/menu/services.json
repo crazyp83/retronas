@@ -28,6 +28,17 @@
                 "group": "",
                 "command": "resfork",
                 "args": ""
+            },
+            {
+                "index": "03",
+                "title": "meatloaf",
+                "description": "Meatloaf HTTP disk server (TCP 8120)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-meatloaf",
+                "args": ""
             }
         ]
     }

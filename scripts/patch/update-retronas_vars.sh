@@ -165,3 +165,9 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Meatloaf HTTP Disk Server
+update_config_literal "retronas_meatloaf_host"
+update_config_literal "retronas_meatloaf_port"
+update_config_literal "retronas_meatloaf_path"
+update_config_literal "retronas_meatloaf_enable"

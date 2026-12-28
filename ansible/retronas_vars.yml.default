@@ -383,3 +383,11 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# Meatloaf HTTP Disk Server (optional, see doc/meatloaf.md)
+# Commodore 64 / 128 / VIC-20 / Plus/4 via Meatloaf ESP32 firmware.
+# HTTP/1.0 server default TCP 8120. Share: {{ retronas_path }}/commodore/meatloaf
+retronas_meatloaf_host: "0.0.0.0"
+retronas_meatloaf_port: 8120
+retronas_meatloaf_path: ""                    # empty = {{ retronas_path }}/commodore/meatloaf
+retronas_meatloaf_enable: true

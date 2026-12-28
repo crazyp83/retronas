@@ -1,0 +1,9 @@
+# RetroNAS Meatloaf HTTP disk server helper settings.
+# Re-run Install > meatloaf after changing ansible/retronas_vars.yml.
+
+MEATLOAF_HOST="{{ meatloaf_host }}"
+MEATLOAF_PORT="{{ meatloaf_port }}"
+MEATLOAF_PATH="{{ meatloaf_path }}"
+MEATLOAF_ENABLE="{{ '1' if meatloaf_enable else '0' }}"
+MEATLOAF_SERVER="{{ retronas_root }}/bin/meatloaf/meatloaf-server.py"
+MEATLOAF_UNIT="retronas-meatloaf"
