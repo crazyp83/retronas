@@ -1209,6 +1209,17 @@
       },
       {
         "index": "111",
+        "title": "emulatorjs",
+        "description": "Browser retro emulator for RetroNAS ROM folders (EmulatorJS)",
+        "id": "emulatorjs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "emulatorjs",
+        "args": ""
+      },
+      {
+        "index": "112",
         "title": "timelord-macip",
         "description": "Classic Mac TimeLord clock sync and MacIP TCP/IP gateway",
         "id": "timelord-macip",

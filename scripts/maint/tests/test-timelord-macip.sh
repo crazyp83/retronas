@@ -299,13 +299,15 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in install]
 assert len(set(idx)) == len(idx), "duplicate index"
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], idx
-assert idx[-1] == "111"
+assert idx[-1] == "112"
+ejs = [i for i in install if i.get("id") == "emulatorjs"]
+assert len(ejs) == 1 and ejs[0]["index"] == "111"
 e = [i for i in install if i.get("id") == "timelord-macip"]
-assert len(e) == 1 and e[0]["index"] == "111" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "112" and e[0]["type"] == "dialog"
 assert e[0]["command"] == "timelord-macip"
 print("menu ok")
 PY
-check "TimeLord / MacIP submenu and install.json 001..111 stay intact" '[ $? -eq 0 ]'
+check "TimeLord / MacIP submenu and install.json 001..112 stay intact" '[ $? -eq 0 ]'
 check "README documents TimeLord, MacIP, AppleTalk fallback, and the test script" \
   'grep -q "TimeLord" "${REPO}/README.md" && grep -q "MacIP Gateway" "${REPO}/README.md" && grep -q "192.168.151.0" "${REPO}/README.md" && grep -q "test-timelord-macip.sh" "${REPO}/README.md" && grep -q "/proc/net/atalk" "${REPO}/README.md"'
 check "helper is listed in the playbook templates" 'grep -q "timelord-macip.sh" "${PLAY}"'
