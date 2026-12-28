@@ -304,3 +304,13 @@ update_config_literal "retronas_mac_updates_afp_share"
 update_config_literal "retronas_mac_updates_port80"
 update_config_literal "retronas_mac_updates_storage_mode"
 update_config_literal "retronas_mac_updates_max_cache_mb"
+
+# Legacy Windows Update Mirror
+update_config_literal "retronas_win_updates_host"
+update_config_literal "retronas_win_updates_port"
+update_config_literal "retronas_win_updates_path"
+update_config_literal "retronas_win_updates_advertise"
+update_config_literal "retronas_win_updates_guest"
+update_config_literal "retronas_win_updates_sources"
+update_config_literal "retronas_win_updates_storage"
+update_config_literal "retronas_win_updates_max_cache_mb"

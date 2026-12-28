@@ -1,0 +1,209 @@
+{
+  "menu": {
+    "title": "Legacy Windows Update Mirror",
+    "description": "Local HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95-8.1.||Samba share win-updates, FTP under windows/updates, TCP 8115.||RetroNAS does not include Microsoft binaries. Optional sync uses URLs you add to the sources manifest.",
+    "id": "legacy_winupdate",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Create the cache folders, HTTP/1.0 server, Samba share, and retronas-winupdate.service",
+        "id": "legacy_winupdate",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "legacy_winupdate",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show cache folders, URLs, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List",
+        "description": "List cached files in every OS folder",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Client Info",
+        "description": "Print HTTP, Samba, FTP, .reg, hosts, and auto-updater URLs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "client-info pause"
+      },
+      {
+        "index": "06",
+        "title": "Rebuild Index",
+        "description": "Refresh the landing page, manifests, checksums, and client scripts",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "rebuild-index pause"
+      },
+      {
+        "index": "07",
+        "title": "Verify Checksums",
+        "description": "Check SHA256SUMS against the cache",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "verify-checksums pause"
+      },
+      {
+        "index": "08",
+        "title": "Upgrade Path",
+        "description": "Show the Windows XP upgrade path (use the CLI for other OS names)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "path winxp pause"
+      },
+      {
+        "index": "09",
+        "title": "Sync Updates",
+        "description": "Opt-in download of manifest URLs into the cache (dry-run is available from the CLI)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "sync pause"
+      },
+      {
+        "index": "10",
+        "title": "Storage",
+        "description": "Show link/cache/mirror mode, quota, pins, and online links",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "storage pause"
+      },
+      {
+        "index": "11",
+        "title": "Prune Cache",
+        "description": "Evict oldest unpinned cache files until the quota is met",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "prune pause"
+      },
+      {
+        "index": "12",
+        "title": "Apps",
+        "description": "Show required utilities and recommended everyday apps for Windows XP",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "apps winxp pause"
+      },
+      {
+        "index": "13",
+        "title": "AI Discover",
+        "description": "Suggest modern-hardware manifest entries from VOGONS, MSFN and Reddit without downloading",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "ai-discover --os win98 pause"
+      },
+      {
+        "index": "14",
+        "title": "Guide",
+        "description": "DOS, Win3x, 9x, and 2000-8.1 client setup notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "guide pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-winupdate service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-winupdate",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-winupdate service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-winupdate",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-winupdate service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-winupdate",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-winupdate service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-winupdate",
+        "args": ""
+      }
+    ]
+  }
+}

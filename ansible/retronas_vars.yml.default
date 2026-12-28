@@ -648,3 +648,14 @@ retronas_install_hub_landisc_netdrive_port: 2002
 #retronas_mac_updates_port80: false            # optional TCP 80 for Mac OS 9 Software Update
 #retronas_mac_updates_storage_mode: "link"     # link (default, no local bloat), cache, or mirror
 #retronas_mac_updates_max_cache_mb: 2048       # LRU cache cap when storage mode is cache
+
+# Legacy Windows Update Mirror (optional), see doc/legacy_winupdate.md
+# Local HTTP/1.0 patch cache for DOS, Windows 3.x, 95-8.1. Default TCP 8115.
+retronas_win_updates_host: "0.0.0.0"
+retronas_win_updates_port: 8115
+retronas_win_updates_path: "/data/retronas/windows/updates"
+retronas_win_updates_advertise: ""
+retronas_win_updates_guest: true
+retronas_win_updates_sources: "/etc/retronas/win-updates-sources.json"
+retronas_win_updates_storage: "link"          # link | cache | mirror
+retronas_win_updates_max_cache_mb: 2048

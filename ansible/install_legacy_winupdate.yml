@@ -1,0 +1,237 @@
+# Legacy Windows Update Mirror for RetroNAS.
+#
+# Local HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0,
+# 2000, XP, Vista, 7 and 8.1. Serves cached service packs, root certs,
+# Legacy Update / Windows Update Restored helpers, and WSUS Offline CE
+# repositories over LAN without modern TLS.
+#
+# RetroNAS does not include Microsoft binaries. Optional sync downloads only
+# URLs the administrator puts in /etc/retronas/win-updates-sources.json.
+#
+#   ansible-playbook ansible/install_legacy_winupdate.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "legacy_winupdate"
+    my_file: "install_legacy_winupdate"
+    module_name: "legacy_winupdate"
+    service_name: "retronas-winupdate"
+
+    win_updates_host: "{{ retronas_win_updates_host | default('0.0.0.0') }}"
+    win_updates_port: "{{ retronas_win_updates_port | default(8115) }}"
+    win_updates_path: "{{ retronas_win_updates_path | default(retronas_path + '/windows/updates') }}"
+    win_updates_advertise: "{{ retronas_win_updates_advertise | default('') }}"
+    win_updates_guest: "{{ retronas_win_updates_guest | default(true) }}"
+    win_updates_sources: "{{ retronas_win_updates_sources | default('/etc/retronas/win-updates-sources.json') }}"
+    win_updates_storage: "{{ retronas_win_updates_storage | default('link') }}"
+    win_updates_max_cache_mb: "{{ retronas_win_updates_max_cache_mb | default(2048) }}"
+    win_updates_conf: "/etc/retronas/win-updates.conf"
+    win_updates_share_conf: "/etc/samba/retronas_win_updates.conf"
+
+    packages:
+      - python3
+      - curl
+      - coreutils
+
+    paths:
+      - { name: "winupdate", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755" }
+      - { name: "windows", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+      - { name: "updates", dest: "{{ retronas_path }}/windows", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "winupdate.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
+      - { name: "winupdate_server.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
+      - { name: "retronas-win-updates", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "legacy-winupdate.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-winupdate.service", dest: "/etc/systemd/system" }
+      - { name: "win-updates.conf", dest: "/etc/retronas" }
+      - { name: "README.txt", dest: "{{ win_updates_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-winupdate }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-winupdate }
+      - { zone: modern, service: retronas-winupdate }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve cache settings"
+      ansible.builtin.set_fact:
+        win_updates_host: "{{ retronas_win_updates_host | default('0.0.0.0') }}"
+        win_updates_port: "{{ retronas_win_updates_port | default(8115) }}"
+        win_updates_path: "{{ retronas_win_updates_path | default(retronas_path + '/windows/updates') }}"
+        win_updates_advertise: "{{ retronas_win_updates_advertise | default('') }}"
+        win_updates_guest: "{{ retronas_win_updates_guest | default(true) | bool }}"
+        win_updates_sources: "{{ retronas_win_updates_sources | default('/etc/retronas/win-updates-sources.json') }}"
+        win_updates_storage: "{{ retronas_win_updates_storage | default('link') }}"
+        win_updates_max_cache_mb: "{{ retronas_win_updates_max_cache_mb | default(2048) }}"
+
+    - name: "{{ my_name }} - Check bind address, port, and cache path"
+      ansible.builtin.assert:
+        that:
+          - win_updates_port | int >= 1
+          - win_updates_port | int <= 65535
+          - win_updates_host is match('^[0-9.]+$')
+          - win_updates_path | length > 0
+          - win_updates_storage in ['link', 'cache', 'mirror']
+          - win_updates_max_cache_mb | int >= 1
+        fail_msg: >-
+          retronas_win_updates_port must be 1-65535, retronas_win_updates_host an IPv4 address,
+          retronas_win_updates_path a non-empty folder, retronas_win_updates_storage
+          link/cache/mirror, and retronas_win_updates_max_cache_mb at least 1.
+
+    - name: "{{ my_name }} - Config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Per-OS cache folders"
+      ansible.builtin.file:
+        path: "{{ win_updates_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - dos
+        - win3x
+        - win95
+        - win98
+        - winme
+        - winnt4
+        - win2000
+        - winxp
+        - winvista
+        - win7
+        - win81
+        - wsusoffline
+        - legacyupdate
+        - wur
+        - certs
+        - clients
+        - api/manifest
+
+    - name: "{{ my_name }} - Install retronas-winupdate alias"
+      ansible.builtin.file:
+        src: "{{ retronas_root }}/bin/retronas-win-updates"
+        dest: "{{ retronas_root }}/bin/retronas-winupdate"
+        state: link
+        force: true
+
+    - name: "{{ my_name }} - Sources manifest (keep local edits)"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/win-updates-sources.json.j2"
+        dest: "{{ win_updates_sources }}"
+        owner: root
+        group: root
+        mode: "0644"
+        force: false
+
+    - name: "{{ my_name }} - Rebuild landing page, manifests, and client files"
+      ansible.builtin.command:
+        argv:
+          - "{{ retronas_root }}/bin/retronas-win-updates"
+          - rebuild-index
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Cache files stay owned by the RetroNAS user"
+      ansible.builtin.file:
+        path: "{{ win_updates_path }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        recurse: true
+
+    - name: "{{ my_name }} - Check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: win_updates_smb
+
+    - name: "{{ my_name }} - Samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_win_updates.conf.j2"
+        dest: "{{ win_updates_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: win_updates_smb.stat.exists
+
+    - name: "{{ my_name }} - Samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: win-updates
+        option: include
+        value: "{{ win_updates_share_conf }}"
+      when: win_updates_smb.stat.exists
+
+    - name: "{{ my_name }} - Check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: win_updates_smbd_load
+      changed_when: false
+      failed_when: false
+      when: win_updates_smb.stat.exists
+
+    - name: "{{ my_name }} - Check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: win_updates_smbd_active
+      changed_when: false
+      failed_when: false
+      when:
+        - win_updates_smb.stat.exists
+        - (win_updates_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - Reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - win_updates_smb.stat.exists
+        - (win_updates_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (win_updates_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - Samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed. Install Samba to export [win-updates]. HTTP/1.0 on TCP {{ win_updates_port }} and FTP under {{ retronas_path }} still work."
+      when: not win_updates_smb.stat.exists
+
+    - name: "{{ my_name }} - FTP note"
+      ansible.builtin.debug:
+        msg: "ProFTPD DefaultRoot is {{ retronas_path }}, so DOS/Win3x clients can fetch ftp://<retronas>/windows/updates/ with 8.3 filenames."
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable and start retronas-winupdate.service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Legacy Windows Update Mirror is on TCP {{ win_updates_port }} (HTTP/1.0)."
+          - "Cache: {{ win_updates_path }}"
+          - "Samba share: win-updates"
+          - "CLI: {{ retronas_root }}/bin/retronas-win-updates status|list|import|rebuild-index|verify-checksums|client-info|path|apps|ai-discover|sync|storage|prune|pin|evict"
+          - "Landing page: http://<retronas-ip>:{{ win_updates_port }}/"

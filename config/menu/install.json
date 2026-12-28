@@ -1668,6 +1668,17 @@
         "group": "",
         "command": "mac_updates",
         "args": ""
+      },
+      {
+        "index": "153",
+        "title": "legacy-winupdate",
+        "description": "Legacy Windows Update Mirror for DOS, Win3x, 95-8.1 (HTTP/1.0 :8115, Samba win-updates)",
+        "id": "legacy_winupdate",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "legacy_winupdate",
+        "args": ""
       }
     ]
   }

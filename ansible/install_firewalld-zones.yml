@@ -49,6 +49,7 @@
       - { name: "retronas-legacy-os-updates.xml",     sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-install-hub.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-mac-updates.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-winupdate.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -220,6 +221,11 @@
         rules:
           - { zone: "retro",  service: "retronas-mac-updates" }
           - { zone: "modern", service: "retronas-mac-updates" }
+      - name: "legacy_winupdate"
+        path: "/etc/systemd/system/retronas-winupdate.service"
+        rules:
+          - { zone: "retro",  service: "retronas-winupdate" }
+          - { zone: "modern", service: "retronas-winupdate" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

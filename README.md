@@ -2378,4 +2378,43 @@ Helper: `/opt/retronas/bin/retronas-mac-updates`.
 Tests: `scripts/maint/tests/test-mac-updates.sh`.
 
 
+## Optional: Legacy Windows Update Mirror
+
+The *Install* menu entry *legacy-winupdate* (index `130`) creates a local
+HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0, 2000,
+XP, Vista, 7 and 8.1. Vintage clients can browse
+`http://<retronas-ip>:8115/`, the Samba share `[win-updates]`, or FTP
+`windows/updates/` without modern TLS.
+
+RetroNAS does **not** include Microsoft binaries. Copy licensed service packs,
+root cert updates, Legacy Update / Windows Update Restored helpers, and
+WSUS Offline CE repositories into the per-OS folders. Optional
+`retronas-win-updates sync` downloads only URLs you add to
+`/etc/retronas/win-updates-sources.json`.
+
+Folders: `dos/`, `win3x/`, `win95/`, `win98/`, `winme/`, `winnt4/`,
+`win2000/`, `winxp/`, `winvista/`, `win7/`, `win81/`, `wsusoffline/`,
+`legacyupdate/`, `wur/`, `certs/`, `clients/`.
+
+Windows 2000–8.1 clients import `/clients/retronas-wu.reg` (`WUServer`,
+`WUStatusServer`, `UseWUServer=1`) after root certs and Legacy Update.
+Windows 9x / NT 4.0 clients append `/clients/hosts` so the built-in
+Windows Update tool reaches RetroNAS / Windows Update Restored.
+DOS and Windows 3.x can run `RNUPDATE.BAT`; later Windows can run
+`rnupdate.bat`. Manifests are at `/api/manifest/<os>.txt`.
+The Upgrade Path Planner is `retronas-win-updates path <os>` and `/paths`.
+Required utilities and recommended everyday apps are `retronas-win-updates apps <os>` and `/apps`.
+Modern Hardware Compatibility patches are listed there too. `retronas-win-updates ai-discover` suggests new manifest entries and never downloads files.
+Default storage mode is `link`: online files are proxied over HTTP/1.0 and
+not stored. Use `cache` (LRU, `max_cache_mb`) or `mirror` / `pin` to host
+files locally. `/` and `/paths` show `[LOCAL]`, `[CACHED]`, and `[ONLINE LINK]`.
+
+Full notes: `doc/legacy_winupdate.md`.
+
+CLI: `/opt/retronas/bin/retronas-win-updates` (`status`, `list`, `import`,
+`rebuild-index`, `verify-checksums`, `client-info`, `path`, `sync`,
+`storage`, `prune`, `pin`, `evict`, `apps`, `ai-discover`).
+
+Tests: `tests/test-win-updates.sh`.
+
 
