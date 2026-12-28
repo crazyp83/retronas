@@ -284,7 +284,10 @@ write_attr_optional() {
 load_modules() {
   "${MODPROBE_BIN}" libcomposite >/dev/null 2>&1 || true
   "${MODPROBE_BIN}" usb_f_mass_storage >/dev/null 2>&1 || true
-  "${MODPROBE_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
+}
+
+owns_legacy() {
+  [ "$(current_backend)" = "g_mass_storage" ]
 }
 
 configfs_lun() {
@@ -382,7 +385,9 @@ legacy_start() {
   local iso="${1:-}"
   local -a args=(cdrom=1 ro=1 removable=1 stall=0)
   load_modules
-  if legacy_loaded; then
+  # Reload only a gadget this service already owns. linux-gadgets may have
+  # loaded g_mass_storage independently; do not steal that module.
+  if owns_legacy && legacy_loaded; then
     "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
   fi
   if [ -n "${iso}" ]; then
@@ -398,7 +403,8 @@ legacy_start() {
 }
 
 legacy_stop() {
-  if legacy_loaded || [ -n "${USB_CDROM_FORCE_RMMOD:-}" ]; then
+  # Unload g_mass_storage only when this service recorded that it owns it.
+  if owns_legacy; then
     "${RMMOD_BIN}" "${LEGACY_MODULE}" >/dev/null 2>&1 || true
   fi
 }

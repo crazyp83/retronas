@@ -69,7 +69,8 @@ echo "== syntax"
 check "helper passes bash -n" 'bash -n "${HELPER}"'
 check "conf is KEY=value"     '! grep -vE "^(#.*|[A-Z0-9_]+=\"[^\"]*\"|)$" "${T}/retronas-usb-cdrom.conf"'
 check "conf points at the ISO folder" 'grep -q "^ISO_DIR=\"${ISO_DIR}\"$" "${T}/retronas-usb-cdrom.conf"'
-check "modules-load lists gadget modules" 'grep -qx libcomposite "${T}/retronas-usb-cdrom-modules.conf" && grep -qx usb_f_mass_storage "${T}/retronas-usb-cdrom-modules.conf" && grep -qx g_mass_storage "${T}/retronas-usb-cdrom-modules.conf"'
+check "modules-load lists configfs gadget modules" 'grep -qx libcomposite "${T}/retronas-usb-cdrom-modules.conf" && grep -qx usb_f_mass_storage "${T}/retronas-usb-cdrom-modules.conf"'
+check "modules-load.d does not include g_mass_storage" '! grep -qx g_mass_storage "${T}/retronas-usb-cdrom-modules.conf"'
 check "playbook is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${PLAY}"'
 check "defaults file is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${REPO}/ansible/retronas_vars.yml.default"'
 if command -v shellcheck >/dev/null 2>&1
@@ -146,6 +147,7 @@ text = open(play).read()
 assert "CD-berry" in text
 assert "retronas_usb_cdrom_path" in text
 assert "failed_when: false" in text
+assert "g_mass_storage" not in text.split("modprobe")[1].split("Enable the USB CD-ROM")[0]
 PY
 }
 check "menu entries, index 104, script actions" t_menu
@@ -236,6 +238,8 @@ check "swap replaces the ISO" 'run_helper swap disc2.iso >"${T}/swap.out" && [ "
 check "eject clears the LUN file and keeps the gadget" 'run_helper eject >"${T}/eject.out" && [ -z "$(cat "${GADGET_ROOT}/retronas_cdrom/functions/mass_storage.0/lun.0/file")" ] && [ "$(cat "${GADGET_ROOT}/retronas_cdrom/UDC")" = "fe980000.usb" ]'
 check "stop tears the gadget down" 'run_helper stop >"${T}/stop.out" && [ ! -d "${GADGET_ROOT}/retronas_cdrom" ]'
 check "modprobe was used for gadget modules" 'grep -q "libcomposite" "${T}/modprobe.log"'
+check "configfs start does not load g_mass_storage" '! grep -q "g_mass_storage" "${T}/modprobe.log"'
+check "stop leaves a foreign g_mass_storage module loaded" 'mkdir -p "${T}/modules/g_mass_storage" && rm -f "${T}/state/backend" && : > "${T}/rmmod.log" && run_helper stop >"${T}/stopforeign.out" && ! grep -q "g_mass_storage" "${T}/rmmod.log" && [ -d "${T}/modules/g_mass_storage" ]'
 
 echo "== mock UDC + g_mass_storage fallback"
 USE_CONFIGFS=0
@@ -246,6 +250,7 @@ check "legacy start uses g_mass_storage cdrom=1 ro=1" 'run_helper start >"${T}/l
 check "legacy select passes the ISO file=" 'run_helper select game.iso >"${T}/legsel.out" && grep -q "file=$(realpath "${ISO_DIR}/game.iso")" "${T}/modprobe.log"'
 check "legacy eject reloads without a file" 'run_helper eject >"${T}/legeject.out" && grep -q "g_mass_storage" "${T}/rmmod.log"'
 check "legacy stop unloads g_mass_storage" 'run_helper stop >"${T}/legstop.out" && grep -q "g_mass_storage" "${T}/rmmod.log"'
+check "stop does not unload g_mass_storage without BACKEND_FILE" 'mkdir -p "${T}/modules/g_mass_storage" && rm -f "${T}/state/backend" && : > "${T}/rmmod.log" && run_helper stop >"${T}/stopnobackend.out" && ! grep -q "g_mass_storage" "${T}/rmmod.log" && [ -d "${T}/modules/g_mass_storage" ]'
 
 echo "== menu-style duplicate args and pause stripping"
 USE_CONFIGFS=1

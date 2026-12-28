@@ -67,7 +67,6 @@
       loop:
         - libcomposite
         - usb_f_mass_storage
-        - g_mass_storage
       changed_when: false
       failed_when: false
 
