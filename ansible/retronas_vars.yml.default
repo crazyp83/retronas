@@ -288,3 +288,16 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# AOL P3OL revival server (optional), see doc/aol_p3ol.md
+# Classic AOL 2.x-4.x TCP/IP clients. Default runtime is native Python.
+# Docker is optional and is not installed by this module.
+# TCP 5190 is also used by Open OSCAR Server and Retro Aim Server.
+#retronas_aol_p3ol_runtime: "native"
+#retronas_aol_p3ol_host: "0.0.0.0"
+#retronas_aol_p3ol_port: 5190
+#retronas_aol_p3ol_guest: true
+#retronas_aol_p3ol_data_dir: "/var/lib/retronas-aol"
+#retronas_aol_p3ol_conf_dir: "/etc/retronas/aol-p3ol"
+#retronas_aol_p3ol_image: ""
+#retronas_aol_p3ol_network_mode: "bridge"

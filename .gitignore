@@ -3,7 +3,8 @@ scripts/*.sh
 !scripts/static/*.sh
 src
 log
-doc
+doc/*
+!doc/aol_p3ol.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

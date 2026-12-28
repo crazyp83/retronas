@@ -1598,4 +1598,26 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: AOL P3OL Revival Server
+
+The *Install* menu entry *aol-p3ol* (index `124`) runs a self-hosted
+America Online P3 revival server for classic AOL 2.x–4.x clients on
+Windows 3.1 / 95 / 98 and Classic Mac OS over TCP/IP. The default port is
+**TCP 5190**. RetroNAS does not include AOL client software.
+
+The default runtime is native Python
+(`/opt/retronas/bin/aol_p3ol/aol-p3ol-server.py`). Docker Compose is
+optional (`retronas_aol_p3ol_runtime: docker`) and needs Docker Engine
+plus `docker compose` already installed. You may set
+`retronas_aol_p3ol_image` to a P3OL / ReAOL / Dialtone image you supply.
+
+Open OSCAR Server and Retro Aim Server also use TCP 5190. Run only one of
+those listeners on 5190, or change `retronas_aol_p3ol_port`.
+
+Helper: `/opt/retronas/bin/retronas-aol` (`status`, `start`, `stop`,
+`logs`, `client-info`). Client setup for AOL 3.0 / 4.0 is in
+[doc/aol_p3ol.md](doc/aol_p3ol.md).
+
+Tests: `scripts/maint/tests/test-aol-p3ol.sh`.
+
 

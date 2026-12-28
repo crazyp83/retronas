@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""RetroNAS AOL P3OL revival server.
+
+Self-hosted P3 (Playnet Proprietary Protocol) listener for classic America
+Online 2.x-4.x clients over TCP/IP. Default port is 5190.
+
+This is an independent LAN revival service. It is not affiliated with AOL,
+Yahoo, P3OL, or ReAOL. RetroNAS does not include AOL client software.
+
+The server implements P3 framing (sync 0x5A, CRC-16/ARC, sequence wrap
+0x10-0x7F, INIT/ACK/DATA/HEARTBEAT), a local screen-name store, guest
+sign-on, a Lobby chat room, and instant messages. Full original FDO form
+libraries from the 1990s service are not included.
+"""
+
+from __future__ import print_function
+
+import argparse
+import json
+import os
+import socket
+import socketserver
+import struct
+import sys
+import threading
+import time
+
+SYNC = 0x5A
+MSG_END = 0x0D
+TYPE_DATA = 0x20
+TYPE_SS = 0x21
+TYPE_SSR = 0x22
+TYPE_INIT = 0x23
+TYPE_ACK = 0x24
+TYPE_NAK = 0x25
+TYPE_HEARTBEAT = 0x26
+SEQ_MIN = 0x10
+SEQ_MAX = 0x7F
+NAK_CRC = 0x01
+NAK_SEQ = 0x02
+NAK_LEN = 0x03
+HEADER_LEN = 8
+MIN_PACKET = 9
+MAX_PACKET = 2048
+
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 5190
+DEFAULT_DATA = "/var/lib/retronas-aol"
+DEFAULT_CONF = "/etc/retronas/aol-p3ol.conf"
+
+
+def crc16_arc(data):
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            if crc & 1:
+                crc = (crc >> 1) ^ 0xA001
+            else:
+                crc >>= 1
+    return crc & 0xFFFF
+
+
+def next_seq(value):
+    value = int(value) + 1
+    if value > SEQ_MAX:
+        return SEQ_MIN
+    if value < SEQ_MIN:
+        return SEQ_MIN
+    return value
+
+
+def encode_packet(tx_seq, rx_seq, packet_type, payload=b"", client=False):
+    payload = payload or b""
+    ptype = packet_type | (0x80 if client else 0)
+    length = len(payload) + 3
+    crc_src = struct.pack("!HBBB", length, tx_seq, rx_seq, ptype) + payload
+    crc = crc16_arc(crc_src)
+    header = struct.pack("!BHHBBB", SYNC, crc, length, tx_seq, rx_seq, ptype)
+    return header + payload + bytes([MSG_END])
+
+
+def decode_packet(data):
+    if len(data) < MIN_PACKET:
+        raise ValueError("packet too small")
+    if data[0] != SYNC:
+        raise ValueError("missing sync")
+    if data[-1] != MSG_END:
+        raise ValueError("missing end marker")
+    sync, crc, length, tx_seq, rx_seq, packet_type = struct.unpack("!BHHBBB", data[:HEADER_LEN])
+    payload_len = length - 3
+    if payload_len < 0:
+        raise ValueError("invalid length")
+    expected = HEADER_LEN + payload_len + 1
+    if len(data) != expected:
+        raise ValueError("length mismatch")
+    payload = data[HEADER_LEN:HEADER_LEN + payload_len]
+    raw_type = packet_type
+    client = bool(packet_type & 0x80)
+    packet_type = packet_type & 0x7F
+    crc_src = struct.pack("!HBBB", length, tx_seq, rx_seq, raw_type) + payload
+    crc_ok = crc == crc16_arc(crc_src) or crc == 0x2A2A
+    return {
+        "sync": sync,
+        "crc": crc,
+        "crc_ok": crc_ok,
+        "length": length,
+        "tx_seq": tx_seq,
+        "rx_seq": rx_seq,
+        "type": packet_type,
+        "client": client,
+        "payload": payload,
+    }
+
+
+def read_packet(sock, buf):
+    while True:
+        start = buf.find(bytes([SYNC]))
+        if start < 0:
+            buf = b""
+            chunk = sock.recv(4096)
+            if not chunk:
+                return None, buf
+            buf += chunk
+            continue
+        if start:
+            buf = buf[start:]
+        if len(buf) < HEADER_LEN:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return None, buf
+            buf += chunk
+            continue
+        length = struct.unpack("!H", buf[3:5])[0]
+        if length < 3 or length > MAX_PACKET:
+            buf = buf[1:]
+            continue
+        total = HEADER_LEN + (length - 3) + 1
+        while len(buf) < total:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return None, buf
+            buf += chunk
+        raw = buf[:total]
+        buf = buf[total:]
+        if raw[-1] != MSG_END:
+            buf = raw[1:] + buf
+            continue
+        return raw, buf
+
+
+def token_of(payload):
+    if len(payload) >= 2:
+        return payload[:2]
+    return b""
+
+
+def printable_strings(payload):
+    out = []
+    current = []
+    for byte in payload:
+        if 32 <= byte < 127:
+            current.append(chr(byte))
+        else:
+            if len(current) >= 2:
+                out.append("".join(current))
+            current = []
+    if len(current) >= 2:
+        out.append("".join(current))
+    return out
+
+
+def length_prefixed_strings(payload):
+    found = []
+    i = 0
+    data = payload[2:] if len(payload) >= 2 else payload
+    while i < len(data):
+        n = data[i]
+        if 1 <= n <= 16 and i + 1 + n <= len(data):
+            chunk = data[i + 1:i + 1 + n]
+            if all(32 <= b < 127 for b in chunk):
+                found.append(chunk.decode("ascii"))
+                i += 1 + n
+                continue
+        i += 1
+    return found
+
+
+class AccountStore(object):
+    def __init__(self, path, guest=True):
+        self.path = path
+        self.guest = guest
+        self.lock = threading.Lock()
+        self.users = {}
+        self.load()
+
+    def load(self):
+        if not os.path.isfile(self.path):
+            self.users = {}
+            return
+        try:
+            with open(self.path, "r") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            self.users = {}
+            return
+        users = data.get("users", data) if isinstance(data, dict) else {}
+        cleaned = {}
+        if isinstance(users, dict):
+            for name, info in users.items():
+                if not isinstance(name, str):
+                    continue
+                if isinstance(info, dict):
+                    cleaned[name.lower()] = {
+                        "screen_name": info.get("screen_name", name),
+                        "password": info.get("password", ""),
+                    }
+                elif isinstance(info, str):
+                    cleaned[name.lower()] = {"screen_name": name, "password": info}
+        self.users = cleaned
+
+    def save(self):
+        directory = os.path.dirname(self.path)
+        if directory and not os.path.isdir(directory):
+            os.makedirs(directory, 0o755)
+        tmp = self.path + ".tmp"
+        payload = {"users": self.users}
+        with open(tmp, "w") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(tmp, self.path)
+
+    def authenticate(self, screen_name, password):
+        name = (screen_name or "").strip()
+        if not name:
+            return None
+        key = name.lower()
+        if self.guest and key in ("guest", "aolguest"):
+            return "Guest"
+        with self.lock:
+            info = self.users.get(key)
+            if info is None:
+                # First LAN sign-on creates a local account. No password is
+                # required unless one was stored later.
+                self.users[key] = {"screen_name": name, "password": password or ""}
+                self.save()
+                return name
+            stored = info.get("password") or ""
+            if stored and stored != (password or ""):
+                return None
+            return info.get("screen_name") or name
+
+
+class Hub(object):
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.sessions = {}
+
+    def add(self, session):
+        with self.lock:
+            self.sessions[id(session)] = session
+
+    def remove(self, session):
+        with self.lock:
+            self.sessions.pop(id(session), None)
+
+    def online(self):
+        with self.lock:
+            names = []
+            for session in self.sessions.values():
+                if session.screen_name:
+                    names.append(session.screen_name)
+            return names
+
+    def broadcast(self, text, exclude=None):
+        with self.lock:
+            targets = list(self.sessions.values())
+        for session in targets:
+            if session is exclude:
+                continue
+            if session.screen_name:
+                session.send_chat(text)
+
+    def send_im(self, dest, text, sender):
+        dest_key = (dest or "").strip().lower()
+        with self.lock:
+            targets = list(self.sessions.values())
+        delivered = False
+        for session in targets:
+            if session.screen_name and session.screen_name.lower() == dest_key:
+                session.send_im(sender, text)
+                delivered = True
+        return delivered
+
+
+class Session(object):
+    def __init__(self, sock, addr, store, hub, log):
+        self.sock = sock
+        self.addr = addr
+        self.store = store
+        self.hub = hub
+        self.log = log
+        self.buf = b""
+        self.tx_seq = SEQ_MIN
+        self.rx_seq = SEQ_MAX
+        self.screen_name = None
+        self.pending_name = None
+        self.alive = True
+
+    def send_raw(self, packet):
+        try:
+            self.sock.sendall(packet)
+        except OSError:
+            self.alive = False
+
+    def send_ctrl(self, packet_type, payload=b""):
+        packet = encode_packet(self.tx_seq, self.rx_seq, packet_type, payload, client=False)
+        self.send_raw(packet)
+
+    def send_data(self, payload):
+        packet = encode_packet(self.tx_seq, self.rx_seq, TYPE_DATA, payload, client=False)
+        self.send_raw(packet)
+        self.tx_seq = next_seq(self.tx_seq)
+
+    def send_token(self, token, data=b""):
+        if isinstance(token, str):
+            token = token.encode("ascii")
+        if isinstance(data, str):
+            data = data.encode("latin-1", "replace")
+        self.send_data(token + data)
+
+    def send_chat(self, text):
+        body = text.encode("latin-1", "replace")[:200]
+        self.send_token(b"Ct", body)
+
+    def send_im(self, sender, text):
+        body = ("%s: %s" % (sender, text)).encode("latin-1", "replace")[:200]
+        self.send_token(b"Im", body)
+
+    def handle_init(self, packet):
+        self.rx_seq = packet["tx_seq"]
+        self.send_ctrl(TYPE_ACK)
+        # Go-ahead: original servers answer INIT with an SD token.
+        self.send_token(b"SD", b"\x00\x00")
+        self.log("INIT from %s:%s" % self.addr)
+
+    def parse_login(self, payload):
+        strings = length_prefixed_strings(payload) or printable_strings(payload)
+        skip = {"dd", "sd", "guest password"}
+        names = [s for s in strings if s.lower() not in skip and not s.startswith("\x00")]
+        screen = names[0] if names else "Guest"
+        password = names[1] if len(names) > 1 else ""
+        return screen, password
+
+    def complete_login(self, screen, password):
+        accepted = self.store.authenticate(screen, password)
+        if not accepted:
+            self.send_token(b"XS", b"Invalid password")
+            self.alive = False
+            return
+        self.screen_name = accepted
+        self.hub.add(self)
+        welcome = "Welcome to RetroNAS AOL P3OL, %s. Type in Lobby to chat." % accepted
+        self.send_token(b"At", welcome)
+        self.send_chat("Lobby: %s signed on. Online: %s" % (accepted, ", ".join(self.hub.online())))
+        self.hub.broadcast("Lobby: %s signed on." % accepted, exclude=self)
+        self.log("login %s from %s:%s" % (accepted, self.addr[0], self.addr[1]))
+
+    def handle_data(self, packet):
+        self.rx_seq = packet["tx_seq"]
+        payload = packet["payload"]
+        token = token_of(payload)
+        self.send_ctrl(TYPE_ACK)
+        if token in (b"Dd", b"DD", b"dd"):
+            screen, password = self.parse_login(payload)
+            self.complete_login(screen, password)
+            return
+        if token in (b"LO", b"Lo", b"lo"):
+            self.alive = False
+            return
+        if not self.screen_name:
+            # Some clients send the screen name without a Dd token.
+            strings = printable_strings(payload)
+            if strings:
+                self.complete_login(strings[0], strings[1] if len(strings) > 1 else "")
+            return
+        text = payload[2:].decode("latin-1", "replace").strip("\x00").strip()
+        if token in (b"Im", b"IM", b"im"):
+            parts = text.split(" ", 1)
+            dest = parts[0] if parts else ""
+            body = parts[1] if len(parts) > 1 else ""
+            if dest and body:
+                if not self.hub.send_im(dest, body, self.screen_name):
+                    self.send_im("Server", "%s is not online." % dest)
+            return
+        if text:
+            line = "%s: %s" % (self.screen_name, text)
+            self.hub.broadcast(line, exclude=None)
+
+    def handle_packet(self, packet):
+        if not packet["crc_ok"]:
+            self.send_ctrl(TYPE_NAK, bytes([NAK_CRC]))
+            return
+        ptype = packet["type"]
+        if ptype == TYPE_INIT:
+            self.handle_init(packet)
+        elif ptype == TYPE_DATA:
+            self.handle_data(packet)
+        elif ptype == TYPE_ACK:
+            self.rx_seq = packet["tx_seq"]
+        elif ptype == TYPE_HEARTBEAT:
+            self.send_ctrl(TYPE_ACK)
+        elif ptype == TYPE_SS:
+            self.send_ctrl(TYPE_SSR)
+        elif ptype == TYPE_NAK:
+            self.log("NAK from %s:%s" % self.addr)
+        else:
+            self.send_ctrl(TYPE_ACK)
+
+    def run(self):
+        self.sock.settimeout(120)
+        try:
+            while self.alive:
+                raw, self.buf = read_packet(self.sock, self.buf)
+                if raw is None:
+                    break
+                try:
+                    packet = decode_packet(raw)
+                except ValueError:
+                    self.send_ctrl(TYPE_NAK, bytes([NAK_LEN]))
+                    continue
+                self.handle_packet(packet)
+        except (socket.timeout, OSError):
+            pass
+        finally:
+            if self.screen_name:
+                self.hub.broadcast("Lobby: %s signed off." % self.screen_name, exclude=self)
+            self.hub.remove(self)
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+
+
+class ThreadedServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def load_config(path):
+    cfg = {
+        "host": DEFAULT_HOST,
+        "port": DEFAULT_PORT,
+        "data_dir": DEFAULT_DATA,
+        "guest": True,
+        "log_file": "",
+    }
+    if not path or not os.path.isfile(path):
+        return cfg
+    with open(path, "r") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip().lower()
+            value = value.strip().strip('"').strip("'")
+            if key in ("host", "data_dir", "log_file"):
+                cfg[key] = value
+            elif key == "port":
+                cfg[key] = int(value)
+            elif key == "guest":
+                cfg[key] = value.lower() in ("1", "true", "yes", "on")
+    return cfg
+
+
+def make_logger(path):
+    lock = threading.Lock()
+
+    def log(message):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        line = "%s %s" % (stamp, message)
+        with lock:
+            sys.stderr.write(line + "\n")
+            sys.stderr.flush()
+            if path:
+                try:
+                    with open(path, "a") as handle:
+                        handle.write(line + "\n")
+                except OSError:
+                    pass
+
+    return log
+
+
+def serve(host, port, data_dir, guest, log_file):
+    if not os.path.isdir(data_dir):
+        os.makedirs(data_dir, 0o755)
+    store = AccountStore(os.path.join(data_dir, "accounts.json"), guest=guest)
+    hub = Hub()
+    log = make_logger(log_file)
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            session = Session(self.request, self.client_address, store, hub, log)
+            session.run()
+
+    server = ThreadedServer((host, int(port)), Handler)
+    log("listening on %s:%s" % (host, port))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def self_test():
+    payload = b"\x03\x6b\x01"
+    packet = encode_packet(0x7F, 0x7F, TYPE_INIT, payload, client=True)
+    decoded = decode_packet(packet)
+    assert decoded["crc_ok"]
+    assert decoded["type"] == TYPE_INIT
+    assert decoded["client"] is True
+    ack = encode_packet(0x10, 0x7F, TYPE_ACK, b"", client=False)
+    decoded_ack = decode_packet(ack)
+    assert decoded_ack["type"] == TYPE_ACK
+    assert decoded_ack["crc_ok"]
+    print("self-test ok")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS AOL P3OL revival server")
+    parser.add_argument("--config", default=DEFAULT_CONF)
+    parser.add_argument("--host")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--data-dir")
+    parser.add_argument("--guest", choices=("true", "false"))
+    parser.add_argument("--log-file")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    cfg = load_config(args.config)
+    host = args.host or cfg["host"]
+    port = args.port or cfg["port"]
+    data_dir = args.data_dir or cfg["data_dir"]
+    guest = cfg["guest"] if args.guest is None else args.guest == "true"
+    log_file = args.log_file if args.log_file is not None else cfg.get("log_file") or ""
+    serve(host, port, data_dir, guest, log_file)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

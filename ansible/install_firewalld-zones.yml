@@ -32,6 +32,7 @@
       - { name: "retronas-switch-nut.xml",            sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-ps3-pkg.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-landisc.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-aol-p3ol.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -118,6 +119,11 @@
         rules:
           - { zone: "retro",  service: "retronas-landisc" }
           - { zone: "modern", service: "retronas-landisc" }
+      - name: "aol_p3ol"
+        path: "/etc/systemd/system/retronas-aol-p3ol.service"
+        rules:
+          - { zone: "retro",  service: "retronas-aol-p3ol" }
+          - { zone: "modern", service: "retronas-aol-p3ol" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

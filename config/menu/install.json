@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "aol-p3ol",
+        "description": "AOL P3OL revival server for classic AOL 2.x-4.x TCP/IP clients (port 5190)",
+        "id": "aol_p3ol",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "aol_p3ol",
+        "args": ""
       }
     ]
   }

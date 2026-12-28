@@ -1,0 +1,235 @@
+# AOL P3OL revival server for classic America Online 2.x-4.x clients.
+#
+# Speaks AOL P3 over TCP/IP (default port 5190) so Windows 3.1 / 95 / 98
+# and Classic Mac OS clients can sign on to a LAN host. The default runtime
+# is a native Python service. Docker Compose is optional and matches the
+# LanDisc prerequisite checks: this playbook does not install Docker.
+#
+# Open OSCAR Server and Retro Aim Server also use TCP 5190. Run only one
+# of those listeners on 5190, or change retronas_aol_p3ol_port.
+#
+#   ansible-playbook ansible/install_aol_p3ol.yml
+#
+# After a change to retronas_aol_p3ol_* in retronas_vars.yml, run the
+# installer again so the unit, Compose file, and firewalld service match.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "aol_p3ol"
+    my_file: "install_aol_p3ol"
+    module_name: "aol_p3ol"
+    service_name: "retronas-aol-p3ol"
+
+    aol_p3ol_runtime: "{{ retronas_aol_p3ol_runtime | default('native') }}"
+    aol_p3ol_host: "{{ retronas_aol_p3ol_host | default('0.0.0.0') }}"
+    aol_p3ol_port: "{{ retronas_aol_p3ol_port | default(5190) }}"
+    aol_p3ol_guest: "{{ retronas_aol_p3ol_guest | default(true) }}"
+    aol_p3ol_data_dir: "{{ retronas_aol_p3ol_data_dir | default('/var/lib/retronas-aol') }}"
+    aol_p3ol_conf_dir: "{{ retronas_aol_p3ol_conf_dir | default('/etc/retronas/aol-p3ol') }}"
+    aol_p3ol_image: "{{ retronas_aol_p3ol_image | default('') }}"
+    aol_p3ol_network_mode: "{{ retronas_aol_p3ol_network_mode | default('bridge') }}"
+
+    packages:
+      - python3
+      - ca-certificates
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "aol_p3ol", dest: "{{ retronas_root }}/bin" }
+
+    templates:
+      - { name: "aol-p3ol-server.py", dest: "{{ retronas_root }}/bin/aol_p3ol", mode: "0755" }
+      - { name: "retronas-aol", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-aol.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "aol-p3ol.conf", dest: "{{ aol_p3ol_conf_dir }}" }
+      - { name: "compose.yml", dest: "{{ aol_p3ol_conf_dir }}" }
+      - { name: "Dockerfile", dest: "{{ aol_p3ol_conf_dir }}" }
+      - { name: "retronas-aol-p3ol.service", dest: "/etc/systemd/system" }
+      - { name: "aol_p3ol.md", dest: "{{ retronas_root }}/doc" }
+
+    firewalld_templates:
+      - { name: retronas-aol-p3ol }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-aol-p3ol }
+      - { zone: modern, service: retronas-aol-p3ol }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Create RetroNAS config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ aol_p3ol_conf_dir }}"
+        - "{{ retronas_root }}/doc"
+
+    - name: "{{ my_name }} - Check runtime, port, and names"
+      ansible.builtin.assert:
+        that:
+          - aol_p3ol_runtime in ['native', 'docker']
+          - aol_p3ol_network_mode in ['bridge', 'host']
+          - aol_p3ol_port | int >= 1
+          - aol_p3ol_port | int <= 65535
+          - aol_p3ol_host | length > 0
+          - aol_p3ol_data_dir | length > 1
+          - aol_p3ol_conf_dir | length > 1
+        fail_msg: >-
+          retronas_aol_p3ol_runtime must be native or docker,
+          retronas_aol_p3ol_network_mode must be bridge or host,
+          and retronas_aol_p3ol_port must be 1-65535.
+
+    - name: "{{ my_name }} - Warn about TCP 5190 collisions"
+      ansible.builtin.debug:
+        msg: "{{ aol_p3ol_port_warnings }}"
+      vars:
+        aol_p3ol_port_warnings: >-
+          {{
+            (
+              (['TCP port 5190 is also used by Open OSCAR Server and Retro Aim Server. Stop those services, or set retronas_aol_p3ol_port to a free port and point the AOL client CCL at that port.'] if (aol_p3ol_port | int) == 5190 else [])
+              + ['No extra RetroNAS port-collision warnings for the current AOL P3OL port.']
+            )
+          }}
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Data directory"
+      ansible.builtin.file:
+        path: "{{ aol_p3ol_data_dir }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0755"
+
+    - name: "{{ my_name }} - Empty local account store"
+      ansible.builtin.copy:
+        dest: "{{ aol_p3ol_data_dir }}/accounts.json"
+        content: |
+          {
+            "users": {}
+          }
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0640"
+        force: false
+
+    - ansible.builtin.include_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - Copy server and config into the Compose build context"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/bin/aol_p3ol/aol-p3ol-server.py"
+        dest: "{{ aol_p3ol_conf_dir }}/aol-p3ol-server.py"
+        remote_src: true
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Check whether Docker and docker compose are installed"
+      ansible.builtin.shell: |
+        set -e
+        command -v docker >/dev/null
+        docker compose version >/dev/null
+      args:
+        executable: /bin/bash
+      register: aol_p3ol_docker_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: aol_p3ol_runtime == 'docker'
+
+    - name: "{{ my_name }} - Docker is required"
+      ansible.builtin.fail:
+        msg: >-
+          AOL P3OL Docker runtime needs Docker Engine and the Compose plugin
+          (`docker compose`). Install Docker, then run this installer again.
+          RetroNAS does not install Docker as part of this module. On Debian:
+          apt-get install docker.io docker-compose-v2
+          (or the official Docker Engine packages). Syntax and --check runs
+          can continue without Docker. The default runtime is native Python
+          and does not need Docker.
+      when:
+        - aol_p3ol_runtime == 'docker'
+        - aol_p3ol_docker_check.rc | default(1) != 0
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Docker missing during check mode"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Docker or docker compose is not installed. A real AOL P3OL
+          Docker install will stop here until Docker Engine and `docker compose`
+          are available.
+      when:
+        - aol_p3ol_runtime == 'docker'
+        - aol_p3ol_docker_check.rc | default(1) != 0
+        - ansible_check_mode
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable and start retronas-aol-p3ol"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: restarted
+      register: aol_p3ol_start
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - aol_p3ol_runtime != 'docker' or aol_p3ol_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Check that the service is running"
+      ansible.builtin.command: "systemctl is-active {{ service_name }}.service"
+      register: aol_p3ol_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - not ansible_check_mode
+        - aol_p3ol_runtime != 'docker' or aol_p3ol_docker_check.rc | default(1) == 0
+
+    - name: "{{ my_name }} - Get the reason if the service does not run"
+      ansible.builtin.command: "journalctl --no-pager -o cat -n 30 -u {{ service_name }}.service"
+      register: aol_p3ol_log
+      changed_when: false
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - aol_p3ol_runtime != 'docker' or aol_p3ol_docker_check.rc | default(1) == 0
+        - aol_p3ol_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Installed but the service does not run"
+      ansible.builtin.fail:
+        msg: "{{ ['AOL P3OL is installed but retronas-aol-p3ol.service does not run:'] + (aol_p3ol_log.stdout_lines | default([])) }}"
+      when:
+        - not ansible_check_mode
+        - aol_p3ol_runtime != 'docker' or aol_p3ol_docker_check.rc | default(1) == 0
+        - aol_p3ol_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "AOL P3OL revival server: TCP {{ aol_p3ol_port }} (runtime {{ aol_p3ol_runtime }})"
+          - "Helper: {{ retronas_root }}/bin/retronas-aol status|start|stop|logs|client-info"
+          - "Client notes: {{ retronas_root }}/bin/retronas-aol client-info"
+          - "Point AOL 3.0 / 4.0 TCP.CCL at this host. See doc/aol_p3ol.md."
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

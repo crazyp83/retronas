@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS AOL P3OL</short>
+  <description>AOL P3OL revival server for classic AOL 2.x-4.x TCP/IP clients. Default TCP 5190.</description>
+  <port protocol="tcp" port="{{ retronas_aol_p3ol_port | default(5190) }}"/>
+</service>

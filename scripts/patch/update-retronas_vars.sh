@@ -128,3 +128,13 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# AOL P3OL revival server
+update_config_literal "retronas_aol_p3ol_runtime"
+update_config_literal "retronas_aol_p3ol_host"
+update_config_literal "retronas_aol_p3ol_port"
+update_config_literal "retronas_aol_p3ol_guest"
+update_config_literal "retronas_aol_p3ol_data_dir"
+update_config_literal "retronas_aol_p3ol_conf_dir"
+update_config_literal "retronas_aol_p3ol_image"
+update_config_literal "retronas_aol_p3ol_network_mode"
