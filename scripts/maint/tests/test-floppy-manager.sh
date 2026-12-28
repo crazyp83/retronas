@@ -249,7 +249,7 @@ print("menu ok")
 PY
 check "menu JSON: install index 104, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
 check "documented in the README" \
-  'grep -q "^## Optional: Floppy Disk Manager" "${REPO}/README.md" && grep -q "floppy/flashfloppy" "${REPO}/README.md" && ! sed -n "/^## Optional: Floppy Disk Manager/,\$p" "${REPO}/README.md" | grep -q "Samba share"'
+  'grep -q "^## Optional: Floppy Disk Manager" "${REPO}/README.md" && grep -q "floppy/flashfloppy" "${REPO}/README.md" && ! awk "/^## Optional: Floppy Disk Manager/{f=1;next} /^## /{f=0} f" "${REPO}/README.md" | grep -q "Samba share"'
 check "defaults mention the floppy path" 'grep -q retronas_floppy_path "${REPO}/ansible/retronas_vars.yml.default"'
 
 echo
