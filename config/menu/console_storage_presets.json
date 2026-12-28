@@ -1,0 +1,77 @@
+{
+  "menu": {
+    "title": "Console Storage Presets",
+    "description": "Curated per-console disk images for USB Mass Storage gadgets and iSCSI.||Wii / vWii, PS2 OPL, PS3, Xbox 360, mini/classic consoles, and Windows 9x / XP LUNs.||USB export needs a USB Device Controller (Pi Zero OTG, Pi 4 USB-C device mode). Virtual machines can still create images and export them over iSCSI.",
+    "id": "console_storage_presets",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the console storage helper, filesystem tools and gadget modules",
+        "id": "console_storage_presets",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "console_storage_presets",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "List Presets",
+        "description": "Show Wii, PS2, PS3, Xbox 360, mini/classic and Windows LUN presets",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-console-storage",
+        "args": "list-presets pause"
+      },
+      {
+        "index": "04",
+        "title": "Status",
+        "description": "Show image folder, UDC hardware, USB export and iSCSI export",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-console-storage",
+        "args": "status pause"
+      },
+      {
+        "index": "05",
+        "title": "UDC Status",
+        "description": "Check USB Device Controller hardware (absent on most PCs and VMs)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-console-storage",
+        "args": "udc pause"
+      },
+      {
+        "index": "06",
+        "title": "Unexport",
+        "description": "Stop the current USB or iSCSI export (image files are kept)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-console-storage",
+        "args": "unexport pause"
+      }
+    ]
+  }
+}

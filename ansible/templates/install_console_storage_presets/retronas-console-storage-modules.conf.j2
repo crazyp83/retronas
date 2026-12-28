@@ -1,0 +1,6 @@
+# RetroNAS console storage presets
+# Load only the configfs function modules at boot. g_mass_storage is a legacy
+# gadget that claims the UDC as soon as it is inserted, so it is loaded only
+# by the runtime fallback path in retronas-console-storage.
+libcomposite
+usb_f_mass_storage

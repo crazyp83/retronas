@@ -901,6 +901,22 @@ Windows 2000/XP/Vista need Microsoft's iSCSI initiator package.
 
 Tests: `scripts/maint/tests/test-iscsi-target.sh` (no root, no LIO kernel modules, mock `targetcli`).
 
+## Optional: Per-console USB gadget + iSCSI storage presets
+
+The *Install* menu entry *console-storage* builds curated disk images for consoles that expect a
+particular filesystem and folder layout, then exports those images with the Linux USB Mass Storage
+gadget or with the existing iSCSI Target (`targetcli` / LIO).
+
+Presets: Wii / vWii (FAT32, 32 KB clusters, `/wbfs` + `/games`), PlayStation 2 OPL (`/DVD`, `/CD`,
+`/ART`, `/VMC`, `/CFG`), PlayStation 3 (`/PS3ISO`, `/GAMES`, `/packages`), Xbox 360
+(`/Content/0000000000000000`), mini/classic USB consoles, and Windows 9x / XP iSCSI LUNs.
+
+Helper: `/opt/retronas/bin/retronas-console-storage` (`list-presets`, `create-image`, `export-usb`,
+`export-iscsi`, `status`, `unexport`). `-n` is a dry run. USB export is skipped cleanly when the
+host has no USB Device Controller (typical for x86_64 PCs and virtual machines).
+
+See `doc/console_storage_presets.md`. Tests: `tests/test-console-storage-presets.sh`.
+
 ## Optional: WS-Discovery (wsdd2) for Windows 10/11
 
 Windows 10 and 11 no longer use the SMBv1 Computer Browser, so a Samba server often does not show up under

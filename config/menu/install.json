@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "console-storage",
+        "description": "Per-console USB gadget and iSCSI disk image presets (Wii, PS2, PS3, Xbox 360, mini/classic, Win9x/XP)",
+        "id": "console_storage_presets",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "console_storage_presets",
+        "args": ""
       }
     ]
   }
