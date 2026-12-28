@@ -14,13 +14,17 @@ BIN="${SERIAL_MOUSE_BIN:-{{ retronas_root }}/bin/serial-mouse/retronas-serial-mo
 set -u
 
 PAUSE=0
-CMD="${1:-status}"
-if [ "${CMD}" = "pause" ]; then
-  CMD="status"
-  PAUSE=1
-elif [ "${2:-}" = "pause" ]; then
-  PAUSE=1
-fi
+CMD="status"
+# RetroNAS script_runner.sh duplicates the first argument, so the menu
+# "status pause" arrives as "status status pause" (and "check pause" as
+# "check check pause"). Scan every argument and ignore a repeated subcommand.
+for ARG in "$@"
+do
+  case "${ARG}" in
+    pause) PAUSE=1 ;;
+    status|list|check) CMD="${ARG}" ;;
+  esac
+done
 
 pause_if_needed() {
   if [ "${PAUSE}" = "1" ]; then

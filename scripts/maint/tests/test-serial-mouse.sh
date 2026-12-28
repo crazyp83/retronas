@@ -133,6 +133,17 @@ then
   check "status helper check exits 78 without hardware" '[ "${RC}" = "78" ]'
   SERIAL_MOUSE_BIN="${BIN}" SERIAL_MOUSE_CONF="${CONF}" bash "${T}/serial-mouse-status.sh" list >"${T}/list.out" 2>&1
   check "status helper lists device headings" 'grep -q "USB / evdev mice" "${T}/list.out" && grep -q "Serial ports" "${T}/list.out"'
+
+  echo "== menu pause args"
+  pause_out() {
+    # $1... are the args as the menu / script_runner would pass them
+    printf '\n' | SERIAL_MOUSE_BIN="${BIN}" SERIAL_MOUSE_CONF="${CONF}" bash "${T}/serial-mouse-status.sh" "$@"
+  }
+  check "status pause waits for Enter" 'pause_out status pause >"${T}/pause1.out" && grep -q "Press Enter to continue" "${T}/pause1.out"'
+  check "duplicated status status pause waits for Enter" 'pause_out status status pause >"${T}/pause2.out" && grep -q "Press Enter to continue" "${T}/pause2.out"'
+  check "check pause waits for Enter" 'pause_out check pause >"${T}/pause3.out" || true; grep -q "Press Enter to continue" "${T}/pause3.out"'
+  check "duplicated check check pause waits for Enter" 'pause_out check check pause >"${T}/pause4.out" || true; grep -q "Press Enter to continue" "${T}/pause4.out"'
+  check "status without pause does not wait" 'SERIAL_MOUSE_BIN="${BIN}" SERIAL_MOUSE_CONF="${CONF}" bash "${T}/serial-mouse-status.sh" status >"${T}/nopause.out" && ! grep -q "Press Enter to continue" "${T}/nopause.out"'
 else
   fail "daemon binary missing"
 fi
@@ -205,6 +216,52 @@ PY
   check "PTY wheel ident MZ" 'pty_test wheel "move 0 0\n" "4d 5a"'
   check "PTY mousesystems move +1,-2 (no ident)" 'pty_test mousesystems "move 1 -2\n" "87 01 02 00 00"'
   check "PTY missing serial exits 78" '"${BIN}" --config "${CONF}" --protocol microsoft --inject /no/such/tty </dev/null >/dev/null 2>"${T}/pty.err"; [ $? = 78 ]'
+
+  hold_test() {
+    "${PYTHON}" - "${BIN}" "${CONF}" <<'PY'
+import os, pty, select, subprocess, sys, time
+binary, conf = sys.argv[1:]
+master, slave = pty.openpty()
+slave_name = os.ttyname(slave)
+proc = subprocess.Popen(
+    [binary, "--config", conf, "--protocol", "microsoft", "--simulate", slave_name],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+)
+time.sleep(0.1)
+# press left, then 25 idle polls with the button still held, then release
+proc.stdin.write("left 1\nidle 25\nleft 0\nquit\n")
+proc.stdin.close()
+deadline = time.time() + 2.0
+got = b""
+while time.time() < deadline:
+    r, _, _ = select.select([master], [], [], 0.1)
+    if r:
+        try:
+            chunk = os.read(master, 256)
+        except OSError:
+            break
+        if not chunk:
+            break
+        got += chunk
+    if proc.poll() is not None and not r:
+        break
+proc.wait(timeout=2)
+os.close(master)
+os.close(slave)
+# ident 'M' plus one press packet and one release packet; held polls must not flood
+if got[:1] != b"M":
+    sys.stderr.write("missing ident, got %s\n" % got.hex())
+    sys.exit(1)
+payload = got[1:]
+if len(payload) != 6:
+    sys.stderr.write("held button flooded or dropped packets: %d payload bytes %s\n" % (len(payload), payload.hex()))
+    sys.exit(1)
+if payload[0] & 0x20 == 0 or payload[3] & 0x20 != 0:
+    sys.stderr.write("press/release bits wrong: %s\n" % payload.hex())
+    sys.exit(1)
+PY
+  }
+  check "held left button does not flood packets on idle polls" hold_test
 else
   fail "daemon binary missing (PTY)"
 fi

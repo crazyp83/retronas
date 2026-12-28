@@ -684,10 +684,74 @@ static int run_encode(struct config *cfg)
 	return 0;
 }
 
+static int buttons_or_motion_changed(int dx, int dy, int wheel, int left, int right, int middle,
+				    int prev_left, int prev_right, int prev_middle)
+{
+	return dx || dy || wheel || left != prev_left || right != prev_right || middle != prev_middle;
+}
+
+/* Drive the daemon send-on-change logic from stdin, without a real mouse. */
+static int run_simulate(struct config *cfg, const char *serial)
+{
+	int fd, left = 0, right = 0, middle = 0;
+	int prev_left = 0, prev_right = 0, prev_middle = 0;
+	int dx = 0, dy = 0, wheel = 0;
+	char line[MAX_LINE];
+	unsigned char pkt[8];
+	int n, i, idle;
+
+	if (access(serial, R_OK | W_OK) != 0)
+		die_config("Serial device %s is missing or not writable: %s", serial, strerror(errno));
+	fd = open_serial_path(serial, cfg);
+	send_ident(fd, cfg->protocol);
+
+	while (fgets(line, sizeof(line), stdin)) {
+		trim(line);
+		if (!line[0] || line[0] == '#')
+			continue;
+		if (!strcmp(line, "quit") || !strcmp(line, "exit"))
+			break;
+		idle = 1;
+		if (sscanf(line, "idle %d", &idle) == 1) {
+			if (idle < 1)
+				idle = 1;
+		} else if (sscanf(line, "move %d %d", &dx, &dy) == 2) {
+			idle = 1;
+		} else if (sscanf(line, "left %d", &left) == 1) {
+			idle = 1;
+		} else if (sscanf(line, "right %d", &right) == 1) {
+			idle = 1;
+		} else if (sscanf(line, "middle %d", &middle) == 1) {
+			idle = 1;
+		} else if (sscanf(line, "wheel %d", &wheel) == 1) {
+			idle = 1;
+		} else {
+			fprintf(stderr, "Unknown simulate command: %s\n", line);
+			continue;
+		}
+		for (i = 0; i < idle; i++) {
+			if (buttons_or_motion_changed(dx, dy, wheel, left, right, middle, prev_left,
+						      prev_right, prev_middle)) {
+				n = encode_packet(cfg, dx, dy, left, right, middle, wheel,
+						  middle != prev_middle, pkt);
+				if (write_all(fd, pkt, (size_t)n) != 0)
+					die_config("Write to %s failed: %s", serial, strerror(errno));
+				dx = dy = wheel = 0;
+				prev_left = left;
+				prev_right = right;
+				prev_middle = middle;
+			}
+		}
+	}
+	close(fd);
+	return 0;
+}
+
 static int run_daemon(struct config *cfg)
 {
 	int sfd, mfd, grab = 1;
-	int left = 0, right = 0, middle = 0, prev_middle = 0;
+	int left = 0, right = 0, middle = 0;
+	int prev_left = 0, prev_right = 0, prev_middle = 0;
 	int dx = 0, dy = 0, wheel = 0;
 	int powered = 0, was_powered = 0;
 	unsigned char pkt[8];
@@ -710,7 +774,7 @@ static int run_daemon(struct config *cfg)
 	while (running) {
 		struct pollfd pfd;
 		struct input_event ev;
-		int n, changed, send = 0;
+		int n, changed, force_packet = 0;
 
 		pfd.fd = mfd;
 		pfd.events = POLLIN;
@@ -729,15 +793,14 @@ static int run_daemon(struct config *cfg)
 						dy += ev.value;
 					else if (ev.code == REL_WHEEL)
 						wheel += ev.value;
-					send = 1;
-				} else if (ev.type == EV_KEY) {
+				} else if (ev.type == EV_KEY && ev.value != 2) {
+					/* value 2 is autorepeat; only press/release change state */
 					if (ev.code == BTN_LEFT)
 						left = ev.value ? 1 : 0;
 					else if (ev.code == BTN_RIGHT)
 						right = ev.value ? 1 : 0;
 					else if (ev.code == BTN_MIDDLE)
 						middle = ev.value ? 1 : 0;
-					send = 1;
 				}
 			}
 		}
@@ -746,13 +809,15 @@ static int run_daemon(struct config *cfg)
 		if (powered && !was_powered) {
 			usleep(14000);
 			send_ident(sfd, cfg->protocol);
-			send = 1;
+			force_packet = 1;
 		}
 		was_powered = powered;
 		if (!powered)
 			continue;
 
-		if (send || dx || dy || wheel || left || right || middle != prev_middle) {
+		if (force_packet ||
+		    buttons_or_motion_changed(dx, dy, wheel, left, right, middle, prev_left, prev_right,
+					      prev_middle)) {
 			changed = middle != prev_middle;
 			n = encode_packet(cfg, dx, dy, left, right, middle, wheel, changed, pkt);
 			if (write_all(sfd, pkt, (size_t)n) != 0) {
@@ -760,6 +825,8 @@ static int run_daemon(struct config *cfg)
 				break;
 			}
 			dx = dy = wheel = 0;
+			prev_left = left;
+			prev_right = right;
 			prev_middle = middle;
 		}
 	}
@@ -776,13 +843,14 @@ static int run_daemon(struct config *cfg)
 static void usage(void)
 {
 	fprintf(stderr,
-		"Usage: retronas-serial-mouse [--config FILE] [--list|--check|--inject DEVICE|--encode]\n"
+		"Usage: retronas-serial-mouse [--config FILE] [--list|--check|--inject DEVICE|--encode|--simulate DEVICE]\n"
 		"  --config FILE   settings (default /etc/retronas/serial-mouse.conf)\n"
 		"  --list          list mice and serial ports\n"
 		"  --check         verify config and hardware, exit 78 if missing\n"
 		"  --inject DEVICE read test commands from stdin and write packets to DEVICE\n"
 		"  --encode        read test commands from stdin and print packet bytes\n"
-		"  --protocol NAME override PROTOCOL for --inject / --encode\n");
+		"  --simulate DEVICE  apply daemon send-on-change logic to stdin commands\n"
+		"  --protocol NAME override PROTOCOL for --inject / --encode / --simulate\n");
 }
 
 int main(int argc, char **argv)
@@ -807,6 +875,9 @@ int main(int argc, char **argv)
 			mode = "check";
 		} else if (!strcmp(argv[i], "--inject") && i + 1 < argc) {
 			mode = "inject";
+			inject_dev = argv[++i];
+		} else if (!strcmp(argv[i], "--simulate") && i + 1 < argc) {
+			mode = "simulate";
 			inject_dev = argv[++i];
 		} else if (!strcmp(argv[i], "--encode")) {
 			mode = "encode";
@@ -840,6 +911,8 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(mode, "inject"))
 		return run_inject(&cfg, inject_dev);
+	if (!strcmp(mode, "simulate"))
+		return run_simulate(&cfg, inject_dev);
 	if (!strcmp(mode, "encode"))
 		return run_encode(&cfg);
 	return run_daemon(&cfg);
