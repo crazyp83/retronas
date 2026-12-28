@@ -97,6 +97,10 @@ retronas_appletalk_aurp: false
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
 
+# PS3 PKGi / FPKGi+ / ezRemote HTTP package server (optional)
+#retronas_ps3_pkg_host: "0.0.0.0"
+#retronas_ps3_pkg_port: 8100
+
 # Floppy Disk Manager (optional), see the Floppy Disk Manager section of README.md
 #retronas_floppy_path: "/data/retronas/floppy"
 #retronas_floppy_label: "RETRONAS"

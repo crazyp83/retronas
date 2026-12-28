@@ -1239,6 +1239,17 @@
         "group": "",
         "command": "netmount",
         "args": ""
+      },
+      {
+        "index": "114",
+        "title": "ps3-pkg",
+        "description": "PS3 PKGi / FPKGi+ / ezRemote HTTP package server",
+        "id": "ps3_pkg",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ps3_pkg",
+        "args": ""
       }
     ]
   }

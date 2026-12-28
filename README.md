@@ -1018,3 +1018,67 @@ stops the old unit if it is still present.
 
 Tests: `scripts/maint/tests/test-netmount.sh`.
 
+## Optional: PS3 PKGi / FPKGi+ / ezRemote
+
+RetroNAS can host **your own** PlayStation 3 `.pkg` backups for
+[PKGi PS3](https://github.com/bucanero/pkgi-ps3),
+[FPKGi+](https://github.com/jw-notes/FPKGiPLUS-PS3) and
+[ezRemote Client](https://github.com/cy33hc/ps3-ezremote-client) on CFW/HEN consoles.
+RetroNAS does not include, download, or generate packages, `.rap` files, or licence keys.
+
+Install it from *Install* > *ps3-pkg* > *Install* (index 114), or run
+`ansible-playbook ansible/install_ps3_pkg.yml`. This installs a Python 3 HTTP server
+(`/opt/retronas/bin/ps3_pkg/ps3-pkg-server.py`), enables `retronas-ps3-pkg.service`,
+opens TCP port `8100` in the retro and modern firewalld zones (override with
+`retronas_ps3_pkg_port` / `retronas_ps3_pkg_host`), and writes PKGi catalogs from the
+packages already on disk.
+
+### Folder layout
+
+Place files under `roms/sony/playstation3/pkg` (also linked at `ps3/pkg`):
+
+* `games/`, `updates/`, `dlc/`, `themes/` — categorised packages
+* `rap/` — optional `.rap` files named after the Content ID or Title ID
+* `.pkg` files in the top of the package folder are classified from the folder, the
+  filename, then the PKG Content Type / Package Type fields
+
+The scanner reads the public PS3 PKG header (`\x7fPKG`, Content ID at offset `0x30`)
+and matches a 16-byte `.rap` when one is present. Catalog `rap` columns are filled
+only from those local files. Scan output never prints RAP bytes.
+
+After you add or remove packages:
+
+```
+/opt/retronas/scripts/ps3-pkg.sh rebuild
+```
+
+Helper commands: `status`, `check`, `scan`, `rebuild`, `config`, `restart`, `guide`.
+
+### Console setup
+
+`ps3-pkg.sh config` prints a ready `config.txt` for
+`/dev_hdd0/game/NP00PKGI3/USRDIR/config.txt`:
+
+```
+url_games http://<retronas-ip>:8100/pkgi_games.txt
+url_dlcs http://<retronas-ip>:8100/pkgi_dlcs.txt
+url_updates http://<retronas-ip>:8100/pkgi_updates.txt
+url_themes http://<retronas-ip>:8100/pkgi_themes.txt
+```
+
+In PKGi choose **Refresh**. FPKGi+ can use the same PKGi lists, or the
+`GAMES.json` / `DLC.json` catalogs. In ezRemote Client connect to
+`http://<retronas-ip>:8100/` (HTTP directory listing). RAP files next to a PKG, or
+in `rap/`, are installed with the package.
+
+Downloads support HTTP `HEAD` and `Range` (`206 Partial Content`). Paths that
+leave the package folder, and symlinks that escape it, are rejected.
+
+If RetroNAS nginx is installed, the same tree is also visible on the files vhost
+at `http://<retronas-ip>/roms/sony/playstation3/pkg/`. Use the dedicated port
+`8100` service for live catalogs and Range support. An optional nginx location
+snippet is written to `/etc/nginx/retronas-ps3-pkg.conf` when `/etc/nginx` exists.
+
+Tests: `scripts/maint/tests/test-ps3-pkg.sh`.
+
+
