@@ -51,4 +51,22 @@ rn_zterm_write_config() {
   EXIT_OK
 }
 
+if [ "${1:-}" = "--noninteractive" ]
+then
+  shift
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --device) DEVICE="${2:-}"; shift 2 ;;
+      --speed) SPEED="${2:-}"; shift 2 ;;
+      --addn) ADDN="${2:-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  CHOICE=("${DEVICE}" "${SPEED}" "${ADDN}")
+  DEVSTR=""
+  rn_zterm_write_config
+  exit $?
+fi
+
 rn_zterm_edit

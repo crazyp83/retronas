@@ -14,6 +14,19 @@ source $_CONFIG
 source ${LIBDIR}/common.sh
 
 ACTION=${1:-}
+YES=0
+if [ "${2:-}" = "--yes" ] || [ "${1:-}" = "--yes" ]
+then
+  YES=1
+fi
+if [ "${1:-}" = "--yes" ]
+then
+  ACTION="${2:-}"
+fi
+if [ "${ACTION}" = "hasheous" ] && [ "${2:-}" = "--yes" ]
+then
+  YES=1
+fi
 
 case ${ACTION} in
   update)
@@ -60,7 +73,16 @@ then
   echo "Only file checksums (MD5, SHA1, CRC32) are sent, never file names or the files."
   echo "Your files are not changed. Results go to the screen and a CSV in romimport-dat/reports."
   echo ""
-  read -r -p "Continue? [y/N] " HASHEOUS_OK
+  if [ "${YES}" -eq 1 ]
+  then
+    HASHEOUS_OK=y
+  elif [ "${RETRONAS_NONINTERACTIVE:-0}" = "1" ]
+  then
+    echo "Hasheous lookup needs --yes in non-interactive mode. Nothing was sent."
+    exit 1
+  else
+    read -r -p "Continue? [y/N] " HASHEOUS_OK
+  fi
   case "${HASHEOUS_OK}" in
     y|Y|yes|YES) ;;
     *) echo "Cancelled, nothing was sent."; PAUSE; exit 0 ;;

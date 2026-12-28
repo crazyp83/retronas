@@ -53,4 +53,21 @@ rn_adtpro_write_config() {
   EXIT_OK
 }
 
+if [ "${1:-}" = "--noninteractive" ]
+then
+  shift
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --host) SIPHOST="${2:-}"; shift 2 ;;
+      --port) SIPPORT="${2:-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  CHOICE=("${SIPHOST}" "${SIPPORT}")
+  DEVSTR=""
+  rn_adtpro_write_config
+  exit $?
+fi
+
 rn_adtpro_serial_edit

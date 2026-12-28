@@ -102,6 +102,9 @@ check "robots.txt exists" '[ -f "${ROBOTS}" ]'
 check "robots.txt allows crawl and names the sitemap" \
   'grep -q "User-agent: \*" "${ROBOTS}" && grep -q "Allow: /" "${ROBOTS}" && grep -q "Sitemap: https://crazyp83.github.io/retronas/sitemap.xml" "${ROBOTS}"'
 check "sitemap.xml exists" '[ -f "${SITEMAP}" ]'
+check "sitemap.xml lists the Cockpit docs page" \
+  'grep -q "https://crazyp83.github.io/retronas/cockpit.html" "${SITEMAP}"'
+check "Cockpit docs page exists" '[ -f "${REPO}/docs/cockpit.html" ]'
 check "sitemap.xml is well-formed and lists the canonical URL" \
   '"${PYTHON}" - "${SITEMAP}" <<'"'"'PY'"'"'
 import sys

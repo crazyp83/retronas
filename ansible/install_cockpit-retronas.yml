@@ -1,15 +1,16 @@
 ---
+# Install the in-tree RetroNAS Cockpit plugin.
+# This replaces the old experimental clone of retronas/cockpit-retronas.
 - hosts: localhost
   gather_facts: true
 
   vars:
     my_name: "cockpit-retronas"
-    my_file: "install_cockpit-retronas"
-    package_dir: "/usr/share/cockpit"
     module_name: "cockpit-retronas"
+    cockpit_plugin_src: "{{ retronas_root | default('/opt/retronas') }}/cockpit/retronas"
+    cockpit_plugin_dest: "/usr/share/cockpit/retronas"
 
   tasks:
-
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
@@ -19,25 +20,42 @@
     - ansible.builtin.include_role:
         name: retronas.role.cockpit
 
-    - name: "{{ my_name }} - create package directory"
+    - name: "{{ my_name }} - require plugin sources"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/cockpit/retronas/manifest.json"
+      register: rn_cockpit_manifest
+
+    - name: "{{ my_name }} - fail when plugin sources are missing"
+      ansible.builtin.fail:
+        msg: "RetroNAS Cockpit plugin sources are missing from {{ retronas_root }}/cockpit/retronas"
+      when: not rn_cockpit_manifest.stat.exists
+
+    - name: "{{ my_name }} - create plugin directory"
       ansible.builtin.file:
-        path: "{{ package_dir }}/{{ my_name }}"
+        path: "{{ cockpit_plugin_dest }}"
         owner: root
         group: root
-        mode: 0755
+        mode: "0755"
         state: directory
 
-    - name: "{{ my_name }} - Generate scripts"
-      ansible.builtin.template:
-        src: "templates/{{ my_file }}/{{ my_file }}.sh.j2"
-        dest: "{{ retronas_root }}/scripts/{{ my_file }}.sh"
+    - name: "{{ my_name }} - install plugin files"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/cockpit/retronas/"
+        dest: "{{ cockpit_plugin_dest }}/"
         owner: root
         group: root
-        mode: 0755
+        mode: "0644"
+        directory_mode: "0755"
 
-    - name: "{{ my_name }} - build source"
-      ansible.builtin.command:
-        cmd: "{{ retronas_root }}/scripts/{{ my_file }}.sh"
+    - name: "{{ my_name }} - helper is executable"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        mode: "0755"
+        owner: root
+        group: root
+      loop:
+        - "{{ retronas_root }}/scripts/cockpit/retronas_cockpit.py"
+        - "{{ retronas_root }}/scripts/cockpit/menu_catalog.py"
 
     - ansible.builtin.include_role:
         name: retronas.role.system-config

@@ -133,12 +133,12 @@
       "index": "012",
       "id": "cockpit",
       "title": "cockpit",
-      "description": "Web based Linux system manager",
+      "description": "Web based Linux system manager and RetroNAS administration plugin",
       "type": "dialog",
       "group": "",
       "command": "cockpit",
       "category": "Tools & Utilities",
-      "keywords": "cockpit cockpit web based linux system manager tools & utilities"
+      "keywords": "cockpit cockpit web based linux system manager and retronas administration plugin tools & utilities"
     },
     {
       "index": "013",

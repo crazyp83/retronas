@@ -1,0 +1,40 @@
+---
+- name: "cockpit-retronas - Load RetroNAS config"
+  ansible.builtin.include_vars: retronas_vars.yml
+
+- name: "cockpit-retronas - require plugin sources"
+  ansible.builtin.stat:
+    path: "{{ retronas_root }}/cockpit/retronas/manifest.json"
+  register: rn_cockpit_manifest
+
+- name: "cockpit-retronas - fail when plugin sources are missing"
+  ansible.builtin.fail:
+    msg: "RetroNAS Cockpit plugin sources are missing from {{ retronas_root }}/cockpit/retronas"
+  when: not rn_cockpit_manifest.stat.exists
+
+- name: "cockpit-retronas - create plugin directory"
+  ansible.builtin.file:
+    path: /usr/share/cockpit/retronas
+    owner: root
+    group: root
+    mode: "0755"
+    state: directory
+
+- name: "cockpit-retronas - install plugin files"
+  ansible.builtin.copy:
+    src: "{{ retronas_root }}/cockpit/retronas/"
+    dest: /usr/share/cockpit/retronas/
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+
+- name: "cockpit-retronas - helper is executable"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    mode: "0755"
+    owner: root
+    group: root
+  loop:
+    - "{{ retronas_root }}/scripts/cockpit/retronas_cockpit.py"
+    - "{{ retronas_root }}/scripts/cockpit/menu_catalog.py"

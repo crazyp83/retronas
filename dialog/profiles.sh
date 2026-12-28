@@ -11,6 +11,27 @@ PROFILED="${OLDRNPATH}/config"
 cd ${DIDIR}
 CLEAR
 
+if [ "${1:-}" = "--profile" ]
+then
+  PROFILE="${2:-}"
+  if [ -z "${PROFILE}" ]
+  then
+    echo "profile name is required"
+    exit 1
+  fi
+  case "${PROFILE}" in
+    *.ini) PROFILE_FILE="${PROFILED}/${PROFILE}" ;;
+    *) PROFILE_FILE="${PROFILED}/${PROFILE}.ini" ;;
+  esac
+  if [ ! -f "${PROFILE_FILE}" ]
+  then
+    echo "profile not found: ${PROFILE_FILE}"
+    exit 1
+  fi
+  python3 ${SCDIR}/maint/install-profile.py --profile "${PROFILE_FILE}"
+  exit $?
+fi
+
 if [ ! -d "${PROFILED}" ]
 then
     echo "${PROFILED} not found, exiting"

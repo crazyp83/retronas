@@ -7,6 +7,23 @@ cd ${DIDIR}
 
 CLEAR
 
+if [ "${1:-}" = "--system" ]
+then
+  SYSTEM="${2:-}"
+  if [ -z "${SYSTEM}" ]
+  then
+    echo "system id is required"
+    exit 1
+  fi
+  if [ ! -x /opt/retronas/scripts/romimport-dat.sh ]
+  then
+    echo "ROM Import DAT mode is not installed, please use the Install option first."
+    exit 1
+  fi
+  DROP_ROOT /opt/retronas/scripts/romimport-dat.sh -s "${SYSTEM}"
+  exit $?
+fi
+
 # Pick one system from the DAT map and import it (copy mode, nothing is deleted)
 rn_import_dat_system() {
 

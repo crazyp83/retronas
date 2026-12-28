@@ -23,5 +23,32 @@ rn_tcpser_status() {
 }
 
 
+if [ "${2:-}" = "--noninteractive" ] || [ "${1:-}" = "--noninteractive" ]
+then
+  MODE="${1}"
+  LISTEN=""
+  if [ "${1:-}" = "--noninteractive" ]
+  then
+    MODE="${4:-status}"
+  fi
+  shift || true
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --noninteractive) shift ;;
+      --listen) LISTEN="${2:-}"; shift 2 ;;
+      --mode) MODE="${2:-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [ -z "${LISTEN}" ]
+  then
+    echo "listen port is required"
+    exit 1
+  fi
+  RN_SYSTEMD_$(echo "${MODE}" | tr '[a-z]' '[A-Z]') "tcpser@${LISTEN}.service"
+  exit $?
+fi
+
 CLEAR
 rn_tcpser_status "${1}"

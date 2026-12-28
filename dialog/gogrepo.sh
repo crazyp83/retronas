@@ -227,4 +227,28 @@ rn_gog_game() {
   unset MENU_ARRAY
 }
 
+if [ "${1:-}" = "--action" ]
+then
+  ACTION="${2:-}"
+  case "${ACTION}" in
+    update-skip-known)
+      DROP_ROOT ${SCDIR}/gogrepo_update.sh -skipknown -os ${OLDGOGOS} -lang ${OLDGOGLANG}
+      ;;
+    download-all)
+      DROP_ROOT ${SCDIR}/gogrepo_download.sh
+      ;;
+    update-download)
+      DROP_ROOT ${SCDIR}/gogrepo_update.sh -os ${OLDGOGOS} -lang ${OLDGOGLANG}
+      DROP_ROOT ${SCDIR}/gogrepo_download.sh
+      ;;
+    *)
+      echo "Non-interactive gogrepo actions: update-skip-known, download-all, update-download"
+      echo "Login, cookie import, and single-game download still need the terminal menu."
+      exit 1
+      ;;
+  esac
+  exit $?
+fi
+
 rn_gog_chooser
+

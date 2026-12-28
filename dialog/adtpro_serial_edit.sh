@@ -63,4 +63,24 @@ rn_adtpro_write_config() {
   EXIT_OK
 }
 
+if [ "${1:-}" = "--noninteractive" ]
+then
+  shift
+  while [ $# -gt 0 ]
+  do
+    case "$1" in
+      --device) DEVICE="${2:-}"; shift 2 ;;
+      --speed) SPEED="${2:-}"; shift 2 ;;
+      --bspeed) BSPEED="${2:-}"; shift 2 ;;
+      --bpacing) BPACING="${2:-}"; shift 2 ;;
+      --handshake) HANDSHAKE="${2:-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  CHOICE=("${DEVICE}" "${SPEED}" "${BSPEED}" "${BPACING}" "${HANDSHAKE}")
+  DEVSTR=""
+  rn_adtpro_write_config
+  exit $?
+fi
+
 rn_adtpro_serial_edit

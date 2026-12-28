@@ -17,6 +17,15 @@ source $_CONFIG
 source ${LIBDIR}/common.sh
 
 ACTION=${1:-}
+CONFIRM_FLAG=""
+if [ "${2:-}" = "--confirm" ] && [ "${3:-}" = "DELETE" ]
+then
+  CONFIRM_FLAG="-D"
+fi
+if [ "${ROMIMPORT_CONFIRM:-}" = "DELETE" ]
+then
+  CONFIRM_FLAG="-D"
+fi
 
 case ${ACTION} in
   preview)
@@ -46,6 +55,6 @@ echo "Only files verified as imported (matching database hash and an identical"
 echo "copy in the ROM folders) can be removed. Everything else is kept."
 echo ""
 
-DROP_ROOT /opt/retronas/scripts/romimport.sh ${ARGS}
+DROP_ROOT /opt/retronas/scripts/romimport.sh ${ARGS} ${CONFIRM_FLAG}
 
 PAUSE

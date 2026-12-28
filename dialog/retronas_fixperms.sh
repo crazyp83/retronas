@@ -7,6 +7,13 @@ source $_CONFIG
 source ${LIBDIR}/common.sh
 cd ${DIDIR}
 
+if [ "${1:-}" = "--dir" ]
+then
+  TARGET="${2:-all}"
+  bash "${SCDIR}/static/permissions.sh" "${TARGET}"
+  exit $?
+fi
+
 rn_get_dirs() {
   COUNT=3
   cd "${OLDRNPATH}"

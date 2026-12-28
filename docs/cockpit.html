@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroNAS Cockpit administration</title>
+  <meta name="description" content="Administer RetroNAS from Cockpit on port 9090: modules, services, configuration, tools, and updates without the terminal menu.">
+  <link rel="canonical" href="https://crazyp83.github.io/retronas/cockpit.html">
+  <link rel="icon" href="assets/retronas-logo.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .shot {
+      background: #121a24;
+      border: 1px solid #2a3b4f;
+      border-radius: 14px;
+      padding: 1rem;
+      margin: 1rem 0 1.5rem;
+    }
+    .shot h3 { margin-top: 0; }
+    .mock {
+      display: grid;
+      grid-template-columns: 8rem 1fr;
+      min-height: 180px;
+      background: #f0f0f0;
+      color: #151515;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .mock nav { background: #212427; color: #fff; padding: 0.6rem; font-size: 0.85rem; }
+    .mock nav div { padding: 0.25rem 0; }
+    .mock .pane { padding: 0.8rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; }
+    .cards span { background: #fff; border: 1px solid #d2d2d2; padding: 0.5rem; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./">
+        <img src="assets/retronas-logo.png" width="48" height="48" alt="RetroNAS logo">
+        <span>
+          <strong>RetroNAS</strong>
+          <small>Cockpit administration</small>
+        </span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="./">Catalog</a>
+        <a href="cockpit.html">Cockpit</a>
+        <a href="https://github.com/crazyp83/retronas">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap section">
+    <h1>Administer RetroNAS from Cockpit</h1>
+    <p class="section-lead">
+      After the Cockpit module is installed, open <code>https://retronas.local:9090</code>
+      and use the RetroNAS tool. The dialog menu stays available and is unchanged.
+    </p>
+
+    <div class="shot">
+      <h3>Dashboard</h3>
+      <div class="mock" role="img" aria-label="Dashboard mockup with service status and disk usage">
+        <nav><div>Dashboard</div><div>Modules</div><div>Services</div><div>Configuration</div></nav>
+        <div class="pane">
+          <div class="cards">
+            <span>Branch testing</span>
+            <span>Disk 42%</span>
+            <span>163 modules</span>
+            <span>Cockpit active</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="shot">
+      <h3>Modules</h3>
+      <div class="mock" role="img" aria-label="Modules mockup with search and install actions">
+        <nav><div>Dashboard</div><div>Modules</div><div>Services</div><div>Tools</div></nav>
+        <div class="pane">
+          <p>Search samba, netboot, romm…</p>
+          <div class="cards">
+            <span>samba · Install</span>
+            <span>mac_updates · Install</span>
+            <span>rom_manager · Actions</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Install on Debian 13</h2>
+    <pre><code>sudo apt update &amp;&amp; sudo apt install -y git curl
+curl -fsSL -o /tmp/install_retronas.sh \
+  https://raw.githubusercontent.com/crazyp83/retronas/testing/install_retronas.sh
+sudo bash /tmp/install_retronas.sh \
+  -o https://github.com/crazyp83/retronas.git \
+  -b testing
+sudo retronas</code></pre>
+    <p>From the menu choose <strong>Install → cockpit → Install</strong>. That playbook
+      installs Cockpit and the RetroNAS plugin. Then browse to port 9090.</p>
+    <p>To refresh only the plugin:</p>
+    <pre><code>sudo ansible-playbook /opt/retronas/ansible/install_cockpit-retronas.yml</code></pre>
+
+    <h2>What the plugin covers</h2>
+    <ul>
+      <li>Dashboard: services, <code>retronas_path</code> disk usage, versions, update availability</li>
+      <li>Modules: browse, search, filter, install, reinstall, remove, live Ansible logs</li>
+      <li>Services: start, stop, restart, enable, disable, journal</li>
+      <li>Configuration: RetroNAS vars, network/firewalld zones, AI lookup env with masked secrets</li>
+      <li>Tools: menu helper scripts with form fields instead of dialog prompts</li>
+      <li>Updates and logs</li>
+    </ul>
+    <p>Cockpit stays on the same firewalld rules as before, including the optional
+      <code>retronas-mgmt</code> zone and exclusive ssh/Cockpit lockout guard.</p>
+  </main>
+</body>
+</html>

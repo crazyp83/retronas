@@ -7,6 +7,18 @@ cd ${DIDIR}
 
 CLEAR
 
+if [ "${1:-}" = "--system" ]
+then
+  SYSTEM="${2:-}"
+  if [ -z "${SYSTEM}" ]
+  then
+    echo "system id is required"
+    exit 1
+  fi
+  DROP_ROOT /opt/retronas/scripts/romimport.sh -t "${SYSTEM}" -v
+  exit $?
+fi
+
 rn_verify_system() {
 
   local MENU_NAME=romverifysystem

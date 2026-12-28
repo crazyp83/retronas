@@ -124,6 +124,25 @@ jobs:
           echo "Checked $count playbooks, $fail failed"
           test "$fail" -eq 0
 
+  cockpit-plugin:
+    name: cockpit-plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Catalog generator
+        run: python3 scripts/cockpit/menu_catalog.py --check
+      - name: Plugin unit tests
+        run: python3 -m unittest tests.test_cockpit_plugin
+      - name: Shell syntax for plugin helpers
+        run: |
+          bash -n dialog/d_input.sh
+          bash -n scripts/static/git-switch-branch.sh
+          bash -n scripts/static/romimport-clean.sh
+          bash -n scripts/static/romimport-dat-menu.sh
+
   secret-scan:
     name: secret-scan
     runs-on: ubuntu-latest
