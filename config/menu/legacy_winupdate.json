@@ -129,6 +129,17 @@
       },
       {
         "index": "12",
+        "title": "Apps",
+        "description": "Show required utilities and recommended everyday apps for Windows XP",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "apps winxp pause"
+      },
+      {
+        "index": "13",
         "title": "Guide",
         "description": "DOS, Win3x, 9x, and 2000-8.1 client setup notes",
         "id": "",

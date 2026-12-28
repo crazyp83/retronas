@@ -1832,6 +1832,7 @@ Windows Update tool reaches RetroNAS / Windows Update Restored.
 DOS and Windows 3.x can run `RNUPDATE.BAT`; later Windows can run
 `rnupdate.bat`. Manifests are at `/api/manifest/<os>.txt`.
 The Upgrade Path Planner is `retronas-win-updates path <os>` and `/paths`.
+Required utilities and recommended everyday apps are `retronas-win-updates apps <os>` and `/apps`.
 Default storage mode is `link`: online files are proxied over HTTP/1.0 and
 not stored. Use `cache` (LRU, `max_cache_mb`) or `mirror` / `pin` to host
 files locally. `/` and `/paths` show `[LOCAL]`, `[CACHED]`, and `[ONLINE LINK]`.
@@ -1840,7 +1841,7 @@ Full notes: `doc/legacy_winupdate.md`.
 
 CLI: `/opt/retronas/bin/retronas-win-updates` (`status`, `list`, `import`,
 `rebuild-index`, `verify-checksums`, `client-info`, `path`, `sync`,
-`storage`, `prune`, `pin`, `evict`).
+`storage`, `prune`, `pin`, `evict`, `apps`).
 
 Tests: `tests/test-win-updates.sh`.
 

@@ -138,6 +138,17 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_body(200, page, "text/html")
             return
+        if path in ("/apps", "/apps/", "/apps/index.html"):
+            self.send_body(200, wu.apps_index_page(root), "text/html")
+            return
+        if path.startswith("/apps/"):
+            os_name = path.split("/", 2)[2].strip("/")
+            page = wu.apps_os_page(root, os_name)
+            if page is None:
+                self.send_body(404, "Unknown OS\r\n", "text/plain")
+            else:
+                self.send_body(200, page, "text/html")
+            return
         if path.startswith("/api/manifest/") and path.endswith(".txt"):
             os_name = os.path.basename(path)[:-4]
             if wu.canon_os(os_name) not in wu.PATH_OS:
@@ -172,8 +183,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/proxy/"):
-            item_id = path.split("/", 2)[2].strip("/")
-            self.send_proxy(root, item_id=item_id)
+            rest = path.split("/", 2)[2].strip("/")
+            if "/" in rest:
+                os_name, item_id = rest.split("/", 1)
+                self.send_proxy(root, item_id=item_id, os_name=os_name)
+            else:
+                self.send_proxy(root, item_id=rest)
             return
 
         rel = path.lstrip("/")

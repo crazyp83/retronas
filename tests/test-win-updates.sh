@@ -91,6 +91,8 @@ check "service unit name is retronas-winupdate" 'grep -q "retronas-winupdate.ser
 check "samba share is win-updates path" 'grep -q "path = /data/retronas/windows/updates" "${T}/share.conf" && grep -q "mangled names = yes" "${T}/share.conf"'
 check "sources manifest is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${T}/sources.json"'
 check "sources include dos and win3x packs" 'grep -q "\"os\": \"dos\"" "${T}/sources.json" && grep -q "MTCP.ZIP" "${T}/sources.json" && grep -q "WIN32S.EXE" "${T}/sources.json" && grep -q "TCP32B.EXE" "${T}/sources.json"'
+check "sources tag required and recommended apps" \
+  'grep -q "\"tier\": \"required\"" "${T}/sources.json" && grep -q "\"tier\": \"recommended\"" "${T}/sources.json" && grep -q "SHSUCDX" "${T}/sources.json" && grep -q "NUSB36" "${T}/sources.json" && grep -q "NOTEPAD" "${T}/sources.json"'
 check "playbook creates dos win3x and 9x folders" \
   'grep -q "dos" "${PLAY}" && grep -q "win3x" "${PLAY}" && grep -q "win95" "${PLAY}" && grep -q "win98" "${PLAY}" && grep -q "winme" "${PLAY}" && grep -q "winnt4" "${PLAY}" && grep -q "win2000" "${PLAY}" && grep -q "win81" "${PLAY}"'
 check "no Microsoft binaries committed in module files" \
@@ -138,7 +140,9 @@ check "verify-checksums passes after rebuild" 'CLI rebuild-index && CLI verify-c
 
 echo "== manifests"
 check "dos manifest uses pipe format and 8.3 names" \
-  'grep -q "STEP|ID|FILENAME|BYTES|SHA256|TITLE" "${ROOT}/api/manifest/dos.txt" && grep -q "|DOS622SU|DOS622SU.EXE|" "${ROOT}/api/manifest/dos.txt" && grep -q "|MTCP|MTCP.ZIP|" "${ROOT}/api/manifest/dos.txt"'
+  'grep -q "STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER|CATEGORY" "${ROOT}/api/manifest/dos.txt" && grep -q "|DOS622SU|DOS622SU.EXE|" "${ROOT}/api/manifest/dos.txt" && grep -q "|MTCP|MTCP.ZIP|" "${ROOT}/api/manifest/dos.txt" && grep -q "|required|" "${ROOT}/api/manifest/dos.txt"'
+check "recommended DOS apps stay out of the auto-updater until cached" \
+  '! grep -q "|VOLKOV|" "${ROOT}/api/manifest/dos.txt"'
 check "win3x manifest lists WIN32S" 'grep -q "|WIN32S|WIN32S.EXE|" "${ROOT}/api/manifest/win3x.txt"'
 check "winxp manifest lists XPSP3" 'grep -q "|XPSP3|XPSP3.EXE|" "${ROOT}/api/manifest/winxp.txt"'
 check "manifest sha256 is 64 hex chars" \
@@ -148,7 +152,9 @@ for line in open(\"${ROOT}/api/manifest/dos.txt\"):
     if line.startswith(\"#\") or not line.strip():
         continue
     parts=line.strip().split(\"|\")
-    assert len(parts)==6, parts
+    assert len(parts)==8, parts
+    assert parts[6] in (\"required\", \"recommended\"), parts
+    assert parts[7] in (\"system-update\", \"runtime\", \"utility\", \"everyday\", \"maintenance\"), parts
     assert re.fullmatch(r\"[0-9a-f]{64}\", parts[4]), parts
 "'
 
@@ -233,6 +239,22 @@ check "WSUS GetConfig SOAP over HTTP" \
 check "Host windowsupdate.microsoft.com serves landing page" \
   'curl -s --http1.0 -H "Host: windowsupdate.microsoft.com" "http://127.0.0.1:${PORT}/" | grep -q "Legacy Windows Update Mirror"'
 
+echo "== required utilities and recommended apps"
+check "CLI apps dos lists required and recommended tools" \
+  'CLI apps dos | grep -q "Required Utilities" && CLI apps dos | grep -q "HIMEMX" && CLI apps dos | grep -q "SHSUCDX" && CLI apps dos | grep -q "Recommended Everyday" && CLI apps dos | grep -q "VOLKOV" && CLI apps dos | grep -q "\[LOCAL\].*CTMOUSE"'
+check "CLI apps win98 lists NUSB and KernelEx" \
+  'CLI apps win98 | grep -q "NUSB36" && CLI apps win98 | grep -q "KERNELX" && CLI apps win98 | grep -q "WINAMP"'
+check "CLI apps winxp lists 7-Zip and Notepad++" \
+  'CLI apps winxp | grep -q "7ZIPXP" && CLI apps winxp | grep -q "NOTEPAD" && CLI apps winxp | grep -q "SYSINT"'
+check "CLI apps --lookup still prints the catalog when AI lookup is absent" \
+  'CLI apps dos --lookup | grep -q "HIMEMX"'
+check "/apps index is HTML 3.2 and lists every OS" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/apps" > "${T}/apps.html" && grep -q "HTML 3.2" "${T}/apps.html" && grep -q "dos" "${T}/apps.html" && grep -q "win81" "${T}/apps.html" && ! grep -qi "<script" "${T}/apps.html"'
+check "/apps/dos shows required and recommended sections with LOCAL CuteMouse" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/dos" > "${T}/appsdos.html" && grep -q "Required Utilities" "${T}/appsdos.html" && grep -q "Recommended Everyday" "${T}/appsdos.html" && grep -q "HIMEMX" "${T}/appsdos.html" && grep -q "\[LOCAL\]" "${T}/appsdos.html" && grep -q "CTMOUSE" "${T}/appsdos.html"'
+check "landing page links to /apps" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/" | grep -q "/apps"'
+
 echo "== lean storage: link / cache / LRU / quota"
 LINK_PAYLOAD="${T}/online-ie8.bin"
 printf 'online-ie8-bytes' > "${LINK_PAYLOAD}"
@@ -251,6 +273,13 @@ check "HTTP proxy streams the online file without storing it in link mode" \
   'curl -s --http1.0 "http://127.0.0.1:${PORT}/proxy/WIN81U1" | grep -q "online-ie8-bytes" && curl -s --http1.0 "http://127.0.0.1:${PORT}/win81/WIN81U1.EXE" | grep -q "online-ie8-bytes" && [ ! -f "${ROOT}/win81/WIN81U1.EXE" ]'
 check "landing page and /paths show ONLINE LINK" \
   'curl -s --http1.0 "http://127.0.0.1:${PORT}/" | grep -q "\[ONLINE LINK\]" && curl -s --http1.0 "http://127.0.0.1:${PORT}/paths/win81" | grep -q "\[ONLINE LINK\]"'
+APP_PAYLOAD="${T}/online-winamp.bin"
+printf 'online-winamp-bytes' > "${APP_PAYLOAD}"
+cat > "${T}/apps-sources.json" <<EOF
+{"items":[{"os":"win98","id":"WINAMP","filename":"WINAMP.EXE","title":"Winamp 2.95","tier":"recommended","category":"everyday","url":"file://${APP_PAYLOAD}","sha256":"","dest":"win98/WINAMP.EXE"}]}
+EOF
+check "link mode publishes a recommended app as ONLINE LINK without storing it" \
+  'WIN_UPDATES_STORAGE=link CLI --sources "${T}/apps-sources.json" sync --os win98 --link-only | grep -q "OK link" && CLI apps win98 | grep -q "\[ONLINE LINK\].*WINAMP" && curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/win98" | grep -q "\[ONLINE LINK\]" && curl -s --http1.0 "http://127.0.0.1:${PORT}/proxy/win98/WINAMP" | grep -q "online-winamp-bytes" && [ ! -f "${ROOT}/win98/WINAMP.EXE" ]'
 
 CACHE_A="${T}/cache-a.bin"
 CACHE_B="${T}/cache-b.bin"
@@ -314,6 +343,7 @@ assert os.path.exists(repo + "/ansible/install_legacy_winupdate.yml")
 scripts = {i["args"] for i in sub["items"] if i["type"] == "script"}
 assert "sync pause" in scripts
 assert "path winxp pause" in scripts
+assert "apps winxp pause" in scripts
 for i in sub["items"]:
     assert set(i) == {"index", "title", "description", "id", "prompt", "type", "group", "command", "args"}, i
     if i["type"] == "script":
@@ -324,7 +354,7 @@ PY
 }
 check "install.json index 130 and legacy_winupdate.json" t_menu
 check "docs cover WUR, Legacy Update, WSUS Offline, DOS, win3x, paths" \
-  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md"'
+  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md"'
 check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md"'
 check "firewalld-zones lists retronas-winupdate" 'grep -q "retronas-winupdate.xml" "${ZONES}"'
 

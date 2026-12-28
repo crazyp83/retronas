@@ -147,6 +147,211 @@ SHARED_SEARCH = {
     "WUR31": ["wur", "win95", "win98", "winme", "winnt4"],
 }
 
+# Upgrade-path tags used when writing auto-updater manifests.
+PATH_TAGS = {
+    "DOS622SU": ("required", "system-update"),
+    "DOSY2K": ("required", "system-update"),
+    "HIMEMX": ("required", "runtime"),
+    "JEMM": ("required", "runtime"),
+    "PKTDRV": ("required", "utility"),
+    "MTCP": ("required", "utility"),
+    "ETHERDFS": ("required", "utility"),
+    "CTMOUSE": ("required", "utility"),
+    "W311UPD": ("required", "system-update"),
+    "TCP32B": ("required", "runtime"),
+    "WIN32S": ("required", "runtime"),
+    "VFW11E": ("required", "runtime"),
+    "W3XY2K": ("required", "system-update"),
+    "W95SP1": ("required", "system-update"),
+    "W95Y2K": ("required", "system-update"),
+    "IE6W95": ("recommended", "everyday"),
+    "W98SESP": ("required", "system-update"),
+    "W98Y2K": ("required", "system-update"),
+    "IE6W98": ("recommended", "everyday"),
+    "WMEY2K": ("required", "system-update"),
+    "IE6WME": ("recommended", "everyday"),
+    "NT4SP6A": ("required", "system-update"),
+    "IE6NT4": ("recommended", "everyday"),
+    "W2KSP4": ("required", "system-update"),
+    "W2KUR1": ("required", "system-update"),
+    "IE6W2K": ("recommended", "everyday"),
+    "XPSP3": ("required", "system-update"),
+    "IE8XP": ("recommended", "everyday"),
+    "VISTASP2": ("required", "system-update"),
+    "WIN7SP1": ("required", "system-update"),
+    "WIN81U1": ("required", "system-update"),
+    "ROOTSUPD": ("required", "system-update"),
+    "WUR31": ("required", "system-update"),
+    "LEGACYUPD": ("required", "system-update"),
+    "WSUSOFF": ("required", "system-update"),
+}
+
+# Curated required utilities and recommended everyday/maintenance apps.
+# Each row: id, title, filenames, tier, category, description.
+# RetroNAS does not ship these binaries. Empty source URLs stay [MISSING]
+# until an administrator adds a licensed URL or copies a local file.
+APPS = {
+    "dos": [
+        ("HIMEMX", "HIMEMX extended memory manager", ["HIMEMX.EXE", "HIMEMX.ZIP"], "required", "runtime", "XMS manager used by almost every DOS network and CD stack."),
+        ("JEMM", "JEMM386 / JEMMEX memory manager", ["JEMM386.EXE", "JEMMEX.EXE", "JEMM.ZIP"], "required", "runtime", "EMS/XMS manager; preferred on many late DOS boxes."),
+        ("CTMOUSE", "CuteMouse driver", ["CTMOUSE.EXE", "CUTEMOUS.ZIP"], "required", "utility", "Small mouse driver for DOS setup and file managers."),
+        ("SHSUCDX", "SHSUCDX CD-ROM redirector", ["SHSUCDX.COM", "SHSUCDX.ZIP"], "required", "utility", "MSCDEX replacement so DOS can read optical discs."),
+        ("MTCP", "mTCP TCP/IP suite", ["MTCP.ZIP", "MTCPCFG.ZIP"], "required", "utility", "HTGET, FTP, DHCP and ping for DOS LAN installs."),
+        ("ETHERDFS", "EtherDFS client", ["ETHERDFS.ZIP", "ETHDFS.EXE"], "required", "utility", "Map a RetroNAS folder as a DOS drive over Ethernet."),
+        ("FDAPM", "FDAPM power / APM helper", ["FDAPM.COM", "FDAPM.ZIP"], "required", "utility", "FreeDOS APM tool for shutdown, reboot and power status."),
+        ("PKUNZIP", "PKUNZIP / Info-ZIP UNZIP", ["PKUNZIP.EXE", "UNZIP.EXE", "UNZIP.ZIP"], "required", "utility", "Unpack ZIP archives used by almost every DOS package."),
+        ("VOLKOV", "Volkov Commander / Norton Commander", ["VC.COM", "VC.EXE", "NC.EXE", "VOLKOV.ZIP"], "recommended", "everyday", "Two-pane file manager for everyday DOS work."),
+        ("4DOS", "4DOS command shell", ["4DOS.COM", "4DOS.ZIP"], "recommended", "everyday", "Enhanced COMMAND.COM replacement with history and aliases."),
+        ("DOSLFN", "DOSLFN long filename helper", ["DOSLFN.COM", "DOSLFN.ZIP"], "recommended", "utility", "Lets DOS tools see VFAT long names on shared volumes."),
+        ("CHECKIT", "CheckIt / SpeedSys", ["CHECKIT.EXE", "SPEEDSYS.EXE", "SPEEDSYS.ZIP"], "recommended", "maintenance", "Hardware inventory and CPU/memory diagnostics."),
+    ],
+    "win3x": [
+        ("TCP32B", "TCP/IP-32b for WfW 3.11", ["TCP32B.EXE", "WFWTCP.EXE"], "required", "runtime", "Microsoft TCP/IP stack for Windows for Workgroups 3.11."),
+        ("WIN32S", "Win32s 1.30c", ["WIN32S.EXE", "PW1118.EXE"], "required", "runtime", "Lets selected Win32 apps run on Windows 3.x."),
+        ("VFW11E", "Video for Windows 1.1e", ["VFW11E.EXE", "VFW.EXE"], "required", "runtime", "AVI playback and capture runtime for Windows 3.x."),
+        ("PKZIP", "PKZIP / WinZip for Windows 3.x", ["PKZIP.EXE", "WINZIP31.EXE", "WZ16.EXE"], "required", "utility", "Unpack ZIP archives from File Manager or DOS."),
+        ("CALMIRA", "Calmira II shell", ["CALMIRA.ZIP", "CALMIRA.EXE"], "recommended", "everyday", "Windows 95-like shell replacement for Windows 3.x."),
+        ("PSP3", "Paint Shop Pro 3", ["PSP3.EXE", "PSP30.ZIP"], "recommended", "everyday", "Popular 16-bit image viewer and editor."),
+        ("WINPLAY3", "WinPlay3 MP3 player", ["WINPLAY3.EXE", "WP3.ZIP"], "recommended", "everyday", "Lightweight MP3 player for Windows 3.x."),
+    ],
+    "win95": [
+        ("DX81", "DirectX 8.1 for Windows 95", ["DX81.EXE", "DX81NTeng.exe"], "required", "runtime", "Last DirectX runtime family that still targets Windows 95."),
+        ("VB6RT", "Visual Basic 6 runtime", ["VB6RT.EXE", "VBRun60.exe"], "required", "runtime", "Needed by many late-90s utilities and games."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common Win9x tools."),
+        ("USBUPD", "Windows 95 USB supplement", ["USBUPD.EXE", "usbsupp.exe"], "required", "system-update", "OHCI/UHCI USB support for later Windows 95 revisions."),
+        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "required", "system-update", "USB 2.0 stack commonly paired with 98SE; listed so 95-era installs can stage it for the next hop."),
+        ("7ZIP95", "7-Zip for Windows 95", ["7ZIP95.EXE", "7Z920.EXE", "7Z465.EXE"], "required", "utility", "Last 7-Zip builds that still install on Windows 95."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("WINAMP", "Winamp 2.95", ["WINAMP.EXE", "WINAMP295.EXE"], "recommended", "everyday", "Classic lightweight media player for Win9x."),
+        ("IRFANVW", "IrfanView", ["IRFANVW.EXE", "IVIEW.EXE"], "recommended", "everyday", "Fast image viewer and batch converter."),
+        ("TOTALCMD", "Total Commander", ["TOTALCMD.EXE", "WCMD.EXE"], "recommended", "everyday", "Two-pane file manager for everyday copying and FTP."),
+        ("DAEMON", "Daemon Tools 3.47", ["DAEMON.EXE", "DAEMON347.EXE"], "recommended", "utility", "Mount ISO images without burning discs."),
+        ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
+        ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
+        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+    ],
+    "win98": [
+        ("DX81", "DirectX 8.1 / 9.0c for Windows 98", ["DX81.EXE", "DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime used by games and media apps."),
+        ("VB6RT", "Visual Basic 6 runtime", ["VB6RT.EXE", "VBRun60.exe"], "required", "runtime", "Needed by many late-90s utilities and games."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common Win9x tools."),
+        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "required", "system-update", "Unofficial USB 2.0 stack for Windows 98 SE."),
+        ("7ZIP98", "7-Zip for Windows 98", ["7ZIP98.EXE", "7Z920.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("WINAMP", "Winamp 2.95", ["WINAMP.EXE", "WINAMP295.EXE"], "recommended", "everyday", "Classic lightweight media player for Win9x."),
+        ("IRFANVW", "IrfanView", ["IRFANVW.EXE", "IVIEW.EXE"], "recommended", "everyday", "Fast image viewer and batch converter."),
+        ("TOTALCMD", "Total Commander", ["TOTALCMD.EXE", "WCMD.EXE"], "recommended", "everyday", "Two-pane file manager for everyday copying and FTP."),
+        ("DAEMON", "Daemon Tools 3.47", ["DAEMON.EXE", "DAEMON347.EXE"], "recommended", "utility", "Mount ISO images without burning discs."),
+        ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
+        ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
+        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+    ],
+    "winme": [
+        ("DX90C", "DirectX 9.0c for Windows ME", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "Final DirectX 9 runtime for Windows ME."),
+        ("VB6RT", "Visual Basic 6 runtime", ["VB6RT.EXE", "VBRun60.exe"], "required", "runtime", "Needed by many late-90s utilities and games."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common Win9x tools."),
+        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "required", "system-update", "USB 2.0 stack commonly used on Windows ME retro builds."),
+        ("7ZIPME", "7-Zip for Windows ME", ["7ZIPME.EXE", "7Z920.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("WINAMP", "Winamp 2.95", ["WINAMP.EXE", "WINAMP295.EXE"], "recommended", "everyday", "Classic lightweight media player for Win9x."),
+        ("IRFANVW", "IrfanView", ["IRFANVW.EXE", "IVIEW.EXE"], "recommended", "everyday", "Fast image viewer and batch converter."),
+        ("TOTALCMD", "Total Commander", ["TOTALCMD.EXE", "WCMD.EXE"], "recommended", "everyday", "Two-pane file manager for everyday copying and FTP."),
+        ("DAEMON", "Daemon Tools 3.47", ["DAEMON.EXE", "DAEMON347.EXE"], "recommended", "utility", "Mount ISO images without burning discs."),
+        ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
+        ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
+        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+    ],
+    "winnt4": [
+        ("DOTNET", ".NET / runtime pack for NT 4.0", ["DOTNET.EXE", "NETFX.EXE"], "required", "runtime", "Period .NET or equivalent runtime pack where the OS supports it."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by NT tools."),
+        ("DX81", "DirectX for Windows NT 4.0", ["DX81.EXE", "DX5NT.EXE"], "required", "runtime", "DirectX runtime for NT 4 games and media."),
+        ("7ZIPNT4", "7-Zip for Windows NT 4.0", ["7ZIPNT4.EXE", "7Z920.EXE"], "required", "utility", "Archive manager that still runs on NT 4."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++ (legacy build)", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text editor; use the last build that still runs on this OS."),
+        ("VLC", "VLC media player (legacy build)", ["VLC.EXE"], "recommended", "everyday", "Media player; use a build that still supports this OS."),
+        ("SUMATRA", "SumatraPDF (legacy build)", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for legacy Windows."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "win2000": [
+        ("DOTNET", ".NET Framework for Windows 2000", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many 2000/XP-era apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DX90C", "DirectX 9.0c", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime for games and media."),
+        ("7ZIP2K", "7-Zip for Windows 2000", ["7ZIP2K.EXE", "7Z1900.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++ (legacy build)", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text editor; use the last build that still runs on 2000."),
+        ("VLC", "VLC media player (legacy build)", ["VLC.EXE"], "recommended", "everyday", "Media player; use a 2000-compatible build."),
+        ("SUMATRA", "SumatraPDF (legacy build)", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for legacy Windows."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "winxp": [
+        ("DOTNET", ".NET Framework for Windows XP", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many XP-era apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DX90C", "DirectX 9.0c", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime for games and media."),
+        ("7ZIPXP", "7-Zip for Windows XP", ["7ZIPXP.EXE", "7Z1900.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text and code editor."),
+        ("VLC", "VLC media player", ["VLC.EXE"], "recommended", "everyday", "Media player for local files and discs."),
+        ("SUMATRA", "SumatraPDF", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for Windows XP."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "winvista": [
+        ("DOTNET", ".NET Framework for Windows Vista", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX runtime", ["DXSETUP.EXE", "DX90C.EXE"], "required", "runtime", "DirectX runtime for games and media."),
+        ("7ZIPVIS", "7-Zip for Windows Vista", ["7ZIPVIS.EXE", "7Z1900.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text and code editor."),
+        ("VLC", "VLC media player", ["VLC.EXE"], "recommended", "everyday", "Media player for local files and discs."),
+        ("SUMATRA", "SumatraPDF", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for legacy Windows."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "win7": [
+        ("DOTNET", ".NET Framework for Windows 7", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX runtime", ["DXSETUP.EXE", "DX90C.EXE"], "required", "runtime", "DirectX runtime for games and media."),
+        ("7ZIP7", "7-Zip for Windows 7", ["7ZIP7.EXE", "7Z1900.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text and code editor."),
+        ("VLC", "VLC media player", ["VLC.EXE"], "recommended", "everyday", "Media player for local files and discs."),
+        ("SUMATRA", "SumatraPDF", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for Windows 7."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "win81": [
+        ("DOTNET", ".NET Framework for Windows 8.1", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX runtime", ["DXSETUP.EXE", "DX90C.EXE"], "required", "runtime", "DirectX runtime for games and media."),
+        ("7ZIP81", "7-Zip for Windows 8.1", ["7ZIP81.EXE", "7Z1900.EXE"], "required", "utility", "Archive manager for ZIP, 7z and ISO files."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("NOTEPAD", "Notepad++", ["NOTEPAD.EXE", "NPP.EXE"], "recommended", "everyday", "Text and code editor."),
+        ("VLC", "VLC media player", ["VLC.EXE"], "recommended", "everyday", "Media player for local files and discs."),
+        ("SUMATRA", "SumatraPDF", ["SUMATRA.EXE"], "recommended", "everyday", "Lightweight PDF reader."),
+        ("SYSINT", "Sysinternals Suite", ["SYSINT.ZIP", "SYSINT.EXE"], "recommended", "maintenance", "Process, autoruns and disk tools for troubleshooting."),
+        ("CDI", "CrystalDiskInfo", ["CDI.EXE", "CRYSTAL.EXE"], "recommended", "maintenance", "SMART disk health viewer."),
+        ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
+        ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for Windows 8.1."),
+        ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+}
+
 STORAGE_MODES = ("link", "cache", "mirror")
 STATE_NAME = ".win-updates-storage.json"
 
@@ -249,14 +454,20 @@ def refresh_online_catalog(root, sources_path=None):
             os_name = canon_os(item.get("os", "")) or item.get("os", "")
             filename = item.get("filename") or os.path.basename(item.get("dest") or "") or (item_id + ".BIN")
             dest = item.get("dest") or ("%s/%s" % (os_name, filename))
-            online[item_id] = {
+            meta = {
+                "id": item_id,
                 "url": url,
                 "os": os_name,
                 "filename": filename,
                 "dest": dest,
                 "sha256": item.get("sha256") or "",
                 "title": item.get("title") or item_id,
+                "tier": item.get("tier") or "",
+                "category": item.get("category") or "",
             }
+            online["%s:%s" % (os_name, item_id)] = meta
+            if item_id not in online:
+                online[item_id] = meta
     state["online"] = online
     save_state(root, state)
     return online
@@ -265,21 +476,31 @@ def refresh_online_catalog(root, sources_path=None):
 def lookup_online(root, item_id=None, os_name=None, filename=None):
     state = load_state(root)
     online = state.get("online") or {}
+    want_os = canon_os(os_name) or os_name
+    if item_id and want_os:
+        keyed = "%s:%s" % (want_os, item_id)
+        if keyed in online:
+            return item_id, online[keyed]
+        for key, meta in online.items():
+            if str(meta.get("id") or key).lower() == str(item_id).lower() and meta.get("os") == want_os:
+                return item_id, meta
     if item_id and item_id in online:
-        return item_id, online[item_id]
+        meta = online[item_id]
+        if not want_os or meta.get("os") in (None, "", want_os):
+            return item_id, meta
     if item_id:
         for key, meta in online.items():
-            if key.lower() == str(item_id).lower():
-                return key, meta
+            if key.lower() == str(item_id).lower() or str(meta.get("id") or "").lower() == str(item_id).lower():
+                if not want_os or meta.get("os") in (None, "", want_os):
+                    return meta.get("id") or key, meta
     if os_name and filename:
-        want_os = canon_os(os_name) or os_name
         want_name = filename.lower()
         for key, meta in online.items():
             if (meta.get("os") == want_os or not want_os) and str(meta.get("filename", "")).lower() == want_name:
-                return key, meta
+                return meta.get("id") or key, meta
             dest = str(meta.get("dest") or "")
             if dest.lower() == ("%s/%s" % (want_os, filename)).lower():
-                return key, meta
+                return meta.get("id") or key, meta
     return None, None
 
 
@@ -652,24 +873,27 @@ def extra_cached_files(root, os_name, known_paths):
 def extra_online_items(root, os_name, known_ids, known_paths):
     extras = []
     online = load_state(root).get("online") or {}
+    seen = set()
     for item_id, meta in sorted(online.items()):
+        real_id = meta.get("id") or item_id.split(":")[-1]
         if (meta.get("os") or "") != os_name:
             continue
-        if item_id in known_ids:
+        if real_id in known_ids or real_id in seen:
             continue
         dest = meta.get("dest") or ""
         if dest and dest in known_paths:
             continue
         if dest and os.path.isfile(os.path.join(root, dest)):
             continue
+        seen.add(real_id)
         extras.append({
             "step": 0,
-            "id": item_id,
-            "title": meta.get("title") or item_id,
+            "id": real_id,
+            "title": meta.get("title") or real_id,
             "cached": False,
             "path": "",
-            "href": "proxy/%s" % item_id,
-            "filename": meta.get("filename") or item_id,
+            "href": "proxy/%s/%s" % (os_name, real_id),
+            "filename": meta.get("filename") or real_id,
             "bytes": 0,
             "sha256": meta.get("sha256") or "",
             "badge": "[ONLINE LINK]",
@@ -677,26 +901,98 @@ def extra_online_items(root, os_name, known_ids, known_paths):
     return extras
 
 
+def app_status(root, os_name):
+    os_name = canon_os(os_name) or os_name
+    rows = []
+    for item_id, title, names, tier, category, desc in APPS.get(os_name, []):
+        full, rel, filename = find_named(root, os_name, names, item_id)
+        cached = bool(full)
+        size = os.path.getsize(full) if cached else 0
+        digest = sha256_file(full) if cached else ""
+        online_id, online = lookup_online(root, item_id=item_id, os_name=os_name, filename=names[0])
+        if cached:
+            badge = local_badge(root, item_id, rel)
+            href = rel
+        elif online:
+            badge = "[ONLINE LINK]"
+            href = "proxy/%s/%s" % (os_name, online_id or item_id)
+            filename = online.get("filename") or names[0]
+        else:
+            badge = "[MISSING]"
+            href = ""
+        rows.append({
+            "id": item_id,
+            "title": title,
+            "names": names,
+            "tier": tier,
+            "category": category,
+            "description": desc,
+            "cached": cached,
+            "path": rel or "",
+            "href": href,
+            "filename": filename or names[0],
+            "bytes": size,
+            "sha256": digest,
+            "badge": badge,
+            "online": bool(online),
+        })
+    return rows
+
+
+def path_tags(step_id):
+    return PATH_TAGS.get(step_id, ("required", "system-update"))
+
+
 def manifest_text(root, os_name):
     os_name = canon_os(os_name) or os_name
-    lines = ["# RetroNAS win-updates manifest", "# STEP|ID|FILENAME|BYTES|SHA256|TITLE"]
+    lines = [
+        "# RetroNAS win-updates manifest",
+        "# STEP|ID|FILENAME|BYTES|SHA256|TITLE|TIER|CATEGORY",
+    ]
     rows = step_status(root, os_name)
     known = set()
+    known_ids = set()
     step_no = 0
     for row in rows:
-        if not row["cached"]:
+        # Path steps stay in the auto-updater when cached. Required online
+        # path steps are also listed so vintage clients can fetch them
+        # through the HTTP/1.0 proxy without a local copy.
+        tier, category = path_tags(row["id"])
+        if not row["cached"] and not (tier == "required" and row.get("online")):
+            continue
+        if not row["cached"] and tier != "required":
             continue
         step_no += 1
-        known.add(row["path"])
+        if row.get("path"):
+            known.add(row["path"])
+        known_ids.add(row["id"])
         title = row["title"].replace("|", "/")
-        lines.append("%d|%s|%s|%d|%s|%s" % (
-            step_no, row["id"], row["filename"], row["bytes"], row["sha256"], title
+        digest = row["sha256"] or ("0" * 64)
+        lines.append("%d|%s|%s|%d|%s|%s|%s|%s" % (
+            step_no, row["id"], row["filename"], row["bytes"], digest, title, tier, category
+        ))
+    for row in app_status(root, os_name):
+        if row["tier"] != "required":
+            continue
+        if row["id"] in known_ids:
+            continue
+        if not row["cached"] and not row.get("online"):
+            continue
+        step_no += 1
+        if row.get("path"):
+            known.add(row["path"])
+        known_ids.add(row["id"])
+        title = row["title"].replace("|", "/")
+        digest = row["sha256"] or ("0" * 64)
+        lines.append("%d|%s|%s|%d|%s|%s|%s|%s" % (
+            step_no, row["id"], row["filename"], row["bytes"], digest, title, row["tier"], row["category"]
         ))
     for extra in extra_cached_files(root, os_name, known):
         step_no += 1
         title = extra["title"].replace("|", "/")
-        lines.append("%d|%s|%s|%d|%s|%s" % (
-            step_no, extra["id"], extra["filename"], extra["bytes"], extra["sha256"], title
+        lines.append("%d|%s|%s|%d|%s|%s|%s|%s" % (
+            step_no, extra["id"], extra["filename"], extra["bytes"], extra["sha256"], title,
+            "recommended", "utility"
         ))
     return "\r\n".join(lines) + "\r\n"
 
@@ -746,11 +1042,12 @@ def landing_page(root, port):
         count = len(list_files(folder))
         parts.append(
             "<TR><TD>%s</TD><TD><A HREF=\"/%s/\">%s/</A></TD><TD>%d</TD>"
-            "<TD><A HREF=\"/paths/%s\">upgrade path</A></TD></TR>" % (
-                html_escape(os_name), os_name, os_name, count, os_name
+            "<TD><A HREF=\"/paths/%s\">upgrade path</A> / <A HREF=\"/apps/%s\">apps</A></TD></TR>" % (
+                html_escape(os_name), os_name, os_name, count, os_name, os_name
             )
         )
     parts.append("</TABLE>")
+    parts.append("<P>Required utilities and recommended everyday apps: <A HREF=\"/apps\">/apps</A></P>")
     parts.append("<H2>Built-in Windows Update clients</H2>")
     parts.append("<UL>")
     parts.append("<LI>Windows 2000 / XP / Vista / 7 / 8.1: download "
@@ -842,6 +1139,41 @@ def paths_os_page(root, os_name):
     return page_wrap("Upgrade path: %s" % os_name, "\n".join(parts))
 
 
+def apps_index_page(root):
+    parts = ["<P>Required utilities are included in the auto-updater. "
+             "Recommended everyday and maintenance apps are listed for manual install. "
+             "[LOCAL] is hosted here. [CACHED] is an on-demand copy. "
+             "[ONLINE LINK] is fetched through this HTTP/1.0 server without keeping the file.</P><UL>"]
+    for os_name in PATH_OS:
+        parts.append("<LI><A HREF=\"/apps/%s\">%s</A></LI>" % (os_name, os_name))
+    parts.append("</UL>")
+    return page_wrap("Required Utilities and Recommended Apps", "\n".join(parts))
+
+
+def apps_os_page(root, os_name):
+    os_name = canon_os(os_name)
+    if os_name not in APPS:
+        return None
+    parts = ["<P>Lean storage still applies: online files are linked, not copied, unless cache or mirror mode is on.</P>"]
+    for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday &amp; Maintenance Apps")):
+        parts.append("<H2>%s</H2>" % heading)
+        parts.append("<TABLE BORDER=1 CELLPADDING=4>")
+        parts.append("<TR><TH>ID</TH><TH>Title</TH><TH>Category</TH><TH>Status</TH><TH>File</TH><TH>Notes</TH></TR>")
+        for row in app_status(root, os_name):
+            if row["tier"] != tier:
+                continue
+            if row.get("href"):
+                link = "<A HREF=\"/%s\">%s</A>" % (html_escape(row["href"]), html_escape(row["filename"]))
+            else:
+                link = html_escape(row["filename"])
+            parts.append("<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>" % (
+                html_escape(row["id"]), html_escape(row["title"]), html_escape(row["category"]),
+                html_escape(row["badge"]), link, html_escape(row["description"])
+            ))
+        parts.append("</TABLE>")
+    return page_wrap("Apps for %s" % os_name, "\n".join(parts))
+
+
 def dir_listing(root, rel):
     folder = safe_join(root, rel)
     if not folder or not os.path.isdir(folder):
@@ -927,14 +1259,25 @@ def dos_steps_bat(root, os_name, port):
         "REM Generated RetroNAS %s download steps" % os_name,
         "IF NOT EXIST C:\\RNUPDATE\\NUL MD C:\\RNUPDATE",
     ]
-    for row in step_status(root, os_name):
-        if not row["cached"]:
+    seen = set()
+    rows = list(step_status(root, os_name))
+    for row in app_status(root, os_name):
+        if row["tier"] == "required":
+            rows.append(row)
+    for row in rows:
+        if row["id"] in seen:
             continue
+        href = row.get("path") or ""
+        if not href and row.get("online"):
+            href = "%s/%s" % (os_name, row["filename"])
+        if not href:
+            continue
+        seen.add(row["id"])
         fname = row["filename"]
         short = fname if len(fname) <= 12 else row["id"][:8] + ".EXE"
         lines.append("IF EXIST C:\\RNUPDATE\\%s GOTO SKIP%s" % (short, row["id"][:6]))
         lines.append("ECHO Fetching %s" % fname)
-        lines.append("HTGET %s/%s C:\\RNUPDATE\\%s" % (url, row["path"], short))
+        lines.append("HTGET %s/%s C:\\RNUPDATE\\%s" % (url, href, short))
         lines.append("ECHO %s>>C:\\RNUPDATE.LOG" % row["id"])
         lines.append(":SKIP%s" % row["id"][:6])
     lines.append("ECHO Done.")
@@ -1414,6 +1757,41 @@ def cmd_list(root):
             print("  %s" % os.path.relpath(full, root))
 
 
+def cmd_apps(root, os_name, lookup=False):
+    if not os_name:
+        print("Required utilities and recommended apps")
+        for name in PATH_OS:
+            print("  %s" % name)
+        print("Use: retronas-win-updates apps <os> [--lookup]")
+        return
+    os_name = canon_os(os_name)
+    if os_name not in APPS:
+        raise SystemExit("unknown OS for apps catalog")
+    print("Apps for %s" % os_name)
+    print("Required Utilities (included in auto-updater)")
+    for row in app_status(root, os_name):
+        if row["tier"] != "required":
+            continue
+        extra = row.get("href") or row["filename"]
+        print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
+        print("    %s" % row["description"])
+        if lookup and row["badge"] == "[MISSING]":
+            looked = ai_lookup("%s %s" % (os_name, row["title"]))
+            if looked:
+                print("    ai-lookup: %s" % looked)
+    print("Recommended Everyday & Maintenance Apps")
+    for row in app_status(root, os_name):
+        if row["tier"] != "recommended":
+            continue
+        extra = row.get("href") or row["filename"]
+        print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
+        print("    %s" % row["description"])
+        if lookup and row["badge"] == "[MISSING]":
+            looked = ai_lookup("%s %s" % (os_name, row["title"]))
+            if looked:
+                print("    ai-lookup: %s" % looked)
+
+
 def cmd_path(root, os_name):
     os_name = canon_os(os_name)
     if os_name not in PATHS:
@@ -1429,6 +1807,7 @@ def cmd_client_info(port):
     url = base_url(port)
     print("HTTP landing page: %s/" % url)
     print("Upgrade paths:     %s/paths" % url)
+    print("Apps catalog:      %s/apps" % url)
     print("WU .reg:           %s/clients/retronas-wu.reg" % url)
     print("hosts snippet:     %s/clients/hosts" % url)
     print("PAC:               %s/clients/retronas-wu.pac" % url)
@@ -1459,6 +1838,9 @@ def build_parser():
     sub.add_parser("client-info")
     p_path = sub.add_parser("path")
     p_path.add_argument("os_name")
+    p_apps = sub.add_parser("apps")
+    p_apps.add_argument("os_name", nargs="?")
+    p_apps.add_argument("--lookup", action="store_true")
     p_sync = sub.add_parser("sync")
     p_sync.add_argument("--os", default="all")
     p_sync.add_argument("--dry-run", action="store_true")
@@ -1510,6 +1892,9 @@ def main(argv=None):
         return 0
     if cmd == "path":
         cmd_path(root, args.os_name)
+        return 0
+    if cmd == "apps":
+        cmd_apps(root, getattr(args, "os_name", None), lookup=getattr(args, "lookup", False))
         return 0
     if cmd == "sync":
         if getattr(args, "link_only", False):

@@ -127,6 +127,27 @@ retronas-win-updates path win81
 The same order is on `/paths` and `/paths/<os>` with live `[CACHED]` /
 `[MISSING]` badges and download links.
 
+## Required Utilities and Recommended Apps
+
+Every OS catalog lists **Required Utilities** (included in the auto-updater
+when a local file or online URL exists) and **Recommended Everyday &
+Maintenance Apps**.
+
+```
+retronas-win-updates apps dos
+retronas-win-updates apps win98
+retronas-win-updates apps winxp --lookup
+```
+
+The same lists are on `/apps` and `/apps/<os>` as HTML 3.2. Status badges
+follow the lean storage mode: `[LOCAL]`, `[CACHED]`, `[ONLINE LINK]`, or
+`[MISSING]`. Default `link` mode does not copy recommended apps onto disk.
+`--lookup` asks optional `retronas-ai-lookup` for a missing archived URL
+and never downloads by itself.
+
+Manifest lines are tagged `TIER|CATEGORY`:
+`required|recommended` and `system-update|runtime|utility|everyday|maintenance`.
+
 Typical order: service pack → IE / TCP-IP stack → root certs →
 Legacy Update or Windows Update Restored → optional WSUS Offline.
 
