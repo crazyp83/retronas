@@ -2,6 +2,7 @@
 """HTTP/1.0 static server for the RetroNAS Legacy Windows Update Mirror."""
 from __future__ import print_function
 
+import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -140,6 +141,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/apps", "/apps/", "/apps/index.html"):
             self.send_body(200, wu.apps_index_page(root), "text/html")
+            return
+        if path in ("/watchlist", "/watchlist/", "/watchlist/index.html"):
+            self.send_body(200, wu.watchlist_page("all"), "text/html")
+            return
+        if path == "/watchlist.json":
+            self.send_body(200, json.dumps(wu.watchlist_json("all"), indent=2, sort_keys=True) + "\n", "application/json")
             return
         if path.startswith("/apps/"):
             os_name = path.split("/", 2)[2].strip("/")

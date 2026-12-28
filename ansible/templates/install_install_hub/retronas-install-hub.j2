@@ -810,6 +810,7 @@ def generate_ipxe_menu(cfg, server_ip=None):
     lines.append("item --gap -- RetroNAS")
     lines.append("item optimize Hardware / VM optimizer")
     lines.append("item bootmedia Bootstrap media notes")
+    lines.append("item netbootxyz netboot.xyz public menu")
     lines.append("item shell iPXE shell")
     lines.append("choose --timeout 15000 selected || goto cancel")
     lines.append("goto ${selected}")
@@ -848,6 +849,9 @@ def generate_ipxe_menu(cfg, server_ip=None):
     lines.append(":bootmedia")
     lines.append("echo Open http://${retronas-ip}:${retronas-port}/boot-media")
     lines.append("goto start")
+
+    lines.append(":netbootxyz")
+    lines.append("chain --autofree https://boot.netboot.xyz/menu.ipxe || goto fail")
     lines.append(":shell")
     lines.append("shell")
     lines.append("goto start")
@@ -1651,7 +1655,9 @@ def page_home(cfg, host):
         '<LI><A HREF="/optimize">Hardware &amp; VM Setup Optimizer</A></LI>',
         '<LI><A HREF="/boot-media">Universal NetBoot Bootstrap Media</A></LI>',
         '<LI><A HREF="/mac-netboot">All-Era Mac NetBoot Matrix</A></LI>',
+        '<LI><A HREF="/netboot-matrix">All-System NetBoot Matrix</A></LI>',
         '<LI><A HREF="/os-finder">OS Media Finder &amp; Downloader</A></LI>',
+        '<LI><A HREF="/catalog.json">RetroBoot-compatible image catalog</A></LI>',
         '<LI><A HREF="/netboot/menu.ipxe">iPXE NetBoot menu</A></LI>',
         '<LI><A HREF="/api/netboot/menu.txt">DOS NetBoot menu text</A></LI>',
         "</UL>",
@@ -1676,6 +1682,7 @@ def page_optimize(cfg, host):
 <LI><A HREF="/optimize/windows">Windows 3.x / 9x / NT / 2000 / XP</A></LI>
 <LI><A HREF="/optimize/mac">Classic Mac OS and Mac OS X</A></LI>
 <LI><A HREF="/optimize/other">Linux / BSD / OS/2 / AmigaOS</A></LI>
+<LI><A HREF="/optimize/vm">VM Optimizer (86Box / QEMU / Power Mac G5)</A></LI>
 </UL>
 %s
 <P><A HREF="/">Home</A></P>
@@ -1778,6 +1785,7 @@ def page_boot_media(cfg, host):
 <LI><A HREF="/boot-media/dos-netboot">Pre-PXE DOS network boot floppy</A></LI>
 <LI><A HREF="/boot-media/mac-netboot">Classic Mac non-NetBoot launcher</A></LI>
 <LI><A HREF="/mac-netboot">All-Era Mac NetBoot Matrix and .nbi generator</A></LI>
+<LI><A HREF="/netboot-matrix">All-System NetBoot Matrix</A></LI>
 </UL>
 <P>Live menus: <A HREF="/netboot/menu.ipxe">/netboot/menu.ipxe</A>
 and <A HREF="/api/netboot/menu.txt">/api/netboot/menu.txt</A></P>
@@ -2007,6 +2015,45 @@ class HubHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/netboot/menu.txt":
             self._send(200, "text/plain", generate_netboot_txt(cfg, host.split(":")[0]), head_only)
+            return
+
+        if path == "/catalog.json":
+            body = json.dumps(hosted_image_catalog(cfg, host), indent=2, sort_keys=True) + "\n"
+            self._send(200, "application/json", body, head_only)
+            return
+        if path == "/optimize/vm":
+            self._send(200, "text/html", page_optimize_vm(), head_only)
+            return
+        if path.startswith("/optimize/vm/"):
+            name = path.rsplit("/", 1)[-1]
+            files = generate_vm_files({"profile": "g5"})
+            if name in files:
+                self._send(200, "text/plain", files[name], head_only)
+                return
+            self._send(404, "text/plain", "Not found\n", head_only)
+            return
+        if path == "/netboot-matrix":
+            query = (urllib.parse.parse_qs(parsed.query).get("q") or [""])[0]
+            self._send(200, "text/html", page_netboot_matrix(cfg, host, query), head_only)
+            return
+        if path in ("/netboot-matrix/catalog.json", "/api/netboot-matrix/catalog.json"):
+            body = json.dumps(netboot_matrix_catalog(cfg, host.split(":")[0]), indent=2, sort_keys=True) + "\n"
+            self._send(200, "application/json", body, head_only)
+            return
+        if path.startswith("/netboot-matrix/"):
+            name = path.rsplit("/", 1)[-1]
+            files = generate_netboot_matrix_kit(cfg, host.split(":")[0])
+            if name in files:
+                ctype = "application/json" if name.endswith(".json") else "text/plain"
+                self._send(200, ctype, files[name], head_only)
+                return
+            self._send(404, "text/plain", "Not found\n", head_only)
+            return
+        if path == "/netboot/netbootxyz.ipxe":
+            self._send(200, "text/plain", generate_netbootxyz_chain(cfg, host.split(":")[0], local=False), head_only)
+            return
+        if path == "/netboot/netbootxyz-local.ipxe":
+            self._send(200, "text/plain", generate_netbootxyz_chain(cfg, host.split(":")[0], local=True), head_only)
             return
         if path == "/media" or path.startswith("/media/"):
             rel = path[len("/media"):] or "/"
@@ -2506,6 +2553,16 @@ OS_MEDIA_CATALOG = (
         "kind": "guided",
         "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
         "aliases": ["windows 98", "win98", "98se"],
+    },
+    {
+        "id": "dos95",
+        "name": "DOS95 (Joel Lagace)",
+        "family": "dos",
+        "category": "dos",
+        "kind": "guided",
+        "sources": ["https://getdos95.com/"],
+        "notes": "Custom 32-bit BIOS+UEFI OS that runs DOS, Windows 3.1, and Classic Mac System 7-OS 9 apps on 486DX2+ / modern PCs. External link only; lean storage. RetroNAS does not bundle DOS95 media.",
+        "aliases": ["dos95", "dos 95", "joel lagace"],
     },
     {
         "id": "winme",
@@ -3073,6 +3130,649 @@ def page_os_finder(cfg, host, query=""):
     return html32("OS Media Finder", "\n".join(rows))
 
 
+
+# All-System NetBoot Matrix, RetroBoot-compatible image catalog, and
+# Power Mac G5 VM recipe. RetroNAS generates scaffolds and pointers only.
+
+_HASH_CACHE = {}
+
+NETBOOT_MATRIX_SYSTEMS = (
+    {
+        "id": "pre-pxe",
+        "category": "x86",
+        "name": "Pre-PXE (PLOP / Etherboot / gPXE floppy)",
+        "protocol": "Boot floppy loads a NIC UNDI/PXE stack, then chainloads iPXE",
+        "retronas": "install-hub build-boot-media --kind dos-netboot",
+        "aliases": ["plop", "etherboot", "gpxe", "floppy"],
+        "notes": "Use PLOP Boot Manager, Etherboot, or gPXE on machines whose BIOS has no PXE ROM.",
+    },
+    {
+        "id": "bios-pxe",
+        "category": "x86",
+        "name": "Legacy BIOS PXE",
+        "protocol": "DHCP/PXE TFTP, then iPXE or LanDisc",
+        "retronas": "install-hub /netboot/menu.ipxe",
+        "aliases": ["pxe", "bios"],
+        "notes": "Point the PXE next-server at RetroNAS TFTP or chain /netboot/retronas-chain.ipxe.",
+    },
+    {
+        "id": "uefi-ipxe",
+        "category": "x86",
+        "name": "Modern UEFI HTTP / iPXE",
+        "protocol": "UEFI HTTP Boot or iPXE snp.efi / ipxe.efi",
+        "retronas": "install-hub /netboot/menu.ipxe",
+        "aliases": ["uefi", "httpboot", "ipxe"],
+        "notes": "UEFI HTTP Boot can fetch http://<retronas-ip>:8118/netboot/menu.ipxe.",
+    },
+    {
+        "id": "netbootxyz",
+        "category": "x86",
+        "name": "netboot.xyz iPXE chainload",
+        "protocol": "iPXE chain --autofree https://boot.netboot.xyz/menu.ipxe",
+        "retronas": "install-hub /netboot/netbootxyz.ipxe",
+        "aliases": ["netboot.xyz", "netbootxyz"],
+        "notes": "Public netboot.xyz menu, plus a local mirror URL on this hub.",
+    },
+    {
+        "id": "sgi-irix",
+        "category": "unix",
+        "name": "SGI IRIX",
+        "protocol": "BOOTP + TFTP (PROM bootp():)",
+        "retronas": "workstation-netboot",
+        "aliases": ["sgi", "irix", "indy"],
+        "notes": "Install workstation-netboot. Copy sash/fx from IRIX media you own.",
+    },
+    {
+        "id": "sun-sparc",
+        "category": "unix",
+        "name": "Sun SPARC",
+        "protocol": "RARP + TFTP + NFS (OpenBoot boot net)",
+        "retronas": "workstation-netboot",
+        "aliases": ["sun", "sparc", "solaris"],
+        "notes": "rarpd, rpc.bootparamd, hex-IP TFTP names, optional NFS root.",
+    },
+    {
+        "id": "dec-vax",
+        "category": "unix",
+        "name": "DEC VAX / Alpha",
+        "protocol": "MOP and BOOTP",
+        "retronas": "workstation-netboot",
+        "aliases": ["dec", "vax", "alpha", "mop"],
+        "notes": "mopd serves lowercase MAC .SYS images. Alpha can also use BOOTP/TFTP.",
+    },
+    {
+        "id": "next",
+        "category": "unix",
+        "name": "NeXT",
+        "protocol": "bootpd + TFTP + NFS",
+        "retronas": "next-pdp11",
+        "aliases": ["nextstep", "openstep", "nextcube"],
+        "notes": "RFC 951 BOOTP, TFTP kernel, NFSv2 root. Copy your own NeXT kernel.",
+    },
+    {
+        "id": "hp-parisc",
+        "category": "unix",
+        "name": "HP PA-RISC",
+        "protocol": "BOOTP / RBOOT + TFTP",
+        "retronas": "install-hub netboot-matrix hp-parisc",
+        "aliases": ["hpux", "parisc", "hp"],
+        "notes": "HP-UX bootloader over BOOTP/TFTP. Copy isl/hpux from media you own.",
+    },
+    {
+        "id": "ibm-rs6000",
+        "category": "unix",
+        "name": "IBM RS/6000",
+        "protocol": "BOOTP + TFTP NIM",
+        "retronas": "install-hub netboot-matrix ibm-rs6000",
+        "aliases": ["aix", "rs6000", "nim"],
+        "notes": "AIX NIM-style BOOTP/TFTP. Copy spot/lpp from AIX media you own.",
+    },
+    {
+        "id": "pdp11",
+        "category": "unix",
+        "name": "PDP-11",
+        "protocol": "tu58fs serial / Ethernet TU58",
+        "retronas": "next-pdp11",
+        "aliases": ["tu58", "tu58fs", "pdp-11"],
+        "notes": "Serve .dsk/.tap images you own through tu58fs.",
+    },
+    {
+        "id": "c64",
+        "category": "home",
+        "name": "Commodore 64",
+        "protocol": "NetBoot65 / Meatloaf",
+        "retronas": "c64-netboot / meatloaf",
+        "aliases": ["commodore", "meatloaf", "netboot65"],
+        "notes": "Meatloaf HTTP disk server and C64 NetBoot helpers.",
+    },
+    {
+        "id": "amiga",
+        "category": "home",
+        "name": "Amiga",
+        "protocol": "amiga-net / Fizz",
+        "retronas": "amiga-net",
+        "aliases": ["fizz", "amiga-net"],
+        "notes": "Amiga networking and Fizz file service on RetroNAS.",
+    },
+    {
+        "id": "acorn",
+        "category": "home",
+        "name": "Acorn BBC / RISC OS",
+        "protocol": "PiEconetBridge / AUN",
+        "retronas": "econet-aun",
+        "aliases": ["bbc", "riscos", "econet", "aun"],
+        "notes": "Econet to AUN bridge for BBC Micro and RISC OS.",
+    },
+    {
+        "id": "coco",
+        "category": "home",
+        "name": "Tandy Color Computer",
+        "protocol": "DriveWire",
+        "retronas": "drivewire",
+        "aliases": ["tandy", "drivewire", "coco"],
+        "notes": "DriveWire 4 virtual disks over serial/USB.",
+    },
+    {
+        "id": "msx",
+        "category": "home",
+        "name": "MSX",
+        "protocol": "MSXPi / GR8NET",
+        "retronas": "msx-net",
+        "aliases": ["msxpi", "gr8net"],
+        "notes": "MSX network helpers for MSXPi and GR8NET.",
+    },
+    {
+        "id": "apple2",
+        "category": "home",
+        "name": "Apple II / IIgs",
+        "protocol": "ADTPro / FujiNet",
+        "retronas": "apple2-netboot",
+        "aliases": ["appleii", "iigs", "adtpro", "fujinet"],
+        "notes": "ADTPro serial disk images and FujiNet network shares.",
+    },
+    {
+        "id": "atari",
+        "category": "home",
+        "name": "Atari 8-bit / ST",
+        "protocol": "FujiNet / SidecarTridge",
+        "retronas": "install-hub netboot-matrix atari",
+        "aliases": ["atari8", "atarist", "sidecartridge"],
+        "notes": "FujiNet for 8-bit Atari; SidecarTridge / network shares for ST.",
+    },
+    {
+        "id": "ps2",
+        "category": "console",
+        "name": "PlayStation 2",
+        "protocol": "OPL SMB / UDPBD / iSCSI",
+        "retronas": "ps2-opl-art / iscsi",
+        "aliases": ["opl", "udpbd"],
+        "notes": "Open PS2 Loader can mount SMB, UDPBD, or iSCSI game folders.",
+    },
+    {
+        "id": "gamecube",
+        "category": "console",
+        "name": "Nintendo GameCube",
+        "protocol": "Swiss / FlippyDrive / ETH2GC",
+        "retronas": "gamecube-swiss",
+        "aliases": ["swiss", "flippydrive", "eth2gc"],
+        "notes": "Swiss loads games from SMB, FlippyDrive, or Ethernet adapters.",
+    },
+    {
+        "id": "wii",
+        "category": "console",
+        "name": "Nintendo Wii",
+        "protocol": "USB Loader GX / WiiSX SMB",
+        "retronas": "gamecube-swiss",
+        "aliases": ["usbloader"],
+        "notes": "Point USB Loader GX at the RetroNAS games share.",
+    },
+    {
+        "id": "xbox",
+        "category": "console",
+        "name": "Original Xbox",
+        "protocol": "Stellar NetISO",
+        "retronas": "xbox-stellar-netiso",
+        "aliases": ["stellar", "netiso"],
+        "notes": "Stellar NetISO streams Xbox ISO images over the LAN.",
+    },
+    {
+        "id": "dreamcast",
+        "category": "console",
+        "name": "Sega Dreamcast",
+        "protocol": "DreamShell / W5500 / DreamPi",
+        "retronas": "install-hub netboot-matrix dreamcast",
+        "aliases": ["dreamshell", "dreampi", "w5500"],
+        "notes": "DreamShell HTTP/SMB loaders, W5500 Ethernet, DreamPi dial-up.",
+    },
+    {
+        "id": "ps3",
+        "category": "console",
+        "name": "PlayStation 3",
+        "protocol": "webMAN / multiMAN SMB / PKG",
+        "retronas": "ps3-pkg",
+        "aliases": ["webman", "multiman"],
+        "notes": "Host PKG and ISO folders for webMAN or multiMAN.",
+    },
+    {
+        "id": "mister",
+        "category": "console",
+        "name": "MiSTer FPGA",
+        "protocol": "CIFS / autosync",
+        "retronas": "mister-autosync",
+        "aliases": ["misterfpga"],
+        "notes": "MiSTer CIFS mount and autosync of cores and games.",
+    },
+    {
+        "id": "arcade",
+        "category": "console",
+        "name": "Sega NAOMI / Chihiro / Triforce",
+        "protocol": "arcade-netboot",
+        "retronas": "arcade-netboot",
+        "aliases": ["naomi", "chihiro", "triforce"],
+        "notes": "Arcade NetDIMM / Triforce netboot helpers.",
+    },
+)
+
+NETBOOT_MATRIX_CATEGORIES = ("x86", "unix", "home", "console")
+
+CATALOG_FAMILY = {
+    "dos": ("dos", "x86", "windowsPC"),
+    "win3x": ("windows-3x", "x86", "windowsPC"),
+    "win9x": ("windows-9x", "x86", "windowsPC"),
+    "winnt-xp": ("windows-nt", "x86", "windowsPC"),
+    "classic-mac": ("classic-mac", "ppc", "powerMacG4"),
+    "macosx": ("macosx", "ppc", "powerMacG5"),
+    "linux-bsd": ("linux-bsd", "x86", "pc"),
+    "os2": ("os2", "x86", "windowsPC"),
+    "amigaos": ("amigaos", "m68k", "amiga"),
+    "unix-workstations": ("unix", "mips", "unix"),
+}
+
+
+def cached_sha256(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return ""
+    key = (os.path.abspath(path), int(stat.st_mtime), int(stat.st_size))
+    hit = _HASH_CACHE.get(key)
+    if hit:
+        return hit
+    try:
+        digest = hash_file(path, "sha256")
+    except OSError:
+        return ""
+    _HASH_CACHE[key] = digest
+    return digest
+
+
+def catalog_base_url(cfg, host=None):
+    ip = (host or "").split(":")[0] if host else detect_ip(cfg)
+    port = cfg.get("INSTALL_HUB_PORT") or "8118"
+    return "http://%s:%s" % (ip, port)
+
+
+def infer_image_family(category, name):
+    os_name, arch, family = CATALOG_FAMILY.get(category, (category, "unknown", category))
+    lower = (name or "").lower()
+    if category == "classic-mac" and any(tok in lower for tok in ("68k", "quadra", "system7", "system-7")):
+        return "classic-mac", "m68k", "quadra800"
+    if category == "macosx" and any(tok in lower for tok in ("intel", "i386", "x86")):
+        return "macosx", "x86", "intelMac"
+    if "g5" in lower:
+        return os_name, "ppc64", "powerMacG5"
+    return os_name, arch, family
+
+
+def hosted_image_catalog(cfg, host=None):
+    base = catalog_base_url(cfg, host)
+    images = []
+    machines = []
+    for entry in list_media_files(cfg):
+        path = entry["path"]
+        size = file_size(path)
+        sha256 = cached_sha256(path) if os.path.isfile(path) or os.path.islink(path) else ""
+        os_name, arch, family = infer_image_family(entry["category"], entry["name"])
+        download = "%s/media/%s/%s" % (base, entry["category"], urllib.parse.quote(entry["name"]))
+        image_id = "%s-%s" % (entry["category"], entry["name"])
+        images.append({
+            "name": entry["name"],
+            "os": os_name,
+            "arch": arch,
+            "size": size,
+            "sha256": sha256,
+            "downloadURL": download,
+            "category": entry["category"],
+            "id": image_id,
+        })
+        machines.append({
+            "id": image_id,
+            "name": entry["name"],
+            "summary": "Hosted %s image from RetroNAS install-media/%s" % (os_name, entry["category"]),
+            "osVersion": os_name,
+            "machineFamily": family,
+            "minimumAppVersion": "3.0.0",
+            "archiveURL": download,
+            "archiveBytes": size,
+            "installedBytes": size,
+            "sha256": sha256,
+            "os": os_name,
+            "arch": arch,
+            "size": size,
+            "downloadURL": download,
+        })
+    return {
+        "schemaVersion": 1,
+        "title": "RetroNAS Install Hub Image Catalog",
+        "retroboot": True,
+        "lean_storage": True,
+        "copyright_note": "Host only disk images you own. RetroNAS does not include OS media.",
+        "hub": base,
+        "images": images,
+        "machines": machines,
+    }
+
+
+def generate_g5_vm_recipe():
+    return """RetroNAS Power Mac G5 VM recipe
+Howard Spoelstra cat7/qemu G5-openbios + cat7/openbios
+ATI Radeon 9800 (ati-radeon9800)
+
+Sources
+  https://github.com/cat7/qemu  branch G5-openbios
+  https://github.com/cat7/openbios
+  Release builds: G5-openbios-2026-11-05
+
+Machine
+  qemu-system-ppc64
+  -M mac99,via=pmu -cpu 970fx
+  Model PowerMac7,3, OpenBIOS openbios-qemu.elf
+  Mac OS X 10.3.9 through 10.5
+  Hard disk on K2 SATA, DVD on ATA-100
+
+Install (use your own Mac OS X DVD image)
+  qemu-img create -f raw macosx.img 40G
+  ./qemu-system-ppc64 \\
+    -M mac99,via=pmu -cpu 970fx -smp 2 -m 2048 \\
+    -bios openbios-qemu.elf \\
+    -nic user,model=sungem \\
+    -drive file=macosx.img,format=raw,if=none,id=sata0 \\
+    -device ide-hd,bus=sata.0,drive=sata0 \\
+    -cdrom install.iso \\
+    -boot d
+
+ATI Radeon 9800 (Mac ROM image is not included)
+  -vga none \\
+  -device ati-radeon9800,bus=pci.0,addr=0x10,gl=on,romfile=radeon9800.rom
+
+Alongside existing 86Box and QEMU PC profiles:
+  retronas-install-hub dos-mem --target 86box
+  retronas-install-hub dos-mem --target qemu
+  retronas-install-hub vm --profile g5
+
+RetroNAS does not include Apple ROMs, Mac OS X media, or GPU ROMs.
+"""
+
+
+def generate_vm_files(opts=None):
+    opts = opts or {}
+    profile = (opts.get("profile") or "g5").lower()
+    files = {
+        "G5-QEMU.TXT": generate_g5_vm_recipe(),
+        "README.TXT": (
+            "RetroNAS VM Optimizer recipes\n"
+            "Profiles: 86box, qemu (DOS targets), g5 (Power Mac G5 + Radeon 9800)\n"
+            "CLI: retronas-install-hub vm --profile g5\n"
+        ),
+    }
+    if profile not in ("g5", "all", "86box", "qemu"):
+        files["README.TXT"] += "Unknown profile %s; wrote the G5 recipe anyway.\n" % profile
+    return files
+
+
+def page_optimize_vm():
+    body = """<H1>VM Optimizer</H1>
+<P>Existing PC profiles stay on the DOS optimizer: 86Box and QEMU.</P>
+<UL>
+<LI><A HREF="/optimize/dos?target=86box">86Box DOS profile</A></LI>
+<LI><A HREF="/optimize/dos?target=qemu">QEMU DOS profile</A></LI>
+<LI><A HREF="/optimize/vm/G5-QEMU.TXT">Power Mac G5 + ATI Radeon 9800 (cat7/qemu + cat7/openbios)</A></LI>
+</UL>
+<P>CLI: <CODE>retronas-install-hub vm --profile g5</CODE></P>
+<P><A HREF="/optimize">Back</A></P>
+"""
+    return html32("VM Optimizer", body)
+
+
+def netboot_matrix_catalog(cfg=None, server_ip=None):
+    cfg = cfg or {}
+    ip = server_ip or (detect_ip(cfg) if cfg else "127.0.0.1")
+    port = (cfg.get("INSTALL_HUB_PORT") if cfg else None) or "8118"
+    systems = [dict(item) for item in NETBOOT_MATRIX_SYSTEMS]
+    return {
+        "title": "RetroNAS All-System NetBoot Matrix",
+        "server": ip,
+        "hub_port": port,
+        "lean_storage": True,
+        "copyright_note": "Scaffolds and pointers only. Copy boot files from media you own.",
+        "categories": list(NETBOOT_MATRIX_CATEGORIES),
+        "systems": systems,
+        "netbootxyz": {
+            "public": "https://boot.netboot.xyz/menu.ipxe",
+            "chain": "chain --autofree https://boot.netboot.xyz/menu.ipxe",
+            "local": "http://%s:%s/netboot/netbootxyz-local.ipxe" % (ip, port),
+        },
+    }
+
+
+def search_netboot_matrix(query):
+    query = (query or "").strip().lower()
+    systems = [dict(item) for item in NETBOOT_MATRIX_SYSTEMS]
+    if not query:
+        return systems
+    if query in NETBOOT_MATRIX_CATEGORIES:
+        return [item for item in systems if item["category"] == query]
+    hits = []
+    for item in systems:
+        blob = " ".join(
+            str(item.get(field) or "")
+            for field in ("id", "name", "category", "protocol", "retronas", "notes")
+        ).lower()
+        blob += " " + " ".join(item.get("aliases") or []).lower()
+        if query == item["id"] or query in blob:
+            hits.append(item)
+    return hits
+
+
+def generate_netbootxyz_chain(cfg=None, server_ip=None, local=False):
+    cfg = cfg or {}
+    ip = server_ip or (detect_ip(cfg) if cfg else "127.0.0.1")
+    port = (cfg.get("INSTALL_HUB_PORT") if cfg else None) or "8118"
+    if local:
+        return "\n".join([
+            "#!ipxe",
+            "# Local netboot.xyz mirror on the RetroNAS Install Hub",
+            "isset ${retronas-ip} || set retronas-ip %s" % ip,
+            "isset ${retronas-port} || set retronas-port %s" % port,
+            "chain --autofree http://${retronas-ip}:${retronas-port}/netboot/menu.ipxe || goto failed",
+            "exit",
+            ":failed",
+            "echo Local RetroNAS menu failed; trying public netboot.xyz",
+            "chain --autofree https://boot.netboot.xyz/menu.ipxe || shell",
+            "",
+        ])
+    return "\n".join([
+        "#!ipxe",
+        "# Chainload the public netboot.xyz menu, with a local RetroNAS fallback",
+        "chain --autofree https://boot.netboot.xyz/menu.ipxe || goto local",
+        "exit",
+        ":local",
+        "isset ${retronas-ip} || set retronas-ip %s" % ip,
+        "isset ${retronas-port} || set retronas-port %s" % port,
+        "chain --autofree http://${retronas-ip}:${retronas-port}/netboot/menu.ipxe || shell",
+        "",
+    ])
+
+
+def generate_netboot_matrix_kit(cfg, server_ip=None, query=""):
+    ip = server_ip or detect_ip(cfg)
+    port = cfg.get("INSTALL_HUB_PORT") or "8118"
+    catalog = netboot_matrix_catalog(cfg, ip)
+    hits = search_netboot_matrix(query)
+    files = {
+        "catalog.json": json.dumps(catalog, indent=2, sort_keys=True) + "\n",
+        "netbootxyz-chain.ipxe": generate_netbootxyz_chain(cfg, ip, local=False),
+        "netbootxyz-local.ipxe": generate_netbootxyz_chain(cfg, ip, local=True),
+        "pre-pxe.txt": (
+            "Pre-PXE bootstrap\n"
+            "1. Write PLOP, Etherboot, or gPXE to a floppy.\n"
+            "2. Boot the floppy so the NIC loads a PXE/UNDI stack.\n"
+            "3. Chain http://%s:%s/netboot/retronas-chain.ipxe\n"
+            "DOS packet-driver kit: retronas-install-hub build-boot-media --kind dos-netboot\n"
+            % (ip, port)
+        ),
+        "bios-pxe.txt": (
+            "Legacy BIOS PXE\n"
+            "DHCP next-server = %s\n"
+            "filename = retronas-chain.ipxe or undionly.kpxe\n"
+            "Menu: http://%s:%s/netboot/menu.ipxe\n"
+            % (ip, ip, port)
+        ),
+        "uefi-ipxe.txt": (
+            "UEFI HTTP / iPXE\n"
+            "UEFI HTTP Boot URL: http://%s:%s/netboot/menu.ipxe\n"
+            "Or load ipxe.efi and chain the same URL.\n"
+            % (ip, port)
+        ),
+        "bootptab-sgi.txt": (
+            "# SGI IRIX BOOTP/TFTP snippet for workstation-netboot\n"
+            "indy:ht=ethernet:ha=080069123456:ip=192.168.1.50:sm=255.255.255.0:"
+            "gw=192.168.1.1:bf=workstations/sgi-irix/boot/sash:\n"
+            "PROM: setenv netaddr 192.168.1.50 then bootp():\n"
+        ),
+        "sun-rarp-tftp.txt": (
+            "# Sun SPARC RARP / TFTP / NFS\n"
+            "/etc/ethers:  08:00:20:12:34:56  ss20\n"
+            "/etc/hosts:   192.168.1.51  ss20\n"
+            "TFTP name:    C0A80133.SUN4M for 192.168.1.51\n"
+            "OpenBoot:     boot net\n"
+        ),
+        "dec-mop-bootp.txt": (
+            "# DEC VAX MOP / Alpha BOOTP\n"
+            "mopd image: /tftpboot/mop/08002b123456.SYS\n"
+            "VAX console: >>> B ESA0\n"
+            "Alpha: boot ewa0 or bootp/tftp depending on firmware\n"
+        ),
+        "next-bootpd-nfs.txt": (
+            "# NeXT bootpd / NFS\n"
+            "RFC 951 BOOTP, TFTP mach, NFSv2 Clients/<hostname>/\n"
+            "Helper: retronas-next-pdp11 next-add-host\n"
+        ),
+        "hp-parisc.txt": (
+            "# HP PA-RISC BOOTP / TFTP\n"
+            "BOOTP/RBOOT then TFTP isl and hpux from media you own.\n"
+        ),
+        "ibm-rs6000.txt": (
+            "# IBM RS/6000 AIX NIM BOOTP / TFTP\n"
+            "BOOTP reply with TFTP spot kernel. Copy AIX media you own.\n"
+        ),
+        "pdp11-tu58fs.txt": (
+            "# PDP-11 tu58fs\n"
+            "Serve .dsk/.tap images from pdp11/tu58/images via tu58fs.\n"
+            "Helper: retronas-next-pdp11\n"
+        ),
+        "console-loaders.txt": (
+            "Console and arcade loaders\n"
+            "PS2 OPL: SMB / UDPBD / iSCSI\n"
+            "GameCube Swiss: FlippyDrive / ETH2GC / SMB\n"
+            "Wii: USB Loader GX SMB\n"
+            "Original Xbox: Stellar NetISO\n"
+            "Dreamcast: DreamShell / W5500 / DreamPi\n"
+            "PS3: webMAN / multiMAN\n"
+            "MiSTer: CIFS / mister-autosync\n"
+            "NAOMI/Chihiro/Triforce: arcade-netboot\n"
+        ),
+        "home-computers.txt": (
+            "Home computer NetBoot pointers\n"
+            "C64: NetBoot65 / Meatloaf\n"
+            "Amiga: amiga-net / Fizz\n"
+            "Acorn: PiEconetBridge / AUN\n"
+            "Tandy CoCo: DriveWire\n"
+            "MSX: MSXPi / GR8NET\n"
+            "Apple II/IIgs: ADTPro / FujiNet\n"
+            "Atari 8-bit/ST: FujiNet / SidecarTridge\n"
+        ),
+    }
+    lines = [
+        "RetroNAS All-System NetBoot Matrix",
+        "Hub: http://%s:%s/netboot-matrix" % (ip, port),
+        "CLI: retronas-install-hub netboot-matrix [category|system]",
+        "",
+    ]
+    for item in hits:
+        lines.append("%s  [%s]  %s" % (item["id"], item["category"], item["name"]))
+        lines.append("  protocol: %s" % item["protocol"])
+        lines.append("  retronas: %s" % item["retronas"])
+        lines.append("  note: %s" % item["notes"])
+    files["README.TXT"] = "\n".join(lines) + "\n"
+    files["MATRIX.TXT"] = files["README.TXT"]
+    return files
+
+
+def format_netboot_matrix(hits):
+    lines = ["RetroNAS All-System NetBoot Matrix"]
+    if not hits:
+        lines.append("No catalog matches.")
+        return "\n".join(lines) + "\n"
+    for item in hits:
+        lines.append("%s  [%s]  %s" % (item["id"], item["category"], item["name"]))
+        lines.append("  protocol: %s" % item["protocol"])
+        lines.append("  retronas: %s" % item["retronas"])
+        lines.append("  note: %s" % item["notes"])
+    lines.append("JSON: retronas-install-hub netboot-matrix --json")
+    return "\n".join(lines) + "\n"
+
+
+def page_netboot_matrix(cfg, host, query=""):
+    hits = search_netboot_matrix(query)
+    ip = html.escape(hub_ip(cfg, host))
+    port = html.escape(str(cfg.get("INSTALL_HUB_PORT") or "8118"))
+    rows = [
+        "<H1>All-System NetBoot Matrix</H1>",
+        "<P>x86 PCs, UNIX workstations, home computers, consoles, and arcade boards.</P>",
+        "<P>JSON catalog: <A HREF=\"/netboot-matrix/catalog.json\">/netboot-matrix/catalog.json</A></P>",
+        "<P>netboot.xyz chain: <A HREF=\"/netboot/netbootxyz.ipxe\">/netboot/netbootxyz.ipxe</A> "
+        "(<CODE>chain --autofree https://boot.netboot.xyz/menu.ipxe</CODE>)</P>",
+        "<P>Local mirror: <A HREF=\"/netboot/netbootxyz-local.ipxe\">/netboot/netbootxyz-local.ipxe</A></P>",
+        '<FORM METHOD="GET" ACTION="/netboot-matrix">',
+        'Find system: <INPUT NAME="q" VALUE="%s"> <INPUT TYPE="SUBMIT" VALUE="Find">' % html.escape(query, quote=True),
+        "</FORM>",
+        "<P>CLI: <CODE>retronas-install-hub netboot-matrix [category|system]</CODE></P>",
+        "<H2>Systems</H2><UL>",
+    ]
+    current = None
+    for item in hits:
+        if item["category"] != current:
+            current = item["category"]
+            rows.append("</UL><H3>%s</H3><UL>" % html.escape(current))
+        rows.append("<LI><B>%s</B> (%s)<BR>%s<BR>RetroNAS: %s<BR>%s</LI>" % (
+            html.escape(item["name"]),
+            html.escape(item["id"]),
+            html.escape(item["protocol"]),
+            html.escape(item["retronas"]),
+            html.escape(item["notes"]),
+        ))
+    rows.append("</UL>")
+    files = generate_netboot_matrix_kit(cfg, hub_ip(cfg, host))
+    rows.append("<H2>Generated scaffolds</H2><UL>")
+    for name in sorted(files):
+        rows.append('<LI><A HREF="/netboot-matrix/%s">%s</A></LI>' % (html.escape(name, quote=True), html.escape(name)))
+    rows.append("</UL>")
+    rows.append("<P>Server %s TCP %s</P>" % (ip, port))
+    rows.append('<P><A HREF="/">Home</A></P>')
+    return html32("All-System NetBoot Matrix", "\n".join(rows))
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="RetroNAS Install Media & Optimizer Hub")
     parser.add_argument("--conf", default=None)
@@ -3109,6 +3809,20 @@ def parse_args(argv):
     macnb.add_argument("--out")
     macnb.add_argument("--ip")
     macnb.add_argument("--json", action="store_true")
+
+    matrix = sub.add_parser("netboot-matrix")
+    matrix.add_argument("query", nargs="?", default="")
+    matrix.add_argument("--out")
+    matrix.add_argument("--ip")
+    matrix.add_argument("--json", action="store_true")
+
+    catalog = sub.add_parser("catalog")
+    catalog.add_argument("--json", action="store_true")
+    catalog.add_argument("--ip")
+
+    vm = sub.add_parser("vm")
+    vm.add_argument("--profile", default="g5")
+    vm.add_argument("--out")
 
     findos = sub.add_parser("find-os")
     findos.add_argument("query", nargs="?", default="")
@@ -3161,6 +3875,7 @@ def main(argv=None):
         print("Windows: retronas-install-hub windows")
         print("Mac:     retronas-install-hub mac")
         print("Other:   retronas-install-hub other")
+        print("VM:      retronas-install-hub vm --profile g5")
         print("HTTP:    http://%s:%s/optimize" % (detect_ip(cfg), cfg["INSTALL_HUB_PORT"]))
         if args.lookup:
             return maybe_ai_lookup(cfg, args.lookup)
@@ -3180,6 +3895,29 @@ def main(argv=None):
     if cmd == "mac":
         files = generate_mac_files(vars(args))
         out = args.out or os.path.join(cfg["INSTALL_HUB_ROOT"], "optimize", "mac")
+        for path in write_generated(out, files, dos=False):
+            print(path)
+        return 0
+    if cmd == "netboot-matrix":
+        hits = search_netboot_matrix(args.query)
+        if args.json:
+            payload = netboot_matrix_catalog(cfg, args.ip)
+            payload["systems"] = hits
+            sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            return 0
+        sys.stdout.write(format_netboot_matrix(hits))
+        out = args.out or os.path.join(cfg["INSTALL_HUB_BOOT_DIR"], "netboot-matrix")
+        files = generate_netboot_matrix_kit(cfg, args.ip, args.query)
+        for path in write_generated(out, files, dos=False):
+            print(path)
+        return 0
+    if cmd == "catalog":
+        payload = hosted_image_catalog(cfg, args.ip)
+        sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        return 0
+    if cmd == "vm":
+        files = generate_vm_files(vars(args))
+        out = args.out or os.path.join(cfg["INSTALL_HUB_ROOT"], "optimize", "vm")
         for path in write_generated(out, files, dos=False):
             print(path)
         return 0

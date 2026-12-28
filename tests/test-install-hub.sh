@@ -95,11 +95,14 @@ missing = [n for n in need if not os.path.exists(\"${TPL}/\" + n + \".j2\")]
 assert not missing, missing
 assert os.path.exists(\"${REPO}/ansible/templates/install_firewalld-zones/services/retronas-install-hub.xml.j2\")
 "'
-check "install menu index 130 is install-hub" '"${PYTHON}" -c "
+check "install menu has a 3-digit install-hub index" '"${PYTHON}" -c "
 import json
 items = json.load(open(\"${REPO}/config/menu/install.json\"))[\"menu\"][\"items\"]
 hit = [i for i in items if i.get(\"id\") == \"install_hub\"]
 assert hit and hit[0][\"index\"].isdigit() and len(hit[0][\"index\"]) == 3 and hit[0][\"command\"] == \"install_hub\"
+idx = [i[\"index\"] for i in items]
+assert len(set(idx)) == len(idx)
+assert all(i.isdigit() and len(i) == 3 for i in idx)
 "'
 
 echo "== render templates"
@@ -225,7 +228,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 fetch() { curl -fsS "http://127.0.0.1:${PORT}$1"; }
 check "GET / is HTML 3.2 and cross-links update hubs" \
-  'fetch / | grep -q "HTML 3.2" && fetch / | grep -q ":8115" && fetch / | grep -q ":8116" && fetch / | grep -q ":8117" && fetch / | grep -q "/mac-netboot" && fetch / | grep -q "/os-finder"'
+  'fetch / | grep -q "HTML 3.2" && fetch / | grep -q ":8115" && fetch / | grep -q ":8116" && fetch / | grep -q ":8117" && fetch / | grep -q "/mac-netboot" && fetch / | grep -q "/os-finder" && fetch / | grep -q "/netboot-matrix" && fetch / | grep -q "/catalog.json"'
 check "GET / lists Post-Install Essentials /apps pages" \
   'fetch / | grep -q "Post-Install Essentials" && fetch / | grep -q ":8115/apps" && fetch / | grep -q ":8116/apps" && fetch / | grep -q ":8117/apps"'
 check "GET /optimize lists DOS Windows Mac other" \
@@ -340,11 +343,66 @@ check "GET /os-finder/catalog.json includes fetch and guided entries" \
   'fetch /os-finder/catalog.json | grep -q "freedos-14-livecd" && fetch /os-finder/catalog.json | grep -q "macos9-unsupported-g4"'
 check "GET /os-finder/fetch dry-run returns JSON" \
   'fetch "/os-finder/fetch?id=freedos-14-livecd&dry_run=1" | grep -q "FD14-LiveCD.zip"'
+check "GET /os-finder lists DOS95 as an external guided entry" \
+  'fetch /os-finder | grep -q "DOS95" && fetch /os-finder | grep -q "getdos95.com" && hub find-os dos95 | grep -q "getdos95.com"'
+
+echo "== All-System NetBoot Matrix"
+hub netboot-matrix --out "${T}/nbmatrix" --ip 192.0.2.10 >/dev/null
+hub netboot-matrix --json --ip 192.0.2.10 > "${T}/nbmatrix.json"
+check "netboot-matrix JSON covers x86 UNIX home and console families" \
+  '"${PYTHON}" -c "
+import json
+d=json.load(open(\"${T}/nbmatrix.json\"))
+ids={s[\"id\"] for s in d[\"systems\"]}
+need={\"pre-pxe\",\"bios-pxe\",\"uefi-ipxe\",\"netbootxyz\",\"sgi-irix\",\"sun-sparc\",\"dec-vax\",\"next\",\"hp-parisc\",\"ibm-rs6000\",\"pdp11\",\"c64\",\"amiga\",\"acorn\",\"coco\",\"msx\",\"apple2\",\"atari\",\"ps2\",\"gamecube\",\"wii\",\"xbox\",\"dreamcast\",\"ps3\",\"mister\",\"arcade\"}
+missing=sorted(need-ids)
+assert not missing, missing
+assert d[\"netbootxyz\"][\"chain\"]==\"chain --autofree https://boot.netboot.xyz/menu.ipxe\"
+"'
+check "netboot-matrix writes iPXE chain and UNIX/console scaffolds" \
+  'grep -q "chain --autofree https://boot.netboot.xyz/menu.ipxe" "${T}/nbmatrix/netbootxyz-chain.ipxe" && grep -q "bootp():" "${T}/nbmatrix/bootptab-sgi.txt" && grep -q "tu58fs" "${T}/nbmatrix/pdp11-tu58fs.txt" && grep -q "Stellar NetISO" "${T}/nbmatrix/console-loaders.txt" && grep -q "Meatloaf" "${T}/nbmatrix/home-computers.txt"'
+check "netboot-matrix x86 and sgi filters work" \
+  'hub netboot-matrix x86 | grep -q "netbootxyz" && hub netboot-matrix sgi | grep -q "sgi-irix" && hub netboot-matrix ps2 | grep -q "OPL"'
+check "GET /netboot-matrix is HTML 3.2 and lists netboot.xyz plus SGI" \
+  'fetch /netboot-matrix | grep -q "HTML 3.2" && fetch /netboot-matrix | grep -q "netboot.xyz" && fetch /netboot-matrix | grep -q "SGI IRIX" && fetch /netboot-matrix | grep -q "Dreamcast"'
+check "GET /netboot-matrix/catalog.json includes netboot.xyz chain" \
+  'fetch /netboot-matrix/catalog.json | grep -q "chain --autofree https://boot.netboot.xyz/menu.ipxe" && fetch /netboot-matrix/catalog.json | grep -q "tu58fs"'
+check "GET /netboot/netbootxyz.ipxe chainloads public and local menus" \
+  'fetch /netboot/netbootxyz.ipxe | grep -q "chain --autofree https://boot.netboot.xyz/menu.ipxe" && fetch /netboot/netbootxyz-local.ipxe | grep -q "/netboot/menu.ipxe"'
+
+echo "== RetroBoot catalog and G5 VM recipe"
+hub vm --profile g5 --out "${T}/g5vm" >/dev/null
+check "G5 VM recipe mentions cat7 qemu openbios and Radeon 9800" \
+  'grep -q "cat7/qemu" "${T}/g5vm/G5-QEMU.TXT" && grep -q "cat7/openbios" "${T}/g5vm/G5-QEMU.TXT" && grep -q "ati-radeon9800" "${T}/g5vm/G5-QEMU.TXT" && grep -q "qemu-system-ppc64" "${T}/g5vm/G5-QEMU.TXT"'
+check "GET /optimize/vm lists 86Box QEMU and G5 recipe" \
+  'fetch /optimize/vm | grep -q "HTML 3.2" && fetch /optimize/vm | grep -q "86Box" && fetch /optimize/vm | grep -q "QEMU" && fetch /optimize/vm/G5-QEMU.TXT | grep -q "ati-radeon9800"'
+hub catalog --json --ip 127.0.0.1 > "${T}/image-catalog.json"
+check "CLI catalog lists hosted dos image with RetroBoot fields" \
+  '"${PYTHON}" -c "
+import json, hashlib, os
+d=json.load(open(\"${T}/image-catalog.json\"))
+assert d[\"schemaVersion\"]==1
+assert isinstance(d[\"machines\"], list) and d[\"machines\"]
+img=next(i for i in d[\"images\"] if i[\"name\"]==\"c.iso\")
+assert img[\"os\"]==\"dos\" and img[\"arch\"]==\"x86\"
+assert img[\"size\"]>0 and img[\"downloadURL\"].endswith(\"/media/dos/c.iso\")
+assert len(img[\"sha256\"])==64
+mach=next(m for m in d[\"machines\"] if m[\"name\"]==\"c.iso\")
+assert mach[\"archiveURL\"]==img[\"downloadURL\"] and mach[\"sha256\"]==img[\"sha256\"]
+"'
+check "GET /catalog.json is RetroBoot-compatible and lists hosted images" \
+  'fetch /catalog.json > "${T}/http-catalog.json" && "${PYTHON}" -c "
+import json
+d=json.load(open(\"${T}/http-catalog.json\"))
+assert d[\"schemaVersion\"]==1 and d[\"retroboot\"] is True
+assert any(i[\"name\"]==\"c.iso\" and i.get(\"downloadURL\") for i in d[\"images\"])
+assert any(\"archiveURL\" in m and \"sha256\" in m and \"machineFamily\" in m for m in d[\"machines\"])
+"'
 
 echo "== docs, defaults, playbook"
-check "docs cover media protocols, DOS memory, LanDisc endpoints, /apps, Mac NetBoot, and OS finder" \
-  'grep -q "install-media" "${REPO}/doc/install_hub.md" && grep -q "Max Conventional" "${REPO}/doc/install_hub.md" && grep -q "/boot/landisc.ipxe" "${REPO}/doc/install_hub.md" && grep -q "/boot/mac" "${REPO}/doc/install_hub.md" && grep -q "iqn.2026-12.productions.crazyp.landisc:install" "${REPO}/doc/install_hub.md" && grep -q ":8115/apps" "${REPO}/doc/install_hub.md" && grep -q ":8116/apps" "${REPO}/doc/install_hub.md" && grep -q ":8117/apps" "${REPO}/doc/install_hub.md" && grep -q "/mac-netboot" "${REPO}/doc/install_hub.md" && grep -q "PowerMac3,6" "${REPO}/doc/install_hub.md" && grep -q "/os-finder" "${REPO}/doc/install_hub.md" && grep -q "find-os" "${REPO}/doc/install_hub.md"'
-check "README documents the hub" 'grep -q "Install Media & Hardware/VM Optimizer Hub" "${REPO}/README.md" && grep -q "tests/test-install-hub.sh" "${REPO}/README.md" && grep -q "/os-finder" "${REPO}/README.md" && grep -q "/mac-netboot" "${REPO}/README.md"'
+check "docs cover media protocols, DOS memory, LanDisc endpoints, /apps, Mac NetBoot, OS finder, matrix, and catalog" \
+  'grep -q "install-media" "${REPO}/doc/install_hub.md" && grep -q "Max Conventional" "${REPO}/doc/install_hub.md" && grep -q "/boot/landisc.ipxe" "${REPO}/doc/install_hub.md" && grep -q "/boot/mac" "${REPO}/doc/install_hub.md" && grep -q "iqn.2026-12.productions.crazyp.landisc:install" "${REPO}/doc/install_hub.md" && grep -q ":8115/apps" "${REPO}/doc/install_hub.md" && grep -q ":8116/apps" "${REPO}/doc/install_hub.md" && grep -q ":8117/apps" "${REPO}/doc/install_hub.md" && grep -q "/mac-netboot" "${REPO}/doc/install_hub.md" && grep -q "PowerMac3,6" "${REPO}/doc/install_hub.md" && grep -q "/os-finder" "${REPO}/doc/install_hub.md" && grep -q "find-os" "${REPO}/doc/install_hub.md" && grep -q "/netboot-matrix" "${REPO}/doc/install_hub.md" && grep -q "/catalog.json" "${REPO}/doc/install_hub.md" && grep -q "DOS95" "${REPO}/doc/install_hub.md" && grep -q "ati-radeon9800" "${REPO}/doc/install_hub.md"'
+check "README documents the hub" 'grep -q "Install Media & Hardware/VM Optimizer Hub" "${REPO}/README.md" && grep -q "tests/test-install-hub.sh" "${REPO}/README.md" && grep -q "/os-finder" "${REPO}/README.md" && grep -q "/mac-netboot" "${REPO}/README.md" && grep -q "/netboot-matrix" "${REPO}/README.md" && grep -q "/catalog.json" "${REPO}/README.md"'
 check "defaults mention hub vars" 'grep -q "retronas_install_hub_http_port: 8118" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_install_hub_mode: \"link\"" "${REPO}/ansible/retronas_vars.yml.default"'
 check "update-retronas_vars.sh copies hub vars" 'grep -q "retronas_install_hub_http_port" "${REPO}/scripts/patch/update-retronas_vars.sh"'
 check "zones playbook installs retronas-install-hub.xml" 'grep -q "retronas-install-hub.xml" "${ZONES}"'

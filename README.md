@@ -2420,10 +2420,15 @@ memory profiles, Windows/Mac/UNIX tuning notes, Universal NetBoot
 bootstrap kits for machines without PXE or Open Firmware NetBoot, and an
 All-Era Mac NetBoot Matrix (`/mac-netboot`, `retronas-install-hub mac-netboot`)
 covering NetBoot 1.0 BOOTP, BSDP `.nbi` images, unsupported G4 Mac OS 9.2.2
-machines, G5, pre-T2 Intel, and Old World ROM bootstrap. The same hub also
-offers an OS Media Finder (`/os-finder`, `find-os` / `fetch` / `import`)
-that downloads official freely redistributable media and points at
-archival sources for commercial vintage systems.
+machines, G5, pre-T2 Intel, and Old World ROM bootstrap. An All-System
+NetBoot Matrix (`/netboot-matrix`, `retronas-install-hub netboot-matrix`)
+covers x86 PXE/iPXE/`netboot.xyz`, UNIX workstations, home computers, and
+consoles. `/catalog.json` publishes a RetroBoot-compatible image catalog.
+The VM Optimizer includes a `cat7/qemu` Power Mac G5 + Radeon 9800 recipe.
+The same hub also offers an OS Media Finder (`/os-finder`, `find-os` /
+`fetch` / `import`) that downloads official freely redistributable media
+and points at archival sources for commercial vintage systems, including
+Joel Lagace's DOS95 as an external link.
 `/` and `/optimize` also link Post-Install Essentials to each Update Hub
 `/apps` page (`:8115`, `:8116`, `:8117`).
 LanDisc v0.2.1 endpoints (`/boot/landisc.ipxe`, `/boot/ipxe-load`,
@@ -2495,7 +2500,7 @@ DOS and Windows 3.x can run `RNUPDATE.BAT`; later Windows can run
 `rnupdate.bat`. Manifests are at `/api/manifest/<os>.txt`.
 The Upgrade Path Planner is `retronas-win-updates path <os>` and `/paths`.
 Required utilities and recommended everyday apps are `retronas-win-updates apps <os>` and `/apps`.
-Modern Hardware Compatibility patches are listed there too. `retronas-win-updates ai-discover` suggests new manifest entries and never downloads files.
+Modern Hardware Compatibility patches are listed there too. `retronas-win-updates ai-discover` suggests new manifest entries from VOGONS, MSFN, Reddit, GitHub, and X and never downloads files. `/watchlist` lists experimental Glass9x / AuroraCsm, Glass XP, Glass 7, and Marcos Saraiva modern-hardware projects as links and status only.
 Default storage mode is `link`: online files are proxied over HTTP/1.0 and
 not stored. Use `cache` (LRU, `max_cache_mb`) or `mirror` / `pin` to host
 files locally. `/` and `/paths` show `[LOCAL]`, `[CACHED]`, and `[ONLINE LINK]`.
@@ -2504,7 +2509,7 @@ Full notes: `doc/legacy_winupdate.md`.
 
 CLI: `/opt/retronas/bin/retronas-win-updates` (`status`, `list`, `import`,
 `rebuild-index`, `verify-checksums`, `client-info`, `path`, `sync`,
-`storage`, `prune`, `pin`, `evict`, `apps`, `ai-discover`).
+`storage`, `prune`, `pin`, `evict`, `apps`, `ai-discover`, `watchlist`).
 
 Tests: `tests/test-win-updates.sh`.
 

@@ -71,6 +71,7 @@ case "${COMMAND}" in
   path) "${CLI}" path "$@" ;;
   apps) "${CLI}" apps "$@" ;;
   ai-discover) "${CLI}" ai-discover "$@" ;;
+  watchlist) "${CLI}" watchlist "$@" ;;
   import) "${CLI}" import "$@" ;;
   status|list|client-info|rebuild-index|verify-checksums|storage|prune)
     "${CLI}" "${COMMAND}" "$@"
@@ -79,7 +80,7 @@ case "${COMMAND}" in
     "${CLI}" "${COMMAND}" "$@"
     ;;
   *)
-    echo "Usage: $0 status|list|client-info|rebuild-index|verify-checksums|path|apps|ai-discover|sync|storage|prune|pin|evict|guide [pause]"
+    echo "Usage: $0 status|list|client-info|rebuild-index|verify-checksums|path|apps|ai-discover|watchlist|sync|storage|prune|pin|evict|guide [pause]"
     maybe_pause
     exit 1
     ;;

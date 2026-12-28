@@ -30,6 +30,7 @@ retronas-win-updates client-info
 retronas-win-updates path winxp
 retronas-win-updates apps win98
 retronas-win-updates ai-discover --os win98
+retronas-win-updates watchlist
 retronas-win-updates sync --os winxp --dry-run
 retronas-win-updates sync --os all
 retronas-win-updates storage
@@ -163,12 +164,34 @@ show the Modern Hardware Compatibility section.
 
 ```
 retronas-win-updates ai-discover --os win98
+retronas-win-updates watchlist
 ```
 
 `ai-discover` calls `retronas-ai-lookup` (LiteLLM + SearXNG) across VOGONS,
-MSFN, and Reddit (`r/retrobattlestations`, `r/dosgaming`,
-`r/vintagecomputing`) and prints suggested manifest JSON. It never
-downloads files.
+MSFN, Reddit (`r/retrobattlestations`, `r/dosgaming`,
+`r/vintagecomputing`), GitHub, and X, and prints suggested manifest JSON.
+It never downloads files.
+
+## Modern-Hardware Experimental Watchlist
+
+Page: `http://<retronas-ip>:8115/watchlist`
+
+JSON: `http://<retronas-ip>:8115/watchlist.json`
+
+```
+retronas-win-updates watchlist
+retronas-win-updates watchlist --os win98
+```
+
+Watchlist entries are marked `experimental` and store links/status only:
+
+- `aurora-silicon/Glass9x` + `AuroraCsm`: native Windows 95 / 98 SE / ME
+  on Apple Silicon
+- `Glass XP` and `Glass 7` sibling watchlist entries
+- Marcos Saraiva (`@msaraivaf` / `github.com/mrsaraiva`):
+  `MS-DOS 6.22 on aarch64` and `Mindows`
+
+RetroNAS never bundles these projects and never links leaked OS source.
 
 Typical order: service pack → IE / TCP-IP stack → root certs →
 Legacy Update or Windows Update Restored → optional WSUS Offline.
