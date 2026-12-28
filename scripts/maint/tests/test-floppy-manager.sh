@@ -252,6 +252,19 @@ check "documented in the README" \
   'grep -q "^## Optional: Floppy Disk Manager" "${REPO}/README.md" && grep -q "floppy/flashfloppy" "${REPO}/README.md" && ! awk "/^## Optional: Floppy Disk Manager/{f=1;next} /^## /{f=0} f" "${REPO}/README.md" | grep -q "Samba share"'
 check "defaults mention the floppy path" 'grep -q retronas_floppy_path "${REPO}/ansible/retronas_vars.yml.default"'
 
+echo "== regression: failed create and installer tool check"
+check "installer does not pass the shell builtin command -v to ansible.builtin.command"   '! grep -Eq "ansible\.builtin\.command:[[:space:]]*"?command -v" "${PLAY}" && grep -Eq "ansible\.builtin\.shell:[[:space:]]*"?command -v" "${PLAY}"'
+RO="${T}/readonly-floppy"
+mkdir -p "${RO}/images" "${RO}/files" "${RO}/flashfloppy"
+chmod a-w "${RO}/images"
+if [ "$(id -u)" -eq 0 ]
+then
+  skip "non-writable create check needs a non-root user"
+else
+  check "create in a non-writable folder exits non-zero and does not print Created"     'out="$(FLOPPY_CONF="${RN_ROOT}/etc/floppy-manager.conf" FLOPPY_IMAGES="${RO}/images" FLOPPY_ETC="${RN_ROOT}/etc" bash "${HELPER}" create denied 2>&1)"; rc=$?; [ "${rc}" -ne 0 ] && ! printf "%s" "${out}" | grep -q "Created" && [ ! -e "${RO}/images/denied.img" ]'
+fi
+chmod u+w "${RO}/images"
+
 echo
 echo "FLOPPY MANAGER TEST RESULT: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped"
 [ "${FAIL}" -eq 0 ] && echo PASS || { echo FAIL; exit 1; }

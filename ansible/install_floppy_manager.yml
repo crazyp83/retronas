@@ -63,7 +63,7 @@
         loop_var: "iroles"
 
     - name: "{{ my_name }} - Check mtools and dosfstools"
-      ansible.builtin.command: "command -v {{ item }}"
+      ansible.builtin.shell: "command -v {{ item }}"
       args:
         executable: /bin/bash
       loop:

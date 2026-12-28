@@ -61,7 +61,7 @@ need_cmd() {
 }
 
 ensure_dirs() {
-  mkdir -p "${FLOPPY_IMAGES}" "${FLOPPY_FILES}" "${FLOPPY_FF}"
+  mkdir -p "${FLOPPY_IMAGES}" "${FLOPPY_FILES}" "${FLOPPY_FF}" || die "cannot create the floppy folders under ${FLOPPY_ROOT}"
 }
 
 prompt() {
@@ -128,8 +128,18 @@ cmd_create() {
   label="$(sanitize_label "${2:-${FLOPPY_LABEL}}")"
   img="$(image_path "${name}")"
   [ ! -e "${img}" ] || die "${img} already exists"
-  dd if=/dev/zero of="${img}" bs=512 count="${IMG_SECTORS}" status=none
-  mkfs.fat -F 12 -I -n "${label}" "${img}" >/dev/null
+  [ -d "$(dirname "${img}")" ] || die "folder not found: $(dirname "${img}")"
+  [ -w "$(dirname "${img}")" ] || die "cannot create ${img}: $(dirname "${img}") is not writable"
+  if ! dd if=/dev/zero of="${img}" bs=512 count="${IMG_SECTORS}" status=none
+  then
+    rm -f "${img}"
+    die "could not create ${img}"
+  fi
+  if ! mkfs.fat -F 12 -I -n "${label}" "${img}" >/dev/null
+  then
+    rm -f "${img}"
+    die "could not format ${img} as FAT12"
+  fi
   echo "Created ${img} (1.44 MB FAT12, label ${label})"
 }
 
@@ -265,11 +275,11 @@ cmd_flashfloppy_export() {
     if [ "${mode}" = "indexed" ]
     then
       printf -v slotname 'DSKA%04d.IMG' "${slot}"
-      cp "${img}" "${FLOPPY_FF}/${slotname}"
+      cp "${img}" "${FLOPPY_FF}/${slotname}" || die "could not copy ${base} to ${FLOPPY_FF}/${slotname}"
       printf '%s %s\n' "${slotname}" "${base}" >> "${FLOPPY_FF}/SLOTS.TXT"
       [ -n "${first}" ] || first="${slotname}"
     else
-      cp "${img}" "${FLOPPY_FF}/${base}"
+      cp "${img}" "${FLOPPY_FF}/${base}" || die "could not copy ${base} to ${FLOPPY_FF}"
       printf '%s %s\n' "${base}" "${base}" >> "${FLOPPY_FF}/SLOTS.TXT"
       [ -n "${first}" ] || first="${base}"
     fi
@@ -534,7 +544,7 @@ cmd_usb_list() {
 }
 
 cmd_usb_read() {
-  local name img
+  local name img existed=0
   if looks_like_device "${1:-}"
   then
     name="$(pick_device "${1}")"
@@ -544,7 +554,12 @@ cmd_usb_read() {
     img="$(image_path "$(need_arg "${1:-}" "Image name" "usb-floppy")")"
   fi
   ensure_dirs
-  dd if="${DEV_DIR}/${name}" of="${img}" bs=512 count="${IMG_SECTORS}" status=none
+  [ -e "${img}" ] && existed=1
+  if ! dd if="${DEV_DIR}/${name}" of="${img}" bs=512 count="${IMG_SECTORS}" status=none
+  then
+    [ "${existed}" -eq 1 ] || rm -f "${img}"
+    die "could not read ${DEV_DIR}/${name} to ${img}"
+  fi
   echo "Read ${DEV_DIR}/${name} to ${img}"
 }
 
