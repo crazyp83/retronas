@@ -414,7 +414,7 @@ retronas_gamecube_swiss_fsp_port: 2121
 # ResFork Classic Mac resource forks and Type/Creator (optional, see the ResFork section of README.md)
 # Web UI default TCP 8480. Backend xattr matches Netatalk 4 ea = sys and Samba vfs_fruit.
 # If the macintosh folder has no user xattr support, the installer falls back to appledouble.
-retronas_resfork_version: "0.3.0"
+retronas_resfork_version: "0.4.0"
 retronas_resfork_port: 8480
 retronas_resfork_backend: "xattr"
 retronas_resfork_build_from_source: false
@@ -422,6 +422,9 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+retronas_resfork_mdns: true                   # advertise _resfork._tcp.local. via Bonjour/mDNS
+retronas_resfork_mdns_name: "ResFork"         # Bonjour/mDNS instance name
+retronas_resfork_max_upload_mb: 512           # POST /api/upload size cap in MiB
 # mergerfs storage pool (optional), see doc/mergerfs.md
 # Combine existing directories into one mountpoint. Never mounts over
 # retronas_path unless retronas_mergerfs_allow_retronas_path is true.

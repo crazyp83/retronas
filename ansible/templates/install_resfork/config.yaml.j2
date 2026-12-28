@@ -5,9 +5,16 @@
 #   read_only: false     # disable mutating HTTP API operations and watch writes
 #   auth_token:          # require Bearer/Basic auth on /api/*; or set RESFORK_AUTH_TOKEN
 #   unar: unar           # path to unar for .sit/.sitx/.sea/.cpt; default is unar in PATH
+# Optional v0.4.0 keys (omit them to keep the ResFork defaults below):
+#   mdns: true           # advertise _resfork._tcp.local. via pure-Go Bonjour/mDNS
+#   mdns_name: ResFork   # Bonjour/mDNS instance name
+#   max_upload_mb: 512   # POST /api/upload and Web UI Upload File size cap in MiB
 listen: {{ resfork_listen }}
 watch: {{ resfork_watch }}
 root: {{ resfork_path }}
 backend: {{ resfork_backend }}
 auto_fix_tc: {{ 'true' if resfork_auto_fix_tc | bool else 'false' }}
 poll_interval: {{ resfork_poll_interval }}
+mdns: {{ 'true' if resfork_mdns | bool else 'false' }}
+mdns_name: "{{ resfork_mdns_name }}"
+max_upload_mb: {{ resfork_max_upload_mb }}
