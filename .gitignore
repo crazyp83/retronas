@@ -4,6 +4,9 @@ scripts/*.sh
 src
 log
 doc
+!/doc/
+/doc/*
+!/doc/nintendo_community_servers.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

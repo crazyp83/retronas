@@ -1,0 +1,132 @@
+{
+  "menu": {
+    "title": "Nintendo community servers",
+    "description": "Self-hosted 3DS / Wii U community servers.||ALPHA / niche. Unofficial fbf-3ds-servers and local Pretendo Docker.||Requires Docker Engine and docker compose. Local 3DS Pretendo needs system-save edits. RetroNAS includes no game files.",
+    "id": "nintendo_community_servers",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Clone the stacks, render Compose files, open firewall ports, start retronas-nintendo-community",
+        "id": "nintendo_community_servers",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "nintendo_community_servers",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show stacks, ports, Docker state, and service status",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nintendo-community",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Start helper",
+        "description": "Start the community server stacks from the helper",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nintendo-community",
+        "args": "start pause"
+      },
+      {
+        "index": "05",
+        "title": "Stop helper",
+        "description": "Stop the community server stacks from the helper",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nintendo-community",
+        "args": "stop pause"
+      },
+      {
+        "index": "06",
+        "title": "Logs",
+        "description": "Show recent retronas-nintendo-community and Compose logs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nintendo-community",
+        "args": "logs pause"
+      },
+      {
+        "index": "07",
+        "title": "Client info",
+        "description": "ALPHA notes, 3DS Luma3DS/Nimbus, Wii U Inkay/DNS, and 3DS Pretendo system-save edits",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "nintendo-community",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-nintendo-community service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-nintendo-community",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-nintendo-community service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-nintendo-community",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-nintendo-community service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-nintendo-community",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-nintendo-community service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-nintendo-community",
+        "args": ""
+      }
+    ]
+  }
+}

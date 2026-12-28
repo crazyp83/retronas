@@ -1,0 +1,19 @@
+RetroNAS Nintendo community servers
+===================================
+
+ALPHA / niche. Unofficial. Not affiliated with Nintendo or Pretendo Network.
+
+This folder holds operator notes and optional console files. Runtime databases
+and generated secrets live under {{ ncs_state_dir }} (mode 0700/0750).
+
+Helper:
+  {{ retronas_root }}/bin/retronas-nintendo-servers status
+  {{ retronas_root }}/bin/retronas-nintendo-servers client-info
+
+3DS stack (fbf-3ds-servers): {{ 'enabled' if ncs_3ds_enabled | bool else 'disabled' }}
+Pretendo stack (pretendo-docker): {{ 'enabled' if ncs_pretendo_enabled | bool else 'disabled' }}
+
+Local 3DS Pretendo requires system-save edits. Read client-info before touching
+a console. Make a NAND backup first.
+
+RetroNAS does not include game files, tickets, or Nintendo certificates.

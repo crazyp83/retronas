@@ -1,0 +1,52 @@
+#!/bin/bash
+# Start or stop the enabled Nintendo community Compose stacks.
+set -euo pipefail
+
+CONF_DIR="{{ ncs_conf_dir }}"
+THREEDS_ENABLED="{{ '1' if ncs_3ds_enabled | bool else '0' }}"
+PRETENDO_ENABLED="{{ '1' if ncs_pretendo_enabled | bool else '0' }}"
+COMPOSE_3DS="${CONF_DIR}/compose-3ds.yml"
+COMPOSE_PRETENDO="${CONF_DIR}/compose-pretendo.yml"
+ACTION="${1:-start}"
+
+need_docker() {
+  command -v docker >/dev/null
+  docker compose version >/dev/null
+}
+
+start_stack() {
+  local file="$1"
+  docker compose -f "${file}" up -d --build --remove-orphans
+}
+
+stop_stack() {
+  local file="$1"
+  if [ -f "${file}" ]; then
+    docker compose -f "${file}" down || true
+  fi
+}
+
+need_docker
+
+case "${ACTION}" in
+  start)
+    if [ "${THREEDS_ENABLED}" = "1" ]; then
+      start_stack "${COMPOSE_3DS}"
+    fi
+    if [ "${PRETENDO_ENABLED}" = "1" ]; then
+      start_stack "${COMPOSE_PRETENDO}"
+    fi
+    ;;
+  stop)
+    if [ "${PRETENDO_ENABLED}" = "1" ]; then
+      stop_stack "${COMPOSE_PRETENDO}"
+    fi
+    if [ "${THREEDS_ENABLED}" = "1" ]; then
+      stop_stack "${COMPOSE_3DS}"
+    fi
+    ;;
+  *)
+    echo "Usage: $0 start|stop" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Nintendo community servers</short>
+  <description>Self-hosted 3DS fbf-3ds-servers and local Pretendo. Defaults avoid RetroNAS HTTP 80, HTTPS 443, and DNS 53.</description>
+{% if ncs_3ds_enabled | bool %}
+  <port protocol="tcp" port="{{ ncs_3ds_http_port }}"/>
+  <port protocol="tcp" port="{{ ncs_3ds_https_port }}"/>
+  <port protocol="udp" port="{{ ncs_3ds_ffe_auth_port }}"/>
+  <port protocol="udp" port="{{ ncs_3ds_ffe_secure_port }}"/>
+  <port protocol="udp" port="{{ ncs_3ds_fl_auth_port }}"/>
+  <port protocol="udp" port="{{ ncs_3ds_fl_secure_port }}"/>
+{% if ncs_3ds_relay_range | bool %}
+  <port protocol="udp" port="{{ ncs_3ds_relay_start }}-{{ ncs_3ds_relay_end }}"/>
+{% endif %}
+{% endif %}
+{% if ncs_pretendo_enabled | bool %}
+  <port protocol="tcp" port="{{ ncs_pretendo_proxy_port }}"/>
+  <port protocol="tcp" port="{{ ncs_pretendo_http_port }}"/>
+  <port protocol="tcp" port="{{ ncs_pretendo_https_port }}"/>
+  <port protocol="udp" port="{{ ncs_pretendo_dns_port }}"/>
+  <port protocol="tcp" port="{{ ncs_pretendo_dns_port }}"/>
+  <port protocol="udp" port="6000-6011"/>
+{% endif %}
+</service>
