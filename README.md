@@ -1598,4 +1598,23 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: PS2 OPL Artwork & Config Manager
+
+The *Install* menu entry *ps2-opl-art* (index 124) scans Open PS2 Loader game
+images on the RetroNAS PS2 share and manages artwork plus `CFG/`, `CHT/`,
+`VMC/` and `THM/`.
+
+The helper `<retronas_root>/bin/opl-art` reads Game IDs from ISO9660
+`SYSTEM.CNF`, then the filename or `ul.cfg`. `scan` lists missing
+`<GAMEID>_COV.jpg` and the other OPL art types. `fetch` downloads from a
+configurable archive or local mirror. `import` resizes your own images to OPL
+sizes. `audit` and `clean` report orphan art, create missing folders and fix
+`retronas:retronas` permissions.
+
+Optional AI lookup (`scan --ai-lookup` or `lookup`) uses
+`/etc/retronas/ai-lookup.env` when `RETRONAS_AI_LOOKUP_ENABLED=1`, and stays
+quiet when that file is missing or disabled.
+
+`retronas-opl-art.timer` is installed disabled. Details: `doc/ps2_opl_art.md`.
+Tests: `scripts/test-ps2-opl-art.sh`.
 
