@@ -48,11 +48,12 @@ share a folder. Not tested on ReplayOS hardware yet.
 
 ## Optional: Munt (Roland MT-32 / CM-32L MIDI synth)
 
-The *Install* menu entry *munt* (last in the list) turns the RetroNAS machine into an MT-32 / CM-32L sound module
+The *Install* menu entry *munt* (index 103) turns the RetroNAS machine into an MT-32 / CM-32L sound module
 for retro computers. It builds the [Munt](https://github.com/munt/munt) daemon `mt32d` from a pinned source (2.8.4)
-and runs it as `munt.service`. A second service, `munt-midi.service`, brings the MIDI in. **The sound comes out of
-the sound card of the RetroNAS machine**, it is not sent back to the retro computer: connect speakers, a mixer or the
-line-in of the retro PC.
+and runs it as `munt.service`. `munt-midi.service` brings in USB and serial MIDI. `retronas-munt-udp.service` is
+the UDP Network-MIDI bridge: it listens for raw MIDI bytes and feeds them to Munt's ALSA sequencer port `MT-32:0`.
+**The sound comes out of the sound card of the RetroNAS machine**, it is not sent back to the retro computer:
+connect speakers, a mixer or the line-in of the retro PC.
 
 **You need your own ROMs.** The Roland ROMs are copyrighted, RetroNAS does not include or download them. Copy dumps
 of your own unit into `<retronas_path>/bios/mt32` (for example `/data/retronas/bios/mt32`):
@@ -71,26 +72,44 @@ Then choose *munt > Start*. Without ROMs the installer still finishes and tells 
 | Input | Default | Use |
 | --- | --- | --- |
 | USB MIDI | on | Plug a USB MIDI interface into RetroNAS and connect MIDI OUT of the retro computer (PC with MPU-401 or a game port MIDI cable, Amiga, Atari ST) to its MIDI IN. Connected automatically, also when plugged in later. |
-| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. For [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) set `UDP_SERVER` to the RetroNAS address in `MidiLink.INI` and choose UDP. |
+| Network | on, UDP port 1999 | Raw MIDI over UDP, the format [mt32-pi](https://github.com/dwhinham/mt32-pi) uses. Handled by `retronas-munt-udp.service`. Menu: *UDP Enable*, *UDP Disable*, *UDP Status*, *UDP Test Note*. |
 | Serial | off | Null modem cable or USB serial adapter. For DOS games with [SoftMPU](https://github.com/bjt42/softmpu) in serial mode (`/OUTPUT:COM1`), set `SERIAL_DEVICE` and keep 38400 baud. 31250 also works if the adapter supports it. |
 
-RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
-zones the port is opened in the `retronas-retro` zone only. If you set up the zones after installing Munt, or change
-`UDP_PORT`, run the Munt installer again.
+USB, serial and UDP can run at the same time. Stopping the UDP bridge leaves USB and serial MIDI in place.
 
-**Settings** are in `/opt/retronas/etc/munt.conf` (written once, not overwritten): synth model, sound device, volume,
-and the inputs. Restart with *munt > Start* after a change. *munt > Test Sound* plays a chord, *munt > Check* shows
-the ROMs, sound devices, MIDI connections and log.
+**UDP Network-MIDI** speaks raw MIDI bytes in each datagram, UDP port **1999** by default. That is the same
+protocol and port as mt32-pi UDP MIDI and MiSTer MidiLink. There is no handshake and no password. Optional SysEx
+reassembly (`SYSEX_REASSEMBLY="yes"` in `/opt/retronas/etc/retronas-munt-udp.conf`) joins an `F0` … `F7` message
+split across packets from the same sender.
+
+| Client | Setup |
+| --- | --- |
+| [MiSTer MidiLink](https://github.com/bbond007/MiSTer_MidiLink) | In `MidiLink.INI` set `UDP_SERVER` to the RetroNAS address and leave `UDP_SERVER_PORT` at 1999. In the core OSD choose Connection: MIDI, MidiLink: Remote, Type: UDP. |
+| mt32-pi clients | Point the client at the RetroNAS address, UDP port 1999. Example: `echo -ne "\x91\x3c\x40" \| nc -uw0 retronas 1999`. |
+| DOSBox-X | DOSBox-X sends MIDI to a local device (`alsa`, `mt32`, …) and has no native raw-MIDI-over-UDP output. Use USB or serial MIDI from the DOSBox-X host, or run a small forwarder on that host that sends MPU-401 bytes to RetroNAS UDP 1999 (the mt32-pi wiki has a `python3-rtmidi` example). Built-in `mididevice=mt32` in DOSBox-X uses local Munt on that host. |
+| Retro PC | Prefer a USB MIDI interface or SoftMPU serial MIDI. A PC that can already send mt32-pi UDP MIDI can send the same packets to RetroNAS. |
+
+RTP-MIDI (AppleMIDI) is not supported. UDP MIDI has no password, use it on your own network only. With the firewalld
+zones the port is opened in the `retronas-retro` zone only (`retronas-munt-udp`). If you set up the zones after
+installing Munt, or change `UDP_PORT`, run the Munt installer again.
+
+**Settings** are in `/opt/retronas/etc/munt.conf` (synth, USB, serial) and
+`/opt/retronas/etc/retronas-munt-udp.conf` (UDP port, bind address, SysEx reassembly). Both are written once and
+not overwritten. Defaults can also be set in `retronas_vars.yml` (`retronas_munt_udp_port`,
+`retronas_munt_udp_bind`, `retronas_munt_udp_sysex_reassembly`). Restart with *munt > Start* after a change.
+*munt > Test Sound* plays a chord, *munt > Check* shows the ROMs, sound devices, MIDI connections and log.
 
 - No sound: check `PCM_DEVICE` against the list in *Check*, and the volume with `alsamixer`. The installer unmutes a sound
   card only if its volume was never saved. After replugging a USB sound card restart Munt.
 - Debian **cloud** kernels have no sound support, install `linux-image-amd64` or `linux-image-arm64`.
 - A VM needs a sound card or USB device passed through. Docker is not tested: it needs a Linux host with a sound card,
   and the default bridge setup does not publish UDP port 1999 (host networking does not need that).
+- UDP Network-MIDI helper: `/opt/retronas/scripts/munt-udp.sh enable|disable|status|test-note`.
 - `SERIAL_DEVICE` must not be a port that is also used as a Linux console.
 
 Tested on Debian 13 in a VM with stand-in ROM files (install, start, reboot, sound, UDP, serial and a virtual MIDI
 port). Not tested yet with real Roland ROMs or real retro hardware. Test script: `scripts/maint/tests/test-munt.sh`.
+The UDP bridge dry-run feeds a real UDP MIDI packet on loopback without a sound card or Roland ROMs.
 
 ## Optional: NFSv2 server for old Unix workstations
 

@@ -131,6 +131,13 @@ retronas_appletalk_aurp: false
 #retronas_serial_mouse_protocol: "microsoft"   # microsoft, logitech, wheel, mousesystems
 #retronas_serial_mouse_device: ""              # empty = first USB serial adapter
 
+# Munt UDP Network-MIDI (optional), see the Munt section of README.md.
+# Raw MIDI bytes over UDP, same port as mt32-pi and MiSTer MidiLink. The installer
+# writes {{ retronas_root }}/etc/retronas-munt-udp.conf once from these values.
+#retronas_munt_udp_port: 1999
+#retronas_munt_udp_bind: "0.0.0.0"
+#retronas_munt_udp_sysex_reassembly: true
+
 # Mac OS 9 NetBoot (optional, see the Mac OS 9 NetBoot section of README.md)
 # Off until you choose Enable. Drop YOUR OWN Mac OS ROM and NetBoot HD.img into
 # {{ retronas_path }}/apple/netboot. RetroNAS does not include Apple files.

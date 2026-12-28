@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Munt UDP</short>
+  <description>Raw MIDI over UDP for the Munt MT-32 emulator (mt32-pi / MiSTer MidiLink, port 1999 by default)</description>
+  <port port="{{ munt_udp_firewall_port | default(munt_udp_listen_port) }}" protocol="udp"/>
+</service>
