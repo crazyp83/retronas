@@ -1,0 +1,20 @@
+[Unit]
+Description=RetroNAS RetroBridgeBBS Classic Mac serial/telnet file downloader
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+SupplementaryGroups=dialout
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/retrobridgebbs-server --config /etc/retronas/retrobridgebbs.conf
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+# Missing serial hardware must not stop the unit. The server waits and keeps
+# telnet available.
+
+[Install]
+WantedBy=multi-user.target

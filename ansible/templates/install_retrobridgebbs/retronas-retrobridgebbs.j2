@@ -1,0 +1,162 @@
+#!/bin/bash
+#
+# RetroNAS helper for RetroBridgeBBS.
+#
+#   retronas-retrobridgebbs status
+#   retronas-retrobridgebbs list-files
+#   retronas-retrobridgebbs list-serial
+#   retronas-retrobridgebbs test-menu
+#   retronas-retrobridgebbs client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-retrobridgebbs.sh status status pause
+#
+ROOT_DIR="${RETROBRIDGEBBS_ROOT:-{{ retrobridgebbs_path }}}"
+SERIAL_DEVICE="${RETROBRIDGEBBS_SERIAL:-{{ retrobridgebbs_serial_device }}}"
+SERIAL_BAUD="${RETROBRIDGEBBS_BAUD:-{{ retrobridgebbs_serial_baud }}}"
+TELNET_HOST="${RETROBRIDGEBBS_TELNET_HOST:-{{ retrobridgebbs_telnet_host }}}"
+TELNET_PORT="${RETROBRIDGEBBS_TELNET_PORT:-{{ retrobridgebbs_telnet_port }}}"
+SERVER_PY="${RETROBRIDGEBBS_SERVER:-{{ retronas_root }}/bin/retrobridgebbs-server}"
+CONF="${RETROBRIDGEBBS_CONF:-/etc/retronas/retrobridgebbs.conf}"
+SERVICE_NAME="retronas-retrobridgebbs.service"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+SKIP_SYSTEMD="${RETROBRIDGEBBS_SKIP_SYSTEMD:-0}"
+
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+load_conf() {
+  if [ -f "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    set -a
+    # Values are simple KEY=VALUE lines written by the installer.
+    FILES_ROOT=""
+    # shellcheck disable=SC1090
+    . "${CONF}"
+    set +a
+    [ -n "${FILES_ROOT:-}" ] && ROOT_DIR="${FILES_ROOT}"
+    [ -n "${SERIAL_DEVICE:-}" ] && SERIAL_DEVICE="${SERIAL_DEVICE}"
+    [ -n "${SERIAL_BAUD:-}" ] && SERIAL_BAUD="${SERIAL_BAUD}"
+    [ -n "${TELNET_HOST:-}" ] && TELNET_HOST="${TELNET_HOST}"
+    [ -n "${TELNET_PORT:-}" ] && TELNET_PORT="${TELNET_PORT}"
+  fi
+}
+
+server_cmd() {
+  if [ -x "${SERVER_PY}" ]; then
+    python3 "${SERVER_PY}" --config "${CONF}" --root "${ROOT_DIR}" "$@"
+  elif [ -f "${SERVER_PY}" ]; then
+    python3 "${SERVER_PY}" --config "${CONF}" --root "${ROOT_DIR}" "$@"
+  else
+    die "server not found: ${SERVER_PY}"
+  fi
+}
+
+cmd_status() {
+  echo "RetroBridgeBBS status"
+  echo "  drop folder : ${ROOT_DIR}"
+  echo "  serial      : ${SERIAL_DEVICE} @ ${SERIAL_BAUD} baud"
+  if [ -e "${SERIAL_DEVICE}" ]; then
+    echo "  serial port : present"
+  else
+    echo "  serial port : not attached (VM-safe; telnet still works)"
+  fi
+  echo "  telnet      : ${TELNET_HOST}:${TELNET_PORT}"
+  if [ -d "${ROOT_DIR}" ]; then
+    echo "  folder      : present"
+  else
+    echo "  folder      : missing"
+  fi
+  if command -v sz >/dev/null 2>&1 && command -v sx >/dev/null 2>&1 && command -v sb >/dev/null 2>&1; then
+    echo "  lrzsz       : installed (sx/sb/sz)"
+  else
+    echo "  lrzsz       : missing (menu works; transfers need lrzsz)"
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && command -v systemctl >/dev/null 2>&1; then
+    echo "  service     : $(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
+    echo "  enabled     : $(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || echo unknown)"
+  else
+    echo "  service     : systemd skipped"
+  fi
+  if [ -f "${SERVER_PY}" ]; then
+    echo "  server      : ${SERVER_PY}"
+  else
+    echo "  server      : missing"
+  fi
+}
+
+cmd_list_files() {
+  server_cmd --list-files
+}
+
+cmd_list_serial() {
+  echo "Serial devices"
+  local found=0
+  local path
+  for path in /dev/ttyUSB* /dev/ttyACM* /dev/ttyAMA* /dev/ttyS[0-9]* /dev/serial/by-id/*; do
+    if [ -e "${path}" ]; then
+      echo "  ${path}"
+      found=1
+    fi
+  done
+  if [ "${found}" -eq 0 ]; then
+    echo "  (none found)"
+    echo "A missing serial port is normal on a VM. Use telnet on TCP ${TELNET_PORT}."
+  fi
+  echo "Configured device: ${SERIAL_DEVICE}"
+}
+
+cmd_test_menu() {
+  server_cmd --print-menu
+}
+
+cmd_client_info() {
+  server_cmd --client-info
+}
+
+load_conf
+
+case "${CMD}" in
+  status) cmd_status ;;
+  list-files) cmd_list_files ;;
+  list-serial) cmd_list_serial ;;
+  test-menu) cmd_test_menu ;;
+  client-info) cmd_client_info ;;
+  help|-h|--help)
+    echo "Usage: retronas-retrobridgebbs status|list-files|list-serial|test-menu|client-info"
+    ;;
+  *)
+    die "unknown command: ${CMD}"
+    ;;
+esac
+
+maybe_pause
+{% endraw %}

@@ -165,3 +165,13 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# RetroBridgeBBS Classic Mac serial / telnet file downloader
+update_config_literal "retronas_retrobridgebbs_path"
+update_config_literal "retronas_retrobridgebbs_serial_enabled"
+update_config_literal "retronas_retrobridgebbs_serial_device"
+update_config_literal "retronas_retrobridgebbs_serial_baud"
+update_config_literal "retronas_retrobridgebbs_telnet_enabled"
+update_config_literal "retronas_retrobridgebbs_telnet_host"
+update_config_literal "retronas_retrobridgebbs_telnet_port"
+update_config_literal "retronas_retrobridgebbs_default_protocol"
