@@ -254,8 +254,8 @@ printf '%s\n' 'retronas_net_retro_interface: "eth0"' 'retronas_net_modern_interf
 printf '%s\n' 'retronas_net_retro_interface: "eth0"' 'retronas_net_modern_interface: "wlan0"' 'retronas_net_mgmt_interfaces: ["ens20"]' > "${T}/tpl-mgmt.yml"
 "${ANSIBLE_PLAYBOOK}" "${T}/tpl.yml" -e "vars_file=${T}/tpl-legacy.yml" -e "playvars=${T}/playvars.yml" -e "outfile=${T}/tpl-legacy.json" >/dev/null 2>&1
 "${ANSIBLE_PLAYBOOK}" "${T}/tpl.yml" -e "vars_file=${T}/tpl-mgmt.yml" -e "playvars=${T}/playvars.yml" -e "outfile=${T}/tpl-mgmt.json" >/dev/null 2>&1
-jcheck "legacy: the five original templates are installed, no mgmt zone or policy" "${T}/tpl-legacy.json" 'sorted(d)==sorted(["retro_to_modern.xml","retronas-samba-modern.xml","retronas-ps3netsrv.xml","retronas-modern.xml","retronas-retro.xml"])'
-jcheck "mgmt: the mgmt zone and the retro to mgmt policy are added" "${T}/tpl-mgmt.json" 'sorted(d)==sorted(["retro_to_modern.xml","retronas-samba-modern.xml","retronas-ps3netsrv.xml","retronas-modern.xml","retronas-retro.xml","retro_to_mgmt.xml","retronas-mgmt.xml"])'
+jcheck "legacy: the original templates plus wsdd2 are installed, no mgmt zone or policy" "${T}/tpl-legacy.json" 'sorted(d)==sorted(["retro_to_modern.xml","retronas-samba-modern.xml","retronas-ps3netsrv.xml","retronas-wsdd2.xml","retronas-modern.xml","retronas-retro.xml"])'
+jcheck "mgmt: the mgmt zone and the retro to mgmt policy are added" "${T}/tpl-mgmt.json" 'sorted(d)==sorted(["retro_to_modern.xml","retronas-samba-modern.xml","retronas-ps3netsrv.xml","retronas-wsdd2.xml","retronas-modern.xml","retronas-retro.xml","retro_to_mgmt.xml","retronas-mgmt.xml"])'
 
 #
 # zone-interfaces role against a fake firewall-cmd: binding, pruning and the ssh guard

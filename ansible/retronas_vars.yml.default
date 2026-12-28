@@ -98,3 +98,10 @@ retronas_netatalk_samba_interop: false
 #retronas_iscsi_demo_mode: true             # true = any initiator on the LAN (private network only)
 #retronas_images_min_bytes: 512
 #retronas_images_reserve_bytes: 67108864    # keep 64 MiB free after create/grow
+
+# WS-Discovery (wsdd2) for Windows 10/11 Network browsing, all optional, see the README.
+# Empty values mean: Samba workgroup / NetBIOS name from testparm, and the system host name.
+#retronas_wsdd2_workgroup: ""
+#retronas_wsdd2_netbios_name: ""
+#retronas_wsdd2_hostname: ""
+#retronas_wsdd2_interface: ""                 # empty = every interface wsdd2 normally uses
