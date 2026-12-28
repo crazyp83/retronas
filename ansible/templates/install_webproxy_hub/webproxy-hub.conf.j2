@@ -1,0 +1,19 @@
+# RetroNAS Web Proxy Hub
+# This file is rewritten by the installer. The PAC default lives in
+# {{ webproxy_hub_default_file }} so set-default survives a reinstall.
+
+HOST={{ webproxy_hub_host }}
+PORT={{ webproxy_hub_port }}
+ADVERTISE={{ webproxy_hub_advertise }}
+DEFAULT_PROXY={{ webproxy_hub_default }}
+SWITCH_ENABLED={% if webproxy_hub_switch %}1{% else %}0{% endif %}
+SWITCH_LAN_ONLY=1
+WPAD_PORT80={% if webproxy_hub_wpad_port80 %}1{% else %}0{% endif %}
+WPAD_STATE={{ webproxy_hub_wpad_state }}
+
+# Optional listen-port overrides if a proxy was moved off its RetroNAS default.
+# MACPROXY_PORT=5001
+# WAYBACKPROXY_PORT=8888
+# WEBONE_PORT=8080
+# WRP_PORT=64888
+# FROGFIND_PORT=80

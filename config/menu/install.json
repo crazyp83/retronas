@@ -1503,6 +1503,17 @@
         "group": "",
         "command": "dos_fat_image",
         "args": ""
+      },
+      {
+        "index": "138",
+        "title": "webproxy-hub",
+        "description": "Vintage browser PAC, WPAD, and easy setup for RetroNAS web proxies",
+        "id": "webproxy_hub",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "webproxy_hub",
+        "args": ""
       }
     ]
   }
