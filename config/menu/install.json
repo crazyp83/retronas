@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "retro-irc",
+        "description": "Local IRC server (ngIRCd) for mIRC, Ircle, BitchX, irssi, and AmIRC",
+        "id": "retro_irc",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retro_irc",
+        "args": ""
       }
     ]
   }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Retro IRC</short>
+  <description>Local ngIRCd IRC server for retro clients. Plain TCP {{ retronas_retro_irc_port | default(6667) }}{% if retronas_retro_irc_tls | default(false) | bool %}, TLS TCP {{ retronas_retro_irc_tls_port | default(6697) }}{% endif %}.</description>
+  <port protocol="tcp" port="{{ retronas_retro_irc_port | default(6667) }}"/>
+{% if retronas_retro_irc_tls | default(false) | bool %}
+  <port protocol="tcp" port="{{ retronas_retro_irc_tls_port | default(6697) }}"/>
+{% endif %}
+</service>
