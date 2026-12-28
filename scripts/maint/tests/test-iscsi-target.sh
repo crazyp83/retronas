@@ -44,12 +44,12 @@ ctx = dict(
     retronas_user="retronas",
     retronas_group="retronas",
     retronas_root="/opt/retronas",
-    retronas_images_path="/data/retronas/images",
-    retronas_iscsi_target_port=3260,
-    retronas_iscsi_target_iqn="",
-    retronas_iscsi_demo_mode=True,
-    retronas_images_min_bytes=512,
-    retronas_images_reserve_bytes=1048576,
+    iscsi_images_path="/data/retronas/images",
+    iscsi_target_port=3260,
+    iscsi_target_iqn="",
+    iscsi_demo_mode=True,
+    iscsi_images_min_bytes=512,
+    iscsi_images_reserve_bytes=1048576,
     ansible_managed="Managed by RetroNAS",
 )
 open(dest, "w").write(env.from_string(open(src).read()).render(**ctx))
@@ -146,14 +146,20 @@ echo "== mapped images are protected"
 printf 'boot.img 0\n' > "${MAP}"
 check "resize refuses a mapped image" '! "${DIM}" resize boot 4M'
 check "remove refuses a mapped image" '! "${DIM}" remove boot --yes && [ -f "${IMGDIR}/boot.img" ]'
+check "mapped check matches the exact filename, not a regex" \
+  'printf "bootXimg 0\n" > "${MAP}" && "${DIM}" resize boot 4M && [ "$(stat -c %s "${IMGDIR}/boot.img")" -eq 4000000 ] && "${DIM}" resize boot 1M --shrink --yes'
+printf 'boot.img 0\n' > "${MAP}"
+check "exact mapped name is still protected" '! "${DIM}" resize boot 4M && [ -f "${IMGDIR}/boot.img" ]'
 : > "${MAP}"
 
 echo "== iSCSI target helper dry-run / mock"
 check "check accepts the temp config" '"${ISC}" check'
 check "dry-run map prints targetcli and writes nothing live" \
   '"${ISC}" -n map boot | grep -q "\[dry-run\]" && "${ISC}" -n map boot | grep -q fileio'
+check "dry-run map creates the default portal on 3260" \
+  '"${ISC}" -n map boot | grep -q "portals create 0.0.0.0 3260" && ! "${ISC}" -n map boot | grep -q "portals delete 0.0.0.0 3260"'
 check "mock map records the image and calls targetcli" \
-  '"${ISC}" map boot && grep -q "boot.img 0" "${MAP}" && grep -q "backstores/fileio create" "${LOG}"'
+  '"${ISC}" map boot && grep -q "boot.img 0" "${MAP}" && grep -q "backstores/fileio create" "${LOG}" && grep -q "portals create 0.0.0.0 3260" "${LOG}"'
 check "list shows the mapped image" '"${ISC}" list | grep -q boot.img'
 check "status shows the IQN and port" '"${ISC}" status | grep -q "iqn.2026-12.local.retronas:testhost" && "${ISC}" status | grep -q 3260'
 check "iso maps are forced read-only" \
@@ -161,6 +167,10 @@ check "iso maps are forced read-only" \
 check "unmap keeps the image file" '"${ISC}" unmap boot && [ -f "${IMGDIR}/boot.img" ] && ! grep -q "boot.img" "${MAP}"'
 check "apply remaps from the saved map" '"${ISC}" apply && grep -q "disc.iso" "${MAP}"'
 check "dry-run apply does not need root" '"${ISC}" -n apply | grep -q "\[dry-run\]"'
+check "dry-run apply on port 3261 creates that portal and drops 3260" \
+  'ISCSI_PORT=3261 "${ISC}" -n apply | grep -q "portals create 0.0.0.0 3261" && ISCSI_PORT=3261 "${ISC}" -n apply | grep -q "portals delete 0.0.0.0 3260"'
+check "re-running apply on port 3261 stays idempotent" \
+  'ISCSI_PORT=3261 "${ISC}" apply && ISCSI_PORT=3261 "${ISC}" apply && grep -c "portals create 0.0.0.0 3261" "${LOG}" | grep -Eq "^[2-9]|^[1-9][0-9]" && grep -c "portals delete 0.0.0.0 3260" "${LOG}" | grep -Eq "^[2-9]|^[1-9][0-9]"'
 check "gadget command does not call modprobe" '"${ISC}" gadget | grep -q linux-gadgets && ! grep -q "modprobe g_mass_storage" "${LOG}"'
 check "menu-style duplicated args still list" '"${ISC}" list list pause </dev/null | grep -q IMAGE'
 
@@ -178,8 +188,18 @@ fi
 check "modules-load asks for LIO" 'grep -q target_core_mod "${T}/retronas-iscsi-modules.conf" && grep -q iscsi_target_mod "${T}/retronas-iscsi-modules.conf"'
 check "default config uses port 3260 and the images folder" \
   'grep -q "^ISCSI_PORT=\"3260\"$" "${T}/retronas-iscsi-target.conf" && grep -q "/data/retronas/images" "${T}/retronas-iscsi-target.conf"'
-check "playbook opens TCP 3260 in the retro zone" \
-  '"${PYTHON}" -c "import yaml,sys; v=yaml.safe_load(open(sys.argv[1]))[0][\"vars\"]; p=v[\"firewalld_ports\"]; assert p==[{\"port\":\"{{ retronas_iscsi_target_port }}\",\"protocol\":\"tcp\",\"zone\":\"retro\"}], p" "${PLAY}"'
+check "playbook opens the configured iSCSI port in the retro zone" \
+  '"${PYTHON}" -c "import yaml,sys; v=yaml.safe_load(open(sys.argv[1]))[0][\"vars\"]; p=v[\"firewalld_ports\"]; assert p==[{\"port\":\"{{ iscsi_target_port }}\",\"protocol\":\"tcp\",\"zone\":\"retro\"}], p" "${PLAY}"'
+check "playbook local vars do not default to themselves" \
+  '"${PYTHON}" -c "
+import yaml,sys,re
+v=yaml.safe_load(open(sys.argv[1]))[0][\"vars\"]
+for name, expr in v.items():
+    if not isinstance(expr, str):
+        continue
+    if re.search(r\"\\b\" + re.escape(name) + r\"\\b\", expr):
+        raise SystemExit(\"recursive play var %s: %s\" % (name, expr))
+" "${PLAY}"'
 
 echo "== YAML / ansible / menu JSON"
 check "install_iscsi_target.yml is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${PLAY}"'
@@ -191,6 +211,107 @@ if "${ANSIBLE_PLAYBOOK}" --version >/dev/null 2>&1; then
   printf '[defaults]\nroles_path = %s\n' "${REPO}/ansible/roles" > "${T}/ansible.cfg"
   check "ansible-playbook --syntax-check passes" \
     '(cd "${REPO}/ansible" && ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, --syntax-check install_iscsi_target.yml >/dev/null 2>"${T}/syntax.err" || { cat "${T}/syntax.err"; false; })'
+
+  # Default install: retronas_vars.yml has none of the optional retronas_iscsi_* / retronas_images_* keys.
+  cat > "${T}/stub_retronas_vars.yml" <<'EOF'
+retronas_path: "/data/retronas"
+retronas_user: "retronas"
+retronas_group: "retronas"
+retronas_root: "/opt/retronas"
+EOF
+  "${PYTHON}" - "${PLAY}" "${T}/render-defaults.yml" "${T}/stub_retronas_vars.yml" "${TPL}" "${T}" <<'PY'
+import sys, yaml
+play_path, out_path, stub, tpl, dest = sys.argv[1:6]
+play = yaml.safe_load(open(play_path))[0]
+keep = [
+    "iscsi_images_path",
+    "iscsi_target_port",
+    "iscsi_target_iqn",
+    "iscsi_demo_mode",
+    "iscsi_images_min_bytes",
+    "iscsi_images_reserve_bytes",
+]
+vars_ = {k: play["vars"][k] for k in keep}
+doc = [{
+    "hosts": "localhost",
+    "gather_facts": False,
+    "vars": vars_,
+    "tasks": [
+        {"ansible.builtin.include_vars": stub},
+        {"ansible.builtin.template": {
+            "src": tpl + "/retronas-iscsi-target.conf.j2",
+            "dest": dest + "/ansible-default.conf",
+        }},
+        {"ansible.builtin.template": {
+            "src": tpl + "/retronas-iscsi-target.service.j2",
+            "dest": dest + "/ansible-default.service",
+        }},
+        {"ansible.builtin.assert": {"that": [
+            "iscsi_target_port | int == 3260",
+            "iscsi_target_iqn == ''",
+            "iscsi_demo_mode | bool",
+            "iscsi_images_min_bytes | int == 512",
+            "iscsi_images_reserve_bytes | int == 67108864",
+            "iscsi_images_path == '/data/retronas/images'",
+        ]}},
+    ],
+}]
+yaml.safe_dump(doc, open(out_path, "w"), default_flow_style=False)
+PY
+  check "ansible renders playbook vars with no optional retronas_iscsi/images keys" \
+    'ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, -c local "${T}/render-defaults.yml" >"${T}/render-defaults.out" 2>"${T}/render-defaults.err" || { cat "${T}/render-defaults.out" "${T}/render-defaults.err"; false; }'
+  check "default ansible render writes port 3260 and the images folder" \
+    'grep -q "^ISCSI_PORT=\"3260\"$" "${T}/ansible-default.conf" && grep -q "^IMAGE_DIR=\"/data/retronas/images\"$" "${T}/ansible-default.conf" && grep -q "^RequiresMountsFor=/data/retronas/images$" "${T}/ansible-default.service"'
+
+  cat > "${T}/stub_retronas_vars_custom.yml" <<'EOF'
+retronas_path: "/data/retronas"
+retronas_user: "retronas"
+retronas_group: "retronas"
+retronas_root: "/opt/retronas"
+retronas_iscsi_target_port: 3261
+retronas_iscsi_target_iqn: "iqn.2026-12.local.retronas:custom"
+retronas_iscsi_demo_mode: false
+retronas_images_min_bytes: 1024
+retronas_images_reserve_bytes: 2097152
+EOF
+  "${PYTHON}" - "${PLAY}" "${T}/render-custom.yml" "${T}/stub_retronas_vars_custom.yml" "${TPL}" "${T}" <<'PY'
+import sys, yaml
+play_path, out_path, stub, tpl, dest = sys.argv[1:6]
+play = yaml.safe_load(open(play_path))[0]
+keep = [
+    "iscsi_images_path",
+    "iscsi_target_port",
+    "iscsi_target_iqn",
+    "iscsi_demo_mode",
+    "iscsi_images_min_bytes",
+    "iscsi_images_reserve_bytes",
+]
+vars_ = {k: play["vars"][k] for k in keep}
+doc = [{
+    "hosts": "localhost",
+    "gather_facts": False,
+    "vars": vars_,
+    "tasks": [
+        {"ansible.builtin.include_vars": stub},
+        {"ansible.builtin.template": {
+            "src": tpl + "/retronas-iscsi-target.conf.j2",
+            "dest": dest + "/ansible-custom.conf",
+        }},
+        {"ansible.builtin.assert": {"that": [
+            "iscsi_target_port | int == 3261",
+            "iscsi_target_iqn == 'iqn.2026-12.local.retronas:custom'",
+            "not (iscsi_demo_mode | bool)",
+            "iscsi_images_min_bytes | int == 1024",
+            "iscsi_images_reserve_bytes | int == 2097152",
+        ]}},
+    ],
+}]
+yaml.safe_dump(doc, open(out_path, "w"), default_flow_style=False)
+PY
+  check "ansible honours optional retronas_iscsi/images vars when they are set" \
+    'ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, -c local "${T}/render-custom.yml" >"${T}/render-custom.out" 2>"${T}/render-custom.err" || { cat "${T}/render-custom.out" "${T}/render-custom.err"; false; }'
+  check "custom ansible render writes port 3261" \
+    'grep -q "^ISCSI_PORT=\"3261\"$" "${T}/ansible-custom.conf" && grep -q "^ISCSI_DEMO_MODE=\"0\"$" "${T}/ansible-custom.conf"'
 else
   skip "ansible-playbook not found (set ANSIBLE_PLAYBOOK)"
 fi

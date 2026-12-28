@@ -197,7 +197,8 @@ free_bytes() {
 is_mapped() {
   local base="$1"
   [ -f "${ISCSI_MAP_FILE}" ] || return 1
-  grep -Eq "(^|[[:space:]])${base}([[:space:]]|$)" "${ISCSI_MAP_FILE}"
+  # Exact first-field match. A regex would treat '.' in boot.img as "any character".
+  awk -v n="${base}" '$1 == n { found=1 } END { exit found ? 0 : 1 }' "${ISCSI_MAP_FILE}"
 }
 
 is_looped() {

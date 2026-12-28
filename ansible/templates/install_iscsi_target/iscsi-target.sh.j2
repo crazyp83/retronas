@@ -185,9 +185,21 @@ map_del() {
   mv "${tmp}" "${ISCSI_MAP_FILE}"
 }
 
+ensure_portal() {
+  local iqn="$1"
+  local portals="/iscsi/${iqn}/tpg1/portals"
+  # targetcli create of a target auto-adds 0.0.0.0:3260. Bind the configured port
+  # and drop the default portal when the user asked for a different one.
+  run_targetcli "${portals}" create 0.0.0.0 "${ISCSI_PORT}" || true
+  if [ "${ISCSI_PORT}" != "3260" ]; then
+    run_targetcli "${portals}" delete 0.0.0.0 3260 || true
+  fi
+}
+
 ensure_target() {
   local iqn="$1"
   run_targetcli /iscsi create "${iqn}" || true
+  ensure_portal "${iqn}"
   run_targetcli "/iscsi/${iqn}/tpg1" set attribute "generate_node_acls=$([ "${ISCSI_DEMO_MODE}" = "1" ] && echo 1 || echo 0)" || true
   run_targetcli "/iscsi/${iqn}/tpg1" set attribute demo_mode_write_protect=0 || true
   if [ -n "${ISCSI_CHAP_USER}" ] && [ -n "${ISCSI_CHAP_PASSWORD}" ]; then
