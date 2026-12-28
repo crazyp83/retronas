@@ -102,6 +102,27 @@ Entertainment, and Arca Noae. `find-os --ai` calls
 `retronas-ai-lookup` (LiteLLM + SearXNG) for edition names, filenames,
 and SHA-256 checksums. RetroNAS never bundles copyrighted ISOs.
 
+Joel Lagace's **DOS95** is a guided `/os-finder` entry (`dos95`). It is a
+custom 32-bit BIOS+UEFI OS that runs DOS, Windows 3.1, and Classic Mac
+System 7 through OS 9 apps on 486DX2+ and modern PCs. RetroNAS stores
+only the external link `https://getdos95.com/` (lean storage) and does
+not bundle DOS95 media.
+
+## RetroBoot-Compatible Image Catalog
+
+JSON: `http://<retronas-ip>:8118/catalog.json`
+
+```
+retronas-install-hub catalog --json
+```
+
+The catalog lists hosted Mac, Windows, and DOS disk images with `name`,
+`os`, `arch`, `size`, `sha256` when the file can be hashed, and a
+`downloadURL`. The same payload uses RetroBoot `schemaVersion: 1` and a
+`machines` array so RetroBoot (`amcchord/RetroBoot`), emulators, and
+thin clients can pull local images over HTTP. RetroBoot custom catalogs
+prefer HTTPS; this hub serves HTTP/1.0 on the LAN.
+
 ## Optimizer
 
 HTML 3.2 wizard: `http://<retronas-ip>:8118/optimize`
@@ -122,6 +143,54 @@ RAM, EMS Gaming, Network + CD-ROM, and Clean Boot. `MEMAUDIT.BAT` runs
 Win98SE profiles include `[vcache] MaxFileCache=524288` and
 `[386Enh] MaxPhysPage=40000`. When `/opt/retronas/bin/retronas-ai-lookup`
 is present, `optimize --lookup "<motherboard or hypervisor>"` can query it.
+
+### VM Optimizer
+
+Page: `http://<retronas-ip>:8118/optimize/vm`
+
+```
+retronas-install-hub vm --profile g5
+```
+
+Alongside the existing 86Box and QEMU DOS profiles, the VM Optimizer
+includes Howard Spoelstra's `cat7/qemu` `G5-openbios` + `cat7/openbios`
+Power Mac G5 (`PowerMac7,3`) recipe with an ATI Radeon 9800
+(`ati-radeon9800`). The recipe uses `qemu-system-ppc64`, OpenBIOS, and
+your own Mac OS X 10.3.9-10.5 DVD image. The Radeon Mac ROM is not
+included.
+
+## All-System NetBoot Matrix
+
+Page: `http://<retronas-ip>:8118/netboot-matrix`
+
+JSON catalog: `http://<retronas-ip>:8118/netboot-matrix/catalog.json`
+
+```
+retronas-install-hub netboot-matrix
+retronas-install-hub netboot-matrix x86
+retronas-install-hub netboot-matrix sgi --json
+```
+
+The matrix covers:
+
+- **x86 PCs:** Pre-PXE (PLOP / Etherboot / gPXE floppy), Legacy BIOS PXE,
+  Modern UEFI HTTP/iPXE, and `netboot.xyz` iPXE chainloading
+  (`chain --autofree https://boot.netboot.xyz/menu.ipxe`) plus a local
+  mirror at `/netboot/netbootxyz-local.ipxe`
+- **UNIX workstations:** SGI IRIX (BOOTP/TFTP), Sun SPARC (RARP/TFTP/NFS),
+  DEC VAX/Alpha (MOP/BOOTP), NeXT (`bootpd`/NFS), HP PA-RISC, IBM RS/6000,
+  PDP-11 (`tu58fs`)
+- **Home computers:** C64 (`NetBoot65`/Meatloaf), Amiga (`amiga-net`/Fizz),
+  Acorn BBC/RISC OS (`PiEconetBridge`/AUN), Tandy CoCo (`DriveWire`),
+  MSX (`MSXPi`/`GR8NET`), Apple II/IIgs (`ADTPro`/`FujiNet`),
+  Atari 8-bit/ST (`FujiNet`/`SidecarTridge`)
+- **Consoles and arcade:** PS2 (`OPL` SMB/UDPBD/iSCSI), GameCube
+  (`Swiss`/FlippyDrive/ETH2GC), Wii, Original Xbox (`Stellar NetISO`),
+  Dreamcast (`DreamShell`/W5500/DreamPi), PS3, MiSTer FPGA,
+  Sega NAOMI/Chihiro/Triforce (`arcade-netboot`)
+
+The generator writes iPXE chain scripts, BOOTP/TFTP/NFS snippets, and
+console loader pointers. RetroNAS does not include boot ROMs or OS media.
 
 ## Universal NetBoot Bootstrap Media
 

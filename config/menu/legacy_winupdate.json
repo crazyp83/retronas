@@ -151,6 +151,17 @@
       },
       {
         "index": "14",
+        "title": "Watchlist",
+        "description": "Show experimental Glass9x, AuroraCsm, Glass XP/7, and modern-hardware status links",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "watchlist pause"
+      },
+      {
+        "index": "15",
         "title": "Guide",
         "description": "DOS, Win3x, 9x, and 2000-8.1 client setup notes",
         "id": "",

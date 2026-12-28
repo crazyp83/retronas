@@ -74,6 +74,17 @@
       },
       {
         "index": "07",
+        "title": "All-System NetBoot Matrix",
+        "description": "Show x86, UNIX, home-computer, and console NetBoot paths and write scaffolds",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "install-hub",
+        "args": "netboot-matrix pause"
+      },
+      {
+        "index": "08",
         "title": "Find OS Media",
         "description": "Search the OS media catalog and archival pointers",
         "id": "",

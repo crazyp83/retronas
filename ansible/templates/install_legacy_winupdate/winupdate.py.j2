@@ -980,6 +980,118 @@ MODERN_HARDWARE_EXTRA = {
 }
 
 
+
+# Experimental modern-hardware watchlist. Links and status only.
+# RetroNAS never bundles these projects and never links leaked OS source.
+EXPERIMENTAL_WATCHLIST = (
+    {
+        "id": "glass9x",
+        "title": "Glass9x + AuroraCsm",
+        "status": "experimental",
+        "os": ["win95", "win98", "winme"],
+        "summary": "Native Windows 95 OSR2 / 98 SE / Me on Apple Silicon through AuroraCsm.",
+        "urls": [
+            "https://github.com/aurora-silicon/Glass9x",
+            "https://github.com/aurora-silicon/mu",
+        ],
+    },
+    {
+        "id": "auroracsm",
+        "title": "AuroraCsm",
+        "status": "experimental",
+        "os": ["win95", "win98", "winme", "winxp", "win7"],
+        "summary": "x86/x86_64 BIOS and UEFI Compatibility Support Module for Apple Silicon.",
+        "urls": [
+            "https://github.com/aurora-silicon/mu",
+        ],
+    },
+    {
+        "id": "glassxp",
+        "title": "Glass XP",
+        "status": "experimental",
+        "os": ["winxp"],
+        "summary": "Watchlist for Windows XP-era NT guests on Apple Silicon.",
+        "urls": [
+            "https://github.com/aurora-silicon/GlassXP",
+        ],
+    },
+    {
+        "id": "glass7",
+        "title": "Glass 7",
+        "status": "experimental",
+        "os": ["win7"],
+        "summary": "Watchlist for Windows 7-era NT guests on Apple Silicon.",
+        "urls": [
+            "https://github.com/aurora-silicon/Glass7",
+        ],
+    },
+    {
+        "id": "msdos-aarch64",
+        "title": "MS-DOS 6.22 on aarch64",
+        "status": "experimental",
+        "os": ["dos"],
+        "summary": "Marcos Saraiva (@msaraivaf / github.com/mrsaraiva) experimental MS-DOS 6.22 bring-up on aarch64. Status and public profile links only.",
+        "urls": [
+            "https://github.com/mrsaraiva",
+            "https://x.com/msaraivaf",
+        ],
+    },
+    {
+        "id": "mindows",
+        "title": "Mindows",
+        "status": "experimental",
+        "os": ["win3x", "dos"],
+        "summary": "Marcos Saraiva (@msaraivaf / github.com/mrsaraiva) experimental Mindows work. Status and public profile links only. RetroNAS never bundles or links leaked OS source.",
+        "urls": [
+            "https://github.com/mrsaraiva",
+            "https://x.com/msaraivaf",
+        ],
+    },
+)
+
+
+def watchlist_entries(os_filter="all"):
+    wanted = None if os_filter in (None, "", "all") else (canon_os(os_filter) or os_filter)
+    rows = []
+    for item in EXPERIMENTAL_WATCHLIST:
+        if wanted and wanted not in item.get("os", []) and os_filter not in item.get("os", []):
+            continue
+        rows.append(dict(item))
+    return rows
+
+
+def watchlist_page(os_filter="all"):
+    rows = watchlist_entries(os_filter)
+    parts = [
+        "<H1>Modern-Hardware Experimental Watchlist</H1>",
+        "<P>Status and public project links only. These entries are marked "
+        "<TT>experimental</TT>. RetroNAS does not bundle them and never links leaked OS source.</P>",
+        "<TABLE BORDER=1 CELLPADDING=4>",
+        "<TR><TH>ID</TH><TH>Title</TH><TH>Status</TH><TH>OS</TH><TH>Links</TH><TH>Notes</TH></TR>",
+    ]
+    for row in rows:
+        links = " ".join(
+            '<A HREF="%s">%s</A>' % (html_escape(url), html_escape(url))
+            for url in row.get("urls") or []
+        )
+        parts.append("<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>" % (
+            html_escape(row["id"]), html_escape(row["title"]), html_escape(row["status"]),
+            html_escape(", ".join(row.get("os") or [])), links, html_escape(row["summary"]),
+        ))
+    parts.append("</TABLE>")
+    parts.append("<P>JSON: <A HREF=\"/watchlist.json\">/watchlist.json</A></P>")
+    parts.append("<P><A HREF=\"/apps\">Back to apps</A></P>")
+    return page_wrap("Experimental Watchlist", "\n".join(parts))
+
+
+def watchlist_json(os_filter="all"):
+    return {
+        "title": "RetroNAS modern-hardware experimental watchlist",
+        "status": "experimental",
+        "copyright_note": "Links and status only. Never bundle or link leaked OS source.",
+        "items": watchlist_entries(os_filter),
+    }
+
 def modern_hardware_status(root, os_name):
     os_name = canon_os(os_name) or os_name
     rows = []
@@ -1216,8 +1328,9 @@ def apps_index_page(root):
              "[LOCAL] is hosted here. [CACHED] is an on-demand copy. "
              "[ONLINE LINK] is fetched through this HTTP/1.0 server without keeping the file. "
              "Administrators can run <TT>retronas-win-updates ai-discover</TT> to ask "
-             "retronas-ai-lookup for newly discussed VOGONS, MSFN and Reddit packages. "
-             "That helper only suggests manifest JSON and never downloads files.</P><UL>"]
+             "retronas-ai-lookup for newly discussed VOGONS, MSFN, Reddit, GitHub and X packages. "
+             "That helper only suggests manifest JSON and never downloads files.</P>"
+             "<P>Experimental modern-hardware watchlist: <A HREF=\"/watchlist\">/watchlist</A></P><UL>"]
     for os_name in PATH_OS:
         parts.append("<LI><A HREF=\"/apps/%s\">%s</A></LI>" % (os_name, os_name))
     parts.append("</UL>")
@@ -1229,7 +1342,7 @@ def apps_os_page(root, os_name):
     if os_name not in APPS:
         return None
     parts = ["<P>Lean storage still applies: online files are linked, not copied, unless cache or mirror mode is on. "
-             "Use <TT>retronas-win-updates ai-discover --os %s</TT> to suggest new manifest entries from VOGONS, MSFN and Reddit. "
+             "Use <TT>retronas-win-updates ai-discover --os %s</TT> to suggest new manifest entries from VOGONS, MSFN, Reddit, GitHub and X. "
              "Discovery never downloads files.</P>" % html_escape(os_name)]
     sections = (
         ("required", "Required Utilities", lambda row: row["tier"] == "required" and row["category"] != "modern-hardware"),
@@ -1255,6 +1368,19 @@ def apps_os_page(root, os_name):
                 html_escape(row["badge"]), link, html_escape(row["description"])
             ))
         parts.append("</TABLE>")
+    watch_rows = watchlist_entries(os_name)
+    if watch_rows:
+        parts.append("<H2>Experimental Watchlist</H2>")
+        parts.append("<P>Marked experimental. Links and status only.</P>")
+        parts.append("<TABLE BORDER=1 CELLPADDING=4>")
+        parts.append("<TR><TH>ID</TH><TH>Title</TH><TH>Status</TH><TH>Notes</TH></TR>")
+        for row in watch_rows:
+            parts.append("<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>" % (
+                html_escape(row["id"]), html_escape(row["title"]),
+                html_escape(row["status"]), html_escape(row["summary"]),
+            ))
+        parts.append("</TABLE>")
+        parts.append("<P><A HREF=\"/watchlist\">Full watchlist</A></P>")
     return page_wrap("Apps for %s" % os_name, "\n".join(parts))
 
 
@@ -1763,6 +1889,9 @@ AI_DISCOVER_SITES = (
     "site:reddit.com/r/retrobattlestations",
     "site:reddit.com/r/dosgaming",
     "site:reddit.com/r/vintagecomputing",
+    "site:github.com",
+    "site:x.com",
+    "site:twitter.com",
 )
 
 
@@ -1806,6 +1935,9 @@ def ai_discover(os_filter="all"):
         "schema_version": 1,
         "comment": "Suggested by retronas-win-updates ai-discover. Review URLs before adding them to the sources manifest. Nothing was downloaded.",
         "items": [],
+        "sources": list(AI_DISCOVER_SITES),
+        "watchlist": watchlist_entries(os_filter if os_filter not in (None, "") else "all"),
+        "modern_hardware": True,
     }
     if not ai_lookup_bin():
         report["comment"] = "retronas-ai-lookup is not installed. No live forum search was run and nothing was downloaded."
@@ -1831,7 +1963,7 @@ def ai_discover(os_filter="all"):
                 "url": url,
                 "sha256": "",
                 "dest": "%s/%s" % (os_name, row["filename"]),
-                "source_note": "VOGONS / MSFN / Reddit discovery; review before sync",
+                "source_note": "VOGONS / MSFN / Reddit / GitHub / X discovery; review before sync",
             })
     return report
 
@@ -2007,6 +2139,13 @@ def cmd_apps(root, os_name, lookup=False):
                 looked = ai_lookup("%s %s" % (os_name, row["title"]))
                 if looked:
                     print("    ai-lookup: %s" % looked)
+    watch_rows = watchlist_entries(os_name)
+    if watch_rows:
+        print("Experimental Watchlist")
+        for row in watch_rows:
+            print("  [%s] %s %s - %s" % (row["status"], row["id"], row["title"], row["summary"]))
+            for url in row.get("urls") or []:
+                print("    %s" % url)
     print("Discover new forum releases with: retronas-win-updates ai-discover --os %s" % os_name)
     print("ai-discover only prints suggested manifest JSON and never downloads files.")
 
@@ -2015,6 +2154,17 @@ def cmd_ai_discover(os_filter="all"):
     report = ai_discover(os_filter)
     print(json.dumps(report, indent=2, sort_keys=True))
     print("No files were downloaded. Review URLs, then add chosen items to the sources manifest.")
+
+
+def cmd_watchlist(os_filter="all"):
+    rows = watchlist_entries(os_filter)
+    print("Modern-hardware experimental watchlist")
+    for row in rows:
+        print("  [%s] %s %s" % (row["status"], row["id"], row["title"]))
+        print("    %s" % row["summary"])
+        for url in row.get("urls") or []:
+            print("    %s" % url)
+    print("Links and status only. RetroNAS never bundles or links leaked OS source.")
 
 
 def cmd_path(root, os_name):
@@ -2074,6 +2224,8 @@ def build_parser():
     p_apps.add_argument("--lookup", action="store_true")
     p_disc = sub.add_parser("ai-discover")
     p_disc.add_argument("--os", default="all")
+    p_watch = sub.add_parser("watchlist")
+    p_watch.add_argument("--os", default="all")
     p_sync = sub.add_parser("sync")
     p_sync.add_argument("--os", default="all")
     p_sync.add_argument("--dry-run", action="store_true")
@@ -2131,6 +2283,9 @@ def main(argv=None):
         return 0
     if cmd == "ai-discover":
         cmd_ai_discover(getattr(args, "os", "all"))
+        return 0
+    if cmd == "watchlist":
+        cmd_watchlist(getattr(args, "os", "all"))
         return 0
     if cmd == "sync":
         if getattr(args, "link_only", False):

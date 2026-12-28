@@ -274,6 +274,14 @@ check "ai-discover prints suggested manifest JSON without downloading" \
   'WIN_UPDATES_AI_LOOKUP="${T}/mock-ai-lookup" CLI ai-discover --os win98 > "${T}/discover.json" && grep -q "Nothing was downloaded\\|nothing was downloaded\\|No files were downloaded" "${T}/discover.json" && grep -q "PATCHER9X" "${T}/discover.json" && grep -q "https://example.test/patcher9x-0.9.91.zip" "${T}/discover.json" && grep -q "modern-hardware" "${T}/discover.json" && [ ! -f "${ROOT}/win98/PATCHER9X.EXE" ]'
 check "ai-discover without lookup stays offline and downloads nothing" \
   'WIN_UPDATES_AI_LOOKUP="${T}/missing-ai-lookup" CLI ai-discover --os dos | grep -q "not installed" && [ ! -f "${ROOT}/dos/SBEMU.EXE" ]'
+check "ai-discover includes GitHub X sources and experimental watchlist" \
+  'WIN_UPDATES_AI_LOOKUP="${T}/mock-ai-lookup" CLI ai-discover --os win98 > "${T}/discover-hw.json" && grep -q "site:github.com" "${T}/discover-hw.json" && grep -q "site:x.com" "${T}/discover-hw.json" && grep -q "glass9x" "${T}/discover-hw.json" && grep -q "modern-hardware" "${T}/discover-hw.json"'
+check "CLI watchlist lists Glass9x AuroraCsm Glass XP/7 and Marcos Saraiva entries" \
+  'CLI watchlist | grep -q "glass9x" && CLI watchlist | grep -q "AuroraCsm" && CLI watchlist | grep -q "glassxp" && CLI watchlist | grep -q "glass7" && CLI watchlist | grep -q "msdos-aarch64" && CLI watchlist | grep -q "mindows" && CLI watchlist | grep -q "experimental" && CLI watchlist --os win98 | grep -q "Glass9x"'
+check "GET /watchlist is HTML 3.2 and lists experimental projects without leaked source links" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/watchlist" > "${T}/watch.html" && grep -q "HTML 3.2" "${T}/watch.html" && grep -q "Glass9x" "${T}/watch.html" && grep -q "AuroraCsm" "${T}/watch.html" && grep -q "experimental" "${T}/watch.html" && grep -q "github.com/aurora-silicon/Glass9x" "${T}/watch.html" && grep -q "github.com/mrsaraiva" "${T}/watch.html" && ! grep -qi "archive.org/details/mindows" "${T}/watch.html" && ! grep -qi "windows 3.1 source" "${T}/watch.html"'
+check "GET /watchlist.json and /apps/win98 include the experimental watchlist" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/watchlist.json" | grep -q "glass9x" && curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/win98" | grep -q "Experimental Watchlist" && curl -s --http1.0 "http://127.0.0.1:${PORT}/apps" | grep -q "/watchlist"'
 
 echo "== lean storage: link / cache / LRU / quota"
 LINK_PAYLOAD="${T}/online-ie8.bin"
@@ -365,6 +373,7 @@ assert "sync pause" in scripts
 assert "path winxp pause" in scripts
 assert "apps winxp pause" in scripts
 assert "ai-discover --os win98 pause" in scripts
+assert "watchlist pause" in scripts
 for i in sub["items"]:
     assert set(i) == {"index", "title", "description", "id", "prompt", "type", "group", "command", "args"}, i
     if i["type"] == "script":
@@ -373,10 +382,10 @@ for i in sub["items"]:
 print("menu ok")
 PY
 }
-check "install.json index 130 and legacy_winupdate.json" t_menu
+check "install.json 3-digit legacy_winupdate index and submenu" t_menu
 check "docs cover WUR, Legacy Update, WSUS Offline, DOS, win3x, paths" \
-  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md" && grep -q "modern-hardware" "${REPO}/doc/legacy_winupdate.md" && grep -q "ai-discover" "${REPO}/doc/legacy_winupdate.md"'
-check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md"'
+  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md" && grep -q "modern-hardware" "${REPO}/doc/legacy_winupdate.md" && grep -q "ai-discover" "${REPO}/doc/legacy_winupdate.md" && grep -q "watchlist" "${REPO}/doc/legacy_winupdate.md" && grep -q "Glass9x" "${REPO}/doc/legacy_winupdate.md" && grep -q "site:github.com\\|GitHub" "${REPO}/doc/legacy_winupdate.md"'
+check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md" && grep -q "watchlist" "${REPO}/README.md"'
 check "firewalld-zones lists retronas-winupdate" 'grep -q "retronas-winupdate.xml" "${ZONES}"'
 
 echo
