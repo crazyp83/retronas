@@ -23,6 +23,7 @@ doc
 !/doc/retrobridgebbs.md
 !/doc/*.md
 !/doc/tashtalk_router.md
+!/doc/legacy_os_updates.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

@@ -1635,6 +1635,17 @@
         "group": "",
         "command": "plip",
         "args": ""
+      },
+      {
+        "index": "150",
+        "title": "legacy-os-updates",
+        "description": "Universal Legacy OS Update and Package Hub (plain HTTP/1.0, TCP 8117)",
+        "id": "legacy_os_updates",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "legacy_os_updates",
+        "args": ""
       }
     ]
   }

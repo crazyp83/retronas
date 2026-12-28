@@ -269,3 +269,13 @@ update_config_literal "retronas_plip_prefix"
 update_config_literal "retronas_plip_iface"
 update_config_literal "retronas_plip_parport"
 update_config_literal "retronas_plip_nat"
+
+# Universal Legacy OS Update & Package Hub
+update_config_literal "retronas_legacy_os_updates_path"
+update_config_literal "retronas_legacy_os_updates_host"
+update_config_literal "retronas_legacy_os_updates_port"
+update_config_literal "retronas_legacy_os_updates_storage_mode"
+update_config_literal "retronas_legacy_os_updates_max_cache_mb"
+update_config_literal "retronas_legacy_os_updates_conf"
+update_config_literal "retronas_legacy_os_updates_sources"
+update_config_literal "retronas_legacy_os_updates_catalog"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# RetroNAS POSIX auto-updater for legacy FreeBSD, NetBSD, and OpenBSD.
+HUB="${RN_HUB:-http://retronas:{{ legacy_os_updates_port }}}"
+OS="${1:-freebsd}"
+REL="${2:-8.4}"
+echo "RetroNAS BSD update helper"
+echo "Hub: $HUB"
+echo "Packages: $HUB/bsd-$OS/$REL/"
+echo "FreeBSD: set PACKAGESITE or pkg.conf to the hub URL, then pkg_add -r or pkg upgrade"
+echo "NetBSD: PKG_PATH=$HUB/bsd-netbsd/$REL"
+echo "OpenBSD: pkg_add from $HUB/bsd-openbsd/$REL/packages/"
+if command -v ftp >/dev/null 2>&1; then
+  ftp -o /tmp/rn-bsd-index.txt "$HUB/api/manifest/bsd-$OS.txt" || true
+fi

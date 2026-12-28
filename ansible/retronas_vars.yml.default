@@ -608,3 +608,16 @@ retronas_plip_nat: true
 retronas_plip_dns: "8.8.8.8"
 retronas_plip_mtu: 1500
 retronas_plip_wan_iface: ""
+
+# Universal Legacy OS Update & Package Hub (optional), see doc/legacy_os_updates.md
+# Plain HTTP/1.0 portal on TCP 8117. Default storage_mode is link so update
+# files that are still online are proxied and not stored. cache keeps an LRU
+# set under max_cache_mb. mirror / sync / pin host selected files locally.
+retronas_legacy_os_updates_path: "/data/retronas/legacy-os-updates"
+retronas_legacy_os_updates_host: "0.0.0.0"
+retronas_legacy_os_updates_port: 8117
+retronas_legacy_os_updates_storage_mode: "link"
+retronas_legacy_os_updates_max_cache_mb: 2048
+retronas_legacy_os_updates_conf: "/etc/retronas/legacy-os-updates.conf"
+retronas_legacy_os_updates_sources: "/etc/retronas/legacy-os-updates-sources.json"
+retronas_legacy_os_updates_catalog: "/etc/retronas/legacy-os-updates-catalog.json"

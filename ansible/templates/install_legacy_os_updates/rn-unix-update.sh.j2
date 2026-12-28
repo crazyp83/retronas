@@ -1,0 +1,11 @@
+#!/bin/sh
+# RetroNAS Bourne helper for IRIX, Solaris, NeXTSTEP, and BeOS.
+HUB="${RN_HUB:-http://retronas:{{ legacy_os_updates_port }}}"
+OS="${1:-solaris}"
+echo "RetroNAS UNIX update helper"
+echo "Hub: $HUB"
+echo "Manifest: $HUB/api/manifest/$OS.txt"
+echo "IRIX: inst -f $HUB/irix/6.5/dist or mount the NFS export"
+echo "Solaris: download the Recommended cluster, unzip, run install_cluster"
+echo "NeXTSTEP/OPENSTEP: fetch the Y2K and network patches, then Installer.app"
+echo "BeOS: install the Pro/PE update, then BONE if needed. Haiku: pkgman add-repo $HUB/beos-haiku/haiku"

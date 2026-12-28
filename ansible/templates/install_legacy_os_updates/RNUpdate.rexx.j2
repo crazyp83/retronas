@@ -1,0 +1,8 @@
+/* RNUpdate.rexx - RetroNAS AmigaOS ARexx auto-updater */
+hub = 'http://retronas:{{ legacy_os_updates_port }}'
+say 'RetroNAS AmigaOS update helper'
+say 'Hub:' hub
+say 'Install Boing Bags in order from' hub'/amigaos/'
+say 'Then Roadshow or AmiTCP from' hub'/amigaos/net/'
+say 'Manifest:' hub'/api/manifest/amigaos.txt'
+exit 0

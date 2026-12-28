@@ -2284,4 +2284,33 @@ retronas_plip_nat: true
 
 Tests: `tests/test-plip.sh` (no root or physical parallel port required).
 
+## Optional: Universal Legacy OS Update & Package Hub
+
+The *Install* menu entry *legacy-os-updates* (index 130) serves a plain
+HTTP/1.0 portal on TCP **8117** for network-aware vintage operating systems:
+Debian Woody through Stretch, Ubuntu 4.10 through 18.04, Red Hat 6-9,
+Fedora Core 1-10, CentOS 3-7, FreeBSD, NetBSD, OpenBSD, OS/2, AmigaOS,
+BeOS/Haiku, NeXTSTEP/OPENSTEP, IRIX, Solaris, and RISC OS.
+
+Default storage mode is **link**. Files that are still available from public
+archives are proxied over plain HTTP so vintage `apt`, `yum`, browsers, and
+scripts can fetch them without storing the files on RetroNAS. **cache** keeps
+an on-demand LRU set under `retronas_legacy_os_updates_max_cache_mb` (default
+2048). **mirror**, `sync`, `import`, and `pin` host selected files locally.
+
+Open `http://<retronas-ip>:8117/` from Lynx, Netscape, Mosaic, IBrowse, or
+NetPositive. `/paths` shows the ordered upgrade path. `/apps` lists required
+utilities and recommended everyday and maintenance apps. `/clients/` has
+`sources.list`, `.repo`, REXX, ARexx, and POSIX helpers.
+
+Helper: `/opt/retronas/bin/retronas-legacy-os-updates` with `status`, `list`,
+`path`, `apps`, `import`, `sync`, `rebuild-index`, `client-info`, `storage`,
+`prune`, `pin`, and `evict`. Config: `/etc/retronas/legacy-os-updates.conf`.
+
+RetroNAS does not include copyrighted OS binaries.
+
+Docs: `doc/legacy_os_updates.md`.
+Tests: `tests/test-legacy-os-updates.sh`.
+
+
 
