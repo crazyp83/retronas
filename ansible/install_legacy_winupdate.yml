@@ -233,5 +233,5 @@
           - "Legacy Windows Update Mirror is on TCP {{ win_updates_port }} (HTTP/1.0)."
           - "Cache: {{ win_updates_path }}"
           - "Samba share: win-updates"
-          - "CLI: {{ retronas_root }}/bin/retronas-win-updates status|list|import|rebuild-index|verify-checksums|client-info|path|apps|sync|storage|prune|pin|evict"
+          - "CLI: {{ retronas_root }}/bin/retronas-win-updates status|list|import|rebuild-index|verify-checksums|client-info|path|apps|ai-discover|sync|storage|prune|pin|evict"
           - "Landing page: http://<retronas-ip>:{{ win_updates_port }}/"

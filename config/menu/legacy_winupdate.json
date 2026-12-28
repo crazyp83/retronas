@@ -140,6 +140,17 @@
       },
       {
         "index": "13",
+        "title": "AI Discover",
+        "description": "Suggest modern-hardware manifest entries from VOGONS, MSFN and Reddit without downloading",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "ai-discover --os win98 pause"
+      },
+      {
+        "index": "14",
         "title": "Guide",
         "description": "DOS, Win3x, 9x, and 2000-8.1 client setup notes",
         "id": "",

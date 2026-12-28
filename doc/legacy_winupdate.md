@@ -28,6 +28,8 @@ retronas-win-updates rebuild-index
 retronas-win-updates verify-checksums
 retronas-win-updates client-info
 retronas-win-updates path winxp
+retronas-win-updates apps win98
+retronas-win-updates ai-discover --os win98
 retronas-win-updates sync --os winxp --dry-run
 retronas-win-updates sync --os all
 retronas-win-updates storage
@@ -146,7 +148,27 @@ follow the lean storage mode: `[LOCAL]`, `[CACHED]`, `[ONLINE LINK]`, or
 and never downloads by itself.
 
 Manifest lines are tagged `TIER|CATEGORY`:
-`required|recommended` and `system-update|runtime|utility|everyday|maintenance`.
+`required|recommended` and `system-update|runtime|utility|everyday|maintenance|modern-hardware`.
+
+## Modern Hardware Compatibility
+
+DOS, Windows 3.11, 95, 98SE and ME catalogs include drivers and patches for
+modern boards and VMs: PATCHER9X, Velocity9x, SoftGPU, FIX95CPU, rloew
+SATA/AHCI/NVMe/LBA patches, HDA2.DLL, NUSB 3.6, and DOS helpers such as
+XMGR, BURNMEM, SBEMU, UHDD and USBDOS. These entries default to lean
+`link` mode. Cache or mirror remains opt-in.
+
+`/apps`, `/apps/<os>`, `/paths/<os>` and `retronas-win-updates path <os>`
+show the Modern Hardware Compatibility section.
+
+```
+retronas-win-updates ai-discover --os win98
+```
+
+`ai-discover` calls `retronas-ai-lookup` (LiteLLM + SearXNG) across VOGONS,
+MSFN, and Reddit (`r/retrobattlestations`, `r/dosgaming`,
+`r/vintagecomputing`) and prints suggested manifest JSON. It never
+downloads files.
 
 Typical order: service pack → IE / TCP-IP stack → root certs →
 Legacy Update or Windows Update Restored → optional WSUS Offline.

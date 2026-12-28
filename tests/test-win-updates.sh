@@ -154,7 +154,7 @@ for line in open(\"${ROOT}/api/manifest/dos.txt\"):
     parts=line.strip().split(\"|\")
     assert len(parts)==8, parts
     assert parts[6] in (\"required\", \"recommended\"), parts
-    assert parts[7] in (\"system-update\", \"runtime\", \"utility\", \"everyday\", \"maintenance\"), parts
+    assert parts[7] in (\"system-update\", \"runtime\", \"utility\", \"everyday\", \"maintenance\", \"modern-hardware\"), parts
     assert re.fullmatch(r\"[0-9a-f]{64}\", parts[4]), parts
 "'
 
@@ -254,6 +254,26 @@ check "/apps/dos shows required and recommended sections with LOCAL CuteMouse" \
   'curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/dos" > "${T}/appsdos.html" && grep -q "Required Utilities" "${T}/appsdos.html" && grep -q "Recommended Everyday" "${T}/appsdos.html" && grep -q "HIMEMX" "${T}/appsdos.html" && grep -q "\[LOCAL\]" "${T}/appsdos.html" && grep -q "CTMOUSE" "${T}/appsdos.html"'
 check "landing page links to /apps" \
   'curl -s --http1.0 "http://127.0.0.1:${PORT}/" | grep -q "/apps"'
+check "CLI apps dos lists modern-hardware memory and sound tools" \
+  'CLI apps dos | grep -q "Modern Hardware Compatibility" && CLI apps dos | grep -q "HIMEMX" && CLI apps dos | grep -q "XMGR" && CLI apps dos | grep -q "SBEMU" && CLI apps dos | grep -q "USBDOS"'
+check "CLI apps win98 lists PATCHER9X Velocity9x SoftGPU and NUSB" \
+  'CLI apps win98 | grep -q "PATCHER9X" && CLI apps win98 | grep -q "VELOCITY" && CLI apps win98 | grep -q "SOFTGPU" && CLI apps win98 | grep -q "NUSB36" && CLI apps win98 | grep -q "modern-hardware"'
+check "/apps/win98 shows Modern Hardware Compatibility" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/win98" | grep -q "Modern Hardware Compatibility" && curl -s --http1.0 "http://127.0.0.1:${PORT}/apps/win98" | grep -q "PATCHER9X" && curl -s --http1.0 "http://127.0.0.1:${PORT}/apps" | grep -q "ai-discover"'
+check "/paths/dos and /paths/win3x list modern-hardware patches" \
+  'curl -s --http1.0 "http://127.0.0.1:${PORT}/paths/dos" | grep -q "Modern Hardware Compatibility" && curl -s --http1.0 "http://127.0.0.1:${PORT}/paths/dos" | grep -q "SBEMU" && curl -s --http1.0 "http://127.0.0.1:${PORT}/paths/win3x" | grep -q "PATCHER9X"'
+check "path win98 CLI includes modern-hardware section" \
+  'CLI path win98 | grep -q "Modern Hardware Compatibility" && CLI path win98 | grep -q "PATCHER9X"'
+cat > "${T}/mock-ai-lookup" <<'EOF'
+#!/bin/bash
+# Offline mock for retronas-ai-lookup. Never touches the network.
+echo '{"answer":"PATCHER9X 0.9.91 for modern CPUs","results":[{"title":"PATCHER9X v0.9.91","url":"https://example.test/patcher9x-0.9.91.zip","snippet":"VOGONS modern hardware"}]}'
+EOF
+chmod +x "${T}/mock-ai-lookup"
+check "ai-discover prints suggested manifest JSON without downloading" \
+  'WIN_UPDATES_AI_LOOKUP="${T}/mock-ai-lookup" CLI ai-discover --os win98 > "${T}/discover.json" && grep -q "Nothing was downloaded\\|nothing was downloaded\\|No files were downloaded" "${T}/discover.json" && grep -q "PATCHER9X" "${T}/discover.json" && grep -q "https://example.test/patcher9x-0.9.91.zip" "${T}/discover.json" && grep -q "modern-hardware" "${T}/discover.json" && [ ! -f "${ROOT}/win98/PATCHER9X.EXE" ]'
+check "ai-discover without lookup stays offline and downloads nothing" \
+  'WIN_UPDATES_AI_LOOKUP="${T}/missing-ai-lookup" CLI ai-discover --os dos | grep -q "not installed" && [ ! -f "${ROOT}/dos/SBEMU.EXE" ]'
 
 echo "== lean storage: link / cache / LRU / quota"
 LINK_PAYLOAD="${T}/online-ie8.bin"
@@ -344,6 +364,7 @@ scripts = {i["args"] for i in sub["items"] if i["type"] == "script"}
 assert "sync pause" in scripts
 assert "path winxp pause" in scripts
 assert "apps winxp pause" in scripts
+assert "ai-discover --os win98 pause" in scripts
 for i in sub["items"]:
     assert set(i) == {"index", "title", "description", "id", "prompt", "type", "group", "command", "args"}, i
     if i["type"] == "script":
@@ -354,7 +375,7 @@ PY
 }
 check "install.json index 130 and legacy_winupdate.json" t_menu
 check "docs cover WUR, Legacy Update, WSUS Offline, DOS, win3x, paths" \
-  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md"'
+  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md" && grep -q "modern-hardware" "${REPO}/doc/legacy_winupdate.md" && grep -q "ai-discover" "${REPO}/doc/legacy_winupdate.md"'
 check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md"'
 check "firewalld-zones lists retronas-winupdate" 'grep -q "retronas-winupdate.xml" "${ZONES}"'
 

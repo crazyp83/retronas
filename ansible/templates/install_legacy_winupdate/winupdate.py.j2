@@ -204,6 +204,16 @@ APPS = {
         ("4DOS", "4DOS command shell", ["4DOS.COM", "4DOS.ZIP"], "recommended", "everyday", "Enhanced COMMAND.COM replacement with history and aliases."),
         ("DOSLFN", "DOSLFN long filename helper", ["DOSLFN.COM", "DOSLFN.ZIP"], "recommended", "utility", "Lets DOS tools see VFAT long names on shared volumes."),
         ("CHECKIT", "CheckIt / SpeedSys", ["CHECKIT.EXE", "SPEEDSYS.EXE", "SPEEDSYS.ZIP"], "recommended", "maintenance", "Hardware inventory and CPU/memory diagnostics."),
+        ("XMGR", "XMGR extended memory manager", ["XMGR.EXE", "XMGR.SYS", "XMGR.ZIP"], "recommended", "modern-hardware", "Handles more than 64 MB and 4 GB+ RAM on modern boards without hanging."),
+        ("BURNMEM", "BURNMEM XMS cap", ["BURNMEM.EXE", "BURNMEM.ZIP"], "recommended", "modern-hardware", "Caps XMS so old DOS games that choke on large memory still start."),
+        ("XMSDSK", "XMSDSK RAM disk", ["XMSDSK.EXE", "XMSDSK.ZIP"], "recommended", "modern-hardware", "Creates a RAM disk and can keep XMS usage inside old-game limits."),
+        ("SBEMU", "SBEMU Sound Blaster emulation", ["SBEMU.EXE", "SBEMU.ZIP"], "recommended", "modern-hardware", "Sound Blaster 16 emulation on modern Intel HD Audio and AC'97."),
+        ("VSBHDA", "VSBHDA HDA sound helper", ["VSBHDA.EXE", "VSBHDA.ZIP"], "recommended", "modern-hardware", "Pairs with SBEMU-style stacks for Intel HDA DOS audio."),
+        ("UHDD", "UHDD SATA/AHCI driver", ["UHDD.SYS", "UHDD.EXE", "UHDD.ZIP"], "recommended", "modern-hardware", "DOS disk access on SATA and AHCI controllers."),
+        ("UDVD2", "UDVD2 optical driver", ["UDVD2.SYS", "UDVD2.ZIP"], "recommended", "modern-hardware", "SATA/AHCI optical drive support for DOS."),
+        ("USBDOS", "USBDOS USB stack", ["USBDOS.EXE", "USBDOS.ZIP"], "recommended", "modern-hardware", "USB keyboard, mouse and storage support for DOS on modern boards."),
+        ("SETMUL", "SetMul CPU multiplier", ["SETMUL.EXE", "SETMUL.ZIP"], "recommended", "modern-hardware", "Lowers CPU speed so timing-sensitive DOS games stay playable."),
+        ("THROTTL", "Throttle CPU slower", ["THROTTLE.EXE", "THROTTL.EXE"], "recommended", "modern-hardware", "Software CPU throttle for modern hosts and VMs."),
     ],
     "win3x": [
         ("TCP32B", "TCP/IP-32b for WfW 3.11", ["TCP32B.EXE", "WFWTCP.EXE"], "required", "runtime", "Microsoft TCP/IP stack for Windows for Workgroups 3.11."),
@@ -213,6 +223,11 @@ APPS = {
         ("CALMIRA", "Calmira II shell", ["CALMIRA.ZIP", "CALMIRA.EXE"], "recommended", "everyday", "Windows 95-like shell replacement for Windows 3.x."),
         ("PSP3", "Paint Shop Pro 3", ["PSP3.EXE", "PSP30.ZIP"], "recommended", "everyday", "Popular 16-bit image viewer and editor."),
         ("WINPLAY3", "WinPlay3 MP3 player", ["WINPLAY3.EXE", "WP3.ZIP"], "recommended", "everyday", "Lightweight MP3 player for Windows 3.x."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB RAM, WFW 3.11 support and vmm4gfix."),
+        ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP for Windows 3.x and 9x VMs."),
+        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver helper for modern chipsets."),
+        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "recommended", "modern-hardware", "USB 2.0 stack used when staging Windows 3.11 toward 98SE-era hardware."),
     ],
     "win95": [
         ("DX81", "DirectX 8.1 for Windows 95", ["DX81.EXE", "DX81NTeng.exe"], "required", "runtime", "Last DirectX runtime family that still targets Windows 95."),
@@ -229,6 +244,12 @@ APPS = {
         ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
         ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
         ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
+        ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE"], "recommended", "modern-hardware", "From-scratch Windows 95/98SE DirectDraw, Direct3D, OpenGL and Glide driver."),
+        ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
+        ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "Lets Windows 95 boot on newer AMD CPUs."),
+        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "win98": [
         ("DX81", "DirectX 8.1 / 9.0c for Windows 98", ["DX81.EXE", "DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime used by games and media apps."),
@@ -244,6 +265,12 @@ APPS = {
         ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
         ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
         ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
+        ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE"], "recommended", "modern-hardware", "From-scratch Windows 98SE/95 DirectDraw, Direct3D, OpenGL and Glide driver."),
+        ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
+        ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
+        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winme": [
         ("DX90C", "DirectX 9.0c for Windows ME", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "Final DirectX 9 runtime for Windows ME."),
@@ -259,6 +286,12 @@ APPS = {
         ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
         ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
         ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
+        ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE"], "recommended", "modern-hardware", "From-scratch 9x DirectDraw, Direct3D, OpenGL and Glide driver where the ME display stack allows it."),
+        ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
+        ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
+        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winnt4": [
         ("DOTNET", ".NET / runtime pack for NT 4.0", ["DOTNET.EXE", "NETFX.EXE"], "required", "runtime", "Period .NET or equivalent runtime pack where the OS supports it."),
@@ -939,6 +972,28 @@ def app_status(root, os_name):
     return rows
 
 
+MODERN_HARDWARE_EXTRA = {
+    "dos": ["HIMEMX", "JEMM"],
+    "win95": ["NUSB36"],
+    "win98": ["NUSB36"],
+    "winme": ["NUSB36"],
+}
+
+
+def modern_hardware_status(root, os_name):
+    os_name = canon_os(os_name) or os_name
+    rows = []
+    seen = set()
+    extra_ids = set(MODERN_HARDWARE_EXTRA.get(os_name, []))
+    for row in app_status(root, os_name):
+        if row["category"] == "modern-hardware" or row["id"] in extra_ids:
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
+            rows.append(row)
+    return rows
+
+
 def path_tags(step_id):
     return PATH_TAGS.get(step_id, ("required", "system-update"))
 
@@ -1135,6 +1190,21 @@ def paths_os_page(root, os_name):
             row["step"], html_escape(row["id"]), html_escape(row["title"]), html_escape(badge), link
         ))
     parts.append("</TABLE>")
+    hw_rows = modern_hardware_status(root, os_name)
+    if hw_rows:
+        parts.append("<H2>Modern Hardware Compatibility</H2>")
+        parts.append("<P>Drivers and patches for modern boards and VMs. Default storage mode is link: online files are not copied unless cache or mirror is enabled.</P>")
+        parts.append("<TABLE BORDER=1 CELLPADDING=4>")
+        parts.append("<TR><TH>ID</TH><TH>Title</TH><TH>Status</TH><TH>File</TH></TR>")
+        for row in hw_rows:
+            if row.get("href"):
+                link = "<A HREF=\"/%s\">%s</A>" % (html_escape(row["href"]), html_escape(row["filename"]))
+            else:
+                link = html_escape(row["filename"])
+            parts.append("<TR><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>" % (
+                html_escape(row["id"]), html_escape(row["title"]), html_escape(row["badge"]), link
+            ))
+        parts.append("</TABLE>")
     parts.append("<P>Manifest: <A HREF=\"/api/manifest/%s.txt\">/api/manifest/%s.txt</A></P>" % (os_name, os_name))
     return page_wrap("Upgrade path: %s" % os_name, "\n".join(parts))
 
@@ -1142,8 +1212,12 @@ def paths_os_page(root, os_name):
 def apps_index_page(root):
     parts = ["<P>Required utilities are included in the auto-updater. "
              "Recommended everyday and maintenance apps are listed for manual install. "
+             "Modern Hardware Compatibility lists drivers and patches for current boards and VMs. "
              "[LOCAL] is hosted here. [CACHED] is an on-demand copy. "
-             "[ONLINE LINK] is fetched through this HTTP/1.0 server without keeping the file.</P><UL>"]
+             "[ONLINE LINK] is fetched through this HTTP/1.0 server without keeping the file. "
+             "Administrators can run <TT>retronas-win-updates ai-discover</TT> to ask "
+             "retronas-ai-lookup for newly discussed VOGONS, MSFN and Reddit packages. "
+             "That helper only suggests manifest JSON and never downloads files.</P><UL>"]
     for os_name in PATH_OS:
         parts.append("<LI><A HREF=\"/apps/%s\">%s</A></LI>" % (os_name, os_name))
     parts.append("</UL>")
@@ -1154,14 +1228,24 @@ def apps_os_page(root, os_name):
     os_name = canon_os(os_name)
     if os_name not in APPS:
         return None
-    parts = ["<P>Lean storage still applies: online files are linked, not copied, unless cache or mirror mode is on.</P>"]
-    for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday &amp; Maintenance Apps")):
+    parts = ["<P>Lean storage still applies: online files are linked, not copied, unless cache or mirror mode is on. "
+             "Use <TT>retronas-win-updates ai-discover --os %s</TT> to suggest new manifest entries from VOGONS, MSFN and Reddit. "
+             "Discovery never downloads files.</P>" % html_escape(os_name)]
+    sections = (
+        ("required", "Required Utilities", lambda row: row["tier"] == "required" and row["category"] != "modern-hardware"),
+        ("recommended", "Recommended Everyday &amp; Maintenance Apps", lambda row: row["tier"] == "recommended" and row["category"] != "modern-hardware"),
+        ("modern-hardware", "Modern Hardware Compatibility", lambda row: row["category"] == "modern-hardware" or row["id"] in MODERN_HARDWARE_EXTRA.get(os_name, [])),
+    )
+    rows = app_status(root, os_name)
+    for _key, heading, pred in sections:
         parts.append("<H2>%s</H2>" % heading)
         parts.append("<TABLE BORDER=1 CELLPADDING=4>")
         parts.append("<TR><TH>ID</TH><TH>Title</TH><TH>Category</TH><TH>Status</TH><TH>File</TH><TH>Notes</TH></TR>")
-        for row in app_status(root, os_name):
-            if row["tier"] != tier:
+        shown = set()
+        for row in rows:
+            if not pred(row) or row["id"] in shown:
                 continue
+            shown.add(row["id"])
             if row.get("href"):
                 link = "<A HREF=\"/%s\">%s</A>" % (html_escape(row["href"]), html_escape(row["filename"]))
             else:
@@ -1629,21 +1713,143 @@ def load_sources(path):
     return items
 
 
-def ai_lookup(query):
+def ai_lookup_bin():
+    override = os.environ.get("WIN_UPDATES_AI_LOOKUP", "").strip()
+    if override:
+        if os.path.isfile(override) and os.access(override, os.X_OK):
+            return override
+        return None
     exe = shutil.which("retronas-ai-lookup") if hasattr(shutil, "which") else None
-    if not exe:
-        for candidate in ("/opt/retronas/bin/retronas-ai-lookup", "/usr/local/bin/retronas-ai-lookup"):
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                exe = candidate
-                break
+    if exe:
+        return exe
+    for candidate in ("/opt/retronas/bin/retronas-ai-lookup", "/usr/local/bin/retronas-ai-lookup"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def ai_lookup_raw(query, search=None, as_json=False):
+    exe = ai_lookup_bin()
     if not exe:
         return None
+    cmd = [exe, "query", query]
+    if search:
+        cmd.extend(["--search", search])
+    if as_json:
+        cmd.append("--json")
     try:
-        out = subprocess.check_output([exe, query], stderr=subprocess.STDOUT)
-        text = out.decode("utf-8", "replace").strip()
-        return text.splitlines()[0] if text else None
+        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT)
+        return out.decode("utf-8", "replace").strip()
     except Exception:
+        # Older helpers accepted a bare prompt with no "query" verb.
+        try:
+            fallback = [exe, query]
+            out = subprocess.check_output(fallback, stderr=subprocess.STDOUT)
+            return out.decode("utf-8", "replace").strip()
+        except Exception:
+            return None
+
+
+def ai_lookup(query):
+    text = ai_lookup_raw(query)
+    if not text:
         return None
+    return text.splitlines()[0]
+
+
+AI_DISCOVER_SITES = (
+    "site:vogons.org",
+    "site:msfn.org",
+    "site:reddit.com/r/retrobattlestations",
+    "site:reddit.com/r/dosgaming",
+    "site:reddit.com/r/vintagecomputing",
+)
+
+
+def _discover_urls(text):
+    found = []
+    if not text:
+        return found
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    blobs = [text]
+    if isinstance(parsed, dict):
+        blobs.append(json.dumps(parsed))
+        for key in ("results", "items", "sources"):
+            for item in parsed.get(key) or []:
+                if isinstance(item, dict) and item.get("url"):
+                    found.append(item)
+                elif isinstance(item, str):
+                    blobs.append(item)
+        if parsed.get("answer"):
+            blobs.append(str(parsed.get("answer")))
+    for blob in blobs:
+        for match in re.findall(r"https?://[^\s\"'<>]+", blob):
+            found.append({"url": match.rstrip(").,;"), "title": "", "snippet": ""})
+    uniq = []
+    seen = set()
+    for item in found:
+        url = (item.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        uniq.append(item)
+    return uniq
+
+
+def ai_discover(os_filter="all"):
+    wanted = None if os_filter in (None, "", "all") else canon_os(os_filter)
+    targets = [wanted] if wanted else ["dos", "win3x", "win95", "win98", "winme"]
+    report = {
+        "schema_version": 1,
+        "comment": "Suggested by retronas-win-updates ai-discover. Review URLs before adding them to the sources manifest. Nothing was downloaded.",
+        "items": [],
+    }
+    if not ai_lookup_bin():
+        report["comment"] = "retronas-ai-lookup is not installed. No live forum search was run and nothing was downloaded."
+        return report
+    for os_name in targets:
+        for row in modern_hardware_status_stub(os_name):
+            query = "%s %s modern hardware driver patch" % (os_name, row["title"])
+            search = "%s %s (%s)" % (row["title"], os_name, " OR ".join(AI_DISCOVER_SITES))
+            raw = ai_lookup_raw(query, search=search, as_json=True) or ""
+            hits = _discover_urls(raw)
+            url = ""
+            title = row["title"]
+            if hits:
+                url = hits[0].get("url") or ""
+                title = hits[0].get("title") or title
+            report["items"].append({
+                "os": os_name,
+                "id": row["id"],
+                "filename": row["filename"],
+                "title": title,
+                "tier": row["tier"],
+                "category": "modern-hardware",
+                "url": url,
+                "sha256": "",
+                "dest": "%s/%s" % (os_name, row["filename"]),
+                "source_note": "VOGONS / MSFN / Reddit discovery; review before sync",
+            })
+    return report
+
+
+def modern_hardware_status_stub(os_name):
+    rows = []
+    extra_ids = set(MODERN_HARDWARE_EXTRA.get(os_name, []))
+    for item_id, title, names, tier, category, desc in APPS.get(os_name, []):
+        if category == "modern-hardware" or item_id in extra_ids:
+            rows.append({
+                "id": item_id,
+                "title": title,
+                "filename": names[0],
+                "tier": tier,
+                "category": category,
+                "description": desc,
+            })
+    return rows
 
 
 def download_url(url, dest, dry_run=False):
@@ -1781,7 +1987,7 @@ def cmd_apps(root, os_name, lookup=False):
                 print("    ai-lookup: %s" % looked)
     print("Recommended Everyday & Maintenance Apps")
     for row in app_status(root, os_name):
-        if row["tier"] != "recommended":
+        if row["tier"] != "recommended" or row["category"] == "modern-hardware":
             continue
         extra = row.get("href") or row["filename"]
         print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
@@ -1790,6 +1996,25 @@ def cmd_apps(root, os_name, lookup=False):
             looked = ai_lookup("%s %s" % (os_name, row["title"]))
             if looked:
                 print("    ai-lookup: %s" % looked)
+    hw_rows = modern_hardware_status(root, os_name)
+    if hw_rows:
+        print("Modern Hardware Compatibility")
+        for row in hw_rows:
+            extra = row.get("href") or row["filename"]
+            print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
+            print("    %s" % row["description"])
+            if lookup and row["badge"] == "[MISSING]":
+                looked = ai_lookup("%s %s" % (os_name, row["title"]))
+                if looked:
+                    print("    ai-lookup: %s" % looked)
+    print("Discover new forum releases with: retronas-win-updates ai-discover --os %s" % os_name)
+    print("ai-discover only prints suggested manifest JSON and never downloads files.")
+
+
+def cmd_ai_discover(os_filter="all"):
+    report = ai_discover(os_filter)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    print("No files were downloaded. Review URLs, then add chosen items to the sources manifest.")
 
 
 def cmd_path(root, os_name):
@@ -1801,6 +2026,12 @@ def cmd_path(root, os_name):
         badge = row.get("badge") or ("[LOCAL]" if row["cached"] else "[MISSING]")
         extra = row.get("href") or row["path"] or row["names"][0]
         print("%d. %s %s %s %s" % (row["step"], badge, row["id"], row["title"], extra))
+    hw_rows = modern_hardware_status(root, os_name)
+    if hw_rows:
+        print("Modern Hardware Compatibility")
+        for row in hw_rows:
+            extra = row.get("href") or row["filename"]
+            print("  %s %s %s %s" % (row["badge"], row["id"], row["title"], extra))
 
 
 def cmd_client_info(port):
@@ -1841,6 +2072,8 @@ def build_parser():
     p_apps = sub.add_parser("apps")
     p_apps.add_argument("os_name", nargs="?")
     p_apps.add_argument("--lookup", action="store_true")
+    p_disc = sub.add_parser("ai-discover")
+    p_disc.add_argument("--os", default="all")
     p_sync = sub.add_parser("sync")
     p_sync.add_argument("--os", default="all")
     p_sync.add_argument("--dry-run", action="store_true")
@@ -1895,6 +2128,9 @@ def main(argv=None):
         return 0
     if cmd == "apps":
         cmd_apps(root, getattr(args, "os_name", None), lookup=getattr(args, "lookup", False))
+        return 0
+    if cmd == "ai-discover":
+        cmd_ai_discover(getattr(args, "os", "all"))
         return 0
     if cmd == "sync":
         if getattr(args, "link_only", False):
