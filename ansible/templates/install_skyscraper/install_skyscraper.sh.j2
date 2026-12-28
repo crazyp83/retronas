@@ -1,0 +1,60 @@
+#!/bin/bash
+#
+# Build Skyscraper (Gemba/skyscraper) from the pinned source in {{ skyscraper_src }}
+# and install the binary under {{ skyscraper_prefix }}.
+# Prints BUILT when something was compiled.
+#
+set -eu
+
+SRCDIR="{{ skyscraper_src }}"
+PREFIX="{{ skyscraper_prefix }}"
+STAMP="${PREFIX}/.built-{{ skyscraper_commit }}"
+COMMIT="{{ skyscraper_commit }}"
+
+mkdir -p "${PREFIX}"
+
+if [ -f "${STAMP}" ] && [ -x "${PREFIX}/Skyscraper" ]
+then
+  echo "Skyscraper already built for ${COMMIT}"
+  exit 0
+fi
+
+[ -f "${SRCDIR}/skyscraper.pro" ] || { echo "Skyscraper source not found in ${SRCDIR}"; exit 1; }
+
+QMAKE=""
+if command -v qmake6 >/dev/null 2>&1
+then
+  QMAKE="qmake6"
+elif command -v qmake >/dev/null 2>&1
+then
+  QMAKE="qmake"
+else
+  echo "Neither qmake6 nor qmake is installed"
+  exit 1
+fi
+
+cd "${SRCDIR}"
+if [ -f Makefile ]
+then
+  make --ignore-errors distclean >/dev/null 2>&1 || true
+fi
+rm -f .qmake.stash
+
+if [ "${QMAKE}" = "qmake" ]
+then
+  QT_SELECT=5 "${QMAKE}" PREFIX="${PREFIX}"
+else
+  "${QMAKE}" PREFIX="${PREFIX}"
+fi
+make -j"$(nproc)"
+
+[ -x "${SRCDIR}/Skyscraper" ] || { echo "Skyscraper binary was not produced"; exit 1; }
+
+rm -f "${PREFIX}"/.built-*
+install -m 0755 "${SRCDIR}/Skyscraper" "${PREFIX}/Skyscraper"
+if [ -f "${SRCDIR}/LICENSE" ]
+then
+  install -m 0644 "${SRCDIR}/LICENSE" "${PREFIX}/LICENSE"
+fi
+touch "${STAMP}"
+echo "BUILT Skyscraper ${COMMIT}"

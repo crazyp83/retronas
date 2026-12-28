@@ -810,3 +810,46 @@ Compatible firmware:
 
 Tests: `scripts/maint/tests/test-macos9-netboot.sh`.
 
+## Optional: Skyscraper (ROM artwork and metadata)
+
+The *Install* menu entry *skyscraper* (index 111) builds [Skyscraper](https://github.com/Gemba/skyscraper),
+the maintained Qt scraper originally written by Lars Muldjord. It gathers covers, screenshots and
+game metadata into a local cache, then writes `gamelist.xml` and artwork for EmulationStation,
+RetroPie, Pegasus and AttractMode.
+
+On Debian 12 and 13 the installer prefers Qt6 (`qmake6`) and falls back to Qt5 only when Qt6 is
+missing. The binary is installed under `<retronas_root>/bin/skyscraper`.
+
+Default folders:
+
+| Path | Role |
+| --- | --- |
+| `<retronas_path>/roms` | RetroNAS ROM tree (`roms/<manufacturer>/<system>`) |
+| `<retronas_path>/skyscraper-cache` | Persistent Skyscraper resource cache |
+| `/etc/retronas/skyscraper/config.ini` | Default Skyscraper config |
+| `/etc/retronas/skyscraper/credentials.ini` | ScreenScraper / TheGamesDB / IGDB logins, mode **0600** |
+
+RetroNAS stores ROMs as `roms/nintendo/snes`, while Skyscraper platform names are `snes`, `nes`,
+`megadrive` and so on. *List Platforms* (`skyscraper.sh list-platforms`) prints that mapping.
+`config.ini` points each platform at the matching RetroNAS folder and keeps the cache in
+`skyscraper-cache`.
+
+Helper commands (`<retronas_root>/scripts/skyscraper.sh`):
+
+* `status` / `check` — binary, cache stats, configured platforms, and a credential check that
+  never prints secrets
+* `list-platforms` — RetroNAS folders mapped to Skyscraper names
+* `scrape <platform> [source]` — gather metadata and artwork into the cache (`--dry-run` prints
+  the planned command with credentials redacted)
+* `generate <platform> [frontend]` — write `gamelist.xml` and artwork from the cache
+* `set-credentials` — save scraper logins without echoing them
+
+ScreenScraper, TheGamesDB and IGDB need accounts or API keys. Put them in with *Set Credentials*.
+The credentials file is owned by the RetroNAS user and mode `0600`. It is not stored in
+`retronas_vars.yml` and must never be committed.
+
+Override the folders with `retronas_skyscraper_*` in `retronas_vars.yml`.
+
+Tests: `scripts/maint/tests/test-skyscraper.sh`.
+
+
