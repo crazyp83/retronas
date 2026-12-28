@@ -1825,5 +1825,30 @@ Helper: `/opt/retronas/bin/retronas-mergerfs` (`status`, `branches`,
 `add-branch`, `remove-branch`, `remount`, `check-space`).
 Docs: `doc/mergerfs.md`. Tests: `tests/test-mergerfs.sh`.
 
+## Optional: Flash-Cart Packs
+
+The *Install* menu entry *flashcart-packs* (index `124`) creates curated
+folder and pack-builder layouts for popular flash cartridges and optical
+drive emulators under `<retronas_path>/flashcarts`. Original ROM and
+disc-image files stay in `<retronas_path>/roms`. Pack folders use symbolic
+links. Export copies files onto an SD card or other destination.
+
+RetroNAS does **not** download or include ROM, BIOS, firmware, or
+disc-image files. Only add dumps you already own and are allowed to use.
+
+Supported profiles: EverDrive N8, FXPAK Pro / SD2SNES, Mega EverDrive,
+EverDrive-64, EverDrive GBA, EverDrive GB, EZ-Flash, R4 / TwilightMenu++,
+Saroo, Terraonion MODE, Fenrir, and GDEMU.
+
+Helper commands (`<retronas_root>/bin/retronas-flashcart`):
+`list-profiles`, `build <profile>`, `export <profile> <dest>`,
+`verify <profile>`, `ai-curate <profile>`.
+
+`ai-curate` can use the shared AI lookup service (RET-78) when
+`/etc/retronas/ai-lookup.env` or `retronas-ai-lookup` is configured, and
+writes a local filename list when lookup is unavailable.
+
+Full notes: `doc/flashcart_packs.md`.
+Tests: `tests/test-flashcart-packs.sh`.
 
 

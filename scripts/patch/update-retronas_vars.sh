@@ -177,3 +177,6 @@ update_config_literal "retronas_mergerfs_allow_other"
 update_config_literal "retronas_mergerfs_persist"
 update_config_literal "retronas_mergerfs_allow_retronas_path"
 update_config_literal "retronas_mergerfs_fsname"
+# Flash-Cart Packs
+update_config_literal "retronas_flashcart_path"
+update_config_literal "retronas_flashcart_roms"

@@ -401,3 +401,8 @@ retronas_mergerfs_allow_other: true
 retronas_mergerfs_persist: "systemd"          # systemd (.mount unit) or fstab
 retronas_mergerfs_allow_retronas_path: false
 retronas_mergerfs_fsname: "retronas-pool"
+# Flash-Cart Packs (optional), see doc/flashcart_packs.md
+# Pack folders live under {{ retronas_path }}/flashcarts. Original ROMs stay in
+# {{ retronas_path }}/roms and are never moved or deleted.
+retronas_flashcart_path: "/data/retronas/flashcarts"
+retronas_flashcart_roms: "/data/retronas/roms"

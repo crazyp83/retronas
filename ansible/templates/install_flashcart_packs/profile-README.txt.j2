@@ -1,0 +1,20 @@
+Flash-cart profile: {{ item.id }}
+================================
+
+{{ item.name }}
+{{ item.description }}
+
+Pack folder: {{ flashcart_path }}/{{ item.id }}/pack
+Curated lists: {{ flashcart_path }}/{{ item.id }}/curated
+
+Build a symlink pack from the ROM library (originals stay in place):
+
+  {{ retronas_root }}/bin/retronas-flashcart build {{ item.id }}
+
+Copy the pack onto an SD card or other destination:
+
+  {{ retronas_root }}/bin/retronas-flashcart export {{ item.id }} /path/to/sdcard
+
+Verify that every pack entry still points at an existing original:
+
+  {{ retronas_root }}/bin/retronas-flashcart verify {{ item.id }}

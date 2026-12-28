@@ -1,0 +1,14 @@
+#!/bin/bash
+#
+# RetroNAS menu wrapper for Flash-Cart Packs.
+# Forwards to {{ retronas_root }}/bin/retronas-flashcart.
+#
+BIN="${FLASHCART_BIN:-{{ retronas_root }}/bin/retronas-flashcart}"
+{% raw %}
+set -u
+if [ ! -x "${BIN}" ]; then
+  echo "ERROR: retronas-flashcart is not installed: ${BIN}" >&2
+  exit 1
+fi
+exec "${BIN}" "$@"
+{% endraw %}

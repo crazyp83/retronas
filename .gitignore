@@ -9,6 +9,9 @@ log
 !/doc/ipxbox.md
 doc/*
 !doc/mergerfs.md
+doc
+!doc/
+!doc/*.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

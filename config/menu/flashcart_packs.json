@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "Flash-Cart Packs",
+    "description": "Curated folder and pack-builder layouts for EverDrive, FXPAK, EZ-Flash, R4 / TwilightMenu, Saroo, MODE, Fenrir, and GDEMU.||Original ROMs stay in the ROM library. Packs use symbolic links. Export copies files onto an SD card or other destination.||RetroNAS does not download or include ROM, BIOS, firmware, or disc-image files.",
+    "id": "flashcart_packs",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the flashcart folders, profile layouts, and retronas-flashcart helper",
+        "id": "flashcart_packs",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "flashcart_packs",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "List Profiles",
+        "description": "Show the supported flash-cart and ODE pack profiles",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "list-profiles pause"
+      },
+      {
+        "index": "04",
+        "title": "Status",
+        "description": "Show pack folders, ROM library path, and optional AI lookup state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "status pause"
+      },
+      {
+        "index": "05",
+        "title": "Build EverDrive N8",
+        "description": "Build a symlink pack for EverDrive N8 from NES / Famicom ROMs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "build everdrive-n8 pause"
+      },
+      {
+        "index": "06",
+        "title": "Build FXPAK",
+        "description": "Build a symlink pack for FXPAK Pro / SD2SNES",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "build fxpak pause"
+      },
+      {
+        "index": "07",
+        "title": "Build Mega EverDrive",
+        "description": "Build a symlink pack for Mega EverDrive",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "build mega-everdrive pause"
+      },
+      {
+        "index": "08",
+        "title": "Verify EverDrive N8",
+        "description": "Check that the EverDrive N8 pack still points at existing originals",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "verify everdrive-n8 pause"
+      },
+      {
+        "index": "09",
+        "title": "AI Curate EverDrive N8",
+        "description": "Suggest a top-games pack list when AI lookup is configured, otherwise write a local fallback list",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "flashcart-packs",
+        "args": "ai-curate everdrive-n8 pause"
+      }
+    ]
+  }
+}
