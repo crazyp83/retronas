@@ -16,6 +16,7 @@ scripts/*.sh
 !scripts/test-amiga-net.sh
 !scripts/test-rom-manager.sh
 !scripts/test-romm-standalone.sh
+!scripts/test-docs-site.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.

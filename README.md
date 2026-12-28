@@ -1,6 +1,73 @@
 ![logo](dist/retronas-logo.png)
 # RetroNAS
 
+## What's New in This Active Fork (`crazyp83/retronas`)
+
+This repository is an **independent personal fork** of
+[retronas/retronas](https://github.com/retronas/retronas). Upstream RetroNAS is
+the original project; please credit and support those maintainers. This fork
+keeps the same MIT license and menu-driven installer, and adds a large set of
+modules for current retro LAN setups.
+
+Project site: **[https://crazyp83.github.io/retronas/](https://crazyp83.github.io/retronas/)**
+— searchable catalog of every Install menu module, Quick Start guides, and
+companion tool links.
+
+### Highlights
+
+* **All-era update hubs** — Classic Mac / legacy macOS (`mac-updates`, TCP 8116),
+  Legacy Windows Update Mirror (`legacy-winupdate`, TCP 8115), Universal Legacy
+  OS Update Hub (`legacy-os-updates`, TCP 8117)
+* **Install Media & Universal NetBoot Hub** — `install-hub` with Mac NetBoot
+  Matrix and OS Media Finder, plus PXE bootstrap kits
+* **Retro Web Proxy Hub** — PAC / WPAD setup for vintage browsers (`webproxy-hub`)
+* **DOS FAT loop-mount & TrueNAS permissions doctor** — real FAT inside the VM
+  for EtherDFS / NetMount (`dos-fat-image`)
+* **MiSTer Cloud Saves** — USB/SD/CIFS save sync with backup history
+  (`mister-autosync`)
+* **ROM Manager & RomM Bridge** — DAT/igir ROM import plus the RomM CIFS layout
+* **LanDisc** and **ResFork** — companion CraZyP tools for network CD-ROM images
+  and Classic Mac resource forks
+* **Classic computer servers** — C64, Amiga, MSX, Acorn, Tandy CoCo, Unix
+  workstation, and Sega arcade NetBoot modules
+* **160+ Install menu modules** on the `testing` branch
+
+### Comparison
+
+| Capability | Upstream RetroNAS | This fork (`crazyp83/retronas`) |
+| --- | --- | --- |
+| Core retro NAS (Samba, AFP, NFS, FTP, MiSTer, RomM CIFS) | Yes | Yes, plus later module work on `testing` |
+| All-era Mac / Windows / DOS / legacy OS update hubs | No | Yes (`mac-updates`, `legacy-winupdate`, `legacy-os-updates`) |
+| Install media hub, Mac NetBoot Matrix, OS Media Finder | PXE basics | Yes (`install-hub`) |
+| Vintage browser PAC / WPAD hub | Individual proxies | Yes (`webproxy-hub`) |
+| In-VM DOS FAT loop-mount and TrueNAS permissions doctor | No | Yes (`dos-fat-image`) |
+| MiSTer cloud saves and USB/SD auto-sync | MiSTer CIFS share | Yes (`mister-autosync`) |
+| DAT ROM import and RomM folder bridge | ROM import / RomM CIFS | Yes, with igir DAT mode and RomM layout |
+| LanDisc network CD-ROM and ResFork Mac forks | No | Yes, companion installers |
+| C64 / Amiga / MSX / Acorn / CoCo / workstation / arcade NetBoot | Partial / community extras | Dedicated modules on `testing` |
+| Searchable public module catalog | Wiki | [GitHub Pages catalog](https://crazyp83.github.io/retronas/) |
+
+### Quick Start (`testing`)
+
+```bash
+sudo apt update && sudo apt install -y git curl
+curl -fsSL -o /tmp/install_retronas.sh \
+  https://raw.githubusercontent.com/crazyp83/retronas/testing/install_retronas.sh
+sudo bash /tmp/install_retronas.sh \
+  -o https://github.com/crazyp83/retronas.git \
+  -b testing
+sudo retronas
+```
+
+On first launch, read the security terms and type `AGREE`. Docker hosts can
+follow [DOCKER.md](DOCKER.md). TrueNAS, Unraid, Synology, and OpenMediaVault
+setups are covered on the [project site](https://crazyp83.github.io/retronas/).
+
+Companion repositories:
+
+* [LanDisc](https://github.com/CraZyP-industries/landisc) — multi-slot network CD-ROM / ISO server
+* [ResFork](https://github.com/CraZyP-industries/resfork) — Classic Mac resource forks and Type/Creator
+
 ## Project Information
 * [Status](https://github.com/retronas/retronas/wiki/Status)
 * [About](https://github.com/retronas/retronas/wiki/About)
