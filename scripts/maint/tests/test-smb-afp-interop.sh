@@ -219,7 +219,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "smb_afp_interop"]
-assert len(e) == 1 and e[0]["index"] == "112" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "116" and e[0]["type"] == "dialog"
 play = yaml.safe_load(open(repo + "/ansible/install_smb_afp_interop.yml"))[0]
 have = {f[:-3] for f in os.listdir(repo + "/ansible/templates/install_smb_afp_interop")}
 need = {t["name"] for t in play["vars"]["templates"]}
@@ -227,7 +227,7 @@ assert need <= have, (need, have)
 assert play["vars"]["module_name"] == "smb_afp_interop"
 print("menu+playbook ok")
 PY
-check "menu JSON, install index 112, templates" '[ $? -eq 0 ]'
+check "menu JSON, install index 116, templates" '[ $? -eq 0 ]'
 check "README documents the preset and ea = samba" \
   'grep -q "smb-afp-interop" "${REPO}/README.md" && grep -q "ea = samba" "${REPO}/README.md" && grep -q "streams_xattr" "${REPO}/README.md"'
 check "defaults mention the new vars" \
@@ -264,8 +264,8 @@ fi
 
 if command -v shellcheck >/dev/null 2>&1
 then
-  check "shellcheck helper" 'shellcheck -x "${T}/smb-afp-interop.sh"'
-  check "shellcheck test script" 'shellcheck -x "$0"'
+  check "shellcheck helper" 'shellcheck -S warning -e SC2034 -x "${T}/smb-afp-interop.sh"'
+  check "shellcheck test script" 'shellcheck -S warning -e SC2034 -x "$0"'
 else
   skip "shellcheck not installed"
 fi

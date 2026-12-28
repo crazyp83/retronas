@@ -3,10 +3,12 @@
  *
  * mt32d is an ALSA sequencer client called "MT-32". This helper
  *   - connects the MIDI inputs of the machine (USB MIDI interfaces) to it, also when they are plugged in later
- *   - receives raw MIDI bytes over UDP (what mt32-pi and MiSTer MidiLink call UDP MIDI)
  *   - receives raw MIDI bytes from a serial port (SoftMPU serial mode, Roland Serial MIDI driver)
  *
- * Settings come from the environment (munt.conf): USB_MIDI UDP_PORT UDP_BIND SERIAL_DEVICE SERIAL_BAUD.
+ * Raw MIDI over UDP is handled by retronas-munt-udp, so USB and serial keep
+ * working when the UDP bridge is stopped.
+ *
+ * Settings come from the environment (munt.conf): USB_MIDI SERIAL_DEVICE SERIAL_BAUD.
  * Exit code 78 means a setting is wrong, so systemd does not try again.
  */
 #include <errno.h>
@@ -18,10 +20,7 @@
 #include <strings.h>
 #include <time.h>
 #include <unistd.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
 #include <sys/ioctl.h>
-#include <sys/socket.h>
 #include <asm/termbits.h> /* termios2, for rates like 31250 that <termios.h> cannot set */
 #include <alsa/asoundlib.h>
 
@@ -165,45 +164,6 @@ static void connect_hardware(int synth)
 	}
 }
 
-static int udp_open(const char *bind_address, int port)
-{
-	struct sockaddr_in addr;
-	int fd;
-
-	memset(&addr, 0, sizeof(addr));
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(port);
-	if (inet_pton(AF_INET, bind_address, &addr.sin_addr) != 1) {
-		fprintf(stderr, "UDP_BIND=\"%s\" is not an IPv4 address, fix it in munt.conf\n", bind_address);
-		exit(EXIT_CONFIG);
-	}
-	fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-	if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-		fprintf(stderr, "Could not listen on UDP %s:%d: %s\n", bind_address, port, strerror(errno));
-		exit(1);
-	}
-	printf("Listening for MIDI on UDP %s:%d\n", bind_address, port);
-	return fd;
-}
-
-static void udp_read(int fd, struct input *in)
-{
-	static struct sockaddr_in last;
-	unsigned char data[65536];
-	struct sockaddr_in from;
-	socklen_t from_length = sizeof(from);
-	ssize_t length = recvfrom(fd, data, sizeof(data), 0, (struct sockaddr *)&from, &from_length);
-
-	if (length <= 0)
-		return;
-	/* A message may be split over packets, but never over two senders. */
-	if (from.sin_addr.s_addr != last.sin_addr.s_addr || from.sin_port != last.sin_port) {
-		input_reset(in);
-		last = from;
-	}
-	input_feed(in, data, length);
-}
-
 static int serial_open(const char *device, unsigned int baud)
 {
 	static int reported;
@@ -270,11 +230,10 @@ static long now(void)
 int main(void)
 {
 	int usb_midi = strcasecmp(setting("USB_MIDI", "yes"), "yes") == 0;
-	int udp_port = number("UDP_PORT", "1999", 0, 65535);
 	const char *serial_device = setting("SERIAL_DEVICE", "");
 	unsigned int baud = number("SERIAL_BAUD", "38400", 300, 4000000);
-	struct input udp_in, serial_in;
-	struct pollfd fds[2] = { { .fd = -1, .events = POLLIN }, { .fd = -1, .events = POLLIN } };
+	struct input serial_in;
+	struct pollfd fds[1] = { { .fd = -1, .events = POLLIN } };
 	long next_scan = 0;
 	int err;
 
@@ -285,35 +244,28 @@ int main(void)
 		return 1;
 	}
 	snd_seq_set_client_name(seq, "RetroNAS MIDI");
-	input_open(&udp_in, "Network");
 	input_open(&serial_in, "Serial");
-
-	if (udp_port > 0)
-		fds[0].fd = udp_open(setting("UDP_BIND", "0.0.0.0"), udp_port);
 
 	for (;;) {
 		if (now() >= next_scan) {
 			int synth = find_synth();
 
 			if (synth >= 0) {
-				connect_port(snd_seq_client_id(seq), udp_in.port, udp_in.name, synth);
 				connect_port(snd_seq_client_id(seq), serial_in.port, serial_in.name, synth);
 				if (usb_midi)
 					connect_hardware(synth);
 			}
-			if (serial_device[0] != '\0' && fds[1].fd < 0)
-				fds[1].fd = serial_open(serial_device, baud);
+			if (serial_device[0] != '\0' && fds[0].fd < 0)
+				fds[0].fd = serial_open(serial_device, baud);
 			next_scan = now() + SCAN_SECONDS;
 		}
-		if (poll(fds, 2, SCAN_SECONDS * 1000) < 0) {
+		if (poll(fds, 1, SCAN_SECONDS * 1000) < 0) {
 			if (errno == EINTR)
 				continue;
 			perror("poll");
 			return 1;
 		}
 		if (fds[0].fd >= 0 && fds[0].revents)
-			udp_read(fds[0].fd, &udp_in);
-		if (fds[1].fd >= 0 && fds[1].revents)
-			fds[1].fd = serial_read(fds[1].fd, &serial_in);
+			fds[0].fd = serial_read(fds[0].fd, &serial_in);
 	}
 }

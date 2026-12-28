@@ -565,7 +565,7 @@
       {
         "index": "052",
         "title": "netmount",
-        "description": "DOS NetMount service",
+        "description": "DOS NetMount UDP/IP network drive (works across routed VLANs)",
         "id": "netmount",
         "prompt": "",
         "type": "dialog",
@@ -1220,6 +1220,50 @@
       },
       {
         "index": "112",
+        "title": "skyscraper",
+        "description": "ROM artwork and metadata scraper (EmulationStation / RetroPie / Pegasus)",
+        "id": "skyscraper",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "skyscraper",
+        "args": ""
+      },
+      {
+        "index": "113",
+        "title": "netmount-server",
+        "description": "MS-DOS UDP/IP network drive server (NetMount, companion to EtherDFS)",
+        "id": "netmount",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "netmount",
+        "args": ""
+      },
+      {
+        "index": "114",
+        "title": "appletalk-print",
+        "description": "Classic Mac AppleTalk printing (papd -> CUPS, Chooser LaserWriter)",
+        "id": "appletalk_print",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "appletalk_print",
+        "args": ""
+      },
+      {
+        "index": "115",
+        "title": "timelord-macip",
+        "description": "Classic Mac TimeLord clock sync and MacIP TCP/IP gateway",
+        "id": "timelord-macip",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "timelord-macip",
+        "args": ""
+      },
+      {
+        "index": "116",
         "title": "smb-afp-interop",
         "description": "Samba + Netatalk shared-folder interop (vfs_fruit, ea, locking, veto)",
         "id": "smb_afp_interop",

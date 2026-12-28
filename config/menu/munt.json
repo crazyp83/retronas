@@ -1,7 +1,7 @@
 {
   "menu": {
     "title": "Munt MT-32",
-    "description": "Roland MT-32 / CM-32L synth emulator, plays MIDI from retro computers on the sound card of this machine.||Inputs: USB MIDI interfaces, UDP port 1999 (MiSTer MidiLink, mt32-pi clients) and a serial port (SoftMPU).||You need your own Roland ROM dumps in the bios/mt32 folder, they are not included.",
+    "description": "Roland MT-32 / CM-32L synth emulator, plays MIDI from retro computers on the sound card of this machine.||Inputs: USB MIDI interfaces, UDP Network-MIDI on port 1999 (MiSTer MidiLink, mt32-pi clients, DOSBox-X via a host forwarder) and a serial port (SoftMPU).||You need your own Roland ROM dumps in the bios/mt32 folder, they are not included.",
     "id": "munt",
     "prompt": "",
     "type": "menu",
@@ -20,7 +20,7 @@
       {
         "index": "02",
         "title": "Install",
-        "description": "Install Munt (mt32d and the MIDI input service)",
+        "description": "Install Munt (mt32d, USB/serial MIDI, and the UDP Network-MIDI bridge)",
         "id": "munt",
         "prompt": "",
         "type": "install",
@@ -49,6 +49,50 @@
         "group": "",
         "command": "munt",
         "args": "test pause"
+      },
+      {
+        "index": "05",
+        "title": "UDP Enable",
+        "description": "Start and enable the UDP Network-MIDI bridge (port 1999 by default)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt-udp",
+        "args": "enable pause"
+      },
+      {
+        "index": "06",
+        "title": "UDP Disable",
+        "description": "Stop UDP Network-MIDI. USB and serial MIDI keep running",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt-udp",
+        "args": "disable pause"
+      },
+      {
+        "index": "07",
+        "title": "UDP Status",
+        "description": "Show the UDP Network-MIDI service, listen port and MIDI connection",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt-udp",
+        "args": "status pause"
+      },
+      {
+        "index": "08",
+        "title": "UDP Test Note",
+        "description": "Send one MIDI note over UDP to this machine",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "munt-udp",
+        "args": "test-note pause"
       },
       {
         "index": "20",
