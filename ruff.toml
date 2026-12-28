@@ -1,0 +1,11 @@
+# Bug-focused Ruff rules for RetroNAS Python scripts.
+# Style-only rules (import order, percent formatting, etc.) are left out so
+# upstream code style does not fail CI.
+target-version = "py39"
+
+[lint]
+select = [
+  "E9",  # syntax / IO errors
+  "F",   # pyflakes: undefined names, unused imports/variables, redefinitions
+  "B",   # bugbear: likely bugs (mutable defaults, loop variable capture, ...)
+]

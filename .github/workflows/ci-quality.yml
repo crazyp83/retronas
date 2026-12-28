@@ -1,0 +1,141 @@
+name: CI quality and security
+
+on:
+  push:
+    branches: ["testing", "main"]
+  pull_request:
+    branches: ["testing", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-integrity:
+    name: repo-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install PyYAML
+        run: python3 -m pip install --disable-pip-version-check pyyaml
+      - name: Validate menus, vars file and docs catalog
+        run: python3 scripts/ci/check-repo-integrity.py
+
+  python-lint-security:
+    name: python-lint-security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Ruff and Bandit
+        run: python3 -m pip install --disable-pip-version-check ruff bandit
+      - name: Ruff (bug checks)
+        run: |
+          mapfile -t py < <(git ls-files '*.py')
+          echo "Checking ${#py[@]} Python files"
+          ruff check --output-format github "${py[@]}"
+      - name: Bandit (security scan, high severity)
+        # Low/medium findings in this repo are informational (subprocess use,
+        # a test asserting a 0.0.0.0 default), so fail only on high severity.
+        run: |
+          mapfile -t py < <(git ls-files '*.py')
+          bandit -lll "${py[@]}"
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck scripts and tests
+        # Error severity. SC2045 (loop over ls output) is excluded: two
+        # upstream maintainer test helpers use it and it is a style issue.
+        run: |
+          shellcheck --version
+          mapfile -t sh < <(git ls-files 'scripts/*.sh' 'tests/*.sh' 'docker/*.sh')
+          echo "Checking ${#sh[@]} shell scripts"
+          shellcheck -S error -e SC2045 "${sh[@]}"
+
+  ansible-syntax-and-yaml:
+    name: ansible-syntax-and-yaml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Ansible and yamllint
+        run: python3 -m pip install --disable-pip-version-check ansible-core yamllint
+      - name: Install Ansible collections
+        # ansible-core does not ship these collections. Playbooks use
+        # ansible.posix.firewalld, community.general.nmcli, and
+        # ansible.builtin.ini_file / ansible.builtin.patch, which resolve
+        # through community.general and ansible.posix.
+        run: |
+          set -euo pipefail
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy install failed; retrying once"
+          sleep 10
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy unavailable; building collections from GitHub"
+          tmp=$(mktemp -d)
+          git clone --depth 1 https://github.com/ansible-collections/community.general.git "$tmp/community.general"
+          git clone --depth 1 https://github.com/ansible-collections/ansible.posix.git "$tmp/ansible.posix"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/community.general"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/ansible.posix"
+          ansible-galaxy collection install --no-deps "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
+          ansible-galaxy collection list
+      - name: yamllint
+        run: |
+          mapfile -t yml < <(git ls-files '*.yml' '*.yaml')
+          yamllint -c .yamllint.yml "${yml[@]}"
+      - name: ansible-playbook --syntax-check
+        working-directory: ansible
+        env:
+          ANSIBLE_LOG_PATH: /tmp/ansible-ci.log
+          ANSIBLE_LOCAL_TEMP: /tmp/ansible-local
+          ANSIBLE_DEPRECATION_WARNINGS: "False"
+        run: |
+          ansible --version | head -n1
+          fail=0
+          count=0
+          for p in install_*.yml; do
+            count=$((count + 1))
+            if ! out=$(ansible-playbook --syntax-check "$p" 2>&1); then
+              fail=$((fail + 1))
+              echo "::error file=ansible/$p::syntax-check failed"
+              echo "$out"
+            fi
+          done
+          echo "Checked $count playbooks, $fail failed"
+          test "$fail" -eq 0
+
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
+          ./gitleaks version
+      - name: Scan git history for secrets
+        run: ./gitleaks git --redact --no-banner --verbose .
