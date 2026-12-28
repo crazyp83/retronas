@@ -1,0 +1,122 @@
+{
+    "menu":
+    {
+        "title": "NeXT bootpd / PDP-11 TU58",
+        "description": "NeXTcube / NeXTstation Legacy bootpd + NFSv2 NetBoot, and PDP-11 TU58 DECtape II over serial or TCP 8125.||Copy YOUR OWN mach kernel and TU58 .dsk/.tap images. RetroNAS does not include NeXT or DEC files.||NeXT BOOTP stays off until Enable so PXE keeps UDP 67.",
+        "id": "next_pdp11",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Update",
+                "description": "Create NeXT and TU58 folders, generate bootptab/dnsmasq/NFS snippet, start TU58FS",
+                "id": "next_pdp11",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "next_pdp11",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Folders, services, registered NeXT hosts, and mounted TU58 drives",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "List NeXT Hosts",
+                "description": "Show bootptab clients (name, MAC, IP, boot file)",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "next-list pause"
+            },
+            {
+                "index": "05",
+                "title": "List TU58 Images",
+                "description": "Show .dsk/.tap images and mounted DD drives",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "tu58-list pause"
+            },
+            {
+                "index": "06",
+                "title": "Client Info",
+                "description": "NeXT ROM monitor ben, Previous emulator, PDP-11 DD0:, and SimH notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "client-info pause"
+            },
+            {
+                "index": "07",
+                "title": "Prepare",
+                "description": "Regenerate bootptab, dnsmasq BOOTP config, TFTP staging, and NFS snippet",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "prepare pause"
+            },
+            {
+                "index": "08",
+                "title": "Enable BOOTP",
+                "description": "Start the NeXT RFC-951 BOOTP responder (UDP 67 must be free)",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "enable pause"
+            },
+            {
+                "index": "09",
+                "title": "Disable BOOTP",
+                "description": "Stop advertising NeXT BOOTP; leave TU58FS and configs in place",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "next-pdp11",
+                "args": "disable pause"
+            },
+            {
+                "index": "21",
+                "title": "TU58FS Status",
+                "description": "Query retronas-tu58fs.service",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-tu58fs",
+                "args": ""
+            }
+        ]
+    }
+}

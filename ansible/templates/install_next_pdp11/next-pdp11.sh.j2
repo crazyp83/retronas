@@ -1,0 +1,4 @@
+#!/bin/bash
+# Menu wrapper. RetroNAS script_runner looks in /opt/retronas/scripts.
+BIN="${NEXT_PDP11_BIN:-{{ retronas_root }}/bin/retronas-next-pdp11}"
+exec "${BIN}" "$@"

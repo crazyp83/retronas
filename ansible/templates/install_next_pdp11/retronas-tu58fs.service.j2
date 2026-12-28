@@ -1,0 +1,17 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/next-pdp11.conf
+[Unit]
+Description=RetroNAS PDP-11 TU58 DECtape II serial/TCP emulator
+After=network.target
+RequiresMountsFor={{ pdp11_tu58_dir }}
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 {{ retronas_root }}/scripts/tu58fs.py --config /etc/retronas/next-pdp11.conf
+Restart=on-failure
+RestartSec=2
+# Serial adapters need the dialout group when TU58_SERIAL is set.
+SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target

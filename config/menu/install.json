@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "next-pdp11",
+        "description": "NeXT Legacy bootpd + NFSv2 NetBoot and PDP-11 TU58 DECtape II",
+        "id": "next_pdp11",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "next_pdp11",
+        "args": ""
       }
     ]
   }

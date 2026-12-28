@@ -1,0 +1,493 @@
+#!/bin/bash
+#
+# RetroNAS helper for NeXT Legacy bootpd / NFSv2 NetBoot and PDP-11 TU58FS.
+#
+#   retronas-next-pdp11 status
+#   retronas-next-pdp11 next-add-host <name> <mac> <ip> <bootfile>
+#   retronas-next-pdp11 next-list
+#   retronas-next-pdp11 tu58-list
+#   retronas-next-pdp11 tu58-mount <drive> <image>
+#   retronas-next-pdp11 client-info
+#   retronas-next-pdp11 prepare
+#   retronas-next-pdp11 enable|disable
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   next-pdp11.sh status status pause
+#
+CONF="${NEXT_PDP11_CONF:-/etc/retronas/next-pdp11.conf}"
+DEFAULT_NEXT="{{ next_netboot_dir }}"
+DEFAULT_TU58="{{ pdp11_tu58_dir }}"
+DEFAULT_BOOTFILE="{{ next_bootfile }}"
+DEFAULT_PORT="{{ tu58_port }}"
+DEFAULT_BIND="{{ tu58_bind }}"
+DEFAULT_SERIAL="{{ tu58_serial }}"
+DEFAULT_BAUD="{{ tu58_baud }}"
+DEFAULT_SUBNET="{{ next_subnet }}"
+ROOT_BIN="{{ retronas_root }}/bin"
+STATE_DIR="${NEXT_PDP11_STATE:-/var/lib/retronas/next-pdp11}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  NEXT_PATH="${DEFAULT_NEXT}"
+  TU58_PATH="${DEFAULT_TU58}"
+  NEXT_SERVER_IP=""
+  NEXT_SUBNET="${DEFAULT_SUBNET}"
+  NEXT_GATEWAY=""
+  NEXT_BOOTFILE="${DEFAULT_BOOTFILE}"
+  TU58_PORT="${DEFAULT_PORT}"
+  TU58_BIND="${DEFAULT_BIND}"
+  TU58_SERIAL="${DEFAULT_SERIAL}"
+  TU58_BAUD="${DEFAULT_BAUD}"
+  NEXT_BOOTP_ENABLE="0"
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+  HOSTS_DB="${NEXT_PATH}/hosts.db"
+  DRIVES_CONF="${TU58_PATH}/drives.conf"
+  IMAGE_DIR="${TU58_PATH}/images"
+  TFTP_DIR="${NEXT_PATH}/private/tftpboot"
+}
+
+detect_ip() {
+  if [ -n "${NEXT_SERVER_IP}" ]; then
+    echo "${NEXT_SERVER_IP}"
+    return
+  fi
+  ip -4 -br a 2>/dev/null | awk '!/127/{sub(/\/[0-9].+$/, "", $3); print $3; exit}'
+}
+
+norm_mac() {
+  local raw hex
+  raw="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
+  hex="$(printf '%s' "${raw}" | tr -cd '0-9a-f')"
+  if [ "${#hex}" -ne 12 ]; then
+    return 1
+  fi
+  printf '%s:%s:%s:%s:%s:%s\n' \
+    "${hex:0:2}" "${hex:2:2}" "${hex:4:2}" "${hex:6:2}" "${hex:8:2}" "${hex:10:2}"
+}
+
+valid_ip() {
+  printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+}
+
+valid_name() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._-]{1,64}$'
+}
+
+valid_bootfile() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._/-]{1,64}$'
+}
+
+ensure_layout() {
+  mkdir -p "${NEXT_PATH}/private/tftpboot" "${NEXT_PATH}/Clients" \
+    "${TU58_PATH}/images" "${STATE_DIR}"
+  [ -f "${HOSTS_DB}" ] || printf '# name mac ip bootfile\n' > "${HOSTS_DB}"
+  [ -f "${DRIVES_CONF}" ] || printf '# drive image mode\n' > "${DRIVES_CONF}"
+}
+
+stage_tftp() {
+  local src dest
+  mkdir -p "${TFTP_DIR}"
+  if [ -f "${NEXT_PATH}/mach" ] && [ ! -f "${TFTP_DIR}/mach" ]; then
+    cp -a "${NEXT_PATH}/mach" "${TFTP_DIR}/mach"
+  fi
+  if [ -f "${TFTP_DIR}/mach" ] && [ ! -e "${NEXT_PATH}/mach" ]; then
+    ln -s "private/tftpboot/mach" "${NEXT_PATH}/mach" 2>/dev/null || \
+      cp -a "${TFTP_DIR}/mach" "${NEXT_PATH}/mach"
+  fi
+  # Keep a NeXT-style private/tftpboot tree even when mach is still missing.
+  if [ ! -f "${TFTP_DIR}/README" ]; then
+    printf 'Copy your NeXT mach kernel here. ROM monitor: ben\n' > "${TFTP_DIR}/README"
+  fi
+  # Per-host bootfile copies, matching NeXT bootpd suffix search.
+  if [ -f "${HOSTS_DB}" ]; then
+    while read -r name mac ip bootfile _; do
+      case "${name}" in
+        ""|\#*) continue ;;
+      esac
+      bootfile="${bootfile:-${NEXT_BOOTFILE}}"
+      src="${TFTP_DIR}/${bootfile}"
+      dest="${TFTP_DIR}/${bootfile}.${name}"
+      if [ -f "${src}" ] && [ ! -e "${dest}" ]; then
+        ln -s "${bootfile}" "${dest}" 2>/dev/null || cp -a "${src}" "${dest}"
+      fi
+    done < "${HOSTS_DB}"
+  fi
+}
+
+write_bootptab() {
+  local server
+  server="$(detect_ip)"
+  {
+    echo "# RetroNAS NeXT bootptab (RFC 951 / NeXT bootpd)"
+    echo "# First two uncommented lines MUST be the TFTP directory and default boot file."
+    echo "${TFTP_DIR}"
+    echo
+    echo "${NEXT_BOOTFILE}"
+    echo
+    echo "%%"
+    echo "#"
+    echo "# host htype haddr iaddr bootfile"
+    echo "#"
+    if [ -f "${HOSTS_DB}" ]; then
+      while read -r name mac ip bootfile _; do
+        case "${name}" in
+          ""|\#*) continue ;;
+        esac
+        printf '%s 1 %s %s %s\n' "${name}" "${mac}" "${ip}" "${bootfile:-${NEXT_BOOTFILE}}"
+      done < "${HOSTS_DB}"
+    fi
+    echo
+    echo "# ISC / CMU bootpd form (same clients):"
+    echo ".default:\\"
+    echo "    :hd=${TFTP_DIR}:\\"
+    echo "    :bf=${NEXT_BOOTFILE}:\\"
+    echo "    :hn:ht=ethernet:vm=auto:"
+    if [ -f "${HOSTS_DB}" ]; then
+      while read -r name mac ip bootfile _; do
+        case "${name}" in
+          ""|\#*) continue ;;
+        esac
+        printf '%s:\\\n' "${name}"
+        printf '    :tc=.default:\\\n'
+        printf '    :ha=%s:\\\n' "$(printf '%s' "${mac}" | tr -d ':')"
+        printf '    :ip=%s:\\\n' "${ip}"
+        printf '    :sm=%s:\\\n' "${NEXT_SUBNET}"
+        if [ -n "${NEXT_GATEWAY}" ]; then
+          printf '    :gw=%s:\\\n' "${NEXT_GATEWAY}"
+        fi
+        printf '    :bf=%s:\\\n' "${bootfile:-${NEXT_BOOTFILE}}"
+        printf '    :rp=%s/Clients/%s:\\\n' "${NEXT_PATH}" "${name}"
+        printf '    :sa=%s:\n' "${server}"
+      done < "${HOSTS_DB}"
+    fi
+  } > "${NEXT_PATH}/bootptab"
+}
+
+write_dnsmasq() {
+  local server
+  server="$(detect_ip)"
+  {
+    echo "# RetroNAS NeXT BOOTP / TFTP drop-in"
+    echo "# Include from dnsmasq only when UDP 67 is free, or copy the dhcp-host lines"
+    echo "# into an existing dnsmasq. PXE proxyDHCP can keep running if this file is"
+    echo "# not enabled as a second DHCP server."
+    echo "port=0"
+    echo "enable-tftp"
+    echo "tftp-root=${TFTP_DIR}"
+    echo "dhcp-boot=${NEXT_BOOTFILE},${server},${server}"
+    echo "dhcp-no-override"
+    if [ -f "${HOSTS_DB}" ]; then
+      while read -r name mac ip bootfile _; do
+        case "${name}" in
+          ""|\#*) continue ;;
+        esac
+        printf 'dhcp-host=%s,set:next,%s,%s\n' "${mac}" "${ip}" "${name}"
+        printf 'dhcp-boot=tag:next,%s,%s,%s\n' "${bootfile:-${NEXT_BOOTFILE}}" "${server}" "${server}"
+      done < "${HOSTS_DB}"
+    fi
+  } > "${NEXT_PATH}/dnsmasq-next.conf"
+}
+
+write_exports() {
+  local server
+  server="$(detect_ip)"
+  {
+    echo "# RetroNAS NeXT NFSv2 root export snippet"
+    echo "# WARNING: NFSv2 has no passwords. Private retro network only."
+    echo "#"
+    echo "# Kernel NFS (/etc/exports):"
+    printf '%s/Clients *(rw,no_root_squash,insecure,sync,no_subtree_check)\n' "${NEXT_PATH}"
+    if [ -f "${HOSTS_DB}" ]; then
+      while read -r name mac ip bootfile _; do
+        case "${name}" in
+          ""|\#*) continue ;;
+        esac
+        printf '%s/Clients/%s %s(rw,no_root_squash,insecure,sync,no_subtree_check)\n' \
+          "${NEXT_PATH}" "${name}" "${ip}"
+      done < "${HOSTS_DB}"
+    fi
+    echo
+    echo "# Userspace NFSv2 (Install > nfs > NFSv2) exports retronas_path."
+    echo "# On the NeXT client, as root:"
+    printf '#   mount %s:%s/Clients/<hostname> /mnt\n' "${server}" "${NEXT_PATH}"
+    echo "# NeXTSTEP / OPENSTEP speak NFS version 2. Install the RetroNAS NFSv2"
+    echo "# module if the kernel NFS server cannot offer version 2."
+  } > "${NEXT_PATH}/exports.nfsv2"
+}
+
+cmd_prepare() {
+  load_conf
+  ensure_layout
+  stage_tftp
+  write_bootptab
+  write_dnsmasq
+  write_exports
+  echo "Prepared ${NEXT_PATH} and ${TU58_PATH}"
+}
+
+cmd_status() {
+  load_conf
+  local server tu58_state bootp_state
+  server="$(detect_ip)"
+  echo "NeXT Legacy bootpd + PDP-11 TU58FS"
+  echo "  server IP:     ${server:-unknown}"
+  echo "  NeXT folder:   ${NEXT_PATH}"
+  echo "  TFTP staging:  ${TFTP_DIR}"
+  echo "  bootptab:      ${NEXT_PATH}/bootptab"
+  echo "  dnsmasq:       ${NEXT_PATH}/dnsmasq-next.conf"
+  echo "  NFS snippet:   ${NEXT_PATH}/exports.nfsv2"
+  echo "  TU58 folder:   ${TU58_PATH}"
+  echo "  TU58 TCP:      ${TU58_BIND}:${TU58_PORT}"
+  echo "  TU58 serial:   ${TU58_SERIAL:-none} baud ${TU58_BAUD}"
+  if [ -f "${TFTP_DIR}/mach" ] || [ -f "${NEXT_PATH}/mach" ]; then
+    echo "  mach kernel:   present"
+  else
+    echo "  mach kernel:   MISSING (copy your NeXT mach into ${TFTP_DIR})"
+  fi
+  if have_cmd systemctl; then
+    tu58_state="$(systemctl is-active retronas-tu58fs.service 2>/dev/null || true)"
+    bootp_state="$(systemctl is-active retronas-next-bootpd.service 2>/dev/null || true)"
+    echo "  tu58fs:        ${tu58_state:-unknown}"
+    echo "  next-bootpd:   ${bootp_state:-unknown}"
+  fi
+  if [ -f "${STATE_DIR}/bootpd-enabled" ]; then
+    echo "  BOOTP enable:  yes"
+  else
+    echo "  BOOTP enable:  no (PXE / DHCP keep UDP 67)"
+  fi
+  echo
+  cmd_next_list
+  echo
+  cmd_tu58_list
+}
+
+cmd_next_list() {
+  load_conf
+  echo "NeXT BOOTP hosts"
+  if [ ! -s "${HOSTS_DB}" ]; then
+    echo "  (none)"
+    return
+  fi
+  local found=0
+  while read -r name mac ip bootfile _; do
+    case "${name}" in
+      ""|\#*) continue ;;
+    esac
+    found=1
+    printf '  %-16s %-17s %-15s %s\n' "${name}" "${mac}" "${ip}" "${bootfile:-${NEXT_BOOTFILE}}"
+  done < "${HOSTS_DB}"
+  [ "${found}" -eq 1 ] || echo "  (none)"
+}
+
+cmd_next_add_host() {
+  load_conf
+  local name="${REST[0]:-}" mac_in="${REST[1]:-}" ip="${REST[2]:-}" bootfile="${REST[3]:-}"
+  local mac tmp
+  [ -n "${name}" ] && [ -n "${mac_in}" ] && [ -n "${ip}" ] || \
+    die "usage: next-add-host <name> <mac> <ip> <bootfile>"
+  valid_name "${name}" || die "invalid host name: ${name}"
+  mac="$(norm_mac "${mac_in}")" || die "invalid MAC: ${mac_in}"
+  valid_ip "${ip}" || die "invalid IP: ${ip}"
+  bootfile="${bootfile:-${NEXT_BOOTFILE}}"
+  valid_bootfile "${bootfile}" || die "invalid bootfile: ${bootfile}"
+  ensure_layout
+  tmp="$(mktemp)"
+  if [ -f "${HOSTS_DB}" ]; then
+    awk -v n="${name}" -v m="${mac}" 'BEGIN{IGNORECASE=1} $1==n || tolower($2)==m {next} {print}' \
+      "${HOSTS_DB}" > "${tmp}"
+  else
+    printf '# name mac ip bootfile\n' > "${tmp}"
+  fi
+  printf '%s %s %s %s\n' "${name}" "${mac}" "${ip}" "${bootfile}" >> "${tmp}"
+  mv "${tmp}" "${HOSTS_DB}"
+  mkdir -p "${NEXT_PATH}/Clients/${name}"
+  stage_tftp
+  write_bootptab
+  write_dnsmasq
+  write_exports
+  echo "Added ${name} ${mac} ${ip} ${bootfile}"
+}
+
+cmd_tu58_list() {
+  load_conf
+  echo "TU58 images in ${IMAGE_DIR}"
+  if [ -d "${IMAGE_DIR}" ]; then
+    local found=0
+    local img
+    for img in "${IMAGE_DIR}"/*.dsk "${IMAGE_DIR}"/*.tap "${IMAGE_DIR}"/*.DSK "${IMAGE_DIR}"/*.TAP; do
+      [ -f "${img}" ] || continue
+      found=1
+      printf '  %s (%s bytes)\n' "$(basename "${img}")" "$(wc -c < "${img}" | tr -d ' ')"
+    done
+    [ "${found}" -eq 1 ] || echo "  (none)"
+  else
+    echo "  (folder missing)"
+  fi
+  echo "Mounted drives"
+  if [ ! -s "${DRIVES_CONF}" ]; then
+    echo "  (none)"
+    return
+  fi
+  local mounted=0
+  while read -r drive image mode _; do
+    case "${drive}" in
+      ""|\#*) continue ;;
+    esac
+    mounted=1
+    printf '  DD%s: %s %s\n' "${drive}" "${image}" "${mode:-w}"
+  done < "${DRIVES_CONF}"
+  [ "${mounted}" -eq 1 ] || echo "  (none)"
+}
+
+cmd_tu58_mount() {
+  load_conf
+  local drive="${REST[0]:-}" image="${REST[1]:-}" mode="${REST[2]:-w}"
+  local path tmp
+  [ -n "${drive}" ] && [ -n "${image}" ] || die "usage: tu58-mount <drive> <image>"
+  printf '%s' "${drive}" | grep -Eq '^[0-7]$' || die "drive must be 0-7"
+  case "${mode}" in
+    r|w) ;;
+    *) die "mode must be r or w" ;;
+  esac
+  ensure_layout
+  if [ -f "${image}" ]; then
+    path="${image}"
+  elif [ -f "${IMAGE_DIR}/${image}" ]; then
+    path="${IMAGE_DIR}/${image}"
+  else
+    die "image not found: ${image}"
+  fi
+  case "${path}" in
+    *.dsk|*.tap|*.DSK|*.TAP) ;;
+    *) die "image must be a .dsk or .tap file" ;;
+  esac
+  tmp="$(mktemp)"
+  if [ -f "${DRIVES_CONF}" ]; then
+    awk -v d="${drive}" '$1==d {next} {print}' "${DRIVES_CONF}" > "${tmp}"
+  else
+    printf '# drive image mode\n' > "${tmp}"
+  fi
+  printf '%s %s %s\n' "${drive}" "${path}" "${mode}" >> "${tmp}"
+  mv "${tmp}" "${DRIVES_CONF}"
+  if have_cmd systemctl && systemctl is-active retronas-tu58fs.service >/dev/null 2>&1; then
+    systemctl kill -s HUP retronas-tu58fs.service >/dev/null 2>&1 || true
+  fi
+  echo "Mounted drive ${drive} (DD${drive}:) -> ${path} (${mode})"
+}
+
+cmd_client_info() {
+  load_conf
+  local server
+  server="$(detect_ip)"
+  cat <<EOF
+NeXT ROM monitor
+  Hold Command-~ after the self test, then:
+    NeXT> ben
+    NeXT> ben()mach
+  Copy your mach kernel to ${TFTP_DIR}/mach
+  NFS root example: ${NEXT_PATH}/Clients/<hostname>
+  BOOTP is RFC 951 with NeXT vm=auto. UDP 67/69 must reach this host.
+
+Previous emulator
+  Enable networking, point BOOTP/TFTP at ${server:-<retronas-ip>}
+  Use the same bootptab MAC/IP as next-add-host
+  Mount the NFS root from ${server:-<retronas-ip>}:${NEXT_PATH}/Clients/<hostname>
+
+PDP-11 DD0: / TU58
+  Serial: connect the TU58 port to ${TU58_SERIAL:-/dev/ttyUSB0} at ${TU58_BAUD} 8N1
+  TCP:    serial-to-Ethernet adapters and SimH bridges use ${server:-<retronas-ip>}:${TU58_PORT}
+  Mount:  retronas-next-pdp11 tu58-mount 0 rt11.dsk
+  RT-11:  INIT DD0:   then DIR DD0:
+
+SimH PDP-11
+  Native TU58 (no network):
+    set tdc enable
+    attach tdc0 rt11.dsk
+    boot tdc0
+  Remote RSP over TCP ${TU58_PORT}:
+    attach a SimH serial line to TCP, or point a serial-to-Ethernet adapter
+    at ${server:-<retronas-ip>} port ${TU58_PORT}
+    The guest still sees DD0:
+
+NFSv2
+  See ${NEXT_PATH}/exports.nfsv2
+  Install > nfs > NFSv2 if the kernel NFS server cannot speak version 2.
+EOF
+}
+
+cmd_enable() {
+  load_conf
+  mkdir -p "${STATE_DIR}"
+  touch "${STATE_DIR}/bootpd-enabled"
+  if have_cmd systemctl; then
+    systemctl enable --now retronas-next-bootpd.service || true
+  fi
+  echo "NeXT BOOTP enabled. UDP 67 must be free or forwarded to retronas-next-bootpd."
+}
+
+cmd_disable() {
+  load_conf
+  rm -f "${STATE_DIR}/bootpd-enabled"
+  if have_cmd systemctl; then
+    systemctl disable --now retronas-next-bootpd.service >/dev/null 2>&1 || true
+  fi
+  echo "NeXT BOOTP disabled. TU58FS and generated configs are unchanged."
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  next-add-host) cmd_next_add_host ;;
+  next-list) load_conf; cmd_next_list ;;
+  tu58-list) cmd_tu58_list ;;
+  tu58-mount) cmd_tu58_mount ;;
+  client-info) cmd_client_info ;;
+  prepare) cmd_prepare ;;
+  enable) cmd_enable ;;
+  disable) cmd_disable ;;
+  help|-h|--help)
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    die "unknown command: ${CMD}"
+    ;;
+esac
+
+maybe_pause
+{% endraw %}

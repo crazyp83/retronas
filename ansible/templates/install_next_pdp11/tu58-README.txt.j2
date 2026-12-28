@@ -1,0 +1,21 @@
+PDP-11 TU58 DECtape II drop folder
+==================================
+
+Copy YOUR OWN .dsk or .tap images into:
+
+  {{ pdp11_tu58_dir }}/images
+
+Classic TU58 cartridges are 262144 bytes (512 x 512-byte blocks). Larger
+images work if the guest DD driver allows them.
+
+Mount a drive:
+
+  retronas-next-pdp11 tu58-mount 0 rt11.dsk
+
+The emulator listens on TCP {{ tu58_port }} (SimH / serial-to-Ethernet)
+and optionally on {% if tu58_serial %}{{ tu58_serial }}{% else %}/dev/ttyUSB*{% endif %}.
+
+RT-11 / RSX device name: DD0: (drive 0), DD1: (drive 1).
+
+Helper: /opt/retronas/bin/retronas-next-pdp11 tu58-list
+Docs:   /opt/retronas/doc/next_pdp11.md
