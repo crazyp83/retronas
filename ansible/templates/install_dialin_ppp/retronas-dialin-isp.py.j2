@@ -1,0 +1,884 @@
+#!/usr/bin/env python3
+# RetroNAS dial-in PPP daemon (pi-isp / DreamPi-style).
+# Answers a USB analog modem or a null-modem serial cable, then hands the
+# line to pppd so retro consoles and computers get IPv4, DNS, and NAT.
+#
+# Modes:
+#   modem       wait for RING / off-hook, ATA, CONNECT, then pppd
+#   null-modem  skip AT, start PPP as soon as the serial peer is present
+#
+# Missing hardware: log a clear message and wait (systemd stays active).
+# Exit 78 only with --no-wait when the device is absent.
+
+from __future__ import annotations
+
+import argparse
+import errno
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Dict, Iterable, List, Optional, Tuple
+
+DEFAULT_CONF = "/etc/retronas/dialin-isp.conf"
+DEFAULT_AI_ENV = "/etc/retronas/ai-lookup.env"
+DEFAULT_PPP_OPTIONS = "/etc/ppp/options.retronas-isp"
+EXIT_NO_HARDWARE = 78
+
+MODEM_GLOBS = (
+    "/dev/ttyACM*",
+    "/dev/ttyUSB*",
+    "/dev/ttyAMA*",
+    "/dev/serial/by-id/*",
+)
+
+# Built-in hints used when AI lookup is disabled, and as extra context for the LLM.
+BUILTIN_HINTS = {
+    "dreamcast": {
+        "baud": 115200,
+        "at_init": "ATZ;ATE0;AT+MS=V34",
+        "dns": "DreamPi-style custom DNS is optional; PPP ms-dns is enough for most homebrew.",
+        "notes": "Dreamcast modem expects line voltage. Use a USB analog modem plus a line voltage inducer. Dial any number. PAP user/pass are often blank or dream/dreamcast.",
+    },
+    "saturn": {
+        "baud": 57600,
+        "at_init": "ATZ;ATE0",
+        "dns": "Set DNS to the PPP-provided server.",
+        "notes": "Sega Saturn NetLink / modem carts speak standard PPP. 57600 is a safe default.",
+    },
+    "ps2": {
+        "baud": 57600,
+        "at_init": "ATZ;ATE0",
+        "dns": "Network settings: PPP, DNS from server.",
+        "notes": "PS2 network adapter modem or USB modem via homebrew. PAP often blank.",
+    },
+    "dos": {
+        "baud": 57600,
+        "at_init": "ATZ;ATE0",
+        "dns": "Use the DNS pushed by IPCP, or the RetroNAS PPP DNS setting.",
+        "notes": "MS-DOS Trumpet Winsock or similar. Null-modem works without a modem.",
+    },
+    "win9x": {
+        "baud": 115200,
+        "at_init": "ATZ;ATE0",
+        "dns": "Dial-Up Networking: obtain DNS automatically.",
+        "notes": "Windows 95/98/ME Dial-Up Networking. PAP or blank password.",
+    },
+    "mac": {
+        "baud": 57600,
+        "at_init": "ATZ;ATE0",
+        "dns": "MacPPP / FreePPP / OT PPP: DNS from server.",
+        "notes": "Classic Mac PPP over modem or printer/modem serial with a null-modem cable.",
+    },
+    "conexant": {
+        "baud": 115200,
+        "at_init": "ATZ;ATE0;AT+MS=V90",
+        "dns": "",
+        "notes": "Common USB Conexant chipsets enumerate as ttyACM. Disable hardware flow if CONNECT fails.",
+    },
+    "usrobotics": {
+        "baud": 115200,
+        "at_init": "ATZ;ATE0;AT&B1&H0",
+        "dns": "",
+        "notes": "USRobotics USB modems usually appear as ttyACM or ttyUSB.",
+    },
+}
+
+
+def log(msg: str) -> None:
+    sys.stderr.write("retronas-dialin-isp: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def truthy(value: object) -> bool:
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def parse_env_file(path: str) -> Dict[str, str]:
+    data: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return data
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            data[key.strip()] = val.strip().strip('"').strip("'")
+    return data
+
+
+def parse_conf_file(path: str) -> Dict[str, str]:
+    data: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return data
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            line = raw.split("#", 1)[0].strip()
+            if not line or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            data[key.strip()] = val.strip().strip('"').strip("'")
+    return data
+
+
+def default_settings() -> Dict[str, str]:
+    return {
+        "MODE": "modem",
+        "DEVICE": "/dev/ttyACM0",
+        "BAUD": "57600",
+        "LOCAL_IP": "192.168.152.1",
+        "REMOTE_IP": "192.168.152.2",
+        "NETMASK": "255.255.255.0",
+        "MTU": "1500",
+        "MRU": "1500",
+        "DNS": "8.8.8.8",
+        "DREAMCAST_DNS": "",
+        "AT_INIT": "ATZ;ATE0",
+        "PAP_USER": "*",
+        "PAP_SECRET": "",
+        "NAT": "1",
+        "ENABLE_DNSMASQ": "0",
+        "ANSWER_ON_OFFHOOK": "1",
+        "WAIT_DEVICE": "1",
+        "PPP_OPTIONS": DEFAULT_PPP_OPTIONS,
+        "PPPD": "/usr/sbin/pppd",
+    }
+
+
+def load_settings(conf_path: str, overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    settings = default_settings()
+    settings.update(parse_conf_file(conf_path))
+    env_map = {
+        "MODE": "DIALIN_MODE",
+        "DEVICE": "DIALIN_DEVICE",
+        "BAUD": "DIALIN_BAUD",
+        "LOCAL_IP": "DIALIN_LOCAL_IP",
+        "REMOTE_IP": "DIALIN_REMOTE_IP",
+        "DNS": "DIALIN_DNS",
+        "DREAMCAST_DNS": "DIALIN_DREAMCAST_DNS",
+        "AT_INIT": "DIALIN_AT_INIT",
+    }
+    for key, env_name in env_map.items():
+        if os.environ.get(env_name):
+            settings[key] = os.environ[env_name]
+    if overrides:
+        for key, val in overrides.items():
+            if val is not None and val != "":
+                settings[key] = str(val)
+    if settings.get("DREAMCAST_DNS"):
+        settings["EFFECTIVE_DNS"] = settings["DREAMCAST_DNS"]
+    else:
+        settings["EFFECTIVE_DNS"] = settings.get("DNS") or "8.8.8.8"
+    return settings
+
+
+def list_modem_paths() -> List[str]:
+    import glob
+
+    found: List[str] = []
+    seen = set()
+    for pattern in MODEM_GLOBS:
+        for path in sorted(glob.glob(pattern)):
+            real = os.path.realpath(path)
+            if real in seen:
+                continue
+            seen.add(real)
+            found.append(path)
+    return found
+
+
+def device_present(path: str) -> bool:
+    return bool(path) and os.path.exists(path)
+
+
+class SerialPort:
+    """Minimal serial port using pyserial when present, otherwise termios."""
+
+    def __init__(self, path: str, baud: int, timeout: float = 0.2):
+        self.path = path
+        self.baud = int(baud)
+        self.timeout = timeout
+        self.fd: Optional[int] = None
+        self._serial = None
+
+    def open(self) -> None:
+        try:
+            import serial  # type: ignore
+
+            self._serial = serial.Serial(
+                self.path,
+                self.baud,
+                timeout=self.timeout,
+                write_timeout=2,
+                rtscts=False,
+                dsrdtr=False,
+                xonxoff=False,
+            )
+            return
+        except Exception:
+            self._serial = None
+        self.fd = os.open(self.path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self._apply_termios()
+
+    def _baud_const(self) -> int:
+        table = {
+            9600: termios.B9600,
+            19200: termios.B19200,
+            38400: termios.B38400,
+            57600: termios.B57600,
+            115200: termios.B115200,
+        }
+        return table.get(self.baud, termios.B57600)
+
+    def _apply_termios(self) -> None:
+        assert self.fd is not None
+        attrs = termios.tcgetattr(self.fd)
+        attrs[0] = 0
+        attrs[1] = 0
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0
+        baud = self._baud_const()
+        attrs[4] = baud
+        attrs[5] = baud
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        try:
+            tty.setraw(self.fd)
+        except termios.error:
+            pass
+
+    def fileno(self) -> int:
+        if self._serial is not None:
+            return self._serial.fileno()
+        assert self.fd is not None
+        return self.fd
+
+    def write(self, data: bytes) -> None:
+        if self._serial is not None:
+            self._serial.write(data)
+            self._serial.flush()
+            return
+        assert self.fd is not None
+        os.write(self.fd, data)
+
+    def read(self, n: int = 256) -> bytes:
+        if self._serial is not None:
+            return self._serial.read(n) or b""
+        assert self.fd is not None
+        try:
+            ready, _, _ = select.select([self.fd], [], [], self.timeout)
+        except (select.error, OSError):
+            return b""
+        if not ready:
+            return b""
+        try:
+            return os.read(self.fd, n)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                return b""
+            raise
+
+    def modem_bits(self) -> Dict[str, bool]:
+        bits = {"ri": False, "dcd": False, "dsr": False, "cts": False}
+        try:
+            if self._serial is not None:
+                bits["ri"] = bool(getattr(self._serial, "ri", False))
+                bits["dcd"] = bool(getattr(self._serial, "cd", False))
+                bits["dsr"] = bool(getattr(self._serial, "dsr", False))
+                bits["cts"] = bool(getattr(self._serial, "cts", False))
+                return bits
+        except Exception:
+            pass
+        if self.fd is None:
+            return bits
+        try:
+            import fcntl
+            import struct
+
+            buf = fcntl.ioctl(self.fd, termios.TIOCMGET, struct.pack("I", 0))
+            status = struct.unpack("I", buf)[0]
+            bits["ri"] = bool(status & getattr(termios, "TIOCM_RI", 0))
+            bits["dcd"] = bool(status & getattr(termios, "TIOCM_CAR", 0) or status & getattr(termios, "TIOCM_CD", 0))
+            bits["dsr"] = bool(status & getattr(termios, "TIOCM_DSR", 0))
+            bits["cts"] = bool(status & getattr(termios, "TIOCM_CTS", 0))
+        except Exception:
+            pass
+        return bits
+
+    def close(self) -> None:
+        if self._serial is not None:
+            try:
+                self._serial.close()
+            except Exception:
+                pass
+            self._serial = None
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+
+
+def send_at(port: SerialPort, command: str, wait: float = 1.5) -> str:
+    cmd = command.strip()
+    if not cmd:
+        return ""
+    if not cmd.endswith("\r"):
+        cmd = cmd + "\r"
+    port.write(cmd.encode("ascii", "replace"))
+    deadline = time.time() + wait
+    buf = b""
+    while time.time() < deadline:
+        chunk = port.read(256)
+        if chunk:
+            buf += chunk
+            text = buf.decode("ascii", "replace")
+            if re.search(r"(OK|ERROR|CONNECT|NO CARRIER|BUSY|NO DIALTONE)", text, re.I):
+                return text
+        else:
+            time.sleep(0.05)
+    return buf.decode("ascii", "replace")
+
+
+def init_modem(port: SerialPort, at_init: str) -> str:
+    replies = []
+    for part in re.split(r"[;\n]+", at_init or "ATZ"):
+        part = part.strip()
+        if not part:
+            continue
+        replies.append(send_at(port, part))
+    return "\n".join(replies)
+
+
+def looks_like_ring(text: str) -> bool:
+    return bool(re.search(r"\bRING\b", text, re.I))
+
+
+def looks_like_connect(text: str) -> bool:
+    return bool(re.search(r"\bCONNECT\b", text, re.I))
+
+
+def looks_like_ppp(data: bytes) -> bool:
+    return b"\x7e" in data or b"CLIENT" in data
+
+
+class DialinDaemon:
+    def __init__(self, settings: Dict[str, str], args: argparse.Namespace):
+        self.settings = settings
+        self.args = args
+        self.stop = False
+        self.port: Optional[SerialPort] = None
+        self.pppd_proc: Optional[subprocess.Popen] = None
+
+    def request_stop(self, *_args) -> None:
+        self.stop = True
+        if self.pppd_proc and self.pppd_proc.poll() is None:
+            try:
+                self.pppd_proc.terminate()
+            except Exception:
+                pass
+
+    def wait_for_device(self) -> bool:
+        device = self.settings["DEVICE"]
+        wait = truthy(self.settings.get("WAIT_DEVICE", "1")) and not self.args.no_wait
+        warned = False
+        while not self.stop:
+            if device_present(device):
+                if warned:
+                    log("serial device %s is now present" % device)
+                return True
+            if not wait:
+                log("serial device %s is not present (USB modem unplugged or wrong DEVICE)" % device)
+                return False
+            if not warned:
+                log(
+                    "USB modem / serial device %s is not plugged in. "
+                    "Waiting (service stays up; no crash loop). "
+                    "Plug in a USB analog modem or set DEVICE in /etc/retronas/dialin-isp.conf."
+                    % device
+                )
+                warned = True
+            time.sleep(float(self.args.poll))
+        return False
+
+    def open_port(self) -> SerialPort:
+        port = SerialPort(self.settings["DEVICE"], int(self.settings["BAUD"]))
+        port.open()
+        self.port = port
+        return port
+
+    def close_port(self) -> None:
+        if self.port is not None:
+            self.port.close()
+            self.port = None
+
+    def pppd_command(self) -> List[str]:
+        if self.args.pppd_cmd:
+            return self.args.pppd_cmd.split()
+        pppd = self.settings.get("PPPD") or "/usr/sbin/pppd"
+        options = self.settings.get("PPP_OPTIONS") or DEFAULT_PPP_OPTIONS
+        cmd = [
+            pppd,
+            self.settings["DEVICE"],
+            str(self.settings["BAUD"]),
+            "file",
+            options,
+            "nodetach",
+            "local",
+            "noauth",
+            "%s:%s" % (self.settings["LOCAL_IP"], self.settings["REMOTE_IP"]),
+            "mtu",
+            str(self.settings["MTU"]),
+            "mru",
+            str(self.settings["MRU"]),
+            "ms-dns",
+            self.settings["EFFECTIVE_DNS"],
+        ]
+        return cmd
+
+    def handoff_ppp(self) -> int:
+        self.close_port()
+        cmd = self.pppd_command()
+        log("CONNECT: handing %s to %s" % (self.settings["DEVICE"], " ".join(cmd)))
+        if self.args.dry_run_pppd:
+            print("HANDOFF " + " ".join(cmd))
+            sys.stdout.flush()
+            return 0
+        try:
+            self.pppd_proc = subprocess.Popen(cmd)
+        except OSError as exc:
+            log("failed to start pppd: %s" % exc)
+            return 1
+        while not self.stop:
+            rc = self.pppd_proc.poll()
+            if rc is not None:
+                log("pppd exited with status %s" % rc)
+                self.pppd_proc = None
+                return rc
+            time.sleep(0.2)
+        return 0
+
+    def run_null_modem(self) -> int:
+        log("null-modem mode on %s @ %s" % (self.settings["DEVICE"], self.settings["BAUD"]))
+        port = self.open_port()
+        buf = b""
+        deadline = time.time() + float(self.args.null_timeout)
+        saw_peer = bool(self.args.null_immediate)
+        while not self.stop and not saw_peer:
+            chunk = port.read(256)
+            if chunk:
+                buf += chunk
+                if looks_like_ppp(buf) or self.args.null_immediate:
+                    saw_peer = True
+                    break
+            if self.args.once and time.time() > deadline:
+                break
+            if not self.args.once and not chunk:
+                # Stay ready: a PPP peer will speak LCP once pppd is up.
+                saw_peer = True
+                break
+            time.sleep(0.05)
+        if not saw_peer:
+            log("null-modem: no PPP peer detected before timeout")
+            self.close_port()
+            return 1 if self.args.once else 0
+        log("null-modem: peer present, starting PPP")
+        return self.handoff_ppp()
+
+    def wait_for_ring(self, port: SerialPort) -> bool:
+        buf = ""
+        last_bits = port.modem_bits()
+        offhook_armed = False
+        log("waiting for RING or off-hook on %s" % self.settings["DEVICE"])
+        while not self.stop:
+            chunk = port.read(256)
+            if chunk:
+                buf += chunk.decode("ascii", "replace")
+                if looks_like_ring(buf):
+                    log("RING detected")
+                    return True
+                if looks_like_connect(buf):
+                    log("CONNECT without ATA (modem auto-answered)")
+                    return True
+                if len(buf) > 4096:
+                    buf = buf[-1024:]
+            bits = port.modem_bits()
+            if truthy(self.settings.get("ANSWER_ON_OFFHOOK", "1")):
+                ri_edge = bits["ri"] and not last_bits["ri"]
+                dcd_edge = bits["dcd"] and not last_bits["dcd"]
+                dsr_drop = last_bits["dsr"] and not bits["dsr"]
+                if ri_edge or dcd_edge or dsr_drop:
+                    log("off-hook / line-voltage change detected (DreamPi-style inducer)")
+                    offhook_armed = True
+                    time.sleep(float(self.args.offhook_delay))
+                    return True
+            last_bits = bits
+            if self.args.once and self.args.once_timeout and time.time() > self.args.once_timeout:
+                return False
+            if offhook_armed:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def answer_call(self, port: SerialPort) -> bool:
+        log("answering with ATA")
+        reply = send_at(port, "ATA", wait=float(self.args.connect_timeout))
+        if looks_like_connect(reply):
+            log("modem reported CONNECT")
+            return True
+        # Some modems emit CONNECT after a short extra wait.
+        deadline = time.time() + float(self.args.connect_timeout)
+        buf = reply
+        while time.time() < deadline and not self.stop:
+            chunk = port.read(256)
+            if chunk:
+                buf += chunk.decode("ascii", "replace")
+                if looks_like_connect(buf):
+                    log("modem reported CONNECT")
+                    return True
+            time.sleep(0.05)
+        log("no CONNECT after ATA: %r" % buf[-200:])
+        return False
+
+    def run_modem(self) -> int:
+        log("modem mode on %s @ %s" % (self.settings["DEVICE"], self.settings["BAUD"]))
+        port = self.open_port()
+        init_reply = init_modem(port, self.settings.get("AT_INIT") or "ATZ;ATE0")
+        log("AT init reply: %s" % init_reply.replace("\r", " ").replace("\n", " ").strip())
+        pending = init_reply
+        extra = port.read(256)
+        if extra:
+            pending += extra.decode("ascii", "replace")
+        if looks_like_connect(pending):
+            return self.handoff_ppp()
+        if not looks_like_ring(pending) and not self.wait_for_ring(port):
+            self.close_port()
+            return 1 if self.args.once else 0
+        if looks_like_ring(pending):
+            log("RING detected during AT init")
+        # Auto-answered CONNECT skips ATA.
+        extra = port.read(256)
+        if extra:
+            pending += extra.decode("ascii", "replace")
+        if looks_like_connect(pending):
+            return self.handoff_ppp()
+        if not self.answer_call(port):
+            send_at(port, "ATH", wait=1.0)
+            self.close_port()
+            return 1 if self.args.once else 0
+        return self.handoff_ppp()
+
+    def serve_once(self) -> int:
+        if not self.wait_for_device():
+            return EXIT_NO_HARDWARE
+        mode = (self.settings.get("MODE") or "modem").strip().lower()
+        if mode in ("null-modem", "null", "serial"):
+            return self.run_null_modem()
+        return self.run_modem()
+
+    def serve_forever(self) -> int:
+        while not self.stop:
+            rc = self.serve_once()
+            if self.args.once:
+                return rc
+            if rc == EXIT_NO_HARDWARE and self.args.no_wait:
+                return rc
+            time.sleep(1.0)
+        return 0
+
+
+def builtin_lookup(query: str) -> str:
+    q = query.lower()
+    hits = []
+    for key, info in BUILTIN_HINTS.items():
+        if key in q or q in key:
+            hits.append((key, info))
+    if not hits:
+        # loose token match
+        tokens = re.findall(r"[a-z0-9]+", q)
+        for key, info in BUILTIN_HINTS.items():
+            if any(tok in key or key in tok for tok in tokens):
+                hits.append((key, info))
+    if not hits:
+        return (
+            "No built-in hint matched %r. Try dreamcast, saturn, ps2, dos, win9x, mac, conexant, or usrobotics."
+            % query
+        )
+    lines = ["Built-in RetroNAS dial-in hints for %r:" % query]
+    for key, info in hits:
+        lines.append("- %s: baud %s, AT init %s" % (key, info["baud"], info["at_init"]))
+        if info.get("dns"):
+            lines.append("  DNS: %s" % info["dns"])
+        lines.append("  %s" % info["notes"])
+    return "\n".join(lines)
+
+
+def searxng_search(base: str, query: str, timeout: float = 8.0) -> str:
+    url = base.rstrip("/") + "/search?" + urllib.parse.urlencode(
+        {"q": query, "format": "json", "language": "en"}
+    )
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "retronas-isp"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    results = payload.get("results") or []
+    snippets = []
+    for item in results[:6]:
+        title = item.get("title") or ""
+        content = item.get("content") or item.get("snippet") or ""
+        snippets.append("- %s: %s" % (title, content))
+    return "\n".join(snippets) if snippets else "(no SearXNG results)"
+
+
+def llm_complete(base: str, model: str, api_key: str, prompt: str, timeout: float = 20.0) -> str:
+    url = base.rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url = url + "/chat/completions"
+    body = {
+        "model": model or "gpt-4o-mini",
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You help configure RetroNAS dial-in PPP for retro consoles. "
+                    "Return recommended AT init strings, baud rates, PAP notes, and DNS settings. "
+                    "Be concise and practical."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.2,
+    }
+    data = json.dumps(body).encode("utf-8")
+    headers = {"Content-Type": "application/json", "User-Agent": "retronas-isp"}
+    if api_key:
+        headers["Authorization"] = "Bearer %s" % api_key
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8", "replace"))
+    choices = payload.get("choices") or []
+    if not choices:
+        return json.dumps(payload)
+    message = choices[0].get("message") or {}
+    return (message.get("content") or "").strip() or json.dumps(payload)
+
+
+def cmd_lookup(query: str, env_path: str) -> int:
+    env = parse_env_file(env_path)
+    # Process environment overrides the file so tests can inject values.
+    for key in (
+        "RETRONAS_AI_LOOKUP_ENABLED",
+        "RETRONAS_SEARXNG_URL",
+        "RETRONAS_LLM_URL",
+        "RETRONAS_LLM_API_KEY",
+        "RETRONAS_LLM_MODEL",
+    ):
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    enabled = truthy(env.get("RETRONAS_AI_LOOKUP_ENABLED", "0"))
+    if not os.path.isfile(env_path) and not os.environ.get("RETRONAS_AI_LOOKUP_ENABLED"):
+        print(
+            "AI lookup is not enabled. Create %s with RETRONAS_AI_LOOKUP_ENABLED=1 "
+            "and set RETRONAS_SEARXNG_URL and/or RETRONAS_LLM_URL." % env_path
+        )
+        print(builtin_lookup(query))
+        return 2
+    if not enabled:
+        print(
+            "AI lookup is disabled (RETRONAS_AI_LOOKUP_ENABLED is not 1 in %s). "
+            "Built-in hints are shown instead." % env_path
+        )
+        print(builtin_lookup(query))
+        return 2
+    searx = (env.get("RETRONAS_SEARXNG_URL") or "").strip()
+    llm = (env.get("RETRONAS_LLM_URL") or "").strip()
+    if not searx and not llm:
+        print(
+            "AI lookup is enabled but neither RETRONAS_SEARXNG_URL nor RETRONAS_LLM_URL is set in %s."
+            % env_path
+        )
+        print(builtin_lookup(query))
+        return 2
+    search_q = "dial-up PPP modem AT init baud DNS %s Dreamcast Saturn PS2 RetroNAS" % query
+    search_text = ""
+    if searx:
+        try:
+            search_text = searxng_search(searx, search_q)
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            search_text = "SearXNG lookup failed: %s" % exc
+    prompt = (
+        "Modem, console, or computer: %s\n\nBuilt-in hints:\n%s\n\nSearch results:\n%s\n\n"
+        "Give recommended AT init strings, baud rate, PAP notes, and DNS / Dreamcast DNS settings."
+        % (query, builtin_lookup(query), search_text or "(no search)")
+    )
+    if llm:
+        try:
+            answer = llm_complete(
+                llm,
+                env.get("RETRONAS_LLM_MODEL") or "",
+                env.get("RETRONAS_LLM_API_KEY") or "",
+                prompt,
+            )
+            print(answer)
+            return 0
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            print("LLM lookup failed: %s" % exc)
+            if search_text:
+                print(search_text)
+            print(builtin_lookup(query))
+            return 1
+    print(search_text)
+    print(builtin_lookup(query))
+    return 0
+
+
+def merge_pap_secrets(path: str, user: str, secret: str) -> None:
+    begin = "# BEGIN retronas-dialin-isp"
+    end = "# END retronas-dialin-isp"
+    block = [
+        begin,
+        "# client server secret allowed-addresses",
+        '%s * "%s" *' % (user or "*", secret.replace('"', "")),
+        end,
+        "",
+    ]
+    existing = ""
+    if os.path.isfile(path):
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            existing = fh.read()
+    pattern = re.compile(re.escape(begin) + r".*?" + re.escape(end) + r"\n?", re.S)
+    if pattern.search(existing):
+        updated = pattern.sub("\n".join(block), existing)
+    else:
+        updated = existing
+        if updated and not updated.endswith("\n"):
+            updated += "\n"
+        updated += "\n".join(block)
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(updated)
+
+
+def cmd_self_test() -> int:
+    failures = 0
+
+    def expect(name: str, cond: bool) -> None:
+        nonlocal failures
+        if cond:
+            print("ok   - %s" % name)
+        else:
+            print("FAIL - %s" % name)
+            failures += 1
+
+    expect("RING detector", looks_like_ring("\r\nRING\r\n"))
+    expect("CONNECT detector", looks_like_connect("CONNECT 57600"))
+    expect("PPP flag detector", looks_like_ppp(b"\x7e\xff\x7d"))
+    expect("truthy 1", truthy("1") and truthy("yes") and not truthy("0"))
+    hints = builtin_lookup("Dreamcast Conexant")
+    expect("builtin dreamcast hint", "dreamcast" in hints.lower() and "115200" in hints)
+    settings = load_settings("/no/such/conf")
+    expect("default local ip", settings["LOCAL_IP"] == "192.168.152.1")
+    expect("default remote ip", settings["REMOTE_IP"] == "192.168.152.2")
+    settings = load_settings("/no/such/conf", {"DREAMCAST_DNS": "192.168.152.1"})
+    expect("dreamcast dns override", settings["EFFECTIVE_DNS"] == "192.168.152.1")
+
+    import tempfile
+
+    fd, pap = tempfile.mkstemp(prefix="pap-secrets-")
+    os.close(fd)
+    try:
+        with open(pap, "w", encoding="utf-8") as fh:
+            fh.write("# existing user\nalice * secret123 *\n")
+        merge_pap_secrets(pap, "*", "")
+        text = open(pap, encoding="utf-8").read()
+        expect("pap keeps existing entry", "alice * secret123 *" in text)
+        expect("pap adds retronas block", "BEGIN retronas-dialin-isp" in text)
+        merge_pap_secrets(pap, "dream", "dreamcast")
+        text = open(pap, encoding="utf-8").read()
+        expect("pap rewrite keeps alice", "alice * secret123 *" in text)
+        expect("pap rewrite updates dream", 'dream * "dreamcast" *' in text)
+        expect("pap single retronas block", text.count("BEGIN retronas-dialin-isp") == 1)
+    finally:
+        os.unlink(pap)
+
+    return 1 if failures else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="RetroNAS dial-in PPP / pi-isp daemon")
+    p.add_argument("--config", default=os.environ.get("DIALIN_CONF", DEFAULT_CONF))
+    p.add_argument("--mode", choices=["modem", "null-modem"], default=None)
+    p.add_argument("--device", default=None)
+    p.add_argument("--baud", default=None)
+    p.add_argument("--dreamcast-dns", default=None)
+    p.add_argument("--once", action="store_true")
+    p.add_argument("--no-wait", action="store_true")
+    p.add_argument("--wait-device", action="store_true")
+    p.add_argument("--dry-run-pppd", action="store_true")
+    p.add_argument("--pppd-cmd", default="")
+    p.add_argument("--poll", default="2")
+    p.add_argument("--offhook-delay", default="0.4")
+    p.add_argument("--connect-timeout", default="25")
+    p.add_argument("--null-timeout", default="8")
+    p.add_argument("--once-timeout", type=float, default=0.0)
+    p.add_argument("--null-immediate", action="store_true")
+    p.add_argument("--lookup", metavar="QUERY")
+    p.add_argument("--ai-env", default=os.environ.get("RETRONAS_AI_LOOKUP_ENV", DEFAULT_AI_ENV))
+    p.add_argument("--merge-pap", metavar="PATH")
+    p.add_argument("--self-test", action="store_true")
+    p.add_argument("--list-modems", action="store_true")
+    return p
+
+
+def main(argv: Optional[Iterable[str]] = None) -> int:
+    args = build_parser().parse_args(list(argv) if argv is not None else None)
+    if args.self_test:
+        return cmd_self_test()
+    if args.list_modems:
+        paths = list_modem_paths()
+        if not paths:
+            print("No USB serial / modem devices found under /dev/ttyACM*, /dev/ttyUSB*, /dev/serial/by-id")
+            return 1
+        for path in paths:
+            print(path)
+        return 0
+    if args.lookup is not None:
+        return cmd_lookup(args.lookup, args.ai_env)
+    settings = load_settings(
+        args.config,
+        {
+            "MODE": args.mode or "",
+            "DEVICE": args.device or "",
+            "BAUD": args.baud or "",
+            "DREAMCAST_DNS": args.dreamcast_dns or "",
+        },
+    )
+    if args.wait_device:
+        settings["WAIT_DEVICE"] = "1"
+    if args.merge_pap:
+        merge_pap_secrets(args.merge_pap, settings.get("PAP_USER") or "*", settings.get("PAP_SECRET") or "")
+        print("updated %s" % args.merge_pap)
+        return 0
+    daemon = DialinDaemon(settings, args)
+    signal.signal(signal.SIGTERM, daemon.request_stop)
+    signal.signal(signal.SIGINT, daemon.request_stop)
+    if args.once:
+        return daemon.serve_once()
+    return daemon.serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -288,3 +288,21 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Dial-in PPP (pi-isp / DreamPi-style), optional, see doc/dialin_ppp.md and the README.
+# USB analog modem or null-modem serial cable. PPP pool must not overlap the LAN or MacIP.
+#retronas_dialin_mode: "modem"                 # modem or null-modem
+#retronas_dialin_device: "/dev/ttyACM0"
+#retronas_dialin_baud: 57600
+#retronas_dialin_local_ip: "192.168.152.1"
+#retronas_dialin_remote_ip: "192.168.152.2"
+#retronas_dialin_netmask: "255.255.255.0"
+#retronas_dialin_mtu: 1500
+#retronas_dialin_mru: 1500
+#retronas_dialin_dns: "8.8.8.8"
+#retronas_dialin_dreamcast_dns: ""             # optional Dreamcast DNS override
+#retronas_dialin_at_init: "ATZ;ATE0"
+#retronas_dialin_pap_user: "*"
+#retronas_dialin_pap_secret: ""
+#retronas_dialin_nat: true
+#retronas_dialin_dnsmasq: false                # optional dnsmasq listener on the PPP local IP

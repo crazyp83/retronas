@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "dialin-ppp",
+        "description": "Dial-in PPP ISP for Dreamcast, Saturn, PS2, DOS/Win9x, Classic Mac",
+        "id": "dialin-ppp",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dialin-ppp",
+        "args": ""
       }
     ]
   }
