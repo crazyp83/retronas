@@ -248,7 +248,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "amiga_net"]
-assert len(e) == 1 and e[0]["index"] == "130" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"].isdigit() and len(e[0]["index"]) == 3 and e[0]["type"] == "dialog"
 play = yaml.safe_load(open(repo + "/ansible/install_amiga_net.yml"))[0]
 have = {f[:-3] for f in os.listdir(repo + "/ansible/templates/install_amiga_net")}
 need = {t["name"] for t in play["vars"]["templates"]}

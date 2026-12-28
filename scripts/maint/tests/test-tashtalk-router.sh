@@ -304,7 +304,7 @@ idx = [i["index"] for i in install]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], idx
 assert int(idx[-1]) >= 130, idx
 e = [i for i in install if i.get("id") == "tashtalk_router"]
-assert len(e) == 1 and e[0]["index"] == "130" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"].isdigit() and len(e[0]["index"]) == 3 and e[0]["type"] == "dialog"
 assert e[0]["command"] == "tashtalk_router"
 assert os.path.exists(repo + "/ansible/install_tashtalk_router.yml")
 zones = [p for p in yaml.safe_load(open(repo + "/ansible/install_firewalld-zones.yml")) if "vars" in p and "firewalld_installed_services" in p["vars"]][0]

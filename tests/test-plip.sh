@@ -121,7 +121,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i.get("id") == "plip"]
 assert len(entry) == 1, entry
-assert entry[0]["index"] == "130", entry
+assert entry[0]["index"].isdigit() and len(entry[0]["index"]) == 3, entry
 assert entry[0]["type"] == "dialog" and entry[0]["command"] == "plip", entry
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"

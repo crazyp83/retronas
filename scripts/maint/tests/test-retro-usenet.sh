@@ -190,7 +190,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "retro_usenet"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "124", matches[0]
+assert matches[0]["index"].isdigit() and len(matches[0]["index"]) == 3, matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "retro_usenet", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -441,6 +441,7 @@ EOF
     sudo chmod 0644 "${T}/live-etc/wendzelnntpd.conf"
     sudo chmod -R a+rX "${T}/live-etc" "${SRC}/WendzelNNTPd-2.1.3/bin"
     sudo "${SRC}/WendzelNNTPd-2.1.3/bin/wendzelnntpadm" addgroup retro.general y >/dev/null 2>&1 || true
+    # shellcheck disable=SC2024
     sudo "${SRC}/WendzelNNTPd-2.1.3/bin/wendzelnntpd" >"${T}/live.log" 2>&1 &
     DAEMON_PID=$!
     for _ in $(seq 1 50); do

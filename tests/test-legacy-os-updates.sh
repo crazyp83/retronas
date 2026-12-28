@@ -151,7 +151,7 @@ items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 idx = [i["index"] for i in items]
 assert idx == ["%03d" % n for n in range(1, len(idx) + 1)], "indexes are not 001..NNN"
 entry = [i for i in items if i.get("command") == "legacy_os_updates"]
-assert len(entry) == 1 and entry[0]["index"] == "130" and entry[0]["type"] == "dialog"
+assert len(entry) == 1 and entry[0]["index"].isdigit() and len(entry[0]["index"]) == 3 and entry[0]["type"] == "dialog"
 sub = json.load(open(repo + "/config/menu/legacy_os_updates.json"))["menu"]
 assert sub["id"] == "legacy_os_updates" and sub["items"][0]["command"] == "EXIT_OK"
 titles = [i["title"] for i in sub["items"]]

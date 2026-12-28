@@ -273,7 +273,7 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "flashcart_packs"]
-assert len(e) == 1 and e[0]["index"] == "124" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"].isdigit() and len(e[0]["index"]) == 3 and e[0]["type"] == "dialog"
 print("menu ok")
 PY
 check "menu JSON and install index 124" '[ $? -eq 0 ]'

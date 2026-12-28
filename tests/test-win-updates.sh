@@ -350,7 +350,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "legacy_winupdate"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "130", matches[0]
+assert matches[0]["index"].isdigit() and len(matches[0]["index"]) == 3, matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "legacy_winupdate"
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx)

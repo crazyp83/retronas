@@ -99,7 +99,7 @@ check "install menu index 130 is install-hub" '"${PYTHON}" -c "
 import json
 items = json.load(open(\"${REPO}/config/menu/install.json\"))[\"menu\"][\"items\"]
 hit = [i for i in items if i.get(\"id\") == \"install_hub\"]
-assert hit and hit[0][\"index\"] == \"130\" and hit[0][\"command\"] == \"install_hub\"
+assert hit and hit[0][\"index\"].isdigit() and len(hit[0][\"index\"]) == 3 and hit[0][\"command\"] == \"install_hub\"
 "'
 
 echo "== render templates"

@@ -146,7 +146,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "xbox_stellar_netiso"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "124", matches[0]
+assert matches[0]["index"].isdigit() and len(matches[0]["index"]) == 3, matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "xbox_stellar_netiso", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"

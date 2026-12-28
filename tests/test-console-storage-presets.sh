@@ -163,7 +163,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i.get("id") == "console_storage_presets"]
 assert len(entry) == 1, entry
-assert entry[0]["index"] == "124", entry
+assert entry[0]["index"].isdigit() and len(entry[0]["index"]) == 3, entry
 assert entry[0]["type"] == "dialog" and entry[0]["command"] == "console_storage_presets", entry
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"

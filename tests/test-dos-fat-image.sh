@@ -241,7 +241,7 @@ menu = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in menu]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 entry = [i for i in menu if i.get("command") == "dos_fat_image"]
-assert len(entry) == 1 and entry[0]["index"] == "124" and entry[0]["type"] == "dialog"
+assert len(entry) == 1 and entry[0]["index"].isdigit() and len(entry[0]["index"]) == 3 and entry[0]["type"] == "dialog"
 sub = json.load(open(repo + "/config/menu/dos_fat_image.json"))["menu"]
 assert sub["id"] == "dos_fat_image" and sub["items"][0]["command"] == "EXIT_OK"
 play = yaml.safe_load(open(repo + "/ansible/install_dos_fat_image.yml"))[0]

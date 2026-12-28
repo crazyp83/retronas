@@ -403,7 +403,7 @@ cmd_list_ifaces() {
   isolation_banner
   echo
   printf '%-16s %-10s %-8s %-8s %s\n' "IFACE" "DRIVER" "2.4GHz" "BRIDGED" "NOTES"
-  local iface g24 bridged notes reserved
+  local iface g24 bridged notes
   local found=0
   while IFS= read -r iface; do
     [ -n "${iface}" ] || continue
