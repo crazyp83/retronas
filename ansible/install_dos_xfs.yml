@@ -214,6 +214,13 @@
       ansible.builtin.set_fact:
         dos_xfs_is_vfat: "{{ (dos_xfs_fstype.stdout | default('') | trim) in ['msdos', 'vfat'] }}"
 
+    - name: "{{ my_name }} - Filter vfat paths/templates when DOS folder is FAT-mounted"
+      ansible.builtin.set_fact:
+        paths: "{{ paths | selectattr('dest', 'equalto', retronas_root) | list }}"
+        templates: "{{ templates | rejectattr('dest', 'equalto', dos_xfs_path) | list }}"
+        dos_xfs_vfat_templates: "{{ templates | selectattr('dest', 'equalto', dos_xfs_path) | list }}"
+      when: dos_xfs_is_vfat | bool
+
     - ansible.builtin.include_role:
         name: "{{ iroles }}"
       loop:
@@ -223,13 +230,26 @@
       loop_control:
         loop_var: "iroles"
 
+    - name: "{{ my_name }} - Create DOS staging directories on FAT/vfat mount"
+      ansible.builtin.command:
+        argv: ["mkdir", "-p", "{{ dos_xfs_path }}/clients"]
+      when: dos_xfs_is_vfat | bool
+
+    - name: "{{ my_name }} - Render DOS staging templates on FAT/vfat mount (no chown/chmod)"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.name }}.j2"
+        dest: "{{ item.dest }}/{{ item.name }}"
+      loop: "{{ dos_xfs_vfat_templates | default([]) }}"
+      when: dos_xfs_is_vfat | bool
+
     - name: "{{ my_name }} - Staging folder"
       ansible.builtin.file:
         path: "{{ dos_xfs_path }}"
         state: directory
-        owner: "{{ omit if dos_xfs_is_vfat else retronas_user }}"
-        group: "{{ omit if dos_xfs_is_vfat else retronas_group }}"
-        mode: "{{ omit if dos_xfs_is_vfat else '2775' }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      when: not (dos_xfs_is_vfat | bool)
 
     - name: "{{ my_name }} - Write DOS files with CRLF line endings"
       ansible.builtin.command:
