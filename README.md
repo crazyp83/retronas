@@ -159,7 +159,33 @@ clients still have open.
 
 Tests: `scripts/maint/tests/test-nfsv2.sh`. As root on a scratch Debian machine `NFSV2_LIVE=1` also mounts the installed server.
 
+## Optional: DOS XFS 1.91 (NFSv2 client)
+
+MS-DOS can mount the RetroNAS share with **XFS 1.91**, a 1994 NFS client that speaks **NFS version 2**.
+That client cannot use the kernel NFS server (NFS 3 and 4). Install NFSv2 first (*Install > nfs > NFSv2*)
+and switch to it, then run *Install > dos-xfs*.
+
+> **WARNING: NFSv2 is a legacy protocol and it is not secure.** Private retro network only.
+
+The installer writes a staging folder at `<retronas_path>/dos/xfs-client/` with ready-to-copy
+`HOSTS`, `INIT.BAT`, `XFS.BAT` and `XFSINIT` files, pre-filled with this machine's IP, subnet and
+NFSv2 export path. RetroNAS does not download XFS. Copy your own `XFSKRNL.EXE`, `XFSTOOL.EXE`,
+`WINPKT.COM` and packet driver into that folder.
+
+```
+/opt/retronas/bin/retronas-dos-xfs status
+/opt/retronas/bin/retronas-dos-xfs generate-config 10.99.1.150 N
+/opt/retronas/bin/retronas-dos-xfs check-nfsv2
+/opt/retronas/bin/retronas-dos-xfs client-info
+```
+
+On the DOS PC put `LASTDRIVE=Z` in `CONFIG.SYS`, load a packet driver at `0x60`, then run `INIT.BAT`.
+Keep DOS files in 8.3 form: XFS maps long Unix names. Full notes: [doc/dos_xfs.md](doc/dos_xfs.md).
+
+Tests: `tests/test-dos-xfs.sh`.
+
 ## Optional: Multi-NIC / VLAN firewalld zones
+
 
 The zoned networking preset (*Network > manual > firewalld-zoning*) was written for a Raspberry Pi with two NICs:
 `eth0` is the `retronas-retro` zone and `wlan0` is the `retronas-modern` zone, and retro devices cannot reach the

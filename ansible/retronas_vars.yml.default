@@ -131,6 +131,18 @@ retronas_macip_interface: ""              # empty = default-route interface
 #retronas_nfsv2_readonly: false               # true: clients can only read
 #retronas_nfsv2_clients: ["192.168.1.0/24"]   # allowed networks, default: all private IPv4 networks
 
+# DOS XFS 1.91 NFSv2 client helper. Empty IP fields mean "detect". Run its installer again after a change.
+retronas_dos_xfs_path: "/data/retronas/dos/xfs-client"
+retronas_dos_xfs_export: "/data/retronas"
+retronas_dos_xfs_server_ip: ""
+retronas_dos_xfs_netmask: ""
+retronas_dos_xfs_gateway: ""
+retronas_dos_xfs_client_ip: ""
+retronas_dos_xfs_drive: "N"
+retronas_dos_xfs_server_name: "retronas"
+retronas_dos_xfs_client_name: "dosxfs"
+retronas_dos_xfs_packet_int: "0x60"
+
 # MARS_NWE (NetWare file server), all optional, see the MARS_NWE section of README.md.
 # The installer writes nwserv.conf once, delete {{ retronas_root }}/bin/mars_nwe/etc/mars_nwe/nwserv.conf and run it again after changing these.
 #retronas_net_mars_nwe_interface: "eth0"      # default: the interface of the default route

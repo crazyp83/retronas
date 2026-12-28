@@ -128,3 +128,15 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# DOS XFS 1.91 NFSv2 client helper
+update_config_literal "retronas_dos_xfs_path"
+update_config_literal "retronas_dos_xfs_export"
+update_config_literal "retronas_dos_xfs_server_ip"
+update_config_literal "retronas_dos_xfs_netmask"
+update_config_literal "retronas_dos_xfs_gateway"
+update_config_literal "retronas_dos_xfs_client_ip"
+update_config_literal "retronas_dos_xfs_drive"
+update_config_literal "retronas_dos_xfs_server_name"
+update_config_literal "retronas_dos_xfs_client_name"
+update_config_literal "retronas_dos_xfs_packet_int"

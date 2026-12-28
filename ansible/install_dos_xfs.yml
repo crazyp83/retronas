@@ -1,0 +1,291 @@
+# DOS XFS 1.91 (NFSv2 client) guide and helper.
+#
+# XFS is Robert Juhasz's 1994 MS-DOS NFS client. It speaks NFS version 2 over
+# UDP and looks up the server with rpcbind / MOUNT. Debian's kernel NFS server
+# no longer offers NFSv2, so a DOS PC running XFS needs the RetroNAS NFSv2
+# userspace server (Install > nfs > NFSv2, then Switch to NFSv2).
+#
+# This playbook does not download XFS (it is shareware) and does not start or
+# stop either NFS server. It creates a staging folder of ready-to-copy DOS
+# files and installs the helper /opt/retronas/bin/retronas-dos-xfs.
+#
+# WARNING: NFSv2 has no passwords and no encryption. Private retro network only.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "dos_xfs"
+    my_file: "install_dos_xfs"
+    module_name: "dos_xfs"
+
+    # Distinct local names, never the same key on both sides of the assignment.
+    dos_xfs_path: "{{ retronas_dos_xfs_path | default(retronas_path + '/dos/xfs-client') }}"
+    dos_xfs_export: "{{ retronas_dos_xfs_export | default(retronas_nfsv2_path | default(retronas_path)) }}"
+    dos_xfs_server_name: "{{ retronas_dos_xfs_server_name | default('retronas') }}"
+    dos_xfs_client_name: "{{ retronas_dos_xfs_client_name | default('dosxfs') }}"
+    dos_xfs_drive: "{{ retronas_dos_xfs_drive | default('N') }}"
+    dos_xfs_packet_int: "{{ retronas_dos_xfs_packet_int | default('0x60') }}"
+    dos_xfs_server_ip_override: "{{ retronas_dos_xfs_server_ip | default('') }}"
+    dos_xfs_netmask_override: "{{ retronas_dos_xfs_netmask | default('') }}"
+    dos_xfs_gateway_override: "{{ retronas_dos_xfs_gateway | default('') }}"
+    dos_xfs_client_ip_override: "{{ retronas_dos_xfs_client_ip | default('') }}"
+    dos_xfs_helper: "{{ retronas_root }}/bin/retronas-dos-xfs"
+    dos_xfs_conf: "/etc/retronas/dos-xfs.conf"
+
+    packages:
+      - python3
+      - rpcbind
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "dos", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "xfs-client", dest: "{{ retronas_path }}/dos", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "clients", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-dos-xfs", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-dos-xfs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "dos-xfs.conf", dest: "/etc/retronas" }
+      - { name: "README.TXT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "HOSTS", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "INIT.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "XFS.BAT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "XFSINIT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "INIT", dest: "{{ dos_xfs_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - WARNING, XFS needs the insecure NFSv2 server"
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: XFS 1.91 is an NFSv2 client. NFSv2 has no passwords and no encryption."
+          - "Install NFSv2 (Install > nfs > NFSv2) and switch to it before a DOS PC mounts this share."
+          - "The kernel NFS server speaks NFS 3 and 4 only, XFS cannot mount it."
+          - "RetroNAS does not download XFS. Copy XFSKRNL.EXE, XFSTOOL.EXE and your packet driver into {{ dos_xfs_path }} yourself."
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        dos_xfs_path: "{{ retronas_dos_xfs_path | default(retronas_path + '/dos/xfs-client') }}"
+        dos_xfs_export: "{{ retronas_dos_xfs_export | default(retronas_nfsv2_path | default(retronas_path)) }}"
+        dos_xfs_server_name: "{{ retronas_dos_xfs_server_name | default('retronas') }}"
+        dos_xfs_client_name: "{{ retronas_dos_xfs_client_name | default('dosxfs') }}"
+        dos_xfs_drive: "{{ retronas_dos_xfs_drive | default('N') }}"
+        dos_xfs_packet_int: "{{ retronas_dos_xfs_packet_int | default('0x60') }}"
+        dos_xfs_server_ip_override: "{{ retronas_dos_xfs_server_ip | default('') }}"
+        dos_xfs_netmask_override: "{{ retronas_dos_xfs_netmask | default('') }}"
+        dos_xfs_gateway_override: "{{ retronas_dos_xfs_gateway | default('') }}"
+        dos_xfs_client_ip_override: "{{ retronas_dos_xfs_client_ip | default('') }}"
+
+    - name: "{{ my_name }} - Check names, drive, interrupt and paths"
+      ansible.builtin.assert:
+        that:
+          - dos_xfs_path is match('^/[A-Za-z0-9._/+-]+$')
+          - dos_xfs_export is match('^/[A-Za-z0-9._/+-]+$')
+          - dos_xfs_server_name is match('^[A-Za-z][A-Za-z0-9-]{0,15}$')
+          - dos_xfs_client_name is match('^[A-Za-z][A-Za-z0-9-]{0,15}$')
+          - dos_xfs_drive is match('^[C-Zc-z]$')
+          - dos_xfs_packet_int is match('^0x[6-7][0-9A-Fa-f]$')
+          - dos_xfs_server_ip_override | length == 0 or dos_xfs_server_ip_override is match('^[0-9.]+$')
+          - dos_xfs_netmask_override | length == 0 or dos_xfs_netmask_override is match('^[0-9.]+$')
+          - dos_xfs_gateway_override | length == 0 or dos_xfs_gateway_override is match('^[0-9.]+$')
+          - dos_xfs_client_ip_override | length == 0 or dos_xfs_client_ip_override is match('^[0-9.]+$')
+        fail_msg: >-
+          retronas_dos_xfs_path and the NFSv2 export must be absolute paths using only
+          letters, numbers and . _ - + /. Host names must be 1-16 letters, digits or
+          hyphens. Drive must be C-Z. Packet driver interrupt must look like 0x60.
+
+    - name: "{{ my_name }} - Create /etc/retronas config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Detect RetroNAS IPv4, subnet, gateway and a sample client IP"
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import ipaddress, subprocess, sys
+            override_ip, override_mask, override_gw, override_client = sys.argv[1:5]
+            retro_ip = sys.argv[5]
+            retro_prefix = sys.argv[6]
+            retro_router = sys.argv[7]
+            dhcp = sys.argv[8]
+
+            def run(args):
+                try:
+                    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL)
+                except (OSError, subprocess.CalledProcessError):
+                    return ""
+
+            host_ips = [p for p in run(["hostname", "-I"]).split() if p.count(".") == 3]
+            server_ip = override_ip or (retro_ip if retro_ip in host_ips else "") or (host_ips[0] if host_ips else retro_ip)
+
+            prefix = None
+            detected_mask = ""
+            for line in run(["ip", "-4", "-o", "addr", "show"]).splitlines():
+                parts = line.split()
+                if len(parts) >= 4 and parts[3].startswith(server_ip + "/"):
+                    prefix = int(parts[3].split("/", 1)[1])
+                    detected_mask = str(ipaddress.IPv4Network("0.0.0.0/" + str(prefix)).netmask)
+                    break
+            if override_mask:
+                netmask = override_mask
+                prefix = ipaddress.IPv4Network("0.0.0.0/" + override_mask).prefixlen
+            elif detected_mask:
+                netmask = detected_mask
+            else:
+                prefix = int(retro_prefix) if str(retro_prefix).isdigit() else 24
+                netmask = str(ipaddress.IPv4Network("0.0.0.0/" + str(prefix)).netmask)
+
+            gateway = override_gw
+            if not gateway:
+                route = run(["ip", "-4", "route", "show", "default"]).split()
+                if "via" in route:
+                    gateway = route[route.index("via") + 1]
+            if not gateway:
+                gateway = retro_router or server_ip
+
+            network = ipaddress.IPv4Network(server_ip + "/" + str(prefix), strict=False)
+            broadcast = str(network.broadcast_address)
+
+            client_ip = override_client
+            if not client_ip and dhcp:
+                first = dhcp.split(",")[0].strip()
+                if first.count(".") == 3:
+                    client_ip = first
+            if not client_ip:
+                hosts = list(network.hosts())
+                client_ip = str(hosts[min(49, len(hosts) - 1)]) if hosts else server_ip
+
+            print("DOS_XFS_SERVER_IP=" + server_ip)
+            print("DOS_XFS_NETMASK=" + netmask)
+            print("DOS_XFS_PREFIX=" + str(prefix))
+            print("DOS_XFS_GATEWAY=" + gateway)
+            print("DOS_XFS_BROADCAST=" + broadcast)
+            print("DOS_XFS_CLIENT_IP=" + client_ip)
+          - "{{ dos_xfs_server_ip_override }}"
+          - "{{ dos_xfs_netmask_override }}"
+          - "{{ dos_xfs_gateway_override }}"
+          - "{{ dos_xfs_client_ip_override }}"
+          - "{{ retronas_net_retro_ip | default('10.99.1.1') }}"
+          - "{{ retronas_net_retro_subnet | default('24') }}"
+          - "{{ retronas_net_retro_router | default(retronas_net_retro_ip | default('10.99.1.1')) }}"
+          - "{{ retronas_net_retro_dhcprange | default('') }}"
+      register: dos_xfs_net
+      changed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Store detected network values"
+      ansible.builtin.set_fact:
+        dos_xfs_server_ip: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_SERVER_IP=') | first).split('=', 1)[1] }}"
+        dos_xfs_netmask: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_NETMASK=') | first).split('=', 1)[1] }}"
+        dos_xfs_prefix: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_PREFIX=') | first).split('=', 1)[1] }}"
+        dos_xfs_gateway: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_GATEWAY=') | first).split('=', 1)[1] }}"
+        dos_xfs_broadcast: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_BROADCAST=') | first).split('=', 1)[1] }}"
+        dos_xfs_client_ip: "{{ (dos_xfs_net.stdout_lines | select('match', '^DOS_XFS_CLIENT_IP=') | first).split('=', 1)[1] }}"
+
+    - name: "{{ my_name }} - Check detected IPv4 values"
+      ansible.builtin.assert:
+        that:
+          - dos_xfs_server_ip is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
+          - dos_xfs_netmask is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
+          - dos_xfs_gateway is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
+          - dos_xfs_broadcast is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
+          - dos_xfs_client_ip is match('^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$')
+        fail_msg: "Could not work out a usable IPv4 address, netmask, gateway, broadcast or sample client IP for the XFS templates."
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Staging folder"
+      ansible.builtin.file:
+        path: "{{ dos_xfs_path }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - Write DOS files with CRLF line endings"
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import pathlib, sys
+            for name in sys.argv[1:]:
+                path = pathlib.Path(name)
+                data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                path.write_bytes(data)
+          - "{{ dos_xfs_path }}/README.TXT"
+          - "{{ dos_xfs_path }}/HOSTS"
+          - "{{ dos_xfs_path }}/INIT.BAT"
+          - "{{ dos_xfs_path }}/XFS.BAT"
+          - "{{ dos_xfs_path }}/XFSINIT"
+          - "{{ dos_xfs_path }}/INIT"
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Refresh the sample client files from the helper"
+      ansible.builtin.command:
+        argv:
+          - "{{ dos_xfs_helper }}"
+          - generate-config
+          - "{{ dos_xfs_client_ip }}"
+          - "{{ dos_xfs_drive }}"
+      register: dos_xfs_generate
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - Check whether the NFSv2 service is installed"
+      ansible.builtin.command: systemctl cat retronas-nfsv2.service
+      register: dos_xfs_nfsv2_unit
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Check whether NFSv2 is running"
+      ansible.builtin.command: systemctl is-active retronas-nfsv2.service
+      register: dos_xfs_nfsv2_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - Check whether the kernel NFS server is running"
+      ansible.builtin.command: systemctl is-active nfs-server.service
+      register: dos_xfs_kernel_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "{{ my_name }} - NFSv2 is not ready for XFS"
+      ansible.builtin.debug:
+        msg:
+          - "XFS needs NFSv2. The kernel NFS server (NFS 3 and 4) cannot serve this client."
+          - "{{ 'Install NFSv2 from Install > nfs > NFSv2.' if dos_xfs_nfsv2_unit.rc | default(1) != 0 else 'NFSv2 is installed but not running. Use NFSv2 > Switch to NFSv2.' }}"
+          - "{{ 'The kernel NFS server is running and holds port 2049.' if dos_xfs_kernel_active.stdout | default('') == 'active' else '' }}"
+      when: dos_xfs_nfsv2_active.stdout | default('') != 'active'
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "DOS XFS staging folder: {{ dos_xfs_path }}"
+          - "Copy HOSTS, INIT.BAT, XFS.BAT and XFSINIT to the DOS PC with your XFS 1.91 files."
+          - "Server {{ dos_xfs_server_name }} {{ dos_xfs_server_ip }}, export {{ dos_xfs_export }}, sample client {{ dos_xfs_client_ip }} drive {{ dos_xfs_drive | upper }}:"
+          - "Helper: {{ dos_xfs_helper }} status|generate-config <client-ip> [drive]|check-nfsv2|client-info"
+          - "NFSv2: {{ dos_xfs_nfsv2_active.stdout | default('not installed') }}"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
