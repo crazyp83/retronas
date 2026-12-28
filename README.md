@@ -1862,6 +1862,29 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 *Install > resfork* has the same actions.
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
+## Optional: Browservice (vintage browser rendering proxy)
+
+The *Install* menu entry *browservice* (index `130`) runs
+[Browservice](https://github.com/ttalvitie/browservice) so Win9x and other
+classic browsers can view the modern web. Chromium renders each page on
+RetroNAS and the client shows the viewport as images.
+
+**Upstream Browservice was marked unmaintained on 2026-09-11.** RetroNAS
+provides this module as-is for vintage LAN browsing. Full notes, RAM/CPU
+tips, and IE / Netscape / Classilla setup are in
+[doc/browservice.md](doc/browservice.md).
+
+Install Docker Engine and `docker compose` first. Then run *Install* >
+*browservice* > *Install* (or `ansible-playbook ansible/install_browservice.yml`).
+The default listen port is TCP **8088**, which avoids WebOne / WRP on 8080.
+EmulatorJS also defaults to 8088; change one of the ports if both modules run.
+
+Open `http://<retronas-ip>:8088/` in the vintage browser. Browservice is not
+an HTTP CONNECT proxy, so do not point a PAC `PROXY` rule at port 8088.
+Helper: `/opt/retronas/bin/retronas-browservice` (`status`, `start`, `stop`,
+`logs`, `client-info`).
+
+Tests: `scripts/maint/tests/test-browservice.sh`.
 
 ## Optional: mergerfs storage pooling
 

@@ -1,0 +1,239 @@
+#!/bin/bash
+#
+# RetroNAS helper for the Browservice vintage browser proxy.
+#
+#   retronas-browservice status       service, URL, Docker state, unmaintained notice
+#   retronas-browservice start        start retronas-browservice
+#   retronas-browservice stop         stop retronas-browservice
+#   retronas-browservice logs         recent systemd / Compose logs
+#   retronas-browservice client-info  IE 3-6, Netscape 4, Classilla setup, PAC note
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   browservice.sh status status pause
+#
+# Upstream ttalvitie/browservice was marked unmaintained on 2026-09-11.
+# RetroNAS provides this module as-is for vintage LAN browsing.
+#
+ROOT_BIN="{{ retronas_root }}/bin"
+BROWSESERVICE_CONF_DIR="${BROWSESERVICE_CONF_DIR:-{{ browservice_conf_dir }}}"
+BROWSESERVICE_DATA_DIR="${BROWSESERVICE_DATA_DIR:-{{ browservice_data_dir }}}"
+BROWSESERVICE_COMPOSE="${BROWSESERVICE_COMPOSE:-{{ browservice_conf_dir }}/compose.yml}"
+BROWSESERVICE_PAC="${BROWSESERVICE_PAC:-{{ browservice_conf_dir }}/proxy.pac}"
+PORT="${BROWSESERVICE_PORT:-{{ browservice_port }}}"
+BIND="${BROWSESERVICE_BIND:-{{ browservice_bind }}}"
+IMAGE="${BROWSESERVICE_IMAGE:-{{ browservice_image }}}"
+WINDOW_LIMIT="${BROWSESERVICE_WINDOW_LIMIT:-{{ browservice_window_limit }}}"
+MEM_LIMIT="${BROWSESERVICE_MEM_LIMIT:-{{ browservice_mem_limit }}}"
+SHM_SIZE="${BROWSESERVICE_SHM_SIZE:-{{ browservice_shm_size }}}"
+SERVICE_NAME="retronas-browservice.service"
+SKIP_SYSTEMD="${BROWSESERVICE_SKIP_SYSTEMD:-0}"
+SKIP_DOCKER="${BROWSESERVICE_SKIP_DOCKER:-0}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+host_ip() {
+  local ip
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${ip:-<retronas-ip>}"
+}
+
+docker_ok() {
+  [ "${SKIP_DOCKER}" = "1" ] && return 0
+  have_cmd docker || return 1
+  docker compose version >/dev/null 2>&1
+}
+
+compose() {
+  docker compose -f "${BROWSESERVICE_COMPOSE}" "$@"
+}
+
+service_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped"
+    return 0
+  fi
+  if have_cmd systemctl; then
+    systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true
+  else
+    echo "unknown"
+  fi
+}
+
+print_notice() {
+  echo "NOTICE: Upstream Browservice (ttalvitie/browservice) was marked unmaintained on 2026-09-11."
+  echo "RetroNAS provides this module as-is for vintage LAN browsing. There is no RetroNAS support"
+  echo "contract for Chromium security updates. Keep the proxy on a trusted LAN and do not expose"
+  echo "TCP ${PORT} to the Internet."
+}
+
+print_status() {
+  local ip state
+  ip="$(host_ip)"
+  state="$(service_state)"
+  echo "=== RetroNAS Browservice ==="
+  print_notice
+  echo
+  echo "Service:     ${SERVICE_NAME} (${state})"
+  echo "Listen:      ${BIND}:${PORT}  -> container 8080"
+  echo "Open URL:    http://${ip}:${PORT}/"
+  echo "Goto URL:    http://${ip}:${PORT}/goto/example.com"
+  echo "Image:       ${IMAGE}"
+  echo "Compose:     ${BROWSESERVICE_COMPOSE}"
+  echo "Data:        ${BROWSESERVICE_DATA_DIR}"
+  echo "PAC file:    ${BROWSESERVICE_PAC}"
+  echo "Windows:     ${WINDOW_LIMIT}    RAM limit: ${MEM_LIMIT}    shm: ${SHM_SIZE}"
+  echo "Helper:      ${ROOT_BIN}/retronas-browservice"
+  if [ "${SKIP_DOCKER}" != "1" ]; then
+    if docker_ok; then
+      echo "Docker:      available"
+      if [ -f "${BROWSESERVICE_COMPOSE}" ]; then
+        compose ps || true
+      fi
+    else
+      echo "Docker:      missing (need docker and docker compose)"
+    fi
+  else
+    echo "Docker:      skipped"
+  fi
+  echo
+  echo "Browservice is not an HTTP CONNECT proxy. Point vintage browsers at the Open URL,"
+  echo "not at HTTP proxy ${ip}:${PORT}. See: retronas-browservice client-info"
+}
+
+print_client_info() {
+  local ip
+  ip="$(host_ip)"
+  echo "=== RetroNAS Browservice client setup ==="
+  print_notice
+  echo
+  echo "Browservice renders pages on RetroNAS and sends the viewport as images."
+  echo "It is not a classic HTTP proxy like WebOne (TCP 8080) or WRP (TCP 8080)."
+  echo "Open this URL in the vintage browser address bar:"
+  echo
+  echo "  http://${ip}:${PORT}/"
+  echo
+  echo "Use the Browservice Address field on the page, not the browser chrome, after it loads."
+  echo "Direct navigation: http://${ip}:${PORT}/goto/example.com"
+  echo
+  echo "--- Internet Explorer 3 ---"
+  echo "IE 3 cannot run the Browservice JavaScript client. Use WRP or FrogFind instead."
+  echo "If you still want a bookmark, the URL would be http://${ip}:${PORT}/ but it will not work."
+  echo
+  echo "--- Internet Explorer 4 / 5 / 6 ---"
+  echo "Internet Options -> Connections -> LAN Settings:"
+  echo "  Leave 'Use a proxy server' unchecked for Browservice."
+  echo "  Home page: http://${ip}:${PORT}/"
+  echo "IE 4 on Windows 95 / NT 4 works with limitations (no PNG on some builds, cursor flicker)."
+  echo "IE 5.5 / IE 6 are the usual Win9x clients. Raise MaxConnectionsPerServer if many windows lag:"
+  echo "  HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
+  echo "  DWORD MaxConnectionsPerServer = 10 or higher"
+  echo
+  echo "--- Netscape Navigator 4 ---"
+  echo "Netscape 4 JavaScript is too old for the Browservice client. Use WRP or a text browser."
+  echo "Netscape 7 / 9 on Windows 98 can open http://${ip}:${PORT}/"
+  echo "Do not set Netscape 4 HTTP proxy to ${ip} port ${PORT}."
+  echo
+  echo "--- Classilla (Mac OS 9) ---"
+  echo "Classilla can open http://${ip}:${PORT}/ as the home page."
+  echo "Leave the HTTP proxy empty unless you are using WebOne/WRP for other sites."
+  echo "The maintained Browservice Docker image includes a Classilla compatibility fix."
+  echo
+  echo "--- PAC integration ---"
+  echo "Browservice cannot be named as PROXY ${ip}:${PORT} in a PAC file."
+  echo "PAC FindProxyForURL must return DIRECT for Browservice, then the user opens the URL above."
+  echo "RetroNAS writes a DIRECT PAC at:"
+  echo "  ${BROWSESERVICE_PAC}"
+  echo "You can also serve that file from a LAN HTTP share and set Automatic proxy configuration to"
+  echo "  http://${ip}/browservice/proxy.pac"
+  echo "only if a web server publishes it. The file itself never sends traffic to TCP ${PORT}."
+  echo
+  if [ -f "${BROWSESERVICE_PAC}" ]; then
+    echo "Current PAC:"
+    cat "${BROWSESERVICE_PAC}"
+  fi
+}
+
+do_start() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped; would start ${SERVICE_NAME}"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl start "${SERVICE_NAME}"
+  echo "Started ${SERVICE_NAME}"
+}
+
+do_stop() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped; would stop ${SERVICE_NAME}"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl stop "${SERVICE_NAME}"
+  echo "Stopped ${SERVICE_NAME}"
+}
+
+do_logs() {
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd journalctl; then
+    journalctl --no-pager -n 80 -u "${SERVICE_NAME}" || true
+  fi
+  if [ "${SKIP_DOCKER}" != "1" ] && docker_ok && [ -f "${BROWSESERVICE_COMPOSE}" ]; then
+    echo "--- docker compose logs ---"
+    compose logs --tail 80 || true
+  elif [ "${SKIP_DOCKER}" = "1" ]; then
+    echo "Docker logs skipped"
+  fi
+}
+
+usage() {
+  echo "Usage: retronas-browservice {status|start|stop|logs|client-info} [pause]"
+}
+
+case "${CMD}" in
+  status) print_status ;;
+  start) do_start ;;
+  stop) do_stop ;;
+  logs) do_logs ;;
+  client-info|client_info|clients) print_client_info ;;
+  help|-h|--help) usage ;;
+  *) usage; die "unknown command: ${CMD}" ;;
+esac
+
+maybe_pause
+{% endraw %}

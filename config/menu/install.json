@@ -1602,6 +1602,17 @@
         "group": "",
         "command": "retrobridgebbs",
         "args": ""
+      },
+      {
+        "index": "147",
+        "title": "browservice",
+        "description": "Vintage browser rendering proxy for Win9x / classic browsers (as-is; upstream unmaintained Sep 2026)",
+        "id": "browservice",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "browservice",
+        "args": ""
       }
     ]
   }
