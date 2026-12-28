@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS RetroBridgeBBS</short>
+  <description>Classic Mac serial/telnet pseudo-BBS file downloader. Default telnet TCP {{ retronas_retrobridgebbs_telnet_port | default(2323) }}.</description>
+  <port protocol="tcp" port="{{ retronas_retrobridgebbs_telnet_port | default(2323) }}"/>
+</service>

@@ -1,0 +1,29 @@
+# RetroNAS RetroBridgeBBS settings.
+# Written by install_retrobridgebbs.yml. Restart after a change:
+#   systemctl restart retronas-retrobridgebbs
+#
+# Hardware:
+#   Classic Mac Mini-DIN-8 printer or modem port
+#   Mini-DIN-8 to USB serial adapter (or Mini-DIN-8 to DB-9 plus USB-RS232)
+#   Null-modem wiring: TX/RX crossed, ground connected
+# Turn AppleTalk off in the Chooser if the serial port is busy.
+
+# Folder of user-provided Classic Mac files. RetroNAS does not download software.
+FILES_ROOT="{{ retrobridgebbs_path }}"
+
+# Serial device that talks to the Macintosh. Missing devices are OK on a VM:
+# the service stays up and telnet still works.
+SERIAL_ENABLED={% if retrobridgebbs_serial_enabled %}yes{% else %}no{% endif %}
+SERIAL_DEVICE="{{ retrobridgebbs_serial_device }}"
+# 9600 is safest on older Macs. Allowed: 9600 19200 38400 57600
+SERIAL_BAUD={{ retrobridgebbs_serial_baud }}
+
+# Optional TCP telnet for ZTerm / NCSA Telnet when a serial cable is not attached.
+# Default 2323. LanDisc also defaults its telnet UI to 2323; change one of them
+# if both modules are installed.
+TELNET_ENABLED={% if retrobridgebbs_telnet_enabled %}yes{% else %}no{% endif %}
+TELNET_HOST="{{ retrobridgebbs_telnet_host }}"
+TELNET_PORT={{ retrobridgebbs_telnet_port }}
+
+# zmodem is preferred in ZTerm. MacTerminal often uses xmodem.
+DEFAULT_PROTOCOL="{{ retrobridgebbs_default_protocol }}"

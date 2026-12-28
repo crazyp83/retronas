@@ -1,0 +1,1021 @@
+#!/usr/bin/env python3
+"""RetroNAS RetroBridgeBBS: Classic Mac serial / telnet pseudo-BBS file downloader.
+
+Inspired by equant's RetroBridgeBBS (68kMLA). Serves user-provided Classic Mac
+files from a local folder over a serial null-modem link and optional TCP telnet.
+Transfers use lrzsz (sx / sb / sz) when those tools are installed.
+
+This program does not download files from the internet and does not include
+copyrighted software. Copy your own .sit, .hqx, .bin, .img, .dsk, and .sea
+files into the drop folder.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import fcntl
+import os
+import pty
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+ALLOWED_EXTENSIONS = (".sit", ".hqx", ".bin", ".img", ".dsk", ".sea")
+ALLOWED_BAUDS = (9600, 19200, 38400, 57600)
+DEFAULT_ROOT = "/data/retronas/apple/mac-bbs"
+DEFAULT_SERIAL = "/dev/ttyUSB0"
+DEFAULT_BAUD = 9600
+DEFAULT_TELNET_HOST = "0.0.0.0"
+DEFAULT_TELNET_PORT = 2323
+DEFAULT_CONFIG = "/etc/retronas/retrobridgebbs.conf"
+
+IAC = 255
+DONT = 254
+DO = 253
+WONT = 252
+WILL = 251
+SB = 250
+SE = 240
+OPT_BINARY = 0
+OPT_ECHO = 1
+OPT_SGA = 3
+
+PROTOCOL_TOOLS = {
+    "xmodem": "sx",
+    "ymodem": "sb",
+    "zmodem": "sz",
+}
+
+
+def log(msg: str) -> None:
+    sys.stderr.write("retrobridgebbs: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def parse_bool(value: object, default: bool = False) -> bool:
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off", ""):
+        return False
+    return default
+
+
+def load_config(path: str) -> Dict[str, str]:
+    data: Dict[str, str] = {}
+    if not path or not os.path.isfile(path):
+        return data
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            data[key.strip()] = value.strip().strip('"').strip("'")
+    return data
+
+
+def cfg_get(cfg: Dict[str, str], key: str, default: str) -> str:
+    value = cfg.get(key)
+    if value is None or value == "":
+        return default
+    return value
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.root = DEFAULT_ROOT
+        self.serial_device = DEFAULT_SERIAL
+        self.serial_baud = DEFAULT_BAUD
+        self.serial_enabled = True
+        self.telnet_enabled = True
+        self.telnet_host = DEFAULT_TELNET_HOST
+        self.telnet_port = DEFAULT_TELNET_PORT
+        self.default_protocol = "zmodem"
+        self.config_path = DEFAULT_CONFIG
+
+    def apply_config(self, cfg: Dict[str, str]) -> None:
+        self.root = cfg_get(cfg, "FILES_ROOT", self.root)
+        self.serial_device = cfg_get(cfg, "SERIAL_DEVICE", self.serial_device)
+        try:
+            self.serial_baud = int(cfg_get(cfg, "SERIAL_BAUD", str(self.serial_baud)))
+        except ValueError:
+            self.serial_baud = DEFAULT_BAUD
+        self.serial_enabled = parse_bool(cfg.get("SERIAL_ENABLED"), self.serial_enabled)
+        self.telnet_enabled = parse_bool(cfg.get("TELNET_ENABLED"), self.telnet_enabled)
+        self.telnet_host = cfg_get(cfg, "TELNET_HOST", self.telnet_host)
+        try:
+            self.telnet_port = int(cfg_get(cfg, "TELNET_PORT", str(self.telnet_port)))
+        except ValueError:
+            self.telnet_port = DEFAULT_TELNET_PORT
+        proto = cfg_get(cfg, "DEFAULT_PROTOCOL", self.default_protocol).lower()
+        if proto in PROTOCOL_TOOLS:
+            self.default_protocol = proto
+
+
+def safe_join(root: str, name: str) -> Optional[str]:
+    if not name or "\x00" in name:
+        return None
+    cleaned = name.replace("\\", "/").strip()
+    if cleaned.startswith("/") or cleaned.startswith("~"):
+        return None
+    parts = [p for p in cleaned.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        return None
+    root_real = os.path.realpath(root)
+    candidate = os.path.realpath(os.path.join(root_real, *parts)) if parts else root_real
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    return candidate
+
+
+def is_allowed_file(path: str) -> bool:
+    lower = path.lower()
+    return any(lower.endswith(ext) for ext in ALLOWED_EXTENSIONS)
+
+
+def list_files(root: str) -> List[Dict[str, object]]:
+    results: List[Dict[str, object]] = []
+    if not os.path.isdir(root):
+        return results
+    root_real = os.path.realpath(root)
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for filename in filenames:
+            if filename.startswith("."):
+                continue
+            full = os.path.join(dirpath, filename)
+            if os.path.islink(full):
+                target = os.path.realpath(full)
+                try:
+                    if os.path.commonpath([root_real, target]) != root_real:
+                        continue
+                except ValueError:
+                    continue
+                if not os.path.isfile(target):
+                    continue
+                full_stat = target
+            else:
+                if not os.path.isfile(full):
+                    continue
+                full_stat = full
+            if not is_allowed_file(filename):
+                continue
+            rel = os.path.relpath(full, root_real).replace(os.sep, "/")
+            try:
+                size = os.path.getsize(full_stat)
+            except OSError:
+                continue
+            info = inspect_file(full_stat)
+            results.append(
+                {
+                    "name": rel,
+                    "size": size,
+                    "kind": info["kind"],
+                    "note": info["note"],
+                    "path": full_stat,
+                }
+            )
+    results.sort(key=lambda item: str(item["name"]).lower())
+    return results
+
+
+def inspect_file(path: str) -> Dict[str, str]:
+    kind = "file"
+    note = ""
+    lower = path.lower()
+    header = b""
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(128)
+    except OSError:
+        return {"kind": kind, "note": "unreadable"}
+
+    if header.startswith(b"(This file must be converted with BinHex"):
+        kind = "binhex"
+        note = "BinHex 4.0 (.hqx). Decode with BinHex 4.0, StuffIt Expander, or Compact Pro."
+    elif header.startswith(b"SIT!"):
+        kind = "stuffit"
+        note = "StuffIt 1.5-4 archive (pre-5.5). Older StuffIt / StuffIt Expander can open this."
+    elif header.startswith(b"StuffIt") or header[:4] in (b"\xa5\xa5\xa5\xa5", b"\xa5\x5a\xa5\x5a"):
+        kind = "stuffit5"
+        note = "StuffIt 5 or later. Needs StuffIt Expander 5.5+ (System 7.1 or later typically)."
+    elif lower.endswith(".sit"):
+        kind = "stuffit"
+        note = "StuffIt archive. Check whether your Mac has StuffIt 5.5 or an older expander."
+    elif lower.endswith(".hqx"):
+        kind = "binhex"
+        note = "BinHex file. Convert on the Mac after download."
+    elif lower.endswith(".bin"):
+        kind = "macbinary"
+        note = macbinary_note(header)
+    elif lower.endswith(".sea"):
+        kind = "sea"
+        note = "Self-extracting archive. Usually a Classic Mac application."
+    elif lower.endswith(".img") or lower.endswith(".dsk"):
+        kind = "disk-image"
+        note = "Disk image. Mount with Disk Copy, ShrinkWrap, or similar after download."
+    return {"kind": kind, "note": note}
+
+
+def macbinary_note(header: bytes) -> str:
+    if len(header) >= 128 and header[0] == 0 and header[74] == 0:
+        name_len = header[1]
+        if 1 <= name_len <= 63:
+            return "MacBinary header detected. Use StuffIt Expander or MacBinary to restore data/resource forks."
+    return "Possible MacBinary or raw .bin. If the Mac sees a document with no icon, try MacBinary / StuffIt Expander."
+
+
+def find_file(root: str, query: str) -> Optional[Dict[str, object]]:
+    files = list_files(root)
+    if not query:
+        return None
+    query = query.strip()
+    if query.isdigit():
+        index = int(query)
+        if 1 <= index <= len(files):
+            return files[index - 1]
+    lowered = query.lower()
+    exact = [item for item in files if str(item["name"]).lower() == lowered]
+    if exact:
+        return exact[0]
+    base = [item for item in files if os.path.basename(str(item["name"])).lower() == lowered]
+    if len(base) == 1:
+        return base[0]
+    partial = [item for item in files if lowered in str(item["name"]).lower()]
+    if len(partial) == 1:
+        return partial[0]
+    return None
+
+
+def search_files(root: str, query: str) -> List[Dict[str, object]]:
+    files = list_files(root)
+    if not query:
+        return files
+    lowered = query.lower()
+    return [item for item in files if lowered in str(item["name"]).lower()]
+
+
+def format_size(size: int) -> str:
+    if size < 1024:
+        return "%d B" % size
+    if size < 1024 * 1024:
+        return "%.1f KB" % (size / 1024.0)
+    return "%.1f MB" % (size / (1024.0 * 1024.0))
+
+
+def menu_text(settings: Settings) -> str:
+    files = list_files(settings.root)
+    lines = [
+        "",
+        "========================================",
+        " RetroBridgeBBS  -  RetroNAS",
+        " Classic Mac serial / telnet file BBS",
+        "========================================",
+        " Folder : %s" % settings.root,
+        " Files  : %d" % len(files),
+        " Serial : %s @ %s baud%s"
+        % (
+            settings.serial_device,
+            settings.serial_baud,
+            "" if settings.serial_enabled else " (disabled)",
+        ),
+        " Telnet : %s"
+        % (
+            ("%s:%s" % (settings.telnet_host, settings.telnet_port))
+            if settings.telnet_enabled
+            else "disabled"
+        ),
+        "----------------------------------------",
+        "  L  List files",
+        "  S  Search",
+        "  I  File info (StuffIt / MacBinary / BinHex)",
+        "  D  Download with XMODEM",
+        "  Y  Download with YMODEM",
+        "  Z  Download with ZMODEM",
+        "  H  Help / client setup",
+        "  Q  Quit",
+        "----------------------------------------",
+        " Type a letter, then Return.",
+        "",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def help_text() -> str:
+    lines = [
+        "",
+        "Client setup (ZTerm, White Knight, Red Ryder, MacTerminal, ClarisWorks):",
+        "  Serial: 8 data bits, no parity, 1 stop bit, no hardware handshake.",
+        "  Match the RetroNAS baud (9600 is safest on older Macs; up to 57600).",
+        "  Turn AppleTalk off in the Chooser if the serial port is busy.",
+        "  Telnet: connect to the RetroNAS IP, port 2323 unless changed.",
+        "",
+        "Download:",
+        "  1. List or search, then choose D / Y / Z.",
+        "  2. Enter the file number or name.",
+        "  3. On the Mac, start Receive XMODEM, YMODEM, or ZMODEM.",
+        "  ZMODEM is preferred in ZTerm. MacTerminal often uses XMODEM.",
+        "",
+        "After download:",
+        "  .hqx  BinHex -> BinHex 4.0 or StuffIt Expander",
+        "  .bin  MacBinary -> StuffIt Expander",
+        "  .sit  StuffIt. Pre-5.5 archives work on older System 6 Macs.",
+        "  .sea  Self-extracting archive (application).",
+        "  .img / .dsk  Disk Copy or ShrinkWrap.",
+        "",
+        "RetroNAS serves files you placed in the drop folder. It does not",
+        "download archives from the internet.",
+        "",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def client_info_text(settings: Settings) -> str:
+    return (
+        "RetroBridgeBBS client notes\n"
+        "Serial device: %s\n"
+        "Baud: %s (allowed: %s)\n"
+        "Telnet: %s port %s (%s)\n"
+        "Drop folder: %s\n"
+        "Allowed files: %s\n"
+        "Protocols: XMODEM (sx), YMODEM (sb), ZMODEM (sz) via lrzsz\n"
+        "lrzsz: %s\n"
+        "Clients: ZTerm, White Knight, Red Ryder, MacTerminal, ClarisWorks\n"
+        "Line settings: 8N1, no handshake, local echo off if the BBS echoes\n"
+        % (
+            settings.serial_device,
+            settings.serial_baud,
+            ", ".join(str(b) for b in ALLOWED_BAUDS),
+            settings.telnet_host,
+            settings.telnet_port,
+            "enabled" if settings.telnet_enabled else "disabled",
+            settings.root,
+            " ".join(ALLOWED_EXTENSIONS),
+            "installed" if lrzsz_available() else "not installed",
+        )
+    )
+
+
+def lrzsz_available() -> bool:
+    return all(shutil.which(tool) for tool in PROTOCOL_TOOLS.values())
+
+
+class TelnetFilter:
+    """Strip and answer telnet IAC sequences. Optionally escape 0xFF on send."""
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.binary = False
+        self._buf = bytearray()
+        self._state = "data"
+        self._cmd = 0
+
+    def feed(self, data: bytes) -> Tuple[bytes, bytes]:
+        if not self.enabled:
+            return data, b""
+        out = bytearray()
+        reply = bytearray()
+        for byte in data:
+            if self._state == "data":
+                if byte == IAC:
+                    self._state = "iac"
+                else:
+                    out.append(byte)
+            elif self._state == "iac":
+                if byte == IAC:
+                    out.append(IAC)
+                    self._state = "data"
+                elif byte in (DO, DONT, WILL, WONT):
+                    self._cmd = byte
+                    self._state = "opt"
+                elif byte == SB:
+                    self._state = "sb"
+                elif byte == SE:
+                    self._state = "data"
+                else:
+                    self._state = "data"
+            elif self._state == "opt":
+                reply.extend(self._reply(self._cmd, byte))
+                self._state = "data"
+            elif self._state == "sb":
+                if byte == IAC:
+                    self._state = "sb_iac"
+            elif self._state == "sb_iac":
+                if byte == SE:
+                    self._state = "data"
+                elif byte != IAC:
+                    self._state = "sb"
+        return bytes(out), bytes(reply)
+
+    def _reply(self, cmd: int, opt: int) -> bytes:
+        if cmd == DO:
+            if opt in (OPT_SGA, OPT_BINARY, OPT_ECHO):
+                if opt == OPT_BINARY:
+                    self.binary = True
+                return bytes([IAC, WILL, opt])
+            return bytes([IAC, WONT, opt])
+        if cmd == WILL:
+            if opt in (OPT_SGA, OPT_BINARY):
+                if opt == OPT_BINARY:
+                    self.binary = True
+                return bytes([IAC, DO, opt])
+            return bytes([IAC, DONT, opt])
+        return b""
+
+    def greeting(self) -> bytes:
+        if not self.enabled:
+            return b""
+        return bytes(
+            [
+                IAC, WILL, OPT_SGA,
+                IAC, WILL, OPT_ECHO,
+                IAC, WILL, OPT_BINARY,
+                IAC, DO, OPT_SGA,
+                IAC, DO, OPT_BINARY,
+            ]
+        )
+
+    def encode_out(self, data: bytes) -> bytes:
+        if not self.enabled:
+            return data
+        return data.replace(bytes([IAC]), bytes([IAC, IAC]))
+
+
+class SessionIO:
+    def __init__(self, reader, writer, telnet: bool, closer=None) -> None:
+        self.reader = reader
+        self.writer = writer
+        self.telnet = TelnetFilter(telnet)
+        self.closer = closer
+        self._inbuf = bytearray()
+        self._closed = False
+
+    def start(self) -> None:
+        greet = self.telnet.greeting()
+        if greet:
+            self._raw_write(greet)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self.closer:
+            try:
+                self.closer()
+            except Exception:
+                pass
+
+    def _raw_write(self, data: bytes) -> None:
+        if not data:
+            return
+        self.writer(data)
+
+    def write(self, text: str) -> None:
+        payload = text.replace("\n", "\r\n").replace("\r\r\n", "\r\n").encode("latin-1", "replace")
+        self._raw_write(self.telnet.encode_out(payload))
+
+    def write_bytes(self, data: bytes) -> None:
+        self._raw_write(self.telnet.encode_out(data))
+
+    def read_byte(self, timeout: Optional[float] = None) -> Optional[int]:
+        while not self._inbuf:
+            chunk = self.reader(timeout)
+            if chunk is None:
+                return None
+            if chunk == b"":
+                if timeout is not None:
+                    return -1
+                continue
+            cleaned, reply = self.telnet.feed(chunk)
+            if reply:
+                self._raw_write(reply)
+            self._inbuf.extend(cleaned)
+            if timeout is not None and not self._inbuf:
+                return -1
+        return self._inbuf.pop(0)
+
+    def readline(self, prompt: str = "", echo: bool = True, timeout: Optional[float] = None) -> Optional[str]:
+        if prompt:
+            self.write(prompt)
+        chars: List[str] = []
+        while True:
+            value = self.read_byte(timeout)
+            if value is None:
+                return None if not chars else "".join(chars)
+            if value < 0:
+                continue
+            if value in (10, 13):
+                if echo:
+                    self.write("\r\n")
+                # swallow a paired LF after CR
+                return "".join(chars)
+            if value in (8, 127):
+                if chars:
+                    chars.pop()
+                    if echo:
+                        self.write("\b \b")
+                continue
+            if value < 32:
+                continue
+            chars.append(chr(value))
+            if echo:
+                self.write(chr(value))
+
+
+def socket_reader(sock: socket.socket):
+    def _read(timeout: Optional[float]) -> Optional[bytes]:
+        try:
+            if timeout is not None:
+                ready, _, _ = select.select([sock], [], [], timeout)
+                if not ready:
+                    return b""
+            data = sock.recv(1024)
+            if not data:
+                return None
+            return data
+        except socket.timeout:
+            return b""
+        except OSError:
+            return None
+
+    return _read
+
+
+def socket_writer(sock: socket.socket):
+    def _write(data: bytes) -> None:
+        sock.sendall(data)
+
+    return _write
+
+
+def fd_reader(fd: int):
+    def _read(timeout: Optional[float]) -> Optional[bytes]:
+        try:
+            if timeout is not None:
+                ready, _, _ = select.select([fd], [], [], timeout)
+                if not ready:
+                    return b""
+            data = os.read(fd, 1024)
+            if not data:
+                return None
+            return data
+        except OSError:
+            return None
+
+    return _read
+
+
+def fd_writer(fd: int):
+    def _write(data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+
+    return _write
+
+
+def configure_serial_fd(fd: int, baud: int) -> None:
+    baud_map = {
+        9600: termios.B9600,
+        19200: termios.B19200,
+        38400: termios.B38400,
+        57600: termios.B57600,
+    }
+    attrs = termios.tcgetattr(fd)
+    attrs[0] = 0
+    attrs[1] = 0
+    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    attrs[3] = 0
+    speed = baud_map.get(baud, termios.B9600)
+    attrs[4] = speed
+    attrs[5] = speed
+    attrs[6][termios.VMIN] = 1
+    attrs[6][termios.VTIME] = 0
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    try:
+        tty.setraw(fd)
+    except termios.error:
+        pass
+
+
+def open_serial(device: str, baud: int) -> Optional[int]:
+    if not device or not os.path.exists(device):
+        return None
+    try:
+        fd = os.open(device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError as exc:
+        log("cannot open serial %s: %s" % (device, exc))
+        return None
+    try:
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+    except Exception:
+        pass
+    try:
+        configure_serial_fd(fd, baud)
+    except termios.error:
+        # PTY slaves used in tests may not accept every baud ioctl.
+        pass
+    return fd
+
+
+def transfer_file(session: SessionIO, path: str, protocol: str, timeout: float = 300.0) -> bool:
+    tool = PROTOCOL_TOOLS.get(protocol)
+    if not tool:
+        session.write("Unknown protocol.\r\n")
+        return False
+    binary = shutil.which(tool)
+    if not binary:
+        session.write(
+            "lrzsz is not installed (%s missing). Install the lrzsz package to send files.\r\n"
+            % tool
+        )
+        return False
+    if not os.path.isfile(path):
+        session.write("File is no longer available.\r\n")
+        return False
+
+    session.write(
+        "\r\nReady to send %s (%s) via %s.\r\n"
+        "On the Mac, start Receive %s now.\r\n"
+        "Starting in 2 seconds... (Ctrl-X aborts on many clients)\r\n"
+        % (os.path.basename(path), format_size(os.path.getsize(path)), protocol.upper(), protocol.upper())
+    )
+    time.sleep(2)
+
+    master_fd, slave_fd = pty.openpty()
+    try:
+        tty.setraw(slave_fd)
+    except termios.error:
+        pass
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [binary, path],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=subprocess.PIPE,
+            close_fds=True,
+        )
+        os.close(slave_fd)
+        slave_fd = -1
+        deadline = time.time() + timeout
+        while True:
+            if proc.poll() is not None:
+                # drain remaining protocol bytes
+                _pump_once(session, master_fd, 0.2)
+                break
+            if time.time() > deadline:
+                proc.kill()
+                session.write("\r\nTransfer timed out.\r\n")
+                return False
+            _pump_once(session, master_fd, 0.2)
+        rc = proc.wait()
+        err = b""
+        if proc.stderr:
+            err = proc.stderr.read() or b""
+        if rc == 0:
+            session.write("\r\nTransfer complete.\r\n")
+            return True
+        session.write("\r\nTransfer failed (exit %s).\r\n" % rc)
+        if err:
+            log("lrzsz stderr: %s" % err.decode("utf-8", "replace").strip())
+        return False
+    finally:
+        if slave_fd >= 0:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+        if proc and proc.poll() is None:
+            proc.kill()
+
+
+def _pump_once(session: SessionIO, master_fd: int, timeout: float) -> None:
+    readers: List[object] = [master_fd]
+    # Session reader is either a socket or an fd stored on the reader closure.
+    # We poll the PTY master and also pull any client bytes via a short read.
+    ready, _, _ = select.select([master_fd], [], [], timeout)
+    if master_fd in ready:
+        try:
+            data = os.read(master_fd, 1024)
+        except OSError as exc:
+            if exc.errno != errno.EIO:
+                raise
+            data = b""
+        if data:
+            session.write_bytes(data)
+    incoming = session.read_byte(0)
+    buf = bytearray()
+    while incoming is not None and incoming >= 0:
+        buf.append(incoming)
+        if len(buf) >= 1024:
+            break
+        incoming = session.read_byte(0)
+    if buf:
+        try:
+            os.write(master_fd, bytes(buf))
+        except OSError:
+            pass
+
+
+def list_lines(files: Sequence[Dict[str, object]]) -> str:
+    if not files:
+        return "No matching Classic Mac files in the drop folder.\r\n"
+    lines = ["", "  #  Size      Name"]
+    for index, item in enumerate(files, 1):
+        lines.append(
+            " %2d  %-8s  %s"
+            % (index, format_size(int(item["size"])), item["name"])
+        )
+    lines.append("")
+    return "\r\n".join(lines) + "\r\n"
+
+
+def handle_session(session: SessionIO, settings: Settings) -> None:
+    session.start()
+    session.write(menu_text(settings))
+    while True:
+        line = session.readline("Command: ")
+        if line is None:
+            return
+        cmd = line.strip().lower()
+        if cmd in ("",):
+            session.write(menu_text(settings))
+            continue
+        if cmd in ("q", "quit", "exit", "bye"):
+            session.write("Goodbye.\r\n")
+            return
+        if cmd in ("h", "help", "?"):
+            session.write(help_text())
+            continue
+        if cmd in ("l", "list", "dir"):
+            session.write(list_lines(list_files(settings.root)))
+            continue
+        if cmd in ("s", "search", "find"):
+            query = session.readline("Search: ")
+            if query is None:
+                return
+            session.write(list_lines(search_files(settings.root, query.strip())))
+            continue
+        if cmd in ("i", "info"):
+            query = session.readline("File number or name: ")
+            if query is None:
+                return
+            item = find_file(settings.root, query.strip())
+            if not item:
+                session.write("File not found. Use L to list files.\r\n")
+                continue
+            session.write(
+                "\r\n%s\r\n  size: %s\r\n  type: %s\r\n  %s\r\n\r\n"
+                % (item["name"], format_size(int(item["size"])), item["kind"], item["note"])
+            )
+            continue
+        protocol = None
+        if cmd in ("d", "x", "xmodem", "download"):
+            protocol = "xmodem"
+        elif cmd in ("y", "ymodem"):
+            protocol = "ymodem"
+        elif cmd in ("z", "zmodem"):
+            protocol = "zmodem"
+        if protocol:
+            query = session.readline("File number or name: ")
+            if query is None:
+                return
+            item = find_file(settings.root, query.strip())
+            if not item:
+                session.write("File not found. Use L to list files.\r\n")
+                continue
+            path = str(item["path"])
+            resolved = safe_join(settings.root, str(item["name"]))
+            if not resolved or not os.path.isfile(path):
+                session.write("Refusing to send that path.\r\n")
+                continue
+            transfer_file(session, path, protocol)
+            continue
+        session.write("Unknown command. Type H for help.\r\n")
+
+
+class Server:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.stop = threading.Event()
+        self.threads: List[threading.Thread] = []
+        self.telnet_sock: Optional[socket.socket] = None
+
+    def serve_forever(self) -> int:
+        os.makedirs(self.settings.root, exist_ok=True)
+        if self.settings.telnet_enabled:
+            thread = threading.Thread(target=self._telnet_loop, name="telnet", daemon=True)
+            thread.start()
+            self.threads.append(thread)
+        if self.settings.serial_enabled:
+            thread = threading.Thread(target=self._serial_loop, name="serial", daemon=True)
+            thread.start()
+            self.threads.append(thread)
+        if not self.settings.telnet_enabled and not self.settings.serial_enabled:
+            log("both serial and telnet are disabled")
+            return 1
+        log(
+            "serving %s (serial %s, telnet %s)"
+            % (
+                self.settings.root,
+                self.settings.serial_device if self.settings.serial_enabled else "off",
+                ("%s:%s" % (self.settings.telnet_host, self.settings.telnet_port))
+                if self.settings.telnet_enabled
+                else "off",
+            )
+        )
+        try:
+            while not self.stop.is_set():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            self.stop.set()
+        self.shutdown()
+        return 0
+
+    def shutdown(self) -> None:
+        self.stop.set()
+        if self.telnet_sock:
+            try:
+                self.telnet_sock.close()
+            except OSError:
+                pass
+
+    def _telnet_loop(self) -> None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((self.settings.telnet_host, int(self.settings.telnet_port)))
+            sock.listen(5)
+            sock.settimeout(1.0)
+        except OSError as exc:
+            log("telnet bind failed: %s" % exc)
+            self.stop.set()
+            return
+        self.telnet_sock = sock
+        log("telnet listening on %s:%s" % (self.settings.telnet_host, self.settings.telnet_port))
+        while not self.stop.is_set():
+            try:
+                client, addr = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            thread = threading.Thread(
+                target=self._handle_tcp, args=(client, addr), daemon=True
+            )
+            thread.start()
+
+    def _handle_tcp(self, client: socket.socket, addr) -> None:
+        log("telnet connection from %s:%s" % addr)
+        client.settimeout(None)
+        session = SessionIO(
+            socket_reader(client),
+            socket_writer(client),
+            telnet=True,
+            closer=client.close,
+        )
+        try:
+            handle_session(session, self.settings)
+        except Exception as exc:
+            log("telnet session error: %s" % exc)
+        finally:
+            session.close()
+            log("telnet disconnect %s:%s" % addr)
+
+    def _serial_loop(self) -> None:
+        warned = False
+        while not self.stop.is_set():
+            device = self.settings.serial_device
+            if not device or not os.path.exists(device):
+                if not warned:
+                    log("serial device %s is not present; waiting (telnet still runs)" % device)
+                    warned = True
+                self.stop.wait(3.0)
+                continue
+            warned = False
+            fd = open_serial(device, int(self.settings.serial_baud))
+            if fd is None:
+                self.stop.wait(3.0)
+                continue
+            log("serial session on %s @ %s" % (device, self.settings.serial_baud))
+            session = SessionIO(
+                fd_reader(fd),
+                fd_writer(fd),
+                telnet=False,
+                closer=lambda fd=fd: os.close(fd),
+            )
+            try:
+                handle_session(session, self.settings)
+            except Exception as exc:
+                log("serial session error: %s" % exc)
+            finally:
+                session.close()
+            self.stop.wait(0.5)
+
+
+def build_settings(args: argparse.Namespace) -> Settings:
+    settings = Settings()
+    settings.config_path = args.config
+    settings.apply_config(load_config(args.config))
+    if args.root:
+        settings.root = args.root
+    if args.serial:
+        settings.serial_device = args.serial
+    if args.baud:
+        settings.serial_baud = args.baud
+    if args.telnet_host:
+        settings.telnet_host = args.telnet_host
+    if args.telnet_port:
+        settings.telnet_port = args.telnet_port
+    if args.no_serial:
+        settings.serial_enabled = False
+    if args.no_telnet:
+        settings.telnet_enabled = False
+    if settings.serial_baud not in ALLOWED_BAUDS:
+        log("baud %s is outside 9600-57600; using %s" % (settings.serial_baud, DEFAULT_BAUD))
+        settings.serial_baud = DEFAULT_BAUD
+    return settings
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="RetroNAS RetroBridgeBBS server")
+    parser.add_argument("--config", default=DEFAULT_CONFIG)
+    parser.add_argument("--root")
+    parser.add_argument("--serial")
+    parser.add_argument("--baud", type=int)
+    parser.add_argument("--telnet-host")
+    parser.add_argument("--telnet-port", type=int)
+    parser.add_argument("--no-serial", action="store_true")
+    parser.add_argument("--no-telnet", action="store_true")
+    parser.add_argument("--list-files", action="store_true")
+    parser.add_argument("--print-menu", action="store_true")
+    parser.add_argument("--client-info", action="store_true")
+    parser.add_argument("--stdio", action="store_true", help="run one session on stdin/stdout")
+    return parser.parse_args(argv)
+
+
+def stdio_session(settings: Settings) -> int:
+    stdin_fd = sys.stdin.fileno()
+    stdout_fd = sys.stdout.fileno()
+    session = SessionIO(fd_reader(stdin_fd), fd_writer(stdout_fd), telnet=False)
+    handle_session(session, settings)
+    return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parse_args(argv)
+    settings = build_settings(args)
+    if args.list_files:
+        files = list_files(settings.root)
+        if not files:
+            print("No Classic Mac files in %s" % settings.root)
+            return 0
+        for index, item in enumerate(files, 1):
+            print(
+                "%2d  %8s  %-10s  %s"
+                % (index, format_size(int(item["size"])), item["kind"], item["name"])
+            )
+        return 0
+    if args.print_menu:
+        sys.stdout.write(menu_text(settings).replace("\r\n", "\n"))
+        return 0
+    if args.client_info:
+        sys.stdout.write(client_info_text(settings))
+        return 0
+    if args.stdio:
+        return stdio_session(settings)
+
+    server = Server(settings)
+
+    def _stop(signum, frame) -> None:  # noqa: ARG001
+        server.shutdown()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    return server.serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

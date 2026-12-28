@@ -1,0 +1,7 @@
+#!/bin/bash
+# Menu wrapper: script_runner looks for scripts/<command>.sh
+HELPER="{{ retronas_root }}/bin/retronas-retrobridgebbs"
+if [ ! -x "${HELPER}" ] && [ -f "${HELPER}" ]; then
+  exec bash "${HELPER}" "$@"
+fi
+exec "${HELPER}" "$@"

@@ -550,3 +550,16 @@ retronas_wfc_isolate: true
 #retronas_nintendo_community_pretendo_https_port: 8443 # not 443
 #retronas_nintendo_community_pretendo_dns_port: 5354   # not 53
 
+
+# RetroBridgeBBS Classic Mac serial / telnet file downloader (optional)
+# Serves YOUR OWN .sit/.hqx/.bin/.img/.dsk/.sea files. RetroNAS does not download software.
+# A missing serial port is OK on a VM; telnet stays available.
+# TCP 2323 is also the LanDisc telnet default. Change one port if both modules run.
+retronas_retrobridgebbs_path: "/data/retronas/apple/mac-bbs"
+retronas_retrobridgebbs_serial_enabled: true
+retronas_retrobridgebbs_serial_device: "/dev/ttyUSB0"
+retronas_retrobridgebbs_serial_baud: 9600          # 9600, 19200, 38400, or 57600
+retronas_retrobridgebbs_telnet_enabled: true
+retronas_retrobridgebbs_telnet_host: "0.0.0.0"
+retronas_retrobridgebbs_telnet_port: 2323
+retronas_retrobridgebbs_default_protocol: "zmodem"

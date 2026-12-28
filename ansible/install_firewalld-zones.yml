@@ -43,6 +43,7 @@
       - { name: "retronas-wfc-pi.xml",                sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-xbox-stellar-netiso.xml",   sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-nintendo-community.xml",    sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-retrobridgebbs.xml",        sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -184,6 +185,11 @@
         rules:
           - { zone: "retro",  service: "retronas-nintendo-community" }
           - { zone: "modern", service: "retronas-nintendo-community" }
+      - name: "retrobridgebbs"
+        path: "/etc/systemd/system/retronas-retrobridgebbs.service"
+        rules:
+          - { zone: "retro",  service: "retronas-retrobridgebbs" }
+          - { zone: "modern", service: "retronas-retrobridgebbs" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

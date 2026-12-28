@@ -2183,5 +2183,36 @@ Full notes: `doc/nintendo_community_servers.md`.
 
 Tests: `scripts/maint/tests/test-nintendo-community-servers.sh`.
 
+## Optional: RetroBridgeBBS (Classic Mac serial / telnet file downloader)
+
+The *Install* menu entry *retrobridgebbs* (index `130`) runs a lightweight
+Python pseudo-BBS so a Classic Macintosh can download files over a serial
+null-modem cable or optional telnet. It is inspired by equant's
+RetroBridgeBBS project on 68kMLA. RetroNAS does **not** download software
+from the internet and does **not** include copyrighted files. Copy your own
+`.sit`, `.hqx`, `.bin`, `.img`, `.dsk`, and `.sea` files into
+`<retronas_path>/apple/mac-bbs`.
+
+Install it from *Install* > *retrobridgebbs* > *Install* (or run
+`ansible-playbook ansible/install_retrobridgebbs.yml`). This installs
+`python3`, `python3-serial`, and `lrzsz`, the server
+`/opt/retronas/bin/retrobridgebbs-server`, the helper
+`/opt/retronas/bin/retronas-retrobridgebbs`, and
+`retronas-retrobridgebbs.service`. A VM with no serial adapter still
+installs: the service stays up and telnet on TCP `2323` remains available.
+
+Serial defaults: `/dev/ttyUSB0` at 9600 baud (9600–57600). Telnet defaults
+to TCP `2323`. LanDisc also defaults its telnet UI to 2323; change one port
+if both modules run. Firewalld opens the telnet port on the retro and
+modern zones, including multi-NIC layouts.
+
+On the Mac, use ZTerm, White Knight, Red Ryder, MacTerminal, or ClarisWorks.
+ZTerm ZMODEM is the usual path. Full cabling, client, MacBinary, and BinHex
+notes are in [doc/retrobridgebbs.md](doc/retrobridgebbs.md).
+
+Helper commands: `status`, `list-files`, `list-serial`, `test-menu`,
+`client-info`.
+
+Tests: `tests/test-retrobridgebbs.sh` and `tests/test-firewalld-multinic.sh`.
 
 

@@ -1591,6 +1591,17 @@
         "group": "",
         "command": "dos_xfs",
         "args": ""
+      },
+      {
+        "index": "146",
+        "title": "retrobridgebbs",
+        "description": "Classic Mac serial/telnet pseudo-BBS file downloader (ZTerm, XMODEM/ZMODEM)",
+        "id": "retrobridgebbs",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retrobridgebbs",
+        "args": ""
       }
     ]
   }

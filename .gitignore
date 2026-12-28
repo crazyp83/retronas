@@ -20,6 +20,7 @@ doc
 /doc/*
 !/doc/nintendo_community_servers.md
 !/doc/dos_xfs.md
+!/doc/retrobridgebbs.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

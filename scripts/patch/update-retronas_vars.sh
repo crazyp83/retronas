@@ -238,3 +238,13 @@ update_config_literal "retronas_dos_xfs_drive"
 update_config_literal "retronas_dos_xfs_server_name"
 update_config_literal "retronas_dos_xfs_client_name"
 update_config_literal "retronas_dos_xfs_packet_int"
+
+# RetroBridgeBBS Classic Mac serial / telnet file downloader
+update_config_literal "retronas_retrobridgebbs_path"
+update_config_literal "retronas_retrobridgebbs_serial_enabled"
+update_config_literal "retronas_retrobridgebbs_serial_device"
+update_config_literal "retronas_retrobridgebbs_serial_baud"
+update_config_literal "retronas_retrobridgebbs_telnet_enabled"
+update_config_literal "retronas_retrobridgebbs_telnet_host"
+update_config_literal "retronas_retrobridgebbs_telnet_port"
+update_config_literal "retronas_retrobridgebbs_default_protocol"
