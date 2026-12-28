@@ -126,8 +126,8 @@ check "playbook installs ppp, python3-serial, iptables, dnsmasq" \
   'grep -q "python3-serial" "${PLAY}" && grep -q -- "- ppp" "${PLAY}" && grep -q "dnsmasq" "${PLAY}" && grep -q "iptables" "${PLAY}"'
 check "playbook merges pap-secrets non-destructively" 'grep -q "merge-pap" "${PLAY}" && grep -q "pap-secrets" "${PLAY}"'
 check "playbook warns when modem is missing" 'grep -q "does not crash-loop" "${PLAY}" || grep -q "will wait" "${PLAY}"'
-check "install.json has index 118 dialin-ppp" \
-  'grep -q "\"index\": \"118\"" "${REPO}/config/menu/install.json" && grep -q "dialin-ppp" "${REPO}/config/menu/install.json"'
+check "install.json has index 124 dialin-ppp" \
+  'grep -q "\"index\": \"124\"" "${REPO}/config/menu/install.json" && grep -q "dialin-ppp" "${REPO}/config/menu/install.json"'
 check "dialog menu exists" 'test -f "${REPO}/config/menu/dialin-ppp.json"'
 check "defaults mention dialin pool" 'grep -q "retronas_dialin_local_ip" "${REPO}/ansible/retronas_vars.yml.default"'
 check "doc/dialin_ppp.md exists" 'test -f "${REPO}/doc/dialin_ppp.md" && grep -q "line voltage inducer" "${REPO}/doc/dialin_ppp.md"'
@@ -259,7 +259,8 @@ while time.time() < deadline and proc.poll() is None:
             os.write(master, b"\r\nOK\r\n")
             init_ok += 1
             if init_ok >= 2 and not sent_ring:
-                time.sleep(0.2)
+                # Give the daemon time to finish AT init before RING.
+                time.sleep(0.6)
                 os.write(master, b"\r\nRING\r\n")
                 sent_ring = True
 

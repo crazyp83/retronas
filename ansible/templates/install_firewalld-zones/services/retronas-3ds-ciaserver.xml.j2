@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS 3DS CIAServer</short>
+  <description>LAN HTTP server for Nintendo 3DS CIA and 3DSX installs. Default TCP {{ retronas_3ds_ciaserver_port | default(8100) }}.</description>
+  <port protocol="tcp" port="{{ retronas_3ds_ciaserver_port | default(8100) }}"/>
+</service>

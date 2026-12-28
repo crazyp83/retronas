@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS Nintendo Switch NUT / Tinfoil LAN game server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+EnvironmentFile=-/etc/retronas/switch-nut.env
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/switch_nut/switch-nut-server.py --host {{ switch_nut_host }} --port {{ switch_nut_port }} --roms-dir {{ switch_nut_roms_dir }} --env-file /etc/retronas/switch-nut.env
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

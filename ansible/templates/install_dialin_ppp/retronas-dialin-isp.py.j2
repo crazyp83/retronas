@@ -557,14 +557,21 @@ class DialinDaemon:
         port = self.open_port()
         init_reply = init_modem(port, self.settings.get("AT_INIT") or "ATZ;ATE0")
         log("AT init reply: %s" % init_reply.replace("\r", " ").replace("\n", " ").strip())
-        if not self.wait_for_ring(port):
-            self.close_port()
-            return 1 if self.args.once else 0
-        # Auto-answered CONNECT skips ATA.
-        pending = ""
+        pending = init_reply
         extra = port.read(256)
         if extra:
-            pending = extra.decode("ascii", "replace")
+            pending += extra.decode("ascii", "replace")
+        if looks_like_connect(pending):
+            return self.handoff_ppp()
+        if not looks_like_ring(pending) and not self.wait_for_ring(port):
+            self.close_port()
+            return 1 if self.args.once else 0
+        if looks_like_ring(pending):
+            log("RING detected during AT init")
+        # Auto-answered CONNECT skips ATA.
+        extra = port.read(256)
+        if extra:
+            pending += extra.decode("ascii", "replace")
         if looks_like_connect(pending):
             return self.handoff_ppp()
         if not self.answer_call(port):

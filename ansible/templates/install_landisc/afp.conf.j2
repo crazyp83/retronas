@@ -1,0 +1,15 @@
+; RetroNAS LanDisc Netatalk AFP sidecar.
+; Bridge mode publishes host TCP {{ landisc_afp_port }} to container TCP 548.
+; Host mode binds TCP {{ landisc_afp_listen_port }} on the VM.
+[Global]
+  afp listen = 0.0.0.0
+  afp port = {{ landisc_afp_listen_port }}
+  uam list = uams_guest.so
+  guest account = nobody
+  appledouble = v2
+
+[LanDisc Mac]
+  path = /var/lib/landisc/slots
+  read only = yes
+  ea = ad
+  cnid scheme = last

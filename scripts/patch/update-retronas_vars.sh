@@ -124,3 +124,7 @@ update_config_literal "retronas_smb_afp_interop"
 update_config_literal "retronas_smb_afp_path"
 update_config_literal "retronas_smb_afp_ea"
 update_config_literal "retronas_smb_afp_allow_ea_convert"
+
+# BeigeBoot Share & Discovery
+update_config_literal "retronas_beigeboot_path"
+update_config_literal "retronas_beigeboot_guest"

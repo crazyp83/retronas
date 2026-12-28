@@ -23,7 +23,7 @@ serial MIDI, or printing capture.
 
 ## Install
 
-*Install* menu index **118** (`dialin-ppp`). The playbook installs `ppp`,
+*Install* menu index **124** (`dialin-ppp`). The playbook installs `ppp`,
 `python3-serial`, `iptables` / `nftables`, and `dnsmasq`, then writes:
 
 | Path | Role |
