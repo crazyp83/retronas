@@ -1,6 +1,6 @@
 # ResFork: Classic Mac OS resource forks, Type/Creator, and a watch/web UI.
 #
-# Installs the pinned ResFork v0.2.0 static Linux binary (amd64 / arm64),
+# Installs the pinned ResFork v0.3.0 static Linux binary (amd64 / arm64),
 # or builds it from the matching source commit when the architecture has no
 # release tarball or retronas_resfork_build_from_source is true.
 #
@@ -17,8 +17,14 @@
 # If the macintosh folder cannot store user xattrs, the installer falls back
 # to appledouble.
 #
+# unar is installed so resfork unpack and the incoming/ watch daemon can
+# extract StuffIt (.sit/.sitx/.sea) and Compact Pro (.cpt) archives.
+# Existing v0.2.0 config.yaml files keep working. Optional v0.3.0 keys
+# read_only, auth_token, and unar are documented in the config comments
+# and are not written as live keys (no auth token is stored by default).
+#
 # Upstream: https://github.com/CraZyP-industries/resfork (MIT)
-# Release:  v0.2.0  commit 9d6157b70f0a6a9b541c1af665274e7722319adb
+# Release:  v0.3.0  commit c8cf388f6a05e72950fb9411aa5072bdcfbb8859
 
 - hosts: localhost
   gather_facts: false
@@ -30,18 +36,18 @@
     service_name: "resfork"
 
     resfork_repo: "https://github.com/CraZyP-industries/resfork"
-    resfork_commit: "9d6157b70f0a6a9b541c1af665274e7722319adb"
-    resfork_release_base: "https://github.com/CraZyP-industries/resfork/releases/download/v0.2.0"
-    resfork_checksums_sha256: "572ef40b5b50b94c221cfdaf9202e21e4d3c6a60440a01cce7afdab5b8f2170b"
+    resfork_commit: "c8cf388f6a05e72950fb9411aa5072bdcfbb8859"
+    resfork_release_base: "https://github.com/CraZyP-industries/resfork/releases/download/v0.3.0"
+    resfork_checksums_sha256: "825f0b43874ccd7ff051adf3a4d627d3c7cc6aba0181aec99e3c337255087a68"
     resfork_assets:
       amd64:
-        name: "resfork_0.2.0_linux_amd64.tar.gz"
-        sha256: "4b95df6071349ddb641fd0b27d3af9b6d7632a299948a7d05badc9c74cbe2960"
+        name: "resfork_0.3.0_linux_amd64.tar.gz"
+        sha256: "9c868289beee1ceb682c8cd9bcc6e4ea396bcca51086880589952c6295d1a16f"
       arm64:
-        name: "resfork_0.2.0_linux_arm64.tar.gz"
-        sha256: "ea11b842fe771ed5f4e21674fdb8865a3f1d1ad76abd1a8eebf1164df68ecbdf"
+        name: "resfork_0.3.0_linux_arm64.tar.gz"
+        sha256: "496ec22db653709df6047a0dd5f90e9237221abd3c6e945de9038a3be5e285bb"
 
-    # Go 1.27.3 matches the v0.2.0 go.mod. Used only for the source fallback.
+    # Go 1.27.3 matches the v0.3.0 go.mod. Used only for the source fallback.
     resfork_go_version: "1.27.3"
     resfork_go_archives:
       amd64: { file: "go1.27.3.linux-amd64.tar.gz", sha256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40" }
@@ -57,7 +63,7 @@
     resfork_src: "{{ retronas_root }}/src/resfork"
 
     # Distinct local names, never the same key on both sides of the assignment.
-    resfork_version: "{{ retronas_resfork_version | default('0.2.0') }}"
+    resfork_version: "{{ retronas_resfork_version | default('0.3.0') }}"
     resfork_port: "{{ retronas_resfork_port | default(8480) }}"
     resfork_backend: "{{ retronas_resfork_backend | default('xattr') }}"
     resfork_build_from_source: "{{ retronas_resfork_build_from_source | default(false) }}"
@@ -75,6 +81,7 @@
       - gzip
       - coreutils
       - python3
+      - unar
 
     paths:
       - { name: "bin", dest: "{{ retronas_root }}" }
@@ -103,7 +110,7 @@
 
     - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
       ansible.builtin.set_fact:
-        resfork_version: "{{ retronas_resfork_version | default('0.2.0') }}"
+        resfork_version: "{{ retronas_resfork_version | default('0.3.0') }}"
         resfork_port: "{{ retronas_resfork_port | default(8480) }}"
         resfork_backend: "{{ (retronas_resfork_backend | default('xattr') | string | trim | lower) }}"
         resfork_build_from_source: "{{ retronas_resfork_build_from_source | default(false) | bool }}"
@@ -119,14 +126,14 @@
           - resfork_port | int >= 1
           - resfork_port | int <= 65535
           - resfork_backend in ['xattr', 'appledouble', 'dotunderscore']
-          - resfork_version == '0.2.0'
+          - resfork_version == '0.3.0'
           - resfork_path | length > 1
           - resfork_watch | length > 1
           - resfork_poll_interval is match('^[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h)$')
         fail_msg: >-
           retronas_resfork_port must be 1-65535, retronas_resfork_backend must be
           xattr, appledouble, or dotunderscore, retronas_resfork_version must be
-          0.2.0, and retronas_resfork_poll_interval must be a Go duration such as 5s.
+          0.3.0, and retronas_resfork_poll_interval must be a Go duration such as 5s.
 
     - name: "{{ my_name }} - Create /etc/retronas config directory"
       ansible.builtin.file:
@@ -208,11 +215,11 @@
       register: resfork_version_out
       changed_when: false
 
-    - name: "{{ my_name }} - Require ResFork 0.2.0"
+    - name: "{{ my_name }} - Require ResFork 0.3.0"
       ansible.builtin.assert:
         that:
-          - "'0.2.0' in resfork_version_out.stdout"
-        fail_msg: "resfork version did not report 0.2.0: {{ resfork_version_out.stdout }}"
+          - "'0.3.0' in resfork_version_out.stdout"
+        fail_msg: "resfork version did not report 0.3.0: {{ resfork_version_out.stdout }}"
 
     - ansible.builtin.import_role:
         name: retronas.role.firewalld.port

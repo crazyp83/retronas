@@ -375,7 +375,7 @@ retronas_gamecube_swiss_fsp_port: 2121
 # ResFork Classic Mac resource forks and Type/Creator (optional, see the ResFork section of README.md)
 # Web UI default TCP 8480. Backend xattr matches Netatalk 4 ea = sys and Samba vfs_fruit.
 # If the macintosh folder has no user xattr support, the installer falls back to appledouble.
-retronas_resfork_version: "0.2.0"
+retronas_resfork_version: "0.3.0"
 retronas_resfork_port: 8480
 retronas_resfork_backend: "xattr"
 retronas_resfork_build_from_source: false

@@ -1768,15 +1768,17 @@ More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
 ## Optional: ResFork (Classic Mac resource forks)
 
 The *Install* menu entry *resfork* (index 129) installs
-[ResFork](https://github.com/CraZyP-industries/resfork) v0.2.0. ResFork reads
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.3.0. ResFork reads
 and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
 codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
-a share, and serves a web UI.
+a share, and serves a web UI. The installer also installs `unar` so
+`resfork unpack` and the `incoming/` watch daemon can extract StuffIt
+(`.sit`/`.sitx`/`.sea`) and Compact Pro (`.cpt`) archives.
 
 On amd64 and arm64 the installer downloads the static Linux tarball from the
-v0.2.0 release and checks its SHA-256. Other architectures, or
+v0.3.0 release and checks its SHA-256. Other architectures, or
 `retronas_resfork_build_from_source: true`, build the pinned commit
-`9d6157b70f0a6a9b541c1af665274e7722319adb` with Go. The binary is installed at
+`c8cf388f6a05e72950fb9411aa5072bdcfbb8859` with Go. The binary is installed at
 `/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
 
 `resfork.service` runs as the RetroNAS user and listens on TCP **8480**
@@ -1791,6 +1793,12 @@ backend: xattr
 auto_fix_tc: true
 poll_interval: 5s
 ```
+
+Existing v0.2.0 config files keep working. Optional v0.3.0 keys
+`read_only`, `auth_token`, and `unar` may be added when needed; they are
+commented in the generated file and are not required. Leave `auth_token`
+unset unless you want Bearer/Basic auth on `/api/*` (`GET /healthz` stays
+open). `unar` defaults to the `unar` binary on `PATH`.
 
 The default backend `xattr` stores Finder info in `user.org.netatalk.Metadata`
 and the resource fork in `user.org.netatalk.ResourceFork`. That matches
