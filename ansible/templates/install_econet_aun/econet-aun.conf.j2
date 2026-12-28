@@ -1,0 +1,31 @@
+# RetroNAS PiEconetBridge / AUN file server.
+# Edit this file, then restart: systemctl restart retronas-econet-aun
+# Or: {{ retronas_root }}/bin/retronas-econet add-station 2.10 192.168.1.50
+#     {{ retronas_root }}/bin/retronas-econet restart
+#
+# PORT            UDP port. Acorn AUN, BeebEm, B-Em, and RPCEmu default to 32768.
+# FS_NET          File server network. PiEconetBridge requires 1-254 (not 0).
+# FS_STATION      File server station. Default 254.
+# FS_PATH         Share root. Discs are directories named 0LIBRARY, 1STORAGE, ...
+# HARDWARE        auto = use /dev/econet-gpio when it exists, otherwise IP-only.
+#                 on   = require the PiEconetBridge device.
+#                 off  = never open Econet hardware (econet-hpbridge -l).
+# WIRE_DEVICE     Econet device node from the PiEconetBridge kernel module.
+# WIRE_NET        Network number of the local Econet wire when hardware is used.
+# DYNAMIC_NET     Network for unmapped AUN clients (BeebEm without a fixed map).
+# DYNAMIC_ACK     AUTOACK (emulators) or NONE (real Acorn AUN hosts).
+#
+# Station map, one per line:
+#   STATION <net>.<stn> <ipv4> [port] [AUTOACK|NONE]
+# Example:
+#   STATION 2.10 192.168.1.80 32768 AUTOACK
+
+PORT="{{ econet_aun_port }}"
+FS_NET="{{ econet_aun_network }}"
+FS_STATION="{{ econet_aun_station }}"
+FS_PATH="{{ econet_aun_path }}"
+HARDWARE="{{ econet_aun_hardware }}"
+WIRE_DEVICE="{{ econet_aun_wire_device }}"
+WIRE_NET="{{ econet_aun_wire_net }}"
+DYNAMIC_NET="{{ econet_aun_dynamic_net }}"
+DYNAMIC_ACK="{{ econet_aun_dynamic_ack }}"

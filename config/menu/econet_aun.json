@@ -1,0 +1,122 @@
+{
+    "menu":
+    {
+        "title": "Econet AUN",
+        "description": "PiEconetBridge / AUN file server for BBC Micro, BBC Master, Archimedes, and RISC OS.||Default UDP 32768, station 1.254. Share: acorn/econet. BBC Master: *I AM 254 SYST.||Optional PiEconetBridge hardware for a real Econet wire. Settings: /etc/retronas/econet-aun.conf",
+        "id": "econet_aun",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Build econet-hpbridge, open UDP 32768, start the AUN file server",
+                "id": "econet_aun",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "econet_aun",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Service, UDP port, station, share, and hardware mode",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "econet_aun",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Stations",
+                "description": "Mapped AUN stations from /etc/retronas/econet-aun.conf",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "econet_aun",
+                "args": "stations pause"
+            },
+            {
+                "index": "05",
+                "title": "List",
+                "description": "Discs, .ssd/.dsd/.adf/.inf images, and RISC OS files",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "econet_aun",
+                "args": "list pause"
+            },
+            {
+                "index": "06",
+                "title": "Client",
+                "description": "BBC Master *I AM, Acorn AUN, BeebEm, B-Em, and RPCEmu setup",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "econet_aun",
+                "args": "client-info pause"
+            },
+            {
+                "index": "07",
+                "title": "Logs",
+                "description": "Recent retronas-econet-aun journal lines",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "econet_aun",
+                "args": "logs pause"
+            },
+            {
+                "index": "20",
+                "title": "Start",
+                "description": "Start the AUN file server, also after editing econet-aun.conf",
+                "id": "",
+                "prompt": "",
+                "type": "service_restart",
+                "group": "",
+                "command": "retronas-econet-aun",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "Service",
+                "description": "Query the retronas-econet-aun service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-econet-aun",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop",
+                "description": "Stop the AUN file server",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "retronas-econet-aun",
+                "args": ""
+            }
+        ]
+    }
+}

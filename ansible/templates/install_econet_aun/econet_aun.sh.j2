@@ -1,0 +1,503 @@
+#!/bin/bash
+#
+# RetroNAS helper for PiEconetBridge / AUN (BBC Micro, Master, Archimedes, RISC OS).
+#
+#   econet_aun.sh status                 service, UDP port, station, share, hardware
+#   econet_aun.sh stations               mapped AUN stations from econet-aun.conf
+#   econet_aun.sh add-station NET.STN IP add or replace a station map
+#   econet_aun.sh list                   discs and files on the file server share
+#   econet_aun.sh client-info            BBC Master, AUN, BeebEm, RPCEmu notes
+#   econet_aun.sh write-bridge-config    regenerate econet-hpbridge.cfg
+#   econet_aun.sh start|stop|restart     control retronas-econet-aun
+#   econet_aun.sh logs                   journalctl for retronas-econet-aun
+#   econet_aun.sh run                    foreground server (used by the systemd unit)
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   econet_aun.sh status status pause
+#
+CONF="${ECONET_AUN_CONF:-/etc/retronas/econet-aun.conf}"
+BRIDGE_CONF="${ECONET_AUN_BRIDGE_CONF:-/etc/retronas/econet-hpbridge.cfg}"
+BIN="${ECONET_AUN_BIN:-{{ econet_aun_prefix }}/econet-hpbridge}"
+SERVICE="retronas-econet-aun"
+DEFAULT_PORT="{{ econet_aun_port }}"
+DEFAULT_NET="{{ econet_aun_network }}"
+DEFAULT_STATION="{{ econet_aun_station }}"
+DEFAULT_PATH="{{ econet_aun_path }}"
+DEFAULT_HARDWARE="{{ econet_aun_hardware }}"
+DEFAULT_WIRE_DEVICE="{{ econet_aun_wire_device }}"
+DEFAULT_WIRE_NET="{{ econet_aun_wire_net }}"
+DEFAULT_DYNAMIC_NET="{{ econet_aun_dynamic_net }}"
+DEFAULT_DYNAMIC_ACK="{{ econet_aun_dynamic_ack }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+die78() { echo "ERROR: $*" >&2; exit 78; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+is_uint() {
+  [[ "${1:-}" =~ ^[0-9]+$ ]]
+}
+
+valid_net_stn() {
+  local NET STN
+  [[ "${1:-}" =~ ^([0-9]+)\.([0-9]+)$ ]] || return 1
+  NET="${BASH_REMATCH[1]}"
+  STN="${BASH_REMATCH[2]}"
+  [ "${NET}" -ge 1 ] && [ "${NET}" -le 254 ] && [ "${STN}" -ge 1 ] && [ "${STN}" -le 254 ]
+}
+
+valid_ipv4() {
+  local IFS=.
+  local -a OCT
+  [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  read -r -a OCT <<< "$1"
+  [ "${#OCT[@]}" -eq 4 ] || return 1
+  local O
+  for O in "${OCT[@]}"; do
+    [ "${O}" -ge 0 ] && [ "${O}" -le 255 ] || return 1
+  done
+  return 0
+}
+
+strip_quotes() {
+  local V="$1"
+  V="${V#\"}"
+  V="${V%\"}"
+  V="${V#\'}"
+  V="${V%\'}"
+  printf '%s' "${V}"
+}
+
+load_conf() {
+  PORT="${DEFAULT_PORT}"
+  FS_NET="${DEFAULT_NET}"
+  FS_STATION="${DEFAULT_STATION}"
+  FS_PATH="${DEFAULT_PATH}"
+  HARDWARE="${DEFAULT_HARDWARE}"
+  WIRE_DEVICE="${DEFAULT_WIRE_DEVICE}"
+  WIRE_NET="${DEFAULT_WIRE_NET}"
+  DYNAMIC_NET="${DEFAULT_DYNAMIC_NET}"
+  DYNAMIC_ACK="${DEFAULT_DYNAMIC_ACK}"
+  STATIONS=()
+
+  [ -r "${CONF}" ] || return 0
+
+  local LINE KEY VAL
+  while IFS= read -r LINE || [ -n "${LINE}" ]; do
+    LINE="${LINE%%#*}"
+    LINE="${LINE#"${LINE%%[![:space:]]*}"}"
+    LINE="${LINE%"${LINE##*[![:space:]]}"}"
+    [ -n "${LINE}" ] || continue
+    if [[ "${LINE}" =~ ^STATION[[:space:]]+ ]]; then
+      STATIONS+=("${LINE}")
+      continue
+    fi
+    if [[ "${LINE}" =~ ^([A-Z_]+)=(.*)$ ]]; then
+      KEY="${BASH_REMATCH[1]}"
+      VAL="$(strip_quotes "${BASH_REMATCH[2]}")"
+      case "${KEY}" in
+        PORT) PORT="${VAL}" ;;
+        FS_NET) FS_NET="${VAL}" ;;
+        FS_STATION) FS_STATION="${VAL}" ;;
+        FS_PATH) FS_PATH="${VAL}" ;;
+        HARDWARE) HARDWARE="${VAL}" ;;
+        WIRE_DEVICE) WIRE_DEVICE="${VAL}" ;;
+        WIRE_NET) WIRE_NET="${VAL}" ;;
+        DYNAMIC_NET) DYNAMIC_NET="${VAL}" ;;
+        DYNAMIC_ACK) DYNAMIC_ACK="${VAL}" ;;
+      esac
+    fi
+  done < "${CONF}"
+}
+
+validate_conf() {
+  is_uint "${PORT}" && [ "${PORT}" -ge 1 ] && [ "${PORT}" -le 65535 ] || die78 "PORT must be 1-65535"
+  is_uint "${FS_NET}" && [ "${FS_NET}" -ge 1 ] && [ "${FS_NET}" -le 254 ] || die78 "FS_NET must be 1-254"
+  is_uint "${FS_STATION}" && [ "${FS_STATION}" -ge 1 ] && [ "${FS_STATION}" -le 254 ] || die78 "FS_STATION must be 1-254"
+  is_uint "${WIRE_NET}" && [ "${WIRE_NET}" -ge 1 ] && [ "${WIRE_NET}" -le 254 ] || die78 "WIRE_NET must be 1-254"
+  is_uint "${DYNAMIC_NET}" && [ "${DYNAMIC_NET}" -ge 1 ] && [ "${DYNAMIC_NET}" -le 254 ] || die78 "DYNAMIC_NET must be 1-254"
+  case "${HARDWARE}" in
+    auto|on|off) ;;
+    *) die78 "HARDWARE must be auto, on, or off" ;;
+  esac
+  case "${DYNAMIC_ACK}" in
+    AUTOACK|NONE) ;;
+    *) die78 "DYNAMIC_ACK must be AUTOACK or NONE" ;;
+  esac
+  [ -n "${FS_PATH}" ] || die78 "FS_PATH is empty"
+  [ -n "${WIRE_DEVICE}" ] || die78 "WIRE_DEVICE is empty"
+}
+
+hardware_wanted() {
+  case "${HARDWARE}" in
+    off) return 1 ;;
+    on) return 0 ;;
+    auto) [ -e "${WIRE_DEVICE}" ] ;;
+  esac
+}
+
+server_ip() {
+  local IP=""
+  if have_cmd hostname; then
+    IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  if [ -z "${IP}" ] && have_cmd ip; then
+    IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+  fi
+  printf '%s' "${IP:-127.0.0.1}"
+}
+
+service_state() {
+  if [ "${ECONET_AUN_SKIP_SYSTEMD:-0}" = "1" ]; then
+    echo "skipped"
+    return 0
+  fi
+  if have_cmd systemctl; then
+    systemctl is-active "${SERVICE}.service" 2>/dev/null || true
+  else
+    echo "unknown"
+  fi
+}
+
+udp_bound() {
+  python3 - "${PORT}" <<'PY' 2>/dev/null
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("127.0.0.1", port))
+except OSError:
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+parse_station_line() {
+  # Sets ST_NETSTN ST_IP ST_PORT ST_ACK from a STATION line.
+  local LINE="$1"
+  local -a PARTS
+  read -r -a PARTS <<< "${LINE}"
+  [ "${#PARTS[@]}" -ge 3 ] || return 1
+  [ "${PARTS[0]}" = "STATION" ] || return 1
+  ST_NETSTN="${PARTS[1]}"
+  ST_IP="${PARTS[2]}"
+  ST_PORT="${PARTS[3]:-${PORT}}"
+  ST_ACK="${PARTS[4]:-AUTOACK}"
+  valid_net_stn "${ST_NETSTN}" || return 1
+  valid_ipv4 "${ST_IP}" || return 1
+  is_uint "${ST_PORT}" && [ "${ST_PORT}" -ge 1 ] && [ "${ST_PORT}" -le 65535 ] || return 1
+  case "${ST_ACK}" in
+    AUTOACK|NONE) ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+write_bridge_config() {
+  local TMP HW=0
+  local LINE
+  TMP="$(mktemp "${BRIDGE_CONF}.XXXXXX")"
+  if hardware_wanted; then
+    HW=1
+  fi
+  {
+    echo "# Generated by retronas-econet from ${CONF}"
+    echo "# Do not edit by hand. Change econet-aun.conf and restart."
+    if [ "${HW}" -eq 1 ]; then
+      echo "WIRE NET ${WIRE_NET} ON DEVICE ${WIRE_DEVICE}"
+    fi
+    echo "FILESERVER ON ${FS_NET}.${FS_STATION} PATH ${FS_PATH}"
+    for LINE in "${STATIONS[@]+"${STATIONS[@]}"}"; do
+      if parse_station_line "${LINE}"; then
+        echo "AUN MAP HOST ${ST_NETSTN} ON ${ST_IP} PORT ${ST_PORT} ${ST_ACK}"
+      fi
+    done
+    echo "DYNAMIC ${DYNAMIC_NET} ${DYNAMIC_ACK}"
+    echo "EXPOSE HOST ${FS_NET}.${FS_STATION} ON PORT *:${PORT}"
+  } > "${TMP}"
+  if [ -f "${BRIDGE_CONF}" ] && cmp -s "${TMP}" "${BRIDGE_CONF}"; then
+    rm -f "${TMP}"
+    echo "UNCHANGED ${BRIDGE_CONF}"
+    return 0
+  fi
+  if ! mv -f "${TMP}" "${BRIDGE_CONF}" 2>/dev/null; then
+    rm -f "${TMP}"
+    if [ -r "${BRIDGE_CONF}" ]; then
+      echo "UNCHANGED ${BRIDGE_CONF} (not writable)"
+      return 0
+    fi
+    die78 "cannot write ${BRIDGE_CONF}"
+  fi
+  echo "UPDATED ${BRIDGE_CONF}"
+}
+
+cmd_status() {
+  local STATE IP HWMODE
+  STATE="$(service_state)"
+  IP="$(server_ip)"
+  if hardware_wanted; then
+    HWMODE="hardware (${WIRE_DEVICE})"
+  else
+    HWMODE="IP-only AUN (-l)"
+  fi
+  echo "PiEconetBridge / AUN file server"
+  echo "Service: ${STATE}"
+  echo "UDP port: ${PORT}"
+  echo "Server IP: ${IP}"
+  echo "File server: ${FS_NET}.${FS_STATION}"
+  echo "Share: ${FS_PATH}"
+  echo "Mode: ${HWMODE}"
+  echo "Hardware setting: ${HARDWARE}"
+  echo "Dynamic AUN network: ${DYNAMIC_NET} ${DYNAMIC_ACK}"
+  echo "Mapped stations: ${#STATIONS[@]}"
+  if udp_bound; then
+    echo "UDP ${PORT}: listening"
+  else
+    echo "UDP ${PORT}: not listening"
+  fi
+  echo "BBC Master: *I AM ${FS_STATION} SYST"
+  echo "Config: ${CONF}"
+}
+
+cmd_stations() {
+  local LINE
+  echo "Mapped AUN stations (${CONF}):"
+  if [ "${#STATIONS[@]}" -eq 0 ]; then
+    echo "(none)"
+    echo "Unmapped clients can still join on dynamic network ${DYNAMIC_NET}."
+    return 0
+  fi
+  for LINE in "${STATIONS[@]}"; do
+    if parse_station_line "${LINE}"; then
+      echo "${ST_NETSTN} ${ST_IP} port ${ST_PORT} ${ST_ACK}"
+    else
+      echo "INVALID ${LINE}"
+    fi
+  done
+}
+
+cmd_add_station() {
+  local NETSTN="${1:-}"
+  local IP="${2:-}"
+  local PORTARG="${3:-${PORT}}"
+  local ACK="${4:-AUTOACK}"
+  local LINE NEW=()
+  local REPLACED=0
+
+  [ -n "${NETSTN}" ] && [ -n "${IP}" ] || die "usage: add-station <net>.<stn> <ip> [port] [AUTOACK|NONE]"
+  valid_net_stn "${NETSTN}" || die "station must be net.stn with each number 1-254"
+  valid_ipv4 "${IP}" || die "ip must be an IPv4 address"
+  is_uint "${PORTARG}" && [ "${PORTARG}" -ge 1 ] && [ "${PORTARG}" -le 65535 ] || die "port must be 1-65535"
+  case "${ACK}" in
+    AUTOACK|NONE) ;;
+    *) die "ack must be AUTOACK or NONE" ;;
+  esac
+  if [ "${NETSTN}" = "${FS_NET}.${FS_STATION}" ]; then
+    die "cannot map the local file server station ${NETSTN}"
+  fi
+
+  [ -f "${CONF}" ] || die "config not found: ${CONF}"
+  [ -w "${CONF}" ] || die "config is not writable: ${CONF}"
+
+  while IFS= read -r LINE || [ -n "${LINE}" ]; do
+    if [[ "${LINE}" =~ ^STATION[[:space:]]+${NETSTN}[[:space:]] ]]; then
+      if [ "${REPLACED}" -eq 0 ]; then
+        NEW+=("STATION ${NETSTN} ${IP} ${PORTARG} ${ACK}")
+        REPLACED=1
+      fi
+      continue
+    fi
+    NEW+=("${LINE}")
+  done < "${CONF}"
+  if [ "${REPLACED}" -eq 0 ]; then
+    NEW+=("STATION ${NETSTN} ${IP} ${PORTARG} ${ACK}")
+  fi
+  printf '%s\n' "${NEW[@]}" > "${CONF}"
+  load_conf
+  write_bridge_config >/dev/null
+  echo "Mapped ${NETSTN} -> ${IP} UDP ${PORTARG} ${ACK}"
+  if [ "${ECONET_AUN_SKIP_SYSTEMD:-0}" != "1" ] && have_cmd systemctl; then
+    if systemctl is-active --quiet "${SERVICE}.service" 2>/dev/null; then
+      systemctl restart "${SERVICE}.service" || true
+      echo "Restarted ${SERVICE}"
+    fi
+  fi
+}
+
+cmd_list() {
+  echo "File server share: ${FS_PATH}"
+  if [ ! -d "${FS_PATH}" ]; then
+    echo "(share directory is missing)"
+    return 0
+  fi
+  echo
+  echo "Econet discs (directories named <digit><name>):"
+  local D
+  local FOUND=0
+  for D in "${FS_PATH}"/[0-9]*; do
+    [ -d "${D}" ] || continue
+    FOUND=1
+    echo "  $(basename "${D}")"
+  done
+  [ "${FOUND}" -eq 1 ] || echo "  (none)"
+  echo
+  echo "Disc images and RISC OS files:"
+  if have_cmd find; then
+    find "${FS_PATH}" \( -iname '*.ssd' -o -iname '*.dsd' -o -iname '*.adf' -o -iname '*.inf' -o -iname '*,*' \) -type f 2>/dev/null | sort | sed 's/^/  /'
+  fi
+  echo
+  echo "Top of share:"
+  ls -la "${FS_PATH}" | sed 's/^/  /'
+}
+
+cmd_client_info() {
+  local IP
+  IP="$(server_ip)"
+  cat <<EOF
+PiEconetBridge / AUN client notes
+Server: ${IP}  UDP ${PORT}  station ${FS_NET}.${FS_STATION}
+
+BBC Master / BBC Micro with Econet (hardware wire):
+  *I AM ${FS_STATION} SYST
+  or *I AM ${FS_NET}.${FS_STATION} SYST
+  Local wire stations use network 0 for machines on the same Econet.
+  The file server still lives at ${FS_NET}.${FS_STATION} inside the bridge.
+
+Acorn AUN (Archimedes, RISC OS, Ethernet cards):
+  AUN talks UDP ${PORT}. Map this host as station ${FS_NET}.${FS_STATION}.
+  On RISC OS: *CONFIGURE FS ${FS_STATION}  then *I AM SYST
+  Add a fixed map if the machine has a stable IP:
+    retronas-econet add-station 2.20 <client-ip>
+
+BeebEm:
+  Options -> Econet
+  Station number: e.g. 10
+  AUN mode, file server ${IP} port ${PORT}
+  Econet.cfg example:
+    0 ${FS_STATION} ${IP} ${PORT}
+    0 10 127.0.0.1 32769
+
+B-Em:
+  Enable Econet / AUN and point the file server at ${IP}:${PORT}
+
+RPCEmu:
+  Settings -> Network -> AUN
+  This host UDP ${PORT}, station ${FS_NET}.${FS_STATION}
+
+PiEconetBridge hardware:
+  Install the HAT and kernel module so ${WIRE_DEVICE} exists.
+  HARDWARE=auto then opens the wire as network ${WIRE_NET}.
+  Real BBC Micro / Master machines log on with *I AM ${FS_STATION} SYST
+
+Share layout:
+  ${FS_PATH}/0LIBRARY   disc 0
+  ${FS_PATH}/1STORAGE   disc 1
+  ${FS_PATH}/2IMAGES    .ssd .dsd .adf .inf drops
+  ${FS_PATH}/3RISCOS    RISC OS files
+  ${FS_PATH}/auto_inf   store load/exec in .inf files
+EOF
+}
+
+cmd_logs() {
+  if [ "${ECONET_AUN_SKIP_SYSTEMD:-0}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  journalctl --no-pager -n 50 -u "${SERVICE}.service"
+}
+
+cmd_systemctl() {
+  local ACTION="$1"
+  if [ "${ECONET_AUN_SKIP_SYSTEMD:-0}" = "1" ]; then
+    echo "systemd skipped (${ACTION})"
+    return 0
+  fi
+  systemctl "${ACTION}" "${SERVICE}.service"
+}
+
+cmd_run() {
+  local -a ARGV
+  [ -x "${BIN}" ] || die78 "econet-hpbridge is missing: ${BIN}"
+  [ -d "${FS_PATH}" ] || die78 "share directory is missing: ${FS_PATH}"
+  validate_conf
+  if [ -w "$(dirname "${BRIDGE_CONF}")" ] || [ -w "${BRIDGE_CONF}" ]; then
+    write_bridge_config >/dev/null
+  fi
+  [ -r "${BRIDGE_CONF}" ] || die78 "bridge config is missing: ${BRIDGE_CONF}"
+  ARGV=("${BIN}" -c "${BRIDGE_CONF}")
+  if hardware_wanted; then
+    if [ ! -e "${WIRE_DEVICE}" ]; then
+      die78 "HARDWARE=${HARDWARE} but ${WIRE_DEVICE} is missing"
+    fi
+  else
+    ARGV+=("-l")
+  fi
+  exec "${ARGV[@]}"
+}
+
+cmd_help() {
+  cat <<'EOF'
+retronas-econet status
+retronas-econet stations
+retronas-econet add-station <net>.<stn> <ip> [port] [AUTOACK|NONE]
+retronas-econet list
+retronas-econet client-info
+retronas-econet write-bridge-config
+retronas-econet start|stop|restart|logs
+EOF
+}
+
+load_conf
+
+case "${CMD}" in
+  status) cmd_status ;;
+  stations) cmd_stations ;;
+  add-station) cmd_add_station "${REST[@]+"${REST[@]}"}" ;;
+  list) cmd_list ;;
+  client-info|client) cmd_client_info ;;
+  write-bridge-config) validate_conf; write_bridge_config ;;
+  start) cmd_systemctl start ;;
+  stop) cmd_systemctl stop ;;
+  restart) cmd_systemctl restart ;;
+  logs) cmd_logs ;;
+  run) cmd_run ;;
+  help|-h|--help) cmd_help ;;
+  *) die "unknown command: ${CMD}" ;;
+esac
+
+maybe_pause
+{% endraw %}

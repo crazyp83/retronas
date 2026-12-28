@@ -9,6 +9,7 @@ scripts/*.sh
 !scripts/test-cbm-tape.sh
 !scripts/test-msx-net.sh
 !scripts/test-drivewire.sh
+!scripts/test-econet-aun.sh
 src
 log
 # Wiki clone (install_doc.yml). Module notes that ship with this fork are kept.
@@ -38,6 +39,7 @@ doc
 !/doc/cbm_tape.md
 !/doc/msx_net.md
 !/doc/drivewire.md
+!/doc/econet_aun.md
 ansible/retronas_vars.yml
 etc/*
 config/installed.json

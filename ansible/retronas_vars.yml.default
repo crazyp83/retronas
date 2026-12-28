@@ -729,3 +729,16 @@ retronas_drivewire_ui_host: "0.0.0.0"
 retronas_drivewire_ui_port: 6809
 retronas_drivewire_backend: "python"
 retronas_drivewire_build_rs: false
+
+# PiEconetBridge / AUN file server (optional, see doc/econet_aun.md)
+# Acorn AUN, BeebEm, B-Em, and RPCEmu use UDP 32768. File server station 1.254.
+# HARDWARE auto uses /dev/econet-gpio when the optional PiEconetBridge HAT is present.
+retronas_econet_aun_port: 32768
+retronas_econet_aun_network: 1
+retronas_econet_aun_station: 254
+retronas_econet_aun_path: ""                  # empty = {{ retronas_path }}/acorn/econet
+retronas_econet_aun_hardware: "auto"
+retronas_econet_aun_wire_device: "/dev/econet-gpio"
+retronas_econet_aun_wire_net: 1
+retronas_econet_aun_dynamic_net: 2
+retronas_econet_aun_dynamic_ack: "AUTOACK"

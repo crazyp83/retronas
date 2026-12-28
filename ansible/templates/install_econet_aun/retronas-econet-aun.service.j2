@@ -1,0 +1,24 @@
+## RetroNAS config.
+## Settings are in /etc/retronas/econet-aun.conf
+[Unit]
+Description=RetroNAS PiEconetBridge / AUN file server
+Documentation=https://github.com/cr12925/PiEconetBridge
+After=network.target
+RequiresMountsFor={{ econet_aun_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+# "+" runs as root so the generated bridge config can be written under /etc/retronas.
+ExecStartPre=+{{ retronas_root }}/scripts/econet_aun.sh write-bridge-config
+ExecStart={{ retronas_root }}/scripts/econet_aun.sh run
+Restart=on-failure
+RestartSec=2
+# 78: missing binary, missing hardware when required, or a bad setting.
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
