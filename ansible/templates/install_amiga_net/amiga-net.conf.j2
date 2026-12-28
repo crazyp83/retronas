@@ -1,0 +1,14 @@
+# RetroNAS Amiga networking helper defaults.
+# Environment variables override these values.
+AMIGA_NET_PATH="{{ amiga_net_path }}"
+AMIGA_NET_ROMS="{{ amiga_net_roms }}"
+AMIGA_NET_SHARE="{{ amiga_net_share }}"
+AMIGA_NET_USER="{{ retronas_user }}"
+AMIGA_NET_SMB_SERVER="{{ amiga_net_smb_server }}"
+AMIGA_NET_WORKGROUP="{{ amiga_net_workgroup }}"
+AMIGA_NET_GUEST="{{ '1' if amiga_net_guest else '0' }}"
+AMIGA_NET_FIZZ_ENABLE="{{ '1' if amiga_net_fizz_enable else '0' }}"
+AMIGA_NET_FIZZ_PORT="{{ amiga_net_fizz_port }}"
+AMIGA_NET_SMB_CONF="/etc/samba/smb.conf"
+AMIGA_NET_SMB_SHARE_CONF="/etc/samba/retronas_amiga.conf"
+AMIGA_NET_CLIENTS="{{ amiga_net_path }}/clients"

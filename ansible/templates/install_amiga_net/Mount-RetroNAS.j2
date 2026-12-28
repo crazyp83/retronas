@@ -1,0 +1,31 @@
+; Mount-RetroNAS
+; RetroNAS Amiga share helper. Copy to S: or SYS:WBStartup.
+; Starts Fizz/Fitz when C:fitz is present, otherwise amiga-smbfs.
+; Edit the IP, user and password before the first run.
+;
+; Requires a working TCP/IP stack (Roadshow, AmiTCP or MiamiDX).
+
+.KEY IP,USER,PASSWORD
+.DEF IP "{{ amiga_net_smb_server }}"
+.DEF USER "{{ retronas_user }}"
+.DEF PASSWORD "YOURPASSWORD"
+
+FailAt 21
+
+IF EXISTS C:fitz
+  C:fitz mount <IP>:{{ amiga_net_fizz_port }} RETRONAS:
+  IF NOT WARN
+    Echo "RetroNAS mounted with Fizz/Fitz as RETRONAS:"
+    Quit
+  EndIF
+EndIF
+
+IF EXISTS C:smbfs
+  Run >NIL: C:smbfs DEVICE=RN0: VOLUME=RetroNAS WORKGROUP={{ amiga_net_workgroup }} USER=<USER> PASSWORD=<PASSWORD> SERVICE=//<IP>/{{ amiga_net_share }}
+  Wait 2
+  Echo "RetroNAS smbfs mount started as RetroNAS:"
+  Quit
+EndIF
+
+Echo "Install C:fitz (Aminet comm/tcp/Fitz) or C:smbfs (amiga-smbfs) first."
+Quit 10

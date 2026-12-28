@@ -1,0 +1,316 @@
+#!/bin/bash
+#
+# RetroNAS Amiga networking helper.
+#
+#   retronas-amiga-net status
+#   retronas-amiga-net list
+#   retronas-amiga-net client-script <smbfs|fizz> [roadshow|amitcp|miamidix]
+#   retronas-amiga-net client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-amiga-net.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_PATH="{{ amiga_net_path }}"
+DEFAULT_ROMS="{{ amiga_net_roms }}"
+DEFAULT_SHARE="{{ amiga_net_share }}"
+DEFAULT_USER="{{ retronas_user }}"
+DEFAULT_SMB_SERVER="{{ amiga_net_smb_server }}"
+DEFAULT_WORKGROUP="{{ amiga_net_workgroup }}"
+DEFAULT_FIZZ_PORT="{{ amiga_net_fizz_port }}"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+
+# Drop a duplicated first argument from script_runner.sh
+if [ "${#ARGS[@]}" -ge 2 ] && [ "${ARGS[0]}" = "${ARGS[1]}" ]; then
+  ARGS=("${ARGS[0]}" "${ARGS[@]:2}")
+fi
+
+CMD="${ARGS[0]:-status}"
+SUB1="${ARGS[1]:-}"
+SUB2="${ARGS[2]:-}"
+
+CONF="${AMIGA_NET_CONF:-/etc/retronas/amiga-net.conf}"
+ENV_PATH="${AMIGA_NET_PATH:-}"
+ENV_ROMS="${AMIGA_NET_ROMS:-}"
+ENV_SHARE="${AMIGA_NET_SHARE:-}"
+ENV_USER="${AMIGA_NET_USER:-}"
+ENV_SMB_SERVER="${AMIGA_NET_SMB_SERVER:-}"
+ENV_WORKGROUP="${AMIGA_NET_WORKGROUP:-}"
+ENV_GUEST="${AMIGA_NET_GUEST:-}"
+ENV_FIZZ_ENABLE="${AMIGA_NET_FIZZ_ENABLE:-}"
+ENV_FIZZ_PORT="${AMIGA_NET_FIZZ_PORT:-}"
+ENV_SMB_CONF="${AMIGA_NET_SMB_CONF:-}"
+ENV_SMB_SHARE_CONF="${AMIGA_NET_SMB_SHARE_CONF:-}"
+ENV_CLIENTS="${AMIGA_NET_CLIENTS:-}"
+
+AMIGA_NET_PATH="${DEFAULT_PATH}"
+AMIGA_NET_ROMS="${DEFAULT_ROMS}"
+AMIGA_NET_SHARE="${DEFAULT_SHARE}"
+AMIGA_NET_USER="${DEFAULT_USER}"
+AMIGA_NET_SMB_SERVER="${DEFAULT_SMB_SERVER}"
+AMIGA_NET_WORKGROUP="${DEFAULT_WORKGROUP}"
+AMIGA_NET_GUEST="0"
+AMIGA_NET_FIZZ_ENABLE="1"
+AMIGA_NET_FIZZ_PORT="${DEFAULT_FIZZ_PORT}"
+AMIGA_NET_SMB_CONF="/etc/samba/smb.conf"
+AMIGA_NET_SMB_SHARE_CONF="/etc/samba/retronas_amiga.conf"
+AMIGA_NET_CLIENTS=""
+
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+
+# Explicit environment wins over the installed config (used by the tests).
+[ -n "${ENV_PATH}" ] && AMIGA_NET_PATH="${ENV_PATH}"
+[ -n "${ENV_ROMS}" ] && AMIGA_NET_ROMS="${ENV_ROMS}"
+[ -n "${ENV_SHARE}" ] && AMIGA_NET_SHARE="${ENV_SHARE}"
+[ -n "${ENV_USER}" ] && AMIGA_NET_USER="${ENV_USER}"
+[ -n "${ENV_SMB_SERVER}" ] && AMIGA_NET_SMB_SERVER="${ENV_SMB_SERVER}"
+[ -n "${ENV_WORKGROUP}" ] && AMIGA_NET_WORKGROUP="${ENV_WORKGROUP}"
+[ -n "${ENV_GUEST}" ] && AMIGA_NET_GUEST="${ENV_GUEST}"
+[ -n "${ENV_FIZZ_ENABLE}" ] && AMIGA_NET_FIZZ_ENABLE="${ENV_FIZZ_ENABLE}"
+[ -n "${ENV_FIZZ_PORT}" ] && AMIGA_NET_FIZZ_PORT="${ENV_FIZZ_PORT}"
+[ -n "${ENV_SMB_CONF}" ] && AMIGA_NET_SMB_CONF="${ENV_SMB_CONF}"
+[ -n "${ENV_SMB_SHARE_CONF}" ] && AMIGA_NET_SMB_SHARE_CONF="${ENV_SMB_SHARE_CONF}"
+[ -n "${ENV_CLIENTS}" ] && AMIGA_NET_CLIENTS="${ENV_CLIENTS}"
+[ -n "${AMIGA_NET_CLIENTS}" ] || AMIGA_NET_CLIENTS="${AMIGA_NET_PATH}/clients"
+
+SYSTEMCTL_BIN="${AMIGA_NET_SYSTEMCTL:-systemctl}"
+SKIP_SYSTEMD="${AMIGA_NET_SKIP_SYSTEMD:-0}"
+FIZZ_UNIT="retronas-amiga-fizz"
+FIZZ_BIN="${AMIGA_NET_FIZZ_BIN:-${RN_ROOT}/bin/amiga_net/fitz-serve}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    read -r -p "Press Enter to continue..." _ || true
+  fi
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+detect_ip() {
+  if [ -n "${AMIGA_NET_IP:-}" ]; then
+    printf '%s\n' "${AMIGA_NET_IP}"
+    return 0
+  fi
+  local ip=""
+  if have_cmd ip; then
+    ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+  fi
+  if [ -z "${ip}" ] && have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s\n' "${ip:-RETRO NAS-IP}"
+}
+
+present() {
+  if [ -e "$1" ]; then
+    printf 'present'
+  else
+    printf 'missing'
+  fi
+}
+
+count_files() {
+  local dir="$1"
+  if [ -d "${dir}" ]; then
+    find -H "${dir}" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' '
+  else
+    printf '0'
+  fi
+}
+
+fizz_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    printf 'skipped'
+    return 0
+  fi
+  if have_cmd "${SYSTEMCTL_BIN}"; then
+    "${SYSTEMCTL_BIN}" is-active "${FIZZ_UNIT}.service" 2>/dev/null || printf 'inactive'
+  else
+    printf 'unknown'
+  fi
+}
+
+samba_state() {
+  if [ -f "${AMIGA_NET_SMB_SHARE_CONF}" ] && grep -q "^path = ${AMIGA_NET_PATH}$" "${AMIGA_NET_SMB_SHARE_CONF}"; then
+    if [ -f "${AMIGA_NET_SMB_CONF}" ] && grep -q "retronas_amiga.conf" "${AMIGA_NET_SMB_CONF}"; then
+      printf 'included'
+      return 0
+    fi
+    printf 'snippet-only'
+    return 0
+  fi
+  printf 'missing'
+}
+
+cmd_status() {
+  local ip
+  ip="$(detect_ip)"
+  echo "RetroNAS Amiga networking"
+  echo "share path: ${AMIGA_NET_PATH} ($(present "${AMIGA_NET_PATH}"))"
+  echo "rom path:   ${AMIGA_NET_ROMS} ($(present "${AMIGA_NET_ROMS}"))"
+  echo "samba share: [${AMIGA_NET_SHARE}] $(samba_state)"
+  echo "smb server: ${AMIGA_NET_SMB_SERVER}  workgroup: ${AMIGA_NET_WORKGROUP}"
+  echo "fizz port:  TCP ${AMIGA_NET_FIZZ_PORT}  service: $(fizz_state)"
+  echo "fitz-serve: $(present "${FIZZ_BIN}")"
+  echo "server ip:  ${ip}"
+  echo "clients:    ${AMIGA_NET_CLIENTS} ($(present "${AMIGA_NET_CLIENTS}"))"
+}
+
+cmd_list() {
+  local folder
+  echo "Amiga share ${AMIGA_NET_PATH}"
+  for folder in adf whdload lha hdf clients; do
+    local path="${AMIGA_NET_PATH}/${folder}"
+    if [ -L "${path}" ]; then
+      echo "${folder}/ -> $(readlink "${path}") ($(count_files "${path}")) files)"
+    elif [ -d "${path}" ]; then
+      echo "${folder}/ ($(count_files "${path}")) files)"
+    else
+      echo "${folder}/ (missing)"
+    fi
+    if [ -d "${path}" ]; then
+      find -H "${path}" -maxdepth 1 -type f -printf '  %f\n' 2>/dev/null | sort
+    fi
+  done
+}
+
+script_path() {
+  local name="$1"
+  if [ -f "${AMIGA_NET_CLIENTS}/${name}" ]; then
+    printf '%s\n' "${AMIGA_NET_CLIENTS}/${name}"
+    return 0
+  fi
+  return 1
+}
+
+print_script() {
+  local name="$1"
+  local path
+  if path="$(script_path "${name}")"; then
+    cat "${path}"
+    return 0
+  fi
+  echo "Client script ${name} is not installed under ${AMIGA_NET_CLIENTS}" >&2
+  return 1
+}
+
+cmd_client_script() {
+  local kind="${SUB1:-}"
+  local stack="${SUB2:-}"
+  case "${kind}" in
+    smbfs|smb)
+      case "${stack}" in
+        roadshow) print_script "Mount-RetroNAS-Roadshow" ;;
+        amitcp)   print_script "Mount-RetroNAS-AmiTCP" ;;
+        miamidx|miami) print_script "Mount-RetroNAS-MiamiDX" ;;
+        "")
+          print_script "Mount-RetroNAS-smbfs"
+          ;;
+        *)
+          echo "Unknown smbfs stack '${stack}'. Use roadshow, amitcp, or miamidx." >&2
+          return 1
+          ;;
+      esac
+      ;;
+    fizz|fitz)
+      print_script "Mount-RetroNAS-fizz"
+      ;;
+    "")
+      echo "Usage: retronas-amiga-net client-script <smbfs|fizz> [roadshow|amitcp|miamidix]" >&2
+      return 1
+      ;;
+    *)
+      echo "Unknown client script '${kind}'. Use smbfs or fizz." >&2
+      return 1
+      ;;
+  esac
+}
+
+cmd_client_info() {
+  local ip
+  ip="$(detect_ip)"
+  cat <<EOF
+RetroNAS Amiga client notes
+===========================
+
+Server IP:     ${ip}
+SMB server:    ${AMIGA_NET_SMB_SERVER}  (keep this name at 16 characters or fewer)
+SMB share:     ${AMIGA_NET_SHARE}
+SMB user:      ${AMIGA_NET_USER}
+Workgroup:     ${AMIGA_NET_WORKGROUP}
+Fizz/Fitz:     TCP ${AMIGA_NET_FIZZ_PORT}  (upstream Fitz default is 17711)
+Share path:    ${AMIGA_NET_PATH}
+
+Folders
+  adf/      floppy images
+  whdload/  WHDLoad installs
+  lha/      archives
+  hdf/      hardfile images
+  clients/  Amiga mount scripts
+
+amiga-smbfs (SMBv1 / CIFS)
+  Needs a TCP/IP stack with the AmiTCP V3 API: Roadshow, AmiTCP, or MiamiDX.
+  Copy C:smbfs from Aminet (obarthel/amiga-smbfs). Then run:
+    retronas-amiga-net client-script smbfs
+    retronas-amiga-net client-script smbfs roadshow
+  Typical command:
+    smbfs user=${AMIGA_NET_USER} service=//${AMIGA_NET_SMB_SERVER}/${AMIGA_NET_SHARE} volume=RetroNAS
+  If the Amiga cannot resolve ${AMIGA_NET_SMB_SERVER}, add ${ip} to the hosts file.
+
+Fizz / Fitz (low RAM 68000)
+  Copy C:fitz from Aminet comm/tcp/Fitz (formerly Fizz). Then:
+    fitz mount ${ip}:${AMIGA_NET_FIZZ_PORT} RETRONAS:
+  Or:
+    retronas-amiga-net client-script fizz
+
+FS-UAE / WinUAE
+  Enable bsdsocket.library emulation, or use a TAP/Ethernet bridge so the
+  guest can reach ${ip}. Host folder mapping of ${AMIGA_NET_PATH} also works
+  without SMB or Fizz.
+
+Scripts live in ${AMIGA_NET_CLIENTS}
+EOF
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  retronas-amiga-net status
+  retronas-amiga-net list
+  retronas-amiga-net client-script <smbfs|fizz> [roadshow|amitcp|miamidix]
+  retronas-amiga-net client-info
+EOF
+}
+
+RC=0
+case "${CMD}" in
+  status) cmd_status ;;
+  list) cmd_list ;;
+  client-script) cmd_client_script || RC=$? ;;
+  client-info) cmd_client_info ;;
+  help|-h|--help) usage ;;
+  *)
+    usage >&2
+    RC=1
+    ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

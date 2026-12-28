@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "amiga-net",
+        "description": "Amiga Fizz/Fitz file server and amiga-smbfs share",
+        "id": "amiga_net",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "amiga_net",
+        "args": ""
       }
     ]
   }

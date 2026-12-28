@@ -165,3 +165,15 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Amiga Fizz / Fitz and amiga-smbfs
+update_config_literal "retronas_amiga_net_path"
+update_config_literal "retronas_amiga_net_roms"
+update_config_literal "retronas_amiga_net_share"
+update_config_literal "retronas_amiga_net_guest"
+update_config_literal "retronas_amiga_net_smb_server"
+update_config_literal "retronas_amiga_net_workgroup"
+update_config_literal "retronas_amiga_net_fizz_enable"
+update_config_literal "retronas_amiga_net_fizz_port"
+update_config_literal "retronas_amiga_net_fizz_readonly"
+

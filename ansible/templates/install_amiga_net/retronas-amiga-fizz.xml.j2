@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS Amiga Fizz</short>
+  <description>Amiga Fizz/Fitz file server. Default TCP {{ amiga_net_fizz_port }}. UDP 17710 is Fitz LAN discovery.</description>
+  <port port="{{ amiga_net_fizz_port }}" protocol="tcp"/>
+  <port port="17710" protocol="udp"/>
+</service>

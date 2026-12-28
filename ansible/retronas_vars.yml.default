@@ -383,3 +383,16 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# Amiga Fizz / Fitz and amiga-smbfs (optional), see doc/amiga_net.md
+# Fizz (Fitz) default TCP 8123. Samba share [amiga] for SMBv1 smbfs; SMB2 stays available.
+retronas_amiga_net_path: "/data/retronas/amiga"
+retronas_amiga_net_roms: "/data/retronas/roms/commodore/amiga"
+retronas_amiga_net_share: "amiga"
+retronas_amiga_net_guest: false
+retronas_amiga_net_smb_server: "retrosmb"
+retronas_amiga_net_workgroup: "WORKGROUP"
+retronas_amiga_net_fizz_enable: true
+retronas_amiga_net_fizz_port: 8123
+retronas_amiga_net_fizz_readonly: false
+

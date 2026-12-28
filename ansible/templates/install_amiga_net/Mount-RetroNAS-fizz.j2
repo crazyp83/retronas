@@ -1,0 +1,21 @@
+; Mount-RetroNAS-fizz
+; Lightweight Fizz/Fitz mount for 68000 Amigas with little RAM.
+; Copy C:fitz from Aminet comm/tcp/Fitz (the project was renamed from Fizz).
+; RetroNAS listens on TCP {{ amiga_net_fizz_port }} (Fitz upstream default is 17711).
+
+.KEY IP
+.DEF IP "{{ amiga_net_smb_server }}"
+
+FailAt 21
+
+IF NOT EXISTS C:fitz
+  Echo "C:fitz is missing. Install Fitz/Fizz from Aminet first."
+  Quit 10
+EndIF
+
+C:fitz mount <IP>:{{ amiga_net_fizz_port }} RETRONAS:
+IF WARN
+  Echo "Fitz mount failed. Check the TCP/IP stack and {{ amiga_net_fizz_port }}."
+  Quit 10
+EndIF
+Echo "RetroNAS mounted as RETRONAS: via Fizz/Fitz port {{ amiga_net_fizz_port }}"

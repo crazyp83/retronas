@@ -1,0 +1,27 @@
+; Mount-RetroNAS-Roadshow
+; AmigaOS 3.1 / 3.2 / 3.9 with Roadshow.
+; Roadshow is usually started from S:Network-Startup (AddNetInterface).
+; This script waits for the stack, then mounts RetroNAS with smbfs.
+
+.KEY USER,PASSWORD
+.DEF USER "{{ retronas_user }}"
+.DEF PASSWORD "YOURPASSWORD"
+
+FailAt 21
+
+; Give Roadshow a moment if this runs from WBStartup.
+Wait 5
+
+IF EXISTS C:AddNetInterface
+  ; Ignore errors: the interface may already be online.
+  C:AddNetInterface >NIL: DEVS:NetInterfaces/~(#?.info) 
+EndIF
+
+IF NOT EXISTS C:smbfs
+  Echo "C:smbfs is missing. Install amiga-smbfs first."
+  Quit 10
+EndIF
+
+Run >NIL: C:smbfs DEVICE=RN0: VOLUME=RetroNAS WORKGROUP={{ amiga_net_workgroup }} USER=<USER> PASSWORD=<PASSWORD> SERVICE=//{{ amiga_net_smb_server }}/{{ amiga_net_share }}
+Wait 2
+Echo "Roadshow: requested RetroNAS: from {{ amiga_net_smb_server }}"
