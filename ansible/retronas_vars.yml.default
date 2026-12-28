@@ -505,3 +505,9 @@ retronas_wfc_dns_primary: "178.62.43.212"   # Kaeru WFC
 retronas_wfc_dns_secondary: "95.217.77.181" # Wiimmfi
 retronas_wfc_mac_filter: ""                 # optional space/comma separated console MACs
 retronas_wfc_isolate: true
+# Original Xbox Project Stellar NetISO (optional), see doc/xbox_stellar_netiso.md
+# Stellar firmware 1.6.0+ streams ISO/XISO over SMB2 TCP 445. HTTP catalog default 8103.
+#retronas_xbox_stellar_netiso_path: "/data/retronas/xbox/netiso"
+#retronas_xbox_stellar_netiso_host: "0.0.0.0"
+#retronas_xbox_stellar_netiso_http_port: 8103
+#retronas_xbox_stellar_netiso_share: "xbox-netiso"

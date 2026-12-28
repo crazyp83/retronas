@@ -1558,6 +1558,17 @@
         "group": "",
         "command": "console_storage_presets",
         "args": ""
+      },
+      {
+        "index": "143",
+        "title": "xbox-stellar-netiso",
+        "description": "Original Xbox Project Stellar NetISO (SMB2 share, HTTP catalog, ISO/XISO validator)",
+        "id": "xbox_stellar_netiso",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "xbox_stellar_netiso",
+        "args": ""
       }
     ]
   }
