@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "Amiga Fizz and smbfs",
+    "description": "Amiga networking for ADF, WHDLoad, LHA and HDF files.||Fizz/Fitz file server on TCP 8123 for low-RAM 68000 machines.||Samba share [amiga] for amiga-smbfs (SMBv1) with SMB2 still available.||Copy your own disk images. RetroNAS does not include Kickstart ROMs or games.",
+    "id": "amiga_net",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the Amiga folders, Samba share, Fizz service, and client scripts",
+        "id": "amiga_net",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "amiga_net",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show share paths, Samba include, Fizz port, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-amiga-net",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List",
+        "description": "List adf, whdload, lha, hdf and clients",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-amiga-net",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "smbfs script",
+        "description": "Print the Amiga smbfs Mount-RetroNAS script",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-amiga-net",
+        "args": "client-script smbfs pause"
+      },
+      {
+        "index": "06",
+        "title": "Fizz script",
+        "description": "Print the Amiga Fizz/Fitz mount script",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-amiga-net",
+        "args": "client-script fizz pause"
+      },
+      {
+        "index": "07",
+        "title": "Client info",
+        "description": "Show Roadshow, AmiTCP, MiamiDX, smbfs and Fizz connection notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-amiga-net",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start Fizz",
+        "description": "Start the Amiga Fizz/Fitz file server",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-amiga-fizz",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Fizz Status",
+        "description": "Query the Amiga Fizz/Fitz service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-amiga-fizz",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop Fizz",
+        "description": "Stop the Amiga Fizz/Fitz file server",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-amiga-fizz",
+        "args": ""
+      }
+    ]
+  }
+}

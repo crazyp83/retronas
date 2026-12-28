@@ -2625,4 +2625,25 @@ when those zones are active, including multi-NIC / VLAN layouts.
 More detail: `doc/next_pdp11.md`. Tests: `scripts/test-next-pdp11.sh`.
 
 
+## Optional: Amiga Fizz and amiga-smbfs
+
+The *Install* menu entry *amiga-net* (index 130) prepares
+`{{ retronas_path }}/amiga/` with `adf/`, `whdload/`, `lha/`, `hdf/` and
+`clients/` for real Amigas, FS-UAE, and WinUAE.
+
+**Fizz** (upstream name Fitz) is a lightweight TCP file server for 68000
+machines with little RAM. RetroNAS builds the pinned Fitz 2.3 `fitz-serve`
+and runs `retronas-amiga-fizz.service` on TCP **8123**. On the Amiga:
+`fitz mount <retronas-ip>:8123 RETRONAS:`
+
+**amiga-smbfs** mounts the Samba share `[amiga]`. That client speaks SMBv1.
+Global Samba keeps `min protocol = CORE`; SMB2 clients still negotiate SMB2.
+Ready-to-run scripts for Roadshow, AmiTCP, and MiamiDX are written to
+`amiga/clients/`.
+
+Helper: `/opt/retronas/bin/retronas-amiga-net status|list|client-script|client-info`.
+
+Full notes: `doc/amiga_net.md`. Tests: `scripts/test-amiga-net.sh`.
+
+
 
