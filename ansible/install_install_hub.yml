@@ -241,5 +241,5 @@
           - "HTTP/1.0 hub: TCP {{ install_hub_http_port }}"
           - "Samba share: {{ install_hub_share }}"
           - "AFP volume: [Install Media]"
-          - "Helper: {{ retronas_root }}/bin/retronas-install-hub status|optimize|dos-mem|build-boot-media"
+          - "Helper: {{ retronas_root }}/bin/retronas-install-hub status|optimize|dos-mem|mac-netboot|find-os|fetch|import|build-boot-media"
           - "Copy your own OS ISOs and boot floppies. RetroNAS does not include install media."

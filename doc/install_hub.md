@@ -69,6 +69,39 @@ recommended everyday and maintenance apps.
 
 TCP `8118` is opened in the retro and modern firewalld zones.
 
+## OS Media Finder & Downloader
+
+Page: `http://<retronas-ip>:8118/os-finder`
+
+JSON catalog: `http://<retronas-ip>:8118/os-finder/catalog.json`
+
+```
+retronas-install-hub find-os win98
+retronas-install-hub find-os "Mac OS 9" --ai
+retronas-install-hub fetch freedos-14-livecd
+retronas-install-hub fetch netbsd-101-macppc --dry-run
+retronas-install-hub import /path/to.iso --os win98se
+retronas-install-hub import https://example.invalid/FD14-LiveCD.zip --os freedos-14-livecd
+```
+
+`fetch` downloads only the official freely redistributable image you
+select, checks the catalog hash when one is present, unpacks `.zip` /
+`.7z` / `.gz` when needed, and registers the image under
+`install-media/<category>/`. Downloads stop at
+`retronas_install_hub_max_cache_mb`.
+
+Direct fetch covers FreeDOS 1.3/1.4, NetBSD, OpenBSD, FreeBSD, Debian
+Archive, Slackware, Alpine, Tiny Core, Puppy Linux, antiX, Haiku
+R1/beta5, RISC OS Open, AROS, and Apple System 7.0.1 / 7.5.3 / 7.5.5.
+Mac OS X / macOS 10.6-10.15 uses `gibMacOS` / `mist-cli` guidance.
+
+`find-os` covers proprietary vintage systems with pointers to WinWorldPC,
+Internet Archive, Macintosh Garden, Macintosh Repository, MacOS9Lives,
+OS9Forever, Microsoft Update Catalog, Apple Support, Hyperion
+Entertainment, and Arca Noae. `find-os --ai` calls
+`retronas-ai-lookup` (LiteLLM + SearXNG) for edition names, filenames,
+and SHA-256 checksums. RetroNAS never bundles copyrighted ISOs.
+
 ## Optimizer
 
 HTML 3.2 wizard: `http://<retronas-ip>:8118/optimize`
@@ -138,6 +171,73 @@ SYS the image with your own DOS.
 `[Install Media]` and LanDisc `views-mac` AFP shares (AppleDouble `._*`)
 and points at `http://<retronas-ip>:8080/boot/mac`.
 
+## All-Era Mac NetBoot Matrix
+
+Page: `http://<retronas-ip>:8118/mac-netboot`
+
+JSON catalog: `http://<retronas-ip>:8118/mac-netboot/catalog.json`
+
+```
+retronas-install-hub mac-netboot
+retronas-install-hub mac-netboot --json
+```
+
+The generator writes `.nbi` scaffolds, `NBImageInfo.plist`, dnsmasq/BSDP
+snippets, and Open Firmware scripts. Drop your own `.dmg` / ISO / Mac OS ROM,
+or link installers from the Mac OS Update Hub on TCP `8116`. RetroNAS does
+not include Apple ROMs or disk images.
+
+### NetBoot 1.0 (BOOTP + Option 221 `"Apple MacNC"`)
+
+Early New World ROM Macs (1998-mid-1999): tray-loading iMac G3, Power Mac G3
+Blue & White, PowerBook G3 Lombard, original Clamshell iBook. Use
+`kea-mboot` or dnsmasq BOOTP. Snippet: `dnsmasq-macnc.conf`.
+
+### NetBoot 2.0 (BSDP)
+
+DHCP Option 43/60 `AAPLBSDPC/ppc` and `AAPLBSDPC/i386`, plus `.nbi` bundles
+with `NBImageInfo.plist`. Snippet: `dnsmasq-bsdp.conf`.
+
+- Official Mac OS 9 New World PPC Macs (1999-2002): slot-loading iMac G3,
+  Power Mac G4 (PCI/AGP/Gigabit/Digital Audio/Quicksilver/Cube/MDD FW400),
+  iBook G3, PowerBook G3 Pismo, PowerBook G4 Titanium, early eMac / iMac G4.
+- Unsupported OS X-only G4 Macs booting patched Mac OS 9.2.2. The generator
+  writes `EnabledSystemIdentifiers` so BSDP serves these machines, pairing
+  with `Mac_OS_9.2.2_Unsupported_G4s`, patched Mac OS ROM 10.2.1, and CPU
+  Software 5.9 (`os9forever` / `OS9 Helper`, MacOS9Lives Unsupported-G4s):
+  - Power Mac G4 MDD FW800 (`PowerMac3,6`, 1.25 DP and 1.42 DP)
+  - Mac mini G4 (`PowerMac10,1`, `PowerMac10,2`)
+  - eMac G4 1.25 GHz / USB 2.0 (`PowerMac6,4`)
+  - iMac G4 USB 2.0 (`PowerMac6,1`, `PowerMac6,3`)
+  - iBook G4 (`PowerBook6,3`, `PowerBook6,5`, `PowerBook6,7`)
+  - PowerBook G4 Aluminum (`PowerBook5,1`–`5,4`, `PowerBook6,1`, `6,2`,
+    `6,4`, `6,8`). DDR2 DLSD `PowerBook5,8` / `5,9` remain unsupported.
+- Optional Open Firmware `cpu-version` spoof:
+
+```
+dev /cpus/PowerPC,G4@0
+80010201 encode-int " cpu-version" property
+boot enet:0,tbxi
+```
+
+- PowerPC G5 Macs (2003-2005): Power Mac G5, iMac G5, Xserve G5. Mac OS X
+  10.2-10.5 `.nbi` NetBoot.
+- Pre-T2 Intel Macs (2006-2018): MacBook, MacBook Pro, MacBook Air, iMac,
+  Mac mini, Mac Pro, Xserve. `AAPLBSDPC/i386` Mac OS X 10.4-10.15
+  NetBoot/NetInstall/NetRestore `.nbi`. T2 and Apple Silicon Macs dropped
+  Apple NetBoot.
+
+### Old World ROM Power Macs (1994-1998)
+
+Open Firmware 1.0.5-2.4: Power Mac 7200-9600, Beige G3, PowerBook
+3400/Kanga/Wallstreet, clones. These machines have no official Apple
+NetBoot. The kit includes:
+
+- `OS9Forever` (`OS9 Helper`) 9.2.1 / 9.2.2 upgrade path, unlocking 9.2.2
+  on Macs capped at 9.1
+- Open Firmware BOOTP `boot enet:,ofwboot.xcf` for NetBSD / Linux
+- LanDisc / AFP / BlueSCSI install bootstrap plus the Classic Mac launcher
+
 ## Settings
 
 ```
@@ -150,4 +250,4 @@ retronas_install_hub_landisc_http_port: 8080
 
 Helper config: `/etc/retronas/install-hub.conf`.
 
-Tests: `tests/test-install-hub.sh`.
+Tests: `tests/test-install-hub.sh` and `scripts/test-install-media-hub.sh`.

@@ -10,6 +10,8 @@ Python 3 standard library only. RetroNAS does not include OS ISOs or binaries.
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import html
 import json
 import os
@@ -19,8 +21,11 @@ import socket
 import socketserver
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.parse
+import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "1.0.0"
@@ -87,6 +92,7 @@ def load_conf(path=None):
         "INSTALL_HUB_LEGACY_HUB_PORT": "8117",
         "INSTALL_HUB_BOOT_DIR": "",
         "INSTALL_HUB_USER": "retronas",
+        "INSTALL_HUB_OS_CATALOG": "",
     }
     conf_path = path or env_or("INSTALL_HUB_CONF", DEFAULT_CONF)
     if os.path.isfile(conf_path):
@@ -1075,6 +1081,404 @@ This kit does not include a Mac OS ROM, System file, or installer.
     }
 
 
+# All-era Mac NetBoot matrix. Identifiers are Apple gestalt / BSDP
+# EnabledSystemIdentifiers values. RetroNAS never ships Apple ROMs or DMGs.
+MAC_NETBOOT_UNSUPPORTED_G4 = (
+    "PowerMac3,6",
+    "PowerMac10,1",
+    "PowerMac10,2",
+    "PowerMac6,4",
+    "PowerMac6,1",
+    "PowerMac6,3",
+    "PowerBook6,3",
+    "PowerBook6,5",
+    "PowerBook6,7",
+    "PowerBook5,1",
+    "PowerBook5,2",
+    "PowerBook5,3",
+    "PowerBook5,4",
+    "PowerBook6,1",
+    "PowerBook6,2",
+    "PowerBook6,4",
+    "PowerBook6,8",
+)
+MAC_NETBOOT_NETBOOT1 = (
+    "PowerMac1,1",
+    "PowerMac1,2",
+    "PowerBook1,1",
+    "PowerBook2,1",
+)
+MAC_NETBOOT_OFFICIAL_OS9 = (
+    "PowerMac2,1",
+    "PowerMac2,2",
+    "PowerMac3,1",
+    "PowerMac3,2",
+    "PowerMac3,3",
+    "PowerMac3,4",
+    "PowerMac3,5",
+    "PowerMac4,1",
+    "PowerMac4,2",
+    "PowerMac4,4",
+    "PowerMac5,1",
+    "PowerBook2,1",
+    "PowerBook2,2",
+    "PowerBook3,1",
+    "PowerBook3,2",
+    "PowerBook3,3",
+    "PowerBook3,4",
+    "PowerBook3,5",
+)
+MAC_NETBOOT_G5 = (
+    "PowerMac7,2",
+    "PowerMac7,3",
+    "PowerMac8,1",
+    "PowerMac8,2",
+    "PowerMac9,1",
+    "PowerMac11,2",
+    "RackMac3,1",
+)
+MAC_NETBOOT_INTEL = (
+    "MacBook1,1",
+    "MacBook5,2",
+    "MacBookPro1,1",
+    "MacBookPro11,3",
+    "MacBookAir1,1",
+    "MacBookAir7,2",
+    "iMac4,1",
+    "iMac14,2",
+    "Macmini1,1",
+    "Macmini7,1",
+    "MacPro1,1",
+    "MacPro6,1",
+    "Xserve1,1",
+    "Xserve3,1",
+)
+
+
+def mac_netboot_catalog(cfg=None, server_ip=None):
+    cfg = cfg or {}
+    ip = server_ip or (detect_ip(cfg) if cfg else "127.0.0.1")
+    port = (cfg.get("INSTALL_HUB_PORT") if cfg else None) or "8118"
+    mac_hub = (cfg.get("INSTALL_HUB_MAC_HUB_PORT") if cfg else None) or "8116"
+    ld_port = "8080"
+    if cfg:
+        ld_port = landisc_info(cfg)["http_port"]
+    return {
+        "title": "RetroNAS All-Era Mac NetBoot Matrix",
+        "server": ip,
+        "hub_port": port,
+        "mac_update_hub": "http://%s:%s/" % (ip, mac_hub),
+        "mac_apps": "http://%s:%s/apps" % (ip, mac_hub),
+        "landisc_mac": "http://%s:%s/boot/mac" % (ip, ld_port),
+        "lean_storage": True,
+        "copyright_note": "Drop your own .dmg / ISO / Mac OS ROM. RetroNAS generates scaffolds only.",
+        "eras": [
+            {
+                "id": "netboot1",
+                "name": "NetBoot 1.0 BOOTP + Apple MacNC",
+                "years": "1998-mid-1999",
+                "protocol": "BOOTP Option 221 Apple MacNC; kea-mboot / dnsmasq BOOTP",
+                "identifiers": list(MAC_NETBOOT_NETBOOT1),
+                "machines": [
+                    "Tray-loading iMac G3",
+                    "Power Mac G3 Blue & White",
+                    "PowerBook G3 Lombard",
+                    "Original Clamshell iBook",
+                ],
+            },
+            {
+                "id": "os9-newworld",
+                "name": "Official Mac OS 9 New World PPC",
+                "years": "1999-2002",
+                "protocol": "BSDP AAPLBSDPC/ppc + .nbi",
+                "identifiers": list(MAC_NETBOOT_OFFICIAL_OS9),
+                "machines": [
+                    "Slot-loading iMac G3",
+                    "Power Mac G4 PCI/AGP/Gigabit/Digital Audio/Quicksilver/Cube/MDD FW400",
+                    "iBook G3",
+                    "PowerBook G3 Pismo",
+                    "PowerBook G4 Titanium",
+                    "early eMac / iMac G4",
+                ],
+            },
+            {
+                "id": "unsupported-g4",
+                "name": "Unsupported OS X-only G4 Macs booting patched Mac OS 9.2.2",
+                "years": "2003-2005",
+                "protocol": "BSDP EnabledSystemIdentifiers + optional Open Firmware cpu-version spoof",
+                "identifiers": list(MAC_NETBOOT_UNSUPPORTED_G4),
+                "unsupported_note": "PowerBook5,8 and PowerBook5,9 DDR2 DLSD remain unsupported",
+                "machines": [
+                    "Power Mac G4 MDD FW800 PowerMac3,6 (1.25 DP and 1.42 DP)",
+                    "Mac mini G4 PowerMac10,1 PowerMac10,2",
+                    "eMac G4 1.25 GHz / USB 2.0 PowerMac6,4",
+                    "iMac G4 USB 2.0 PowerMac6,1 PowerMac6,3",
+                    "iBook G4 PowerBook6,3 PowerBook6,5 PowerBook6,7",
+                    "PowerBook G4 Aluminum PowerBook5,1-5,4 PowerBook6,1 6,2 6,4 6,8",
+                ],
+                "pairs_with": [
+                    "Mac_OS_9.2.2_Unsupported_G4s",
+                    "patched Mac OS ROM 10.2.1",
+                    "CPU Software 5.9",
+                    "os9forever / OS9 Helper",
+                    "MacOS9Lives Unsupported-G4s",
+                ],
+            },
+            {
+                "id": "g5",
+                "name": "PowerPC G5 Macs",
+                "years": "2003-2005",
+                "protocol": "BSDP AAPLBSDPC/ppc Mac OS X 10.2-10.5 .nbi",
+                "identifiers": list(MAC_NETBOOT_G5),
+                "machines": ["Power Mac G5", "iMac G5", "Xserve G5"],
+            },
+            {
+                "id": "intel",
+                "name": "Pre-T2 Intel Macs",
+                "years": "2006-2018",
+                "protocol": "BSDP AAPLBSDPC/i386 Mac OS X 10.4-10.15 NetBoot/NetInstall/NetRestore .nbi",
+                "identifiers": list(MAC_NETBOOT_INTEL),
+                "machines": [
+                    "MacBook",
+                    "MacBook Pro",
+                    "MacBook Air",
+                    "iMac",
+                    "Mac mini",
+                    "Mac Pro",
+                    "Xserve",
+                ],
+                "note": "T2 and Apple Silicon Macs dropped Apple NetBoot",
+            },
+            {
+                "id": "oldworld",
+                "name": "Old World ROM Power Macs",
+                "years": "1994-1998",
+                "protocol": "No official Apple NetBoot; OS9Forever + OF BOOTP + AFP/LanDisc/BlueSCSI",
+                "machines": [
+                    "Power Mac 7200-9600",
+                    "Power Mac G3 Beige",
+                    "PowerBook 3400 / Kanga / Wallstreet",
+                    "Old World clones",
+                ],
+                "firmware": "Open Firmware 1.0.5-2.4",
+            },
+        ],
+    }
+
+
+def plist_array(values):
+    lines = ["  <array>"]
+    for value in values:
+        lines.append("    <string>%s</string>" % value)
+    lines.append("  </array>")
+    return "\n".join(lines)
+
+
+def generate_nbimageinfo_plist(name, identifiers, boot_file="booter", root_path="NetBoot.dmg", index=4096):
+    ids = plist_array(identifiers)
+    return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>BootFile</key>
+  <string>%s</string>
+  <key>Index</key>
+  <integer>%d</integer>
+  <key>IsDefault</key>
+  <true/>
+  <key>IsEnabled</key>
+  <true/>
+  <key>IsInstall</key>
+  <true/>
+  <key>Name</key>
+  <string>%s</string>
+  <key>RootPath</key>
+  <string>%s</string>
+  <key>SupportsDiskless</key>
+  <false/>
+  <key>Type</key>
+  <string>NFS</string>
+  <key>EnabledSystemIdentifiers</key>
+%s
+</dict>
+</plist>
+""" % (boot_file, index, name, root_path, ids)
+
+
+def generate_of_cpu_spoof():
+    return """\\ Open Firmware cpu-version spoof for unsupported G4 Macs
+\\ Pair with patched Mac OS 9.2.2 / Mac OS ROM 10.2.1 + CPU Software 5.9
+\\ PowerMac3,6 MDD FW800 and the MacOS9Lives / os9forever Unsupported-G4s set
+dev /cpus/PowerPC,G4@0
+80010201 encode-int " cpu-version" property
+boot enet:0,tbxi
+"""
+
+
+def generate_oldworld_ofwboot():
+    return """\\ Old World ROM Open Firmware BOOTP recipe (OF 1.0.5-2.4)
+\\ Power Mac 7200-9600, Beige G3, PowerBook 3400/Kanga/Wallstreet, clones
+\\ NetBSD / Linux: boot enet:,ofwboot.xcf
+boot enet:,ofwboot.xcf
+
+\\ Classic Mac OS install bootstrap (no Apple NetBoot on Old World):
+\\ 1. OS9Forever / OS9 Helper 9.2.1 or 9.2.2 upgrade (unlocks 9.2.2 on Macs capped at 9.1)
+\\ 2. AFP [Install Media] or LanDisc views-mac
+\\ 3. BlueSCSI / ZuluSCSI tools disk, then the RetroNAS Mac launcher
+"""
+
+
+def generate_dnsmasq_macnc(server_ip):
+    return """# RetroNAS Mac NetBoot 1.0 (BOOTP + Option 221 "Apple MacNC")
+# Early New World: tray-loading iMac G3, B&W G3, Lombard, original iBook
+# Works with dnsmasq or kea-mboot. Does not include Apple ROM files.
+dhcp-match=set:macnc,221,Apple MacNC
+dhcp-boot=tag:macnc,apple/netboot/MacROM
+bootp-dynamic=tag:macnc
+enable-tftp
+tftp-root=/data/retronas
+# Server hint: %s
+""" % server_ip
+
+
+def generate_dnsmasq_bsdp(server_ip):
+    return """# RetroNAS Mac NetBoot 2.0 BSDP
+# DHCP Option 60 AAPLBSDPC/ppc and AAPLBSDPC/i386, Option 43 LIST/SELECT
+dhcp-vendorclass=set:bsdp-ppc,AAPLBSDPC/ppc
+dhcp-vendorclass=set:bsdp-i386,AAPLBSDPC/i386
+dhcp-vendorclass=set:bsdp,AAPLBSDPC
+dhcp-match=set:bsdp-list,43,01:01:01
+dhcp-match=set:bsdp-select,43,01:01:02
+dhcp-option-force=tag:bsdp,tag:bsdp-list,43,01:01:01
+dhcp-option-force=tag:bsdp,tag:bsdp-select,43,01:01:02
+# Point BSDP at your .nbi share after you drop a user-owned DMG.
+# Server hint: %s
+""" % server_ip
+
+
+def generate_mac_netboot_kit(cfg, server_ip=None):
+    ip = server_ip or detect_ip(cfg)
+    catalog = mac_netboot_catalog(cfg, ip)
+    os9_ids = list(MAC_NETBOOT_OFFICIAL_OS9) + list(MAC_NETBOOT_UNSUPPORTED_G4)
+    files = {
+        "catalog.json": json.dumps(catalog, indent=2, sort_keys=True) + "\n",
+        "of-cpu-version-spoof.txt": generate_of_cpu_spoof(),
+        "oldworld-ofwboot.txt": generate_oldworld_ofwboot(),
+        "dnsmasq-macnc.conf": generate_dnsmasq_macnc(ip),
+        "dnsmasq-bsdp.conf": generate_dnsmasq_bsdp(ip),
+        "NBImageInfo-os9.plist": generate_nbimageinfo_plist(
+            "Mac OS 9.2.2", os9_ids, index=4096
+        ),
+        "NBImageInfo-unsupported-g4.plist": generate_nbimageinfo_plist(
+            "Mac OS 9.2.2 Unsupported G4s", MAC_NETBOOT_UNSUPPORTED_G4, index=4097
+        ),
+        "NBImageInfo-osx-ppc.plist": generate_nbimageinfo_plist(
+            "Mac OS X PowerPC",
+            list(MAC_NETBOOT_OFFICIAL_OS9) + list(MAC_NETBOOT_UNSUPPORTED_G4) + list(MAC_NETBOOT_G5),
+            boot_file="booter", root_path="NetBoot.dmg", index=4098
+        ),
+        "NBImageInfo-osx-i386.plist": generate_nbimageinfo_plist(
+            "Mac OS X Intel", MAC_NETBOOT_INTEL, boot_file="booter",
+            root_path="NetBoot.dmg", index=4099
+        ),
+        "MAC-NETBOOT.TXT": """RetroNAS All-Era Mac NetBoot Matrix
+Server: %s
+
+This kit generates .nbi scaffolds, NBImageInfo.plist, dnsmasq/BSDP snippets,
+and Open Firmware scripts. Drop your own .dmg / ISO / Mac OS ROM, or link
+installers from the Mac OS Update Hub on TCP 8116.
+
+NetBoot 1.0: BOOTP Option 221 "Apple MacNC" (kea-mboot / dnsmasq)
+NetBoot 2.0: BSDP AAPLBSDPC/ppc and AAPLBSDPC/i386 + .nbi
+Unsupported G4s: EnabledSystemIdentifiers includes PowerMac3,6 and PowerMac10,1
+Old World: OS9Forever / OS9 Helper, boot enet:,ofwboot.xcf, AFP/LanDisc/BlueSCSI
+T2 and Apple Silicon Macs dropped Apple NetBoot.
+
+See catalog.json and http://%s:%s/mac-netboot
+""" % (ip, ip, cfg.get("INSTALL_HUB_PORT") or "8118"),
+    }
+    return files
+
+
+def write_nbi_scaffolds(outdir, files):
+    written = []
+    mapping = (
+        ("Mac OS 9.2.2.nbi", "NBImageInfo-os9.plist"),
+        ("Mac OS 9.2.2 Unsupported G4s.nbi", "NBImageInfo-unsupported-g4.plist"),
+        ("Mac OS X PowerPC.nbi", "NBImageInfo-osx-ppc.plist"),
+        ("Mac OS X Intel.nbi", "NBImageInfo-osx-i386.plist"),
+    )
+    for bundle, plist_name in mapping:
+        dest = os.path.join(outdir, bundle)
+        os.makedirs(dest, exist_ok=True)
+        path = os.path.join(dest, "NBImageInfo.plist")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(files[plist_name])
+        readme = os.path.join(dest, "README.txt")
+        with open(readme, "w", encoding="utf-8") as handle:
+            handle.write(
+                "Drop your own NetBoot.dmg or installer DMG in this .nbi folder.\n"
+                "RetroNAS does not include Apple disk images or ROMs.\n"
+            )
+        written.extend([path, readme])
+    return written
+
+
+def page_mac_netboot(cfg, host):
+    ip = hub_ip(cfg, host)
+    catalog = mac_netboot_catalog(cfg, ip)
+    rows = [
+        "<H1>All-Era Mac NetBoot Matrix</H1>",
+        "<P>NetBoot 1.0 BOOTP, BSDP .nbi, Old World bootstrap, and unsupported G4 Mac OS 9.2.2.</P>",
+        "<P>JSON catalog: <A HREF=\"/mac-netboot/catalog.json\">/mac-netboot/catalog.json</A></P>",
+        "<P>Mac OS Update Hub: <A HREF=\"http://%s:8116/\">:8116</A> apps: <A HREF=\"http://%s:8116/apps\">/apps</A></P>"
+        % (html.escape(ip), html.escape(ip)),
+        "<UL>",
+    ]
+    for era in catalog["eras"]:
+        rows.append("<LI><B>%s</B> (%s) - %s</LI>" % (
+            html.escape(era["name"]), html.escape(era["years"]), html.escape(era["protocol"])
+        ))
+        rows.append("<UL>")
+        for machine in era.get("machines") or []:
+            rows.append("<LI>%s</LI>" % html.escape(machine))
+        for ident in era.get("identifiers") or []:
+            rows.append("<LI><CODE>%s</CODE></LI>" % html.escape(ident))
+        for pair in era.get("pairs_with") or []:
+            rows.append("<LI>Pairs with %s</LI>" % html.escape(pair))
+        if era.get("unsupported_note"):
+            rows.append("<LI>%s</LI>" % html.escape(era["unsupported_note"]))
+        if era.get("note"):
+            rows.append("<LI>%s</LI>" % html.escape(era["note"]))
+        if era.get("firmware"):
+            rows.append("<LI>%s</LI>" % html.escape(era["firmware"]))
+        rows.append("</UL>")
+    rows.append("</UL>")
+    rows.append("<H2>Open Firmware cpu-version spoof</H2>")
+    rows.append("<PRE>%s</PRE>" % html.escape(generate_of_cpu_spoof()))
+    rows.append("<H2>Old World ROM bootstrap</H2>")
+    rows.append("<PRE>%s</PRE>" % html.escape(generate_oldworld_ofwboot()))
+    rows.append("<H2>Downloads</H2><UL>")
+    for name in (
+        "catalog.json",
+        "NBImageInfo-os9.plist",
+        "NBImageInfo-unsupported-g4.plist",
+        "NBImageInfo-osx-ppc.plist",
+        "NBImageInfo-osx-i386.plist",
+        "of-cpu-version-spoof.txt",
+        "oldworld-ofwboot.txt",
+        "dnsmasq-macnc.conf",
+        "dnsmasq-bsdp.conf",
+        "MAC-NETBOOT.TXT",
+    ):
+        rows.append('<LI><A HREF="/mac-netboot/%s">%s</A></LI>' % (name, name))
+    rows.append("</UL>")
+    rows.append("<P>CLI: <CODE>retronas-install-hub mac-netboot</CODE></P>")
+    rows.append("<P>RetroNAS does not include Apple ROMs or DMGs.</P>")
+    rows.append('<P><A HREF="/">Home</A></P>')
+    return html32("Mac NetBoot Matrix", "\n".join(rows))
+
+
 def generate_ipxe_builder(cfg, server_ip=None):
     ip = server_ip or detect_ip(cfg)
     port = cfg.get("INSTALL_HUB_PORT") or "8118"
@@ -1194,7 +1598,10 @@ def build_boot_media(cfg, kind="all", outdir=None, server_ip=None):
         dest = os.path.join(root, "mac-netboot")
         files = generate_mac_launcher(cfg, server_ip)
         written.extend(write_generated(dest, files, dos=False))
-        notes.append("mac-netboot: launcher and FloppyEmu/BlueSCSI kit written")
+        kit = generate_mac_netboot_kit(cfg, server_ip)
+        written.extend(write_generated(dest, kit, dos=False))
+        written.extend(write_nbi_scaffolds(dest, kit))
+        notes.append("mac-netboot: launcher, matrix, .nbi scaffolds, and Open Firmware scripts written")
     return written, notes
 
 
@@ -1243,6 +1650,8 @@ def page_home(cfg, host):
         '<LI><A HREF="/media/">Install media folders</A></LI>',
         '<LI><A HREF="/optimize">Hardware &amp; VM Setup Optimizer</A></LI>',
         '<LI><A HREF="/boot-media">Universal NetBoot Bootstrap Media</A></LI>',
+        '<LI><A HREF="/mac-netboot">All-Era Mac NetBoot Matrix</A></LI>',
+        '<LI><A HREF="/os-finder">OS Media Finder &amp; Downloader</A></LI>',
         '<LI><A HREF="/netboot/menu.ipxe">iPXE NetBoot menu</A></LI>',
         '<LI><A HREF="/api/netboot/menu.txt">DOS NetBoot menu text</A></LI>',
         "</UL>",
@@ -1368,6 +1777,7 @@ def page_boot_media(cfg, host):
 <LI><A HREF="/boot-media/pc-ipxe">iPXE chainload bootstrap (pc-ipxe)</A></LI>
 <LI><A HREF="/boot-media/dos-netboot">Pre-PXE DOS network boot floppy</A></LI>
 <LI><A HREF="/boot-media/mac-netboot">Classic Mac non-NetBoot launcher</A></LI>
+<LI><A HREF="/mac-netboot">All-Era Mac NetBoot Matrix and .nbi generator</A></LI>
 </UL>
 <P>Live menus: <A HREF="/netboot/menu.ipxe">/netboot/menu.ipxe</A>
 and <A HREF="/api/netboot/menu.txt">/api/netboot/menu.txt</A></P>
@@ -1534,6 +1944,61 @@ class HubHandler(BaseHTTPRequestHandler):
             files = generate_mac_launcher(cfg, host.split(":")[0])
             self._send(200, "text/plain", files["RetroNAS-NetBoot-Launcher.applescript"], head_only)
             return
+        if path == "/os-finder":
+            query = (urllib.parse.parse_qs(parsed.query).get("q") or [""])[0]
+            self._send(200, "text/html", page_os_finder(cfg, host, query), head_only)
+            return
+        if path in ("/os-finder/catalog.json", "/api/os-finder/catalog.json"):
+            body = json.dumps(os_media_catalog(cfg), indent=2, sort_keys=True) + "\n"
+            self._send(200, "application/json", body, head_only)
+            return
+        if path == "/os-finder/fetch":
+            qs = urllib.parse.parse_qs(parsed.query)
+            os_id = (qs.get("id") or [""])[0]
+            dry = (qs.get("dry_run") or ["0"])[0] in ("1", "true", "yes")
+            try:
+                result = fetch_os_media(cfg, os_id, dry_run=dry)
+                if dry:
+                    body = json.dumps(result, indent=2, sort_keys=True) + "\n"
+                    self._send(200, "application/json", body, head_only)
+                else:
+                    lines = ["Fetched %s" % os_id]
+                    for item in result:
+                        lines.append("%s/%s" % (item["category"], item["name"]))
+                    self._send(200, "text/plain", "\n".join(lines) + "\n", head_only)
+            except Exception as exc:
+                self._send(400, "text/plain", "fetch failed: %s\n" % exc, head_only)
+            return
+        if path == "/os-finder/import":
+            qs = urllib.parse.parse_qs(parsed.query)
+            source = (qs.get("source") or [""])[0]
+            os_key = (qs.get("os") or [""])[0]
+            sha256 = (qs.get("sha256") or [""])[0] or None
+            try:
+                items = import_os_media(cfg, source, os_key, sha256=sha256)
+                lines = ["imported %s" % source]
+                for item in items:
+                    lines.append("%s/%s" % (item["category"], item["name"]))
+                self._send(200, "text/plain", "\n".join(lines) + "\n", head_only)
+            except Exception as exc:
+                self._send(400, "text/plain", "import failed: %s\n" % exc, head_only)
+            return
+        if path == "/mac-netboot":
+            self._send(200, "text/html", page_mac_netboot(cfg, host), head_only)
+            return
+        if path in ("/mac-netboot/catalog.json", "/api/mac-netboot/catalog.json"):
+            body = json.dumps(mac_netboot_catalog(cfg, host.split(":")[0]), indent=2, sort_keys=True) + "\n"
+            self._send(200, "application/json", body, head_only)
+            return
+        if path.startswith("/mac-netboot/"):
+            name = path.rsplit("/", 1)[-1]
+            files = generate_mac_netboot_kit(cfg, host.split(":")[0])
+            if name in files:
+                ctype = "application/json" if name.endswith(".json") else "text/plain"
+                self._send(200, ctype, files[name], head_only)
+                return
+            self._send(404, "text/plain", "Not found\n", head_only)
+            return
         if path == "/netboot/menu.ipxe":
             self._send(200, "text/plain", generate_ipxe_menu(cfg, host.split(":")[0]), head_only)
             return
@@ -1663,6 +2128,951 @@ def maybe_ai_lookup(cfg, prompt):
     return 0
 
 
+
+# OS Media Finder catalog. Fetch entries are official freely redistributable
+# images. Guided entries are archival pointers only. RetroNAS never bundles
+# copyrighted or pirated ISOs.
+OS_MEDIA_CATALOG = (
+    {
+        "id": "freedos-13-livecd",
+        "name": "FreeDOS 1.3 LiveCD",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD13-LiveCD.zip",
+        "url": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/FD13-LiveCD.zip",
+        "sha256": "250d3980b38d988ddfe100df1a5d09009c6fee17cbabd17274d5284e02a491c4",
+        "sources": ["https://www.freedos.org/download/", "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/"],
+    },
+    {
+        "id": "freedos-13-bonuscd",
+        "name": "FreeDOS 1.3 BonusCD",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD13-BonusCD.zip",
+        "url": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/FD13-BonusCD.zip",
+        "sha256": "ab0832494505ddc641102942435843c3fed68231d2a5a5e0954288b8b39f84cd",
+        "sources": ["https://www.freedos.org/download/"],
+    },
+    {
+        "id": "freedos-13-floppy",
+        "name": "FreeDOS 1.3 Floppy Edition",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD13-FloppyEdition.zip",
+        "url": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/FD13-FloppyEdition.zip",
+        "sha256": "75a4e11a7fce6f124e20927b3022b4b715a2a3f7324c5f5bfea42d90d80eb072",
+        "sources": ["https://www.freedos.org/download/"],
+    },
+    {
+        "id": "freedos-14-livecd",
+        "name": "FreeDOS 1.4 LiveCD",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD14-LiveCD.zip",
+        "url": "https://download.freedos.org/1.4/FD14-LiveCD.zip",
+        "sha256": "2020ff6bb681967fd6eff8f51ad2e5cd5ab4421165948cef4246e4f7fcaf6339",
+        "sources": ["https://www.freedos.org/download/", "https://download.freedos.org/1.4/"],
+    },
+    {
+        "id": "freedos-14-bonuscd",
+        "name": "FreeDOS 1.4 BonusCD",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD14-BonusCD.zip",
+        "url": "https://download.freedos.org/1.4/FD14-BonusCD.zip",
+        "sha256": "59ef3c2a3011862f408f2f5dba725c08532674b99f0e16451e06cb6de73defa8",
+        "sources": ["https://www.freedos.org/download/"],
+    },
+    {
+        "id": "freedos-14-floppy",
+        "name": "FreeDOS 1.4 Floppy Edition",
+        "family": "dos",
+        "category": "dos",
+        "kind": "fetch",
+        "filename": "FD14-FloppyEdition.zip",
+        "url": "https://download.freedos.org/1.4/FD14-FloppyEdition.zip",
+        "sha256": "45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a",
+        "sources": ["https://www.freedos.org/download/"],
+    },
+    {
+        "id": "netbsd-101-i386",
+        "name": "NetBSD 10.1 i386",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "NetBSD-10.1-i386.iso",
+        "url": "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/NetBSD-10.1-i386.iso",
+        "sha512": "a07318347d4d40c971958d611bbc6b6d8068f50612b133d66b0948c5de1d24a2be297ea4fb905581ec5d7cc95c3997391e6e2553af964c839d2515c375d358bc",
+        "sources": ["https://www.netbsd.org/", "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/"],
+    },
+    {
+        "id": "netbsd-101-macppc",
+        "name": "NetBSD 10.1 macppc",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "NetBSD-10.1-macppc.iso",
+        "url": "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/NetBSD-10.1-macppc.iso",
+        "sha512": "17c0d6bdb057062463ccc5e980f0babf5bbdb22a814ffb2a8455d096b370bf5ac2c46ab9ece51d3c0d6fc408812fe0de9d1c5250bc5af2fdee709d0aefda324c",
+        "sources": ["https://www.netbsd.org/"],
+    },
+    {
+        "id": "netbsd-101-sparc",
+        "name": "NetBSD 10.1 sparc",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "NetBSD-10.1-sparc.iso",
+        "url": "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/NetBSD-10.1-sparc.iso",
+        "sha512": "542b4fd70084356519be26367f07f134c0588d206492a142ca6dc8f10b91cfee71cd0f7c11e3a6b8d3d3173a27ddfe8e7121a660b5e95509728712084d00ff43",
+        "sources": ["https://www.netbsd.org/"],
+    },
+    {
+        "id": "netbsd-101-vax",
+        "name": "NetBSD 10.1 vax",
+        "family": "bsd",
+        "category": "unix-workstations",
+        "kind": "fetch",
+        "filename": "NetBSD-10.1-vax.iso",
+        "url": "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/NetBSD-10.1-vax.iso",
+        "sha512": "aa763aa2240e4623adf09dd1a1ed2da0e3b96959d33544d52026a0c7c7448c6f0da8517bf059b9c53a9786782c0373b2e3da84de4b36cc5aeb669d219ac0f225",
+        "sources": ["https://www.netbsd.org/"],
+    },
+    {
+        "id": "netbsd-101-mac68k",
+        "name": "NetBSD 10.1 mac68k",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "NetBSD-10.1-mac68k.iso",
+        "url": "https://archive.netbsd.org/pub/NetBSD-archive/images/10.1/NetBSD-10.1-mac68k.iso",
+        "sha512": "e38cf7a77570e7bbdb77fe1ade457f7753579e78687a47e86a5be1e43fd0a89b8df638072c909194d145783e5eeaf640f1bf7721a22c7a685eea0eaabdd4af0a",
+        "sources": ["https://www.netbsd.org/"],
+    },
+    {
+        "id": "openbsd-78-i386",
+        "name": "OpenBSD 7.8 i386 install ISO",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "install78.iso",
+        "url": "https://cdn.openbsd.org/pub/OpenBSD/7.8/i386/install78.iso",
+        "sha256": "c1ec4c3965dac8bb0fbf605d008bf33efc7f1785f74bf7221ef2c78a4781cd16",
+        "sources": ["https://www.openbsd.org/", "https://cdn.openbsd.org/pub/OpenBSD/"],
+    },
+    {
+        "id": "freebsd-145-amd64-bootonly",
+        "name": "FreeBSD 14.5 amd64 bootonly",
+        "family": "bsd",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "FreeBSD-14.5-RELEASE-amd64-bootonly.iso",
+        "url": "https://download.freebsd.org/releases/amd64/amd64/ISO-IMAGES/14.5/FreeBSD-14.5-RELEASE-amd64-bootonly.iso",
+        "sha256": "33dd8e0bc682a08fc22b67313f44f8932e0e4aef7d2c9004b75840d03c0f79e9",
+        "sources": ["https://www.freebsd.org/", "https://download.freebsd.org/"],
+    },
+    {
+        "id": "debian-jessie-i386-netinst",
+        "name": "Debian Jessie 8.11.0 i386 netinst",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "debian-8.11.0-i386-netinst.iso",
+        "url": "https://cdimage.debian.org/cdimage/archive/8.11.0/i386/iso-cd/debian-8.11.0-i386-netinst.iso",
+        "sha256": "85172bf2fee3e72672981768cfb271eeb438bc54340320675bf84e200cddad42",
+        "sources": ["https://cdimage.debian.org/cdimage/archive/", "https://archive.debian.org/debian/"],
+    },
+    {
+        "id": "debian-wheezy-i386-netinst",
+        "name": "Debian Wheezy 7.11.0 i386 netinst",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "debian-7.11.0-i386-netinst.iso",
+        "url": "https://cdimage.debian.org/cdimage/archive/7.11.0/i386/iso-cd/debian-7.11.0-i386-netinst.iso",
+        "sha256": "87fbef381fb708c47505f6ad5d120c83731cb2730c5148e60298f8f1685d73d6",
+        "sources": ["https://cdimage.debian.org/cdimage/archive/"],
+    },
+    {
+        "id": "debian-squeeze-i386-netinst",
+        "name": "Debian Squeeze 6.0.10 i386 netinst",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "debian-6.0.10-i386-netinst.iso",
+        "url": "https://cdimage.debian.org/cdimage/archive/6.0.10/i386/iso-cd/debian-6.0.10-i386-netinst.iso",
+        "sha256": "fa54a8bf7e8578e5aa02fdb278b598256434a9dd8ab742510a3a3899a9dc4620",
+        "sources": ["https://cdimage.debian.org/cdimage/archive/"],
+    },
+    {
+        "id": "debian-woody-i386-cd1",
+        "name": "Debian Woody 3.0r6 i386 CD 1",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "debian-30r6-i386-binary-1.iso",
+        "url": "https://cdimage.debian.org/cdimage/archive/3.0_r6/i386/iso-cd/debian-30r6-i386-binary-1.iso",
+        "sources": ["https://cdimage.debian.org/cdimage/archive/3.0_r6/i386/iso-cd/"],
+    },
+    {
+        "id": "slackware-150-dvd",
+        "name": "Slackware 15.0 install DVD",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "slackware-15.0-install-dvd.iso",
+        "url": "https://mirrors.slackware.com/slackware/slackware-iso/slackware-15.0-iso/slackware-15.0-install-dvd.iso",
+        "md5": "c7dc8c447c7c9cbb83399f19c48b5669",
+        "sources": ["http://www.slackware.com/", "https://mirrors.slackware.com/slackware/slackware-iso/"],
+    },
+    {
+        "id": "alpine-321-x86",
+        "name": "Alpine Linux 3.21.3 x86 standard",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "alpine-standard-3.21.3-x86.iso",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86/alpine-standard-3.21.3-x86.iso",
+        "sha256": "77335b14b5722ede0c064eb4f41a08d6752e4da3b22470a24a7aeb7f217bcfcb",
+        "sources": ["https://alpinelinux.org/downloads/"],
+    },
+    {
+        "id": "tinycore-150",
+        "name": "Tiny Core Linux 15.0",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "TinyCore-15.0.iso",
+        "url": "http://tinycorelinux.net/15.x/x86/release/TinyCore-15.0.iso",
+        "md5": "46e41fe234679972578adb0b1d59e8b1",
+        "sources": ["http://tinycorelinux.net/"],
+    },
+    {
+        "id": "puppy-fossapup64-95",
+        "name": "Puppy Linux FossaPup64 9.5",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "fossapup64-9.5.iso",
+        "url": "https://distro.ibiblio.org/puppylinux/puppy-fossa/fossapup64-9.5.iso",
+        "sha256": "9f30d1c86f7e905833377b411c57866b30e59fe4535161002005bb938e8b38f5",
+        "sources": ["https://puppylinux-woof-ce.github.io/download.html", "https://distro.ibiblio.org/puppylinux/"],
+    },
+    {
+        "id": "antix-261-386-core",
+        "name": "antiX 26.1 386 core",
+        "family": "linux",
+        "category": "linux-bsd",
+        "kind": "fetch",
+        "filename": "antiX-26.1_386-core.iso",
+        "url": "https://sourceforge.net/projects/antix-linux/files/Final/antiX-26.1/antiX-26.1_386-core.iso/download",
+        "sha256": "5e07ed85acba1d2c33a7e41b089e80ce203eeb11d81af8c830e64e2e058ead7e",
+        "sources": ["https://antixlinux.com/download/"],
+    },
+    {
+        "id": "haiku-r1beta5-x86",
+        "name": "Haiku R1/beta5 32-bit",
+        "family": "haiku",
+        "category": "unix-workstations",
+        "kind": "fetch",
+        "filename": "haiku-r1beta5-x86_gcc2h-anyboot.iso",
+        "url": "https://mirrors.osuosl.org/pub/haiku/r1beta5/haiku-r1beta5-x86_gcc2h-anyboot.iso",
+        "sha256": "bd6d5015ce1d94ab2c3fa2f4f685491249938bde9acc55345f76098eb2ea424f",
+        "sources": ["https://www.haiku-os.org/get-haiku/r1beta5/"],
+    },
+    {
+        "id": "haiku-r1beta5-x86_64",
+        "name": "Haiku R1/beta5 64-bit",
+        "family": "haiku",
+        "category": "unix-workstations",
+        "kind": "fetch",
+        "filename": "haiku-r1beta5-x86_64-anyboot.iso",
+        "url": "https://mirrors.osuosl.org/pub/haiku/r1beta5/haiku-r1beta5-x86_64-anyboot.iso",
+        "sha256": "22ae312a38e98083718b6984186e753d15806bd6ea44542144fdcef42c4dcb69",
+        "sources": ["https://www.haiku-os.org/get-haiku/r1beta5/"],
+    },
+    {
+        "id": "riscos-pi-530",
+        "name": "RISC OS Open Pi 5.30",
+        "family": "riscos",
+        "category": "unix-workstations",
+        "kind": "fetch",
+        "filename": "RISCOSPi.5.30.zip",
+        "url": "https://www.riscosopen.org/zipfiles/platform/raspberry-pi/RISCOSPi.5.30.zip",
+        "sources": ["https://www.riscosopen.org/content/downloads/raspberry-pi"],
+    },
+    {
+        "id": "aros-nightly",
+        "name": "AROS nightly boot ISO",
+        "family": "aros",
+        "category": "amigaos",
+        "kind": "fetch",
+        "filename": "AROS-pc-i386-boot-iso.zip",
+        "url": "https://aros.sourceforge.io/download.html",
+        "sources": ["https://aros.sourceforge.io/download.html", "https://sourceforge.net/projects/aros/files/"],
+        "notes": "Open the official AROS download page, then import the zip you downloaded.",
+    },
+    {
+        "id": "apple-system-701",
+        "name": "Apple System 7.0.1",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "fetch",
+        "filename": "Mac System Software 7.0.1.1.7z",
+        "url": "https://archive.org/download/mac-system-software-7.0.1.1.7z/Mac%20System%20Software%207.0.1.1.7z",
+        "sources": [
+            "https://support.apple.com/",
+            "http://download.info.apple.com/Apple_Support_Area/Apple_Software_Updates/English-North_American/Macintosh/System/Older_System/System_7.0.x/",
+            "https://archive.org/details/mac-system-software-7.0.1.1.7z",
+        ],
+        "notes": "Apple historically released System 7.0.1 as a free download. Use Apple Support or the archived official set.",
+    },
+    {
+        "id": "apple-system-753",
+        "name": "Apple System 7.5.3",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "fetch",
+        "filename": "System7_5_3.img",
+        "url": "https://archive.org/download/AppleMacintoshSystem753/System7_5_3.img",
+        "sources": [
+            "https://support.apple.com/",
+            "http://download.info.apple.com/Apple_Support_Area/Apple_Software_Updates/English-North_American/Macintosh/System/Older_System/System_7.5_Version_7.5.3/",
+            "https://archive.org/details/AppleMacintoshSystem753",
+        ],
+    },
+    {
+        "id": "apple-system-755",
+        "name": "Apple System 7.5.5 Update",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "fetch",
+        "filename": "ZM-Sys_7.5.5_Upd_NetInstall.sea.bin",
+        "url": "https://archive.org/download/system-7.5.5-update/ZM-Sys_7.5.5_Upd_NetInstall.sea.bin",
+        "sources": [
+            "https://support.apple.com/",
+            "https://archive.org/details/system-7.5.5-update",
+        ],
+    },
+    {
+        "id": "macosx-gibmacos",
+        "name": "Mac OS X / macOS 10.6-10.15 via gibMacOS / mist-cli",
+        "family": "macosx",
+        "category": "macosx",
+        "kind": "guided",
+        "sources": [
+            "https://support.apple.com/",
+            "https://github.com/corpnewt/gibMacOS",
+            "https://github.com/ninxsoft/mist-cli",
+        ],
+        "notes": "Use gibMacOS or mist-cli to download Apple-hosted recovery/installers you are licensed to use. RetroNAS does not bundle macOS.",
+    },
+    {
+        "id": "msdos-622",
+        "name": "MS-DOS 6.22",
+        "family": "dos",
+        "category": "dos",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+        "aliases": ["msdos", "ms-dos", "dos 6.22"],
+    },
+    {
+        "id": "win31",
+        "name": "Windows 3.11",
+        "family": "windows",
+        "category": "win3x",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+        "aliases": ["windows 3.11", "wfw311", "win3.1"],
+    },
+    {
+        "id": "win95",
+        "name": "Windows 95",
+        "family": "windows",
+        "category": "win9x",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+    },
+    {
+        "id": "win98se",
+        "name": "Windows 98 SE",
+        "family": "windows",
+        "category": "win9x",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+        "aliases": ["windows 98", "win98", "98se"],
+    },
+    {
+        "id": "winme",
+        "name": "Windows ME",
+        "family": "windows",
+        "category": "win9x",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/"],
+    },
+    {
+        "id": "winnt4",
+        "name": "Windows NT 4.0",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+    },
+    {
+        "id": "win2000",
+        "name": "Windows 2000",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+    },
+    {
+        "id": "winxp",
+        "name": "Windows XP",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.catalog.update.microsoft.com/"],
+    },
+    {
+        "id": "winvista",
+        "name": "Windows Vista",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://www.catalog.update.microsoft.com/", "https://archive.org/", "https://winworldpc.com/"],
+    },
+    {
+        "id": "win7",
+        "name": "Windows 7",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://www.catalog.update.microsoft.com/", "https://archive.org/"],
+    },
+    {
+        "id": "win81",
+        "name": "Windows 8.1",
+        "family": "windows",
+        "category": "winnt-xp",
+        "kind": "guided",
+        "sources": ["https://www.catalog.update.microsoft.com/", "https://archive.org/"],
+    },
+    {
+        "id": "classic-mac-system",
+        "name": "Classic Mac OS System 1 through 9.2.2",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "guided",
+        "sources": [
+            "https://macintoshgarden.org/",
+            "https://www.macintoshrepository.org/",
+            "https://macos9lives.com/",
+            "https://archive.org/",
+            "https://support.apple.com/",
+        ],
+        "aliases": ["system 7", "mac os 8", "mac os 9", "macos 9"],
+    },
+    {
+        "id": "macos9-unsupported-g4",
+        "name": "Mac OS 9.2.2 Unsupported G4s",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "guided",
+        "filename": "Mac_OS_9.2.2_Unsupported_G4s.iso",
+        "sources": ["https://macos9lives.com/", "https://macintoshgarden.org/", "https://www.macintoshrepository.org/"],
+        "notes": "Look for Mac_OS_9.2.2_Unsupported_G4s.iso plus patched Mac OS ROM 10.2.1 and CPU Software 5.9.",
+        "aliases": ["unsupported g4", "powermac3,6", "mdd fw800"],
+    },
+    {
+        "id": "os9forever",
+        "name": "OS9Forever / OS9 Helper 9.2.1 / 9.2.2",
+        "family": "classic-mac",
+        "category": "classic-mac",
+        "kind": "guided",
+        "sources": ["https://macos9lives.com/", "https://macintoshgarden.org/", "https://www.macintoshrepository.org/"],
+        "notes": "OS9Forever / OS9 Helper unlocks Mac OS 9.2.2 on Macs capped at 9.1.",
+        "aliases": ["os9 helper", "os9forever"],
+    },
+    {
+        "id": "macosx-10",
+        "name": "Mac OS X 10.0-10.15",
+        "family": "macosx",
+        "category": "macosx",
+        "kind": "guided",
+        "sources": [
+            "https://support.apple.com/",
+            "https://macintoshgarden.org/",
+            "https://www.macintoshrepository.org/",
+            "https://archive.org/",
+            "https://github.com/corpnewt/gibMacOS",
+            "https://github.com/ninxsoft/mist-cli",
+        ],
+        "aliases": ["macos x", "os x", "tiger", "leopard", "snow leopard"],
+    },
+    {
+        "id": "os2-warp4",
+        "name": "OS/2 Warp 4",
+        "family": "os2",
+        "category": "os2",
+        "kind": "guided",
+        "sources": ["https://winworldpc.com/", "https://archive.org/", "https://www.arcanoae.com/"],
+    },
+    {
+        "id": "arcaos",
+        "name": "ArcaOS",
+        "family": "os2",
+        "category": "os2",
+        "kind": "guided",
+        "sources": ["https://www.arcanoae.com/"],
+        "notes": "ArcaOS is commercial. Buy from Arca Noae.",
+    },
+    {
+        "id": "amigaos-31",
+        "name": "AmigaOS 3.1",
+        "family": "amigaos",
+        "category": "amigaos",
+        "kind": "guided",
+        "sources": ["https://www.hyperion-entertainment.com/", "https://archive.org/"],
+    },
+    {
+        "id": "amigaos-32",
+        "name": "AmigaOS 3.2",
+        "family": "amigaos",
+        "category": "amigaos",
+        "kind": "guided",
+        "sources": ["https://www.hyperion-entertainment.com/"],
+        "notes": "AmigaOS 3.2 is sold by Hyperion Entertainment.",
+    },
+    {
+        "id": "beos-5",
+        "name": "BeOS 5",
+        "family": "beos",
+        "category": "unix-workstations",
+        "kind": "guided",
+        "sources": ["https://archive.org/", "https://winworldpc.com/"],
+    },
+    {
+        "id": "irix",
+        "name": "IRIX",
+        "family": "unix",
+        "category": "unix-workstations",
+        "kind": "guided",
+        "sources": ["https://archive.org/", "https://winworldpc.com/"],
+    },
+    {
+        "id": "solaris",
+        "name": "Solaris",
+        "family": "unix",
+        "category": "unix-workstations",
+        "kind": "guided",
+        "sources": ["https://archive.org/", "https://winworldpc.com/"],
+    },
+    {
+        "id": "nextstep",
+        "name": "NeXTSTEP",
+        "family": "unix",
+        "category": "unix-workstations",
+        "kind": "guided",
+        "sources": ["https://archive.org/", "https://winworldpc.com/"],
+        "aliases": ["nextstep", "openstep"],
+    },
+)
+
+OS_CATEGORY_ALIASES = {
+    "dos": "dos",
+    "freedos": "dos",
+    "msdos": "dos",
+    "win3x": "win3x",
+    "win31": "win3x",
+    "win9x": "win9x",
+    "win95": "win9x",
+    "win98": "win9x",
+    "win98se": "win9x",
+    "winme": "win9x",
+    "winnt-xp": "winnt-xp",
+    "winnt4": "winnt-xp",
+    "win2000": "winnt-xp",
+    "winxp": "winnt-xp",
+    "classic-mac": "classic-mac",
+    "macos9": "classic-mac",
+    "macosx": "macosx",
+    "linux-bsd": "linux-bsd",
+    "linux": "linux-bsd",
+    "bsd": "linux-bsd",
+    "os2": "os2",
+    "amigaos": "amigaos",
+    "aros": "amigaos",
+    "unix-workstations": "unix-workstations",
+    "haiku": "unix-workstations",
+    "beos": "unix-workstations",
+}
+
+
+def os_media_catalog(cfg=None):
+    items = [dict(item) for item in OS_MEDIA_CATALOG]
+    extra = ""
+    if cfg:
+        extra = cfg.get("INSTALL_HUB_OS_CATALOG") or ""
+    if extra and os.path.isfile(extra):
+        try:
+            with open(extra, "r", encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            more = loaded.get("items") if isinstance(loaded, dict) else loaded
+            if isinstance(more, list):
+                by_id = {item["id"]: item for item in items}
+                for item in more:
+                    if isinstance(item, dict) and item.get("id"):
+                        by_id[item["id"]] = item
+                items = list(by_id.values())
+        except (OSError, ValueError, TypeError):
+            pass
+    return {
+        "title": "RetroNAS OS Media Finder",
+        "lean_storage": True,
+        "copyright_note": "Fetch only freely redistributable official media. Guided entries are archival pointers. RetroNAS never bundles copyrighted ISOs.",
+        "items": items,
+    }
+
+
+def find_os_item(catalog, key):
+    key = (key or "").strip().lower()
+    if not key:
+        return None
+    for item in catalog.get("items") or []:
+        names = [item.get("id"), item.get("name"), item.get("filename")]
+        names.extend(item.get("aliases") or [])
+        if any(key == str(name).lower() for name in names if name):
+            return item
+    return None
+
+
+def search_os_catalog(catalog, query):
+    query = (query or "").strip().lower()
+    items = catalog.get("items") or []
+    if not query:
+        return items
+    hits = []
+    for item in items:
+        blob = " ".join(
+            str(item.get(field) or "")
+            for field in ("id", "name", "family", "category", "filename", "notes")
+        ).lower()
+        blob += " " + " ".join(item.get("aliases") or []).lower()
+        blob += " " + " ".join(item.get("sources") or []).lower()
+        if query in blob:
+            hits.append(item)
+    return hits
+
+
+def resolve_os_category(os_key, catalog=None):
+    catalog = catalog or os_media_catalog()
+    item = find_os_item(catalog, os_key)
+    if item and item.get("category") in CATEGORIES:
+        return item["category"], item
+    alias = OS_CATEGORY_ALIASES.get((os_key or "").strip().lower())
+    if alias:
+        return alias, item
+    if os_key in CATEGORIES:
+        return os_key, item
+    raise ValueError("unknown OS or category: %s" % os_key)
+
+
+def downloads_dir(cfg):
+    return os.path.join(cfg["INSTALL_HUB_ROOT"], ".downloads")
+
+
+def storage_budget_bytes(cfg):
+    return int(cfg.get("INSTALL_HUB_MAX_CACHE_MB") or 2048) * 1024 * 1024
+
+
+def dir_usage_bytes(path):
+    total = 0
+    if not os.path.isdir(path):
+        return 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            total += file_size(os.path.join(root, name))
+    return total
+
+
+def media_usage_bytes(cfg):
+    total = dir_usage_bytes(cache_dir(cfg)) + dir_usage_bytes(downloads_dir(cfg))
+    for category in CATEGORIES:
+        folder = os.path.join(cfg["INSTALL_HUB_ROOT"], category)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and not os.path.islink(path):
+                total += file_size(path)
+    return total
+
+
+def ensure_budget(cfg, extra_bytes):
+    used = media_usage_bytes(cfg)
+    limit = storage_budget_bytes(cfg)
+    if extra_bytes and used + extra_bytes > limit:
+        raise ValueError(
+            "storage budget exceeded: need %d bytes, used %d of %d"
+            % (extra_bytes, used, limit)
+        )
+
+
+def hash_file(path, algo="sha256"):
+    digest = hashlib.new(algo)
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(CHUNK)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_known_hashes(path, item=None, sha256=None):
+    item = item or {}
+    expect_sha256 = (sha256 or item.get("sha256") or "").lower()
+    expect_sha512 = (item.get("sha512") or "").lower()
+    expect_md5 = (item.get("md5") or "").lower()
+    if expect_sha256:
+        got = hash_file(path, "sha256")
+        if got != expect_sha256:
+            raise ValueError("SHA-256 mismatch: got %s expected %s" % (got, expect_sha256))
+        return "sha256"
+    if expect_sha512:
+        got = hash_file(path, "sha512")
+        if got != expect_sha512:
+            raise ValueError("SHA-512 mismatch: got %s expected %s" % (got, expect_sha512))
+        return "sha512"
+    if expect_md5:
+        got = hash_file(path, "md5")
+        if got != expect_md5:
+            raise ValueError("MD5 mismatch: got %s expected %s" % (got, expect_md5))
+        return "md5"
+    return ""
+
+
+def http_download(url, dest, cfg):
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "RetroNAS-InstallHub/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        length = resp.headers.get("Content-Length")
+        if length:
+            ensure_budget(cfg, int(length))
+        tmp = dest + ".part"
+        written = 0
+        with open(tmp, "wb") as handle:
+            while True:
+                chunk = resp.read(CHUNK)
+                if not chunk:
+                    break
+                written += len(chunk)
+                ensure_budget(cfg, written)
+                handle.write(chunk)
+        os.replace(tmp, dest)
+    return dest
+
+
+IMAGE_EXTS = ISO_EXTS + FLOPPY_EXTS + (".dmg", ".img", ".iso", ".toast", ".cdr", ".smi", ".bin", ".sea", ".zip")
+
+
+def unpack_if_needed(path, workdir):
+    lower = path.lower()
+    os.makedirs(workdir, exist_ok=True)
+    extracted = []
+    if lower.endswith(".zip"):
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(workdir)
+            extracted = [os.path.join(workdir, name) for name in archive.namelist()]
+    elif lower.endswith(".7z"):
+        tool = shutil.which("7z") or shutil.which("7za")
+        if not tool:
+            return [path]
+        subprocess.check_call([tool, "x", "-y", "-o" + workdir, path], stdout=subprocess.DEVNULL)
+        for root, _dirs, files in os.walk(workdir):
+            for name in files:
+                extracted.append(os.path.join(root, name))
+    elif lower.endswith(".gz") and not lower.endswith(".tar.gz"):
+        out = os.path.join(workdir, os.path.basename(path)[:-3])
+        with gzip.open(path, "rb") as src, open(out, "wb") as dest:
+            shutil.copyfileobj(src, dest)
+        extracted = [out]
+    elif lower.endswith(".tar.gz") or lower.endswith(".tgz"):
+        with tarfile.open(path, "r:gz") as archive:
+            archive.extractall(workdir)
+        for root, _dirs, files in os.walk(workdir):
+            for name in files:
+                extracted.append(os.path.join(root, name))
+    else:
+        return [path]
+    images = [
+        item for item in extracted
+        if os.path.isfile(item) and item.lower().endswith(ISO_EXTS + FLOPPY_EXTS + (".dmg", ".img", ".iso"))
+    ]
+    return images or [path]
+
+
+def refresh_netboot_index(cfg):
+    try:
+        build_boot_media(cfg, "mac-netboot")
+    except Exception:
+        pass
+    refresh_landisc_catalog(cfg)
+
+
+def import_os_media(cfg, source, os_key, sha256=None, name=None):
+    ensure_layout(cfg)
+    catalog = os_media_catalog(cfg)
+    category, item = resolve_os_category(os_key, catalog)
+    os.makedirs(downloads_dir(cfg), exist_ok=True)
+    if source.startswith("http://") or source.startswith("https://"):
+        filename = name or (item.get("filename") if item else None) or os.path.basename(urllib.parse.urlparse(source).path) or "download.bin"
+        dest = os.path.join(downloads_dir(cfg), filename)
+        http_download(source, dest, cfg)
+        local = dest
+    else:
+        local = os.path.abspath(source)
+        if not os.path.isfile(local):
+            raise ValueError("source is not a file: %s" % local)
+        ensure_budget(cfg, file_size(local) if (load_catalog(cfg).get("mode") != "link") else 0)
+    verify_known_hashes(local, item, sha256=sha256)
+    unpacked = unpack_if_needed(local, os.path.join(downloads_dir(cfg), "unpack-" + os.path.basename(local)))
+    registered = []
+    mode = load_catalog(cfg).get("mode") or cfg.get("INSTALL_HUB_MODE") or "link"
+    storage = mode if mode in ("link", "cache", "mirror") else "link"
+    for path in unpacked:
+        media_name = name if (name and len(unpacked) == 1) else os.path.basename(path)
+        registered.append(add_media(cfg, path, category, storage=storage, name=media_name))
+    refresh_netboot_index(cfg)
+    return registered
+
+
+def fetch_os_media(cfg, os_id, dry_run=False):
+    catalog = os_media_catalog(cfg)
+    item = find_os_item(catalog, os_id)
+    if not item:
+        raise ValueError("unknown OS id: %s" % os_id)
+    if item.get("kind") != "fetch":
+        raise ValueError("%s is a guided archival entry; use find-os and import your own media" % os_id)
+    url = item.get("url") or ""
+    if dry_run:
+        return {
+            "id": item["id"],
+            "name": item["name"],
+            "url": url,
+            "filename": item.get("filename"),
+            "sha256": item.get("sha256") or "",
+            "category": item.get("category"),
+            "dry_run": True,
+        }
+    if not url.startswith("http://") and not url.startswith("https://"):
+        raise ValueError("no direct download URL for %s" % os_id)
+    if url.rstrip("/").endswith((".html", ".htm")) or "sourceforge.io/download" in url:
+        raise ValueError("open the official page and import the file: %s" % url)
+    return import_os_media(cfg, url, item["id"], sha256=item.get("sha256"))
+
+
+def run_os_ai_lookup(cfg, query):
+    binary = cfg.get("INSTALL_HUB_AI_BIN") or ""
+    prompt = (
+        "Find exact edition names, filenames, and expected SHA-256 checksums for %s "
+        "install media from reputable archival or official sources. Do not provide "
+        "pirated download links."
+    ) % query
+    if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+        return {"ok": False, "error": "retronas-ai-lookup is not installed"}
+    try:
+        output = subprocess.check_output(
+            [binary, "query", prompt, "--search", query, "--json"],
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+        try:
+            parsed = json.loads(output)
+        except ValueError:
+            parsed = {"ok": True, "answer": output}
+        return parsed
+    except (OSError, subprocess.CalledProcessError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def format_os_find(hits, ai_result=None):
+    lines = []
+    if not hits:
+        lines.append("No catalog matches.")
+    for item in hits:
+        lines.append("%s  [%s]  %s" % (item.get("id"), item.get("kind"), item.get("name")))
+        if item.get("filename"):
+            lines.append("  filename: %s" % item["filename"])
+        if item.get("sha256"):
+            lines.append("  sha256: %s" % item["sha256"])
+        if item.get("url") and item.get("kind") == "fetch":
+            lines.append("  fetch: retronas-install-hub fetch %s" % item["id"])
+            lines.append("  url: %s" % item["url"])
+        for source in item.get("sources") or []:
+            lines.append("  source: %s" % source)
+        if item.get("notes"):
+            lines.append("  note: %s" % item["notes"])
+        lines.append("  import: retronas-install-hub import <url-or-path> --os %s" % item.get("id"))
+    if ai_result:
+        lines.append("")
+        lines.append("AI lookup:")
+        if ai_result.get("answer"):
+            lines.append(str(ai_result.get("answer")))
+        elif ai_result.get("error"):
+            lines.append(str(ai_result.get("error")))
+        else:
+            lines.append(json.dumps(ai_result, indent=2, sort_keys=True))
+    return "\n".join(lines) + "\n"
+
+
+def page_os_finder(cfg, host, query=""):
+    catalog = os_media_catalog(cfg)
+    hits = search_os_catalog(catalog, query)
+    rows = [
+        "<H1>OS Media Finder &amp; Downloader</H1>",
+        "<P>Fetch official freely redistributable media, or follow archival pointers for commercial vintage OSes.</P>",
+        "<P>JSON catalog: <A HREF=\"/os-finder/catalog.json\">/os-finder/catalog.json</A></P>",
+        '<FORM METHOD="GET" ACTION="/os-finder">',
+        'Find OS: <INPUT NAME="q" VALUE="%s"> <INPUT TYPE="SUBMIT" VALUE="Find">' % html.escape(query, quote=True),
+        "</FORM>",
+        "<P>CLI: <CODE>retronas-install-hub find-os</CODE>, <CODE>fetch</CODE>, <CODE>import</CODE></P>",
+        "<H2>Results</H2><UL>",
+    ]
+    for item in hits:
+        rows.append("<LI><B>%s</B> (%s) [%s]" % (
+            html.escape(item.get("name") or ""),
+            html.escape(item.get("id") or ""),
+            html.escape(item.get("kind") or ""),
+        ))
+        if item.get("kind") == "fetch" and item.get("url"):
+            rows.append(' <A HREF="/os-finder/fetch?id=%s&amp;dry_run=1">dry-run</A>' % html.escape(item["id"], quote=True))
+            rows.append(' <A HREF="/os-finder/fetch?id=%s">fetch</A>' % html.escape(item["id"], quote=True))
+        rows.append("<BR>Category %s" % html.escape(item.get("category") or ""))
+        if item.get("sha256"):
+            rows.append("<BR>SHA-256 %s" % html.escape(item["sha256"]))
+        for source in item.get("sources") or []:
+            rows.append('<BR><A HREF="%s">%s</A>' % (html.escape(source, quote=True), html.escape(source)))
+        if item.get("notes"):
+            rows.append("<BR>%s" % html.escape(item["notes"]))
+        rows.append("</LI>")
+    rows.append("</UL>")
+    rows.append("<H2>Import your own media</H2>")
+    rows.append('<FORM METHOD="GET" ACTION="/os-finder/import">')
+    rows.append('URL or path: <INPUT NAME="source" SIZE="40"> OS: <INPUT NAME="os" SIZE="16"> ')
+    rows.append('<INPUT TYPE="SUBMIT" VALUE="Import">')
+    rows.append("</FORM>")
+    rows.append("<P>RetroNAS does not include copyrighted OS ISOs.</P>")
+    rows.append('<P><A HREF="/">Home</A></P>')
+    return html32("OS Media Finder", "\n".join(rows))
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="RetroNAS Install Media & Optimizer Hub")
     parser.add_argument("--conf", default=None)
@@ -1694,6 +3104,26 @@ def parse_args(argv):
     mac = sub.add_parser("mac")
     mac.add_argument("--platform", default="ppc")
     mac.add_argument("--out")
+
+    macnb = sub.add_parser("mac-netboot")
+    macnb.add_argument("--out")
+    macnb.add_argument("--ip")
+    macnb.add_argument("--json", action="store_true")
+
+    findos = sub.add_parser("find-os")
+    findos.add_argument("query", nargs="?", default="")
+    findos.add_argument("--ai", action="store_true")
+    findos.add_argument("--json", action="store_true")
+
+    fetch = sub.add_parser("fetch")
+    fetch.add_argument("os_id")
+    fetch.add_argument("--dry-run", action="store_true")
+
+    imp = sub.add_parser("import")
+    imp.add_argument("source")
+    imp.add_argument("--os", required=True)
+    imp.add_argument("--sha256")
+    imp.add_argument("--name")
 
     other = sub.add_parser("other")
     other.add_argument("--os", default="linux")
@@ -1751,6 +3181,51 @@ def main(argv=None):
         files = generate_mac_files(vars(args))
         out = args.out or os.path.join(cfg["INSTALL_HUB_ROOT"], "optimize", "mac")
         for path in write_generated(out, files, dos=False):
+            print(path)
+        return 0
+    if cmd == "find-os":
+        catalog = os_media_catalog(cfg)
+        hits = search_os_catalog(catalog, args.query)
+        ai_result = run_os_ai_lookup(cfg, args.query or "vintage operating system install media") if args.ai else None
+        if args.json:
+            payload = {"query": args.query, "items": hits}
+            if ai_result is not None:
+                payload["ai"] = ai_result
+            sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            return 0
+        sys.stdout.write(format_os_find(hits, ai_result))
+        return 0
+    if cmd == "fetch":
+        try:
+            result = fetch_os_media(cfg, args.os_id, dry_run=args.dry_run)
+        except Exception as exc:
+            print("fetch failed: %s" % exc)
+            return 1
+        if args.dry_run:
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
+        for item in result:
+            print("%s -> %s/%s" % (args.os_id, item["category"], item["name"]))
+        return 0
+    if cmd == "import":
+        try:
+            items = import_os_media(cfg, args.source, args.os, sha256=args.sha256, name=args.name)
+        except Exception as exc:
+            print("import failed: %s" % exc)
+            return 1
+        for item in items:
+            print("imported %s/%s" % (item["category"], item["name"]))
+        return 0
+    if cmd == "mac-netboot":
+        if args.json:
+            sys.stdout.write(json.dumps(mac_netboot_catalog(cfg, args.ip), indent=2, sort_keys=True) + "\n")
+            return 0
+        out = args.out or os.path.join(cfg["INSTALL_HUB_BOOT_DIR"], "mac-netboot")
+        files = generate_mac_launcher(cfg, args.ip)
+        files.update(generate_mac_netboot_kit(cfg, args.ip))
+        for path in write_generated(out, files, dos=False):
+            print(path)
+        for path in write_nbi_scaffolds(out, files):
             print(path)
         return 0
     if cmd == "other":

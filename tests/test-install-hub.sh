@@ -22,10 +22,15 @@ export PYTHONDONTWRITEBYTECODE=1
 
 T="$(mktemp -d)"
 SERVER_PID=""
+MOCK_PID=""
 cleanup() {
   if [ -n "${SERVER_PID}" ]; then
     kill "${SERVER_PID}" 2>/dev/null || true
     wait "${SERVER_PID}" 2>/dev/null || true
+  fi
+  if [ -n "${MOCK_PID}" ]; then
+    kill "${MOCK_PID}" 2>/dev/null || true
+    wait "${MOCK_PID}" 2>/dev/null || true
   fi
   rm -rf "${T}"
 }
@@ -220,7 +225,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 fetch() { curl -fsS "http://127.0.0.1:${PORT}$1"; }
 check "GET / is HTML 3.2 and cross-links update hubs" \
-  'fetch / | grep -q "HTML 3.2" && fetch / | grep -q ":8115" && fetch / | grep -q ":8116" && fetch / | grep -q ":8117"'
+  'fetch / | grep -q "HTML 3.2" && fetch / | grep -q ":8115" && fetch / | grep -q ":8116" && fetch / | grep -q ":8117" && fetch / | grep -q "/mac-netboot" && fetch / | grep -q "/os-finder"'
 check "GET / lists Post-Install Essentials /apps pages" \
   'fetch / | grep -q "Post-Install Essentials" && fetch / | grep -q ":8115/apps" && fetch / | grep -q ":8116/apps" && fetch / | grep -q ":8117/apps"'
 check "GET /optimize lists DOS Windows Mac other" \
@@ -241,10 +246,105 @@ check "GET /netboot/retronas-chain.ipxe has the exact LanDisc return URL" \
 check "HTTP response is HTTP/1.0" \
   'curl -sSI "http://127.0.0.1:${PORT}/health" | grep -q "HTTP/1.0"'
 
+echo "== Mac NetBoot matrix"
+hub mac-netboot --out "${T}/macnb" --ip 192.0.2.10 >/dev/null
+hub mac-netboot --json --ip 192.0.2.10 > "${T}/mac-catalog.json"
+check "mac-netboot JSON catalog covers NetBoot 1.0 BSDP G5 Intel Old World" \
+  '"${PYTHON}" -c "
+import json
+d=json.load(open(\"${T}/mac-catalog.json\"))
+ids=[e[\"id\"] for e in d[\"eras\"]]
+assert ids==[\"netboot1\",\"os9-newworld\",\"unsupported-g4\",\"g5\",\"intel\",\"oldworld\"], ids
+g4=next(e for e in d[\"eras\"] if e[\"id\"]==\"unsupported-g4\")
+assert \"PowerMac3,6\" in g4[\"identifiers\"]
+assert \"PowerMac10,1\" in g4[\"identifiers\"]
+assert \"PowerBook5,8\" in g4[\"unsupported_note\"]
+"'
+check "unsupported G4 NBImageInfo.plist enables PowerMac3,6 and PowerMac10,1" \
+  'grep -q "EnabledSystemIdentifiers" "${T}/macnb/Mac OS 9.2.2 Unsupported G4s.nbi/NBImageInfo.plist" && grep -q "PowerMac3,6" "${T}/macnb/Mac OS 9.2.2 Unsupported G4s.nbi/NBImageInfo.plist" && grep -q "PowerMac10,1" "${T}/macnb/Mac OS 9.2.2 Unsupported G4s.nbi/NBImageInfo.plist"'
+check "Open Firmware cpu-version spoof script is generated" \
+  'grep -q "dev /cpus/PowerPC,G4@0" "${T}/macnb/of-cpu-version-spoof.txt" && grep -q "80010201 encode-int" "${T}/macnb/of-cpu-version-spoof.txt" && grep -q "cpu-version" "${T}/macnb/of-cpu-version-spoof.txt" && grep -q "boot enet:0,tbxi" "${T}/macnb/of-cpu-version-spoof.txt"'
+check "Old World recipe includes OS9Forever and ofwboot.xcf" \
+  'grep -q "boot enet:,ofwboot.xcf" "${T}/macnb/oldworld-ofwboot.txt" && grep -q "OS9Forever" "${T}/macnb/oldworld-ofwboot.txt" && grep -q "OS9 Helper" "${T}/macnb/oldworld-ofwboot.txt"'
+check "dnsmasq snippets cover MacNC and BSDP" \
+  'grep -q "Apple MacNC" "${T}/macnb/dnsmasq-macnc.conf" && grep -q "AAPLBSDPC/ppc" "${T}/macnb/dnsmasq-bsdp.conf" && grep -q "AAPLBSDPC/i386" "${T}/macnb/dnsmasq-bsdp.conf"'
+check "GET /mac-netboot is HTML 3.2 and lists unsupported G4 identifiers" \
+  'fetch /mac-netboot | grep -q "HTML 3.2" && fetch /mac-netboot | grep -q "PowerMac3,6" && fetch /mac-netboot | grep -q "PowerMac10,1" && fetch /mac-netboot | grep -q "boot enet:0,tbxi"'
+check "GET /mac-netboot/catalog.json includes unsupported G4 era" \
+  'fetch /mac-netboot/catalog.json | grep -q "unsupported-g4" && fetch /mac-netboot/catalog.json | grep -q "PowerMac3,6"'
+
+echo "== OS Media Finder"
+hub find-os --json > "${T}/os-catalog.json"
+check "OS media catalog lists FreeDOS NetBSD Haiku Apple System 7 and guided Win98" \
+  '"${PYTHON}" -c "
+import json
+d=json.load(open(\"${T}/os-catalog.json\"))
+ids={i[\"id\"] for i in d[\"items\"]}
+need={\"freedos-13-livecd\",\"freedos-14-livecd\",\"freedos-14-bonuscd\",\"freedos-14-floppy\",\"netbsd-101-i386\",\"netbsd-101-macppc\",\"netbsd-101-sparc\",\"netbsd-101-vax\",\"netbsd-101-mac68k\",\"openbsd-78-i386\",\"freebsd-145-amd64-bootonly\",\"debian-jessie-i386-netinst\",\"debian-wheezy-i386-netinst\",\"debian-squeeze-i386-netinst\",\"debian-woody-i386-cd1\",\"slackware-150-dvd\",\"alpine-321-x86\",\"tinycore-150\",\"puppy-fossapup64-95\",\"antix-261-386-core\",\"haiku-r1beta5-x86\",\"haiku-r1beta5-x86_64\",\"riscos-pi-530\",\"aros-nightly\",\"apple-system-701\",\"apple-system-753\",\"apple-system-755\",\"win98se\",\"macos9-unsupported-g4\",\"os9forever\",\"arcaos\",\"amigaos-32\"}
+missing=sorted(need-ids)
+assert not missing, missing
+assert all(i.get(\"kind\") in (\"fetch\",\"guided\") for i in d[\"items\"])
+"'
+check "find-os win98 returns archival pointers" \
+  'hub find-os win98 | grep -q "win98se" && hub find-os win98 | grep -q "winworldpc.com" && hub find-os win98 | grep -q "archive.org"'
+check "find-os unsupported G4 mentions Mac_OS_9.2.2_Unsupported_G4s" \
+  'hub find-os "unsupported g4" | grep -q "Mac_OS_9.2.2_Unsupported_G4s.iso" && hub find-os os9forever | grep -q "OS9Forever"'
+cat > "${T}/retronas-ai-lookup" <<'EOF'
+#!/bin/sh
+printf '%s\n' '{"ok": true, "answer": "Windows 98 Second Edition OEM Win98SE.iso SHA-256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}'
+EOF
+chmod +x "${T}/retronas-ai-lookup"
+check "find-os --ai uses mocked retronas-ai-lookup" \
+  'INSTALL_HUB_AI_BIN="${T}/retronas-ai-lookup" hub find-os win98 --ai | grep -q "Win98SE.iso" && INSTALL_HUB_AI_BIN="${T}/retronas-ai-lookup" hub find-os win98 --ai --json | grep -q "0123456789abcdef"'
+check "fetch --dry-run prints official FreeDOS URL and hash" \
+  'hub fetch freedos-14-livecd --dry-run | grep -q "https://download.freedos.org/1.4/FD14-LiveCD.zip" && hub fetch freedos-14-livecd --dry-run | grep -q "2020ff6bb681967fd6eff8f51ad2e5cd5ab4421165948cef4246e4f7fcaf6339"'
+
+# Mocked local HTTP fetch + import verification.
+MOCK_DIR="${T}/mock-os"
+mkdir -p "${MOCK_DIR}"
+printf 'retronas-os-finder-test\n' > "${MOCK_DIR}/tiny.iso"
+MOCK_SHA="$("${PYTHON}" -c "import hashlib; print(hashlib.sha256(open(\"${MOCK_DIR}/tiny.iso\",\"rb\").read()).hexdigest())")"
+"${PYTHON}" - "${MOCK_DIR}/tiny.zip" "${MOCK_DIR}/tiny.iso" <<'PY'
+import sys, zipfile
+zpath, src = sys.argv[1:3]
+with zipfile.ZipFile(zpath, "w") as archive:
+    archive.write(src, "tiny.iso")
+PY
+MOCK_PORT="$("${PYTHON}" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+"${PYTHON}" -m http.server "${MOCK_PORT}" --bind 127.0.0.1 --directory "${MOCK_DIR}" >"${T}/mock-http.log" 2>&1 &
+MOCK_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -fsS "http://127.0.0.1:${MOCK_PORT}/tiny.iso" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.2
+done
+cat > "${T}/os-catalog-override.json" <<EOF
+{"items":[{"id":"test-tiny","name":"Test Tiny ISO","family":"dos","category":"dos","kind":"fetch","filename":"tiny.iso","url":"http://127.0.0.1:${MOCK_PORT}/tiny.iso","sha256":"${MOCK_SHA}","sources":["http://127.0.0.1:${MOCK_PORT}/"]}]}
+EOF
+check "fetch downloads mocked local HTTP image and registers it in dos/" \
+  'INSTALL_HUB_OS_CATALOG="${T}/os-catalog-override.json" hub fetch test-tiny >/dev/null && [ -e "${HUB_PATH}/dos/tiny.iso" ]'
+check "import verifies SHA-256 and auto-sorts into install-media category" \
+  'hub import "${MOCK_DIR}/tiny.iso" --os win98se --sha256 "${MOCK_SHA}" --name win98-test.iso >/dev/null && [ -e "${HUB_PATH}/win9x/win98-test.iso" ]'
+check "import rejects a bad SHA-256" \
+  '! hub import "${MOCK_DIR}/tiny.iso" --os dos --sha256 0000000000000000000000000000000000000000000000000000000000000000 --name bad.iso >/dev/null 2>&1'
+check "import unpacks zip and registers the ISO" \
+  'hub import "${MOCK_DIR}/tiny.zip" --os linux-bsd >/dev/null && [ -e "${HUB_PATH}/linux-bsd/tiny.iso" ]'
+check "import updates LanDisc catalog" \
+  'grep -q "win9x/win98-test.iso" "${HUB_PATH}/landisc/CATALOG.txt"'
+kill "${MOCK_PID}" 2>/dev/null || true
+wait "${MOCK_PID}" 2>/dev/null || true
+check "GET /os-finder is HTML 3.2 and lists FreeDOS and WinWorldPC" \
+  'fetch /os-finder | grep -q "HTML 3.2" && fetch /os-finder | grep -q "FreeDOS 1.4 LiveCD" && fetch "/os-finder?q=win98" | grep -q "winworldpc.com"'
+check "GET /os-finder/catalog.json includes fetch and guided entries" \
+  'fetch /os-finder/catalog.json | grep -q "freedos-14-livecd" && fetch /os-finder/catalog.json | grep -q "macos9-unsupported-g4"'
+check "GET /os-finder/fetch dry-run returns JSON" \
+  'fetch "/os-finder/fetch?id=freedos-14-livecd&dry_run=1" | grep -q "FD14-LiveCD.zip"'
+
 echo "== docs, defaults, playbook"
-check "docs cover media protocols, DOS memory, LanDisc endpoints, and /apps" \
-  'grep -q "install-media" "${REPO}/doc/install_hub.md" && grep -q "Max Conventional" "${REPO}/doc/install_hub.md" && grep -q "/boot/landisc.ipxe" "${REPO}/doc/install_hub.md" && grep -q "/boot/mac" "${REPO}/doc/install_hub.md" && grep -q "iqn.2026-12.productions.crazyp.landisc:install" "${REPO}/doc/install_hub.md" && grep -q ":8115/apps" "${REPO}/doc/install_hub.md" && grep -q ":8116/apps" "${REPO}/doc/install_hub.md" && grep -q ":8117/apps" "${REPO}/doc/install_hub.md"'
-check "README documents the hub" 'grep -q "Install Media & Hardware/VM Optimizer Hub" "${REPO}/README.md" && grep -q "tests/test-install-hub.sh" "${REPO}/README.md"'
+check "docs cover media protocols, DOS memory, LanDisc endpoints, /apps, Mac NetBoot, and OS finder" \
+  'grep -q "install-media" "${REPO}/doc/install_hub.md" && grep -q "Max Conventional" "${REPO}/doc/install_hub.md" && grep -q "/boot/landisc.ipxe" "${REPO}/doc/install_hub.md" && grep -q "/boot/mac" "${REPO}/doc/install_hub.md" && grep -q "iqn.2026-12.productions.crazyp.landisc:install" "${REPO}/doc/install_hub.md" && grep -q ":8115/apps" "${REPO}/doc/install_hub.md" && grep -q ":8116/apps" "${REPO}/doc/install_hub.md" && grep -q ":8117/apps" "${REPO}/doc/install_hub.md" && grep -q "/mac-netboot" "${REPO}/doc/install_hub.md" && grep -q "PowerMac3,6" "${REPO}/doc/install_hub.md" && grep -q "/os-finder" "${REPO}/doc/install_hub.md" && grep -q "find-os" "${REPO}/doc/install_hub.md"'
+check "README documents the hub" 'grep -q "Install Media & Hardware/VM Optimizer Hub" "${REPO}/README.md" && grep -q "tests/test-install-hub.sh" "${REPO}/README.md" && grep -q "/os-finder" "${REPO}/README.md" && grep -q "/mac-netboot" "${REPO}/README.md"'
 check "defaults mention hub vars" 'grep -q "retronas_install_hub_http_port: 8118" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_install_hub_mode: \"link\"" "${REPO}/ansible/retronas_vars.yml.default"'
 check "update-retronas_vars.sh copies hub vars" 'grep -q "retronas_install_hub_http_port" "${REPO}/scripts/patch/update-retronas_vars.sh"'
 check "zones playbook installs retronas-install-hub.xml" 'grep -q "retronas-install-hub.xml" "${ZONES}"'

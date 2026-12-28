@@ -1819,8 +1819,14 @@ Default storage is `link` (symlinks). `cache` is on-demand LRU with
 `retronas_install_hub_max_cache_mb`. `mirror` is opt-in.
 
 The same helper generates DOS `CONFIG.SYS` / `AUTOEXEC.BAT` conventional
-memory profiles, Windows/Mac/UNIX tuning notes, and Universal NetBoot
-bootstrap kits for machines without PXE or Open Firmware NetBoot.
+memory profiles, Windows/Mac/UNIX tuning notes, Universal NetBoot
+bootstrap kits for machines without PXE or Open Firmware NetBoot, and an
+All-Era Mac NetBoot Matrix (`/mac-netboot`, `retronas-install-hub mac-netboot`)
+covering NetBoot 1.0 BOOTP, BSDP `.nbi` images, unsupported G4 Mac OS 9.2.2
+machines, G5, pre-T2 Intel, and Old World ROM bootstrap. The same hub also
+offers an OS Media Finder (`/os-finder`, `find-os` / `fetch` / `import`)
+that downloads official freely redistributable media and points at
+archival sources for commercial vintage systems.
 `/` and `/optimize` also link Post-Install Essentials to each Update Hub
 `/apps` page (`:8115`, `:8116`, `:8117`).
 LanDisc v0.2.1 endpoints (`/boot/landisc.ipxe`, `/boot/ipxe-load`,
