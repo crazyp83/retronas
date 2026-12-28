@@ -56,6 +56,27 @@ retronas_net_mgmt_exclusive: false
 # volumes over both protocols.
 retronas_netatalk_samba_interop: false
 
+# Netatalk 4 AppleTalk / Chooser zone (optional, see the README).
+# Default Chooser zone is RetroNAS. Leave retronas_appletalk_vlans empty for a
+# single-LAN install; nothing changes until you add VLAN interfaces.
+# The installer probes the kernel (modprobe appletalk / /proc/net/appletalk).
+# If AppleTalk is missing, afp.conf gets "appletalk = no" and AFP-over-TCP
+# (TCP 548) stays enabled. Debian 13 with CONFIG_ATALK=m can load the module.
+retronas_appletalk_zone: "RetroNAS"
+retronas_appletalk_interface: ""          # empty = interface of the default route
+retronas_appletalk_seed: true            # single LAN uses -router; VLANs use -seed
+retronas_appletalk_net_start: 1
+retronas_appletalk_net_end: 1
+retronas_appletalk_node: 142
+retronas_appletalk_vlans: []
+# UniFi VLAN trunk example (unique, non-overlapping net ranges):
+#retronas_appletalk_vlans:
+#  - { interface: "eth0",    zone: "RetroNAS",        net_start: 1,  net_end: 10, node: 142 }
+#  - { interface: "eth0.10", zone: "RetroNAS VLAN10", net_start: 11, net_end: 20, node: 142 }
+#  - { interface: "eth0.20", zone: "RetroNAS VLAN20", net_start: 21, net_end: 30, node: 142 }
+# Optional AURP / jrouter fallback (UDP 387). Leave false unless you run AURP.
+retronas_appletalk_aurp: false
+
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
 #retronas_nfsv2_readonly: false               # true: clients can only read

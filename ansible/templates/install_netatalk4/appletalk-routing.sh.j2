@@ -1,0 +1,527 @@
+#!/bin/bash
+#
+# RetroNAS AppleTalk routing helper for Netatalk 4.
+#
+#   appletalk-routing.sh status       kernel appletalk, atalkd/netatalk, zones, VLANs
+#   appletalk-routing.sh check        validate atalkd.conf, net ranges, ddp zone, CONFIG_ATALK
+#   appletalk-routing.sh render       print the generated atalkd.conf (single LAN or UniFi trunk)
+#   appletalk-routing.sh preview      same as render
+#   appletalk-routing.sh unifi-guide  UniFi VLAN trunk notes and the experimental AURP/jrouter fallback
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   appletalk-routing.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_VARS="{{ retronas_root }}/ansible/retronas_vars.yml"
+DEFAULT_ATALKD="{{ retronas_root }}/bin/netatalk4/etc/atalkd.conf"
+DEFAULT_AFP="{{ retronas_root }}/bin/netatalk4/etc/afp.conf"
+DEFAULT_PREFIX="{{ retronas_root }}/bin/netatalk4"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+done
+CMD="${CMD:-status}"
+
+VARS_FILE="${VARS_FILE:-${DEFAULT_VARS}}"
+ATALKD_CONF="${ATALKD_CONF:-${DEFAULT_ATALKD}}"
+AFP_CONF="${AFP_CONF:-${DEFAULT_AFP}}"
+ATALK_PROC="${ATALK_PROC:-/proc/net/appletalk}"
+NETATALK_PREFIX="${NETATALK_PREFIX:-${DEFAULT_PREFIX}}"
+SKIP_SYSTEMD="${SKIP_SYSTEMD:-0}"
+SKIP_MODPROBE="${SKIP_MODPROBE:-0}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+# Load retronas_appletalk_* from the environment, then retronas_vars.yml, then defaults.
+load_settings() {
+  APPLETALK_ZONE="${APPLETALK_ZONE:-RetroNAS}"
+  APPLETALK_INTERFACE="${APPLETALK_INTERFACE:-}"
+  APPLETALK_SEED="${APPLETALK_SEED:-true}"
+  APPLETALK_NET_START="${APPLETALK_NET_START:-1}"
+  APPLETALK_NET_END="${APPLETALK_NET_END:-1}"
+  APPLETALK_NODE="${APPLETALK_NODE:-142}"
+  APPLETALK_VLANS_JSON="${APPLETALK_VLANS_JSON:-[]}"
+
+  if [ -r "${VARS_FILE}" ] && have_cmd python3; then
+    eval "$(python3 - "${VARS_FILE}" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+data = {}
+try:
+    import yaml
+    loaded = yaml.safe_load(open(path)) or {}
+    if isinstance(loaded, dict):
+        data = loaded
+except Exception:
+    data = {}
+
+def env_or(key, yaml_key, default):
+    if os.environ.get(key):
+        return os.environ[key]
+    val = data.get(yaml_key, default)
+    if val is None:
+        val = default
+    return val
+
+zone = env_or("APPLETALK_ZONE", "retronas_appletalk_zone", "RetroNAS")
+iface = env_or("APPLETALK_INTERFACE", "retronas_appletalk_interface", "")
+seed = env_or("APPLETALK_SEED", "retronas_appletalk_seed", True)
+start = env_or("APPLETALK_NET_START", "retronas_appletalk_net_start", 1)
+end = env_or("APPLETALK_NET_END", "retronas_appletalk_net_end", 1)
+node = env_or("APPLETALK_NODE", "retronas_appletalk_node", 142)
+if os.environ.get("APPLETALK_VLANS_JSON"):
+    vlans = json.loads(os.environ["APPLETALK_VLANS_JSON"])
+else:
+    vlans = data.get("retronas_appletalk_vlans", []) or []
+
+def sh(s):
+    return "'" + str(s).replace("'", "'\"'\"'") + "'"
+
+print("APPLETALK_ZONE=" + sh(zone))
+print("APPLETALK_INTERFACE=" + sh(iface))
+print("APPLETALK_SEED=" + sh("true" if str(seed).lower() in ("1", "true", "yes") else "false"))
+print("APPLETALK_NET_START=" + sh(start))
+print("APPLETALK_NET_END=" + sh(end))
+print("APPLETALK_NODE=" + sh(node))
+print("APPLETALK_VLANS_JSON=" + sh(json.dumps(vlans)))
+PY
+)"
+  fi
+
+  if [ -z "${APPLETALK_INTERFACE}" ]; then
+    APPLETALK_INTERFACE="$(detect_default_iface)"
+  fi
+}
+
+detect_default_iface() {
+  local iface=""
+  if have_cmd ip; then
+    iface="$(ip -4 route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')"
+  fi
+  if [ -z "${iface}" ] && [ -d /sys/class/net ]; then
+    for cand in /sys/class/net/eth0 /sys/class/net/ens* /sys/class/net/enp*; do
+      if [ -e "${cand}" ]; then
+        iface="$(basename "${cand}")"
+        break
+      fi
+    done
+  fi
+  echo "${iface:-eth0}"
+}
+
+kernel_config_atalk() {
+  local cfg=""
+  if [ -r "/boot/config-$(uname -r)" ]; then
+    cfg="$(grep -E '^CONFIG_ATALK=' "/boot/config-$(uname -r)" | head -1 || true)"
+  elif [ -r /proc/config.gz ] && have_cmd zgrep; then
+    cfg="$(zgrep -E '^CONFIG_ATALK=' /proc/config.gz | head -1 || true)"
+  fi
+  if [ -n "${cfg}" ]; then
+    echo "${cfg}"
+  else
+    echo "CONFIG_ATALK=unknown"
+  fi
+}
+
+appletalk_available() {
+  if [ -d "${ATALK_PROC}" ]; then
+    return 0
+  fi
+  if [ "${SKIP_MODPROBE}" != "1" ] && have_cmd modprobe; then
+    modprobe appletalk >/dev/null 2>&1 || true
+  fi
+  [ -d "${ATALK_PROC}" ]
+}
+
+vlan_count() {
+  python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "${APPLETALK_VLANS_JSON}"
+}
+
+render_atalkd() {
+  load_settings
+  echo "# RetroNAS AppleTalk router configuration (atalkd.conf)"
+  echo "# Generated by appletalk-routing.sh render"
+  echo "#"
+  local count
+  count="$(vlan_count)"
+  if [ "${count}" -gt 0 ]; then
+    echo "# UniFi multi-VLAN trunk: one -seed line per VLAN, unique net ranges."
+    python3 - "${APPLETALK_VLANS_JSON}" "${APPLETALK_ZONE}" "${APPLETALK_NET_START}" "${APPLETALK_NODE}" <<'PY'
+import json, sys
+vlans = json.loads(sys.argv[1])
+default_zone = sys.argv[2]
+default_start = sys.argv[3]
+default_node = sys.argv[4]
+for vlan in vlans:
+    iface = str(vlan.get("interface") or "")
+    zone = str(vlan.get("zone") or default_zone)
+    start = vlan.get("net_start", default_start)
+    end = vlan.get("net_end", start)
+    node = vlan.get("node", default_node)
+    print('%s -seed -phase 2 -net %s-%s -addr %s.%s -zone "%s"' % (iface, start, end, start, node, zone))
+PY
+  else
+    echo "# Single LAN interface."
+    local flag="-router"
+    if [ "${APPLETALK_SEED}" != "true" ]; then
+      flag="-dontroute"
+    fi
+    echo "${APPLETALK_INTERFACE} ${flag} -phase 2 -net ${APPLETALK_NET_START}-${APPLETALK_NET_END} -addr ${APPLETALK_NET_START}.${APPLETALK_NODE} -zone \"${APPLETALK_ZONE}\""
+  fi
+}
+
+# Print "start end iface" for each -net on active atalkd.conf lines.
+parse_net_ranges() {
+  local file="$1"
+  awk '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { next }
+    {
+      iface=$1
+      start=""; end=""
+      for (i=2; i<=NF; i++) {
+        if ($i=="-net" && (i+1)<=NF) {
+          split($(i+1), a, "-")
+          start=a[1]
+          end=(a[2]=="" ? a[1] : a[2])
+        }
+      }
+      if (start != "") print start, end, iface
+    }
+  ' "${file}"
+}
+
+check_overlaps() {
+  local file="$1"
+  local ranges
+  ranges="$(parse_net_ranges "${file}")"
+  python3 - "${ranges}" <<'PY'
+import sys
+rows = []
+for line in sys.argv[1].splitlines():
+    parts = line.split()
+    if len(parts) != 3:
+        continue
+    start, end, iface = int(parts[0]), int(parts[1]), parts[2]
+    if start > end:
+        print("invalid net range on %s: %s-%s" % (iface, start, end))
+        sys.exit(2)
+    rows.append((start, end, iface))
+overlap = False
+for i in range(len(rows)):
+    for j in range(i + 1, len(rows)):
+        a0, a1, ai = rows[i]
+        b0, b1, bi = rows[j]
+        if max(a0, b0) <= min(a1, b1):
+            print("overlapping AppleTalk net ranges: %s %s-%s and %s %s-%s" % (ai, a0, a1, bi, b0, b1))
+            overlap = True
+sys.exit(1 if overlap else 0)
+PY
+}
+
+check_atalkd_syntax() {
+  local file="$1"
+  local errors=0
+  local line iface
+  if [ ! -f "${file}" ]; then
+    echo "missing ${file}"
+    return 1
+  fi
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      ''|\#*) continue ;;
+    esac
+    iface="${line%% *}"
+    if ! [[ "${iface}" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+      echo "invalid interface name: ${iface}"
+      errors=$((errors+1))
+    fi
+    if echo "${line}" | grep -q -- '-seed'; then
+      echo "${line}" | grep -q -- '-phase' || { echo "seed line missing -phase: ${line}"; errors=$((errors+1)); }
+      echo "${line}" | grep -q -- '-net' || { echo "seed line missing -net: ${line}"; errors=$((errors+1)); }
+      echo "${line}" | grep -q -- '-addr' || { echo "seed line missing -addr: ${line}"; errors=$((errors+1)); }
+      echo "${line}" | grep -q -- '-zone' || { echo "seed line missing -zone: ${line}"; errors=$((errors+1)); }
+    fi
+    if echo "${line}" | grep -q -- '-zone' && ! echo "${line}" | grep -q -- '-zone "'; then
+      echo "zone name must be quoted: ${line}"
+      errors=$((errors+1))
+    fi
+  done < "${file}"
+  [ "${errors}" -eq 0 ]
+}
+
+afp_value() {
+  local key="$1"
+  [ -f "${AFP_CONF}" ] || return 1
+  awk -F= -v k="${key}" '
+    BEGIN { IGNORECASE=1 }
+    /^\[/ { next }
+    {
+      gsub(/^[ \t]+|[ \t]+$/, "", $1)
+      if (tolower($1) == tolower(k)) {
+        val=$2
+        gsub(/^[ \t]+|[ \t]+$/, "", val)
+        print val
+        exit
+      }
+    }
+  ' "${AFP_CONF}"
+}
+
+find_tool() {
+  local name="$1"
+  if [ -x "${NETATALK_PREFIX}/bin/${name}" ]; then
+    echo "${NETATALK_PREFIX}/bin/${name}"
+  elif have_cmd "${name}"; then
+    command -v "${name}"
+  fi
+}
+
+cmd_status() {
+  load_settings
+  echo "=== AppleTalk kernel ==="
+  echo "$(kernel_config_atalk)"
+  if appletalk_available; then
+    echo "appletalk: available (${ATALK_PROC})"
+    if [ -r "${ATALK_PROC}/interface" ] || [ -d "${ATALK_PROC}" ]; then
+      ls "${ATALK_PROC}" 2>/dev/null | sed 's/^/  /' || true
+    fi
+  else
+    echo "appletalk: NOT available (cloud kernels often omit CONFIG_ATALK)"
+    echo "AFP-over-TCP on port 548 can still run with appletalk = no"
+  fi
+
+  echo
+  echo "=== services ==="
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "(systemd checks skipped)"
+  else
+    for svc in atalkd netatalk; do
+      if have_cmd systemctl; then
+        printf '%s: %s / %s\n' "${svc}" \
+          "$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)" \
+          "$(systemctl is-enabled "${svc}" 2>/dev/null || echo unknown)"
+      else
+        echo "${svc}: systemctl not found"
+      fi
+    done
+  fi
+
+  echo
+  echo "=== Chooser zone / afp.conf ==="
+  echo "configured zone: ${APPLETALK_ZONE}"
+  if [ -f "${AFP_CONF}" ]; then
+    echo "appletalk = $(afp_value appletalk || echo missing)"
+    echo "ddp zone = $(afp_value 'ddp zone' || echo missing)"
+  else
+    echo "(no ${AFP_CONF} yet)"
+  fi
+
+  echo
+  echo "=== NBP / zones ==="
+  local nbplkup getzones
+  nbplkup="$(find_tool nbplkup || true)"
+  getzones="$(find_tool getzones || true)"
+  if [ -n "${nbplkup}" ]; then
+    "${nbplkup}" 2>/dev/null || echo "(nbplkup returned no names)"
+  else
+    echo "nbplkup: not installed"
+  fi
+  if [ -n "${getzones}" ]; then
+    "${getzones}" 2>/dev/null || echo "(getzones returned no zones)"
+  else
+    echo "getzones: not installed"
+  fi
+
+  echo
+  echo "=== VLAN / AppleTalk interfaces ==="
+  echo "default interface: ${APPLETALK_INTERFACE}"
+  echo "vlan list: ${APPLETALK_VLANS_JSON}"
+  if have_cmd ip; then
+    ip -d link show 2>/dev/null | awk '/^[0-9]+:/{iface=$2} /vlan protocol/{print iface, $0}' | sed 's/:$//' || true
+    ip -br link show 2>/dev/null | awk '$1 ~ /\./ {print}' || true
+  fi
+  if [ -f "${ATALKD_CONF}" ]; then
+    echo
+    echo "=== ${ATALKD_CONF} ==="
+    grep -vE '^[[:space:]]*(#|$)' "${ATALKD_CONF}" || true
+  fi
+}
+
+cmd_check() {
+  load_settings
+  local rc=0
+  echo "=== AppleTalk check ==="
+  echo "$(kernel_config_atalk)"
+
+  local generated
+  generated="$(mktemp)"
+  render_atalkd > "${generated}"
+
+  local conf="${ATALKD_CONF}"
+  if [ ! -f "${conf}" ]; then
+    echo "note: ${ATALKD_CONF} is not installed yet, checking the generated config"
+    conf="${generated}"
+  fi
+
+  if check_atalkd_syntax "${conf}"; then
+    echo "ok      atalkd.conf syntax"
+  else
+    echo "FAIL    atalkd.conf syntax"
+    rc=1
+  fi
+
+  local overlap_out
+  if overlap_out="$(check_overlaps "${conf}" 2>&1)"; then
+    echo "ok      AppleTalk net ranges do not overlap"
+  else
+    echo "FAIL    ${overlap_out}"
+    rc=1
+  fi
+
+  if check_overlaps "${generated}" >/dev/null 2>&1; then
+    echo "ok      generated net ranges do not overlap"
+  else
+    echo "FAIL    generated atalkd.conf has overlapping net ranges"
+    rc=1
+  fi
+
+  if appletalk_available; then
+    echo "ok      kernel AppleTalk is available"
+    if [ -f "${AFP_CONF}" ]; then
+      local atalk ddp
+      atalk="$(afp_value appletalk || true)"
+      ddp="$(afp_value 'ddp zone' || true)"
+      if [ "${atalk}" = "yes" ]; then
+        echo "ok      afp.conf appletalk = yes"
+      else
+        echo "FAIL    afp.conf appletalk should be yes when the kernel supports AppleTalk (got '${atalk}')"
+        rc=1
+      fi
+      if [ "${ddp}" = "${APPLETALK_ZONE}" ]; then
+        echo "ok      afp.conf ddp zone = ${APPLETALK_ZONE}"
+      else
+        echo "FAIL    afp.conf ddp zone should be ${APPLETALK_ZONE} (got '${ddp}')"
+        rc=1
+      fi
+    else
+      echo "note    ${AFP_CONF} is not installed yet"
+    fi
+  else
+    echo "note    kernel AppleTalk is not available; AFP-over-TCP fallback"
+    if [ -f "${AFP_CONF}" ]; then
+      local atalk
+      atalk="$(afp_value appletalk || true)"
+      if [ "${atalk}" = "no" ]; then
+        echo "ok      afp.conf appletalk = no"
+      else
+        echo "FAIL    afp.conf appletalk should be no when CONFIG_ATALK is missing (got '${atalk}')"
+        rc=1
+      fi
+    fi
+  fi
+
+  rm -f "${generated}"
+  if [ "${rc}" -eq 0 ]; then
+    echo "AppleTalk check passed"
+  else
+    echo "AppleTalk check failed"
+  fi
+  return "${rc}"
+}
+
+cmd_unifi_guide() {
+  cat <<'EOF'
+=== UniFi multi-VLAN AppleTalk ===
+
+Preferred: VLAN trunk into RetroNAS
+  AppleTalk (DDP / EtherTalk) is a layer-2 protocol. Classic Macs on different
+  UniFi VLANs cannot see each other unless something routes AppleTalk.
+
+  1. Create the retro VLANs in UniFi (for example LAN, VLAN 10, VLAN 20).
+  2. Set the RetroNAS switch port to a trunk that carries those VLANs tagged
+     (native/untagged LAN is fine for eth0).
+  3. Create matching Linux VLAN interfaces on RetroNAS, for example:
+       eth0        native LAN, Chooser zone "RetroNAS"
+       eth0.10     VLAN 10,    Chooser zone "RetroNAS VLAN10"
+       eth0.20     VLAN 20,    Chooser zone "RetroNAS VLAN20"
+  4. Put the interfaces in ansible/retronas_vars.yml:
+
+       retronas_appletalk_zone: "RetroNAS"
+       retronas_appletalk_vlans:
+         - { interface: "eth0",    zone: "RetroNAS",        net_start: 1,  net_end: 10, node: 142 }
+         - { interface: "eth0.10", zone: "RetroNAS VLAN10", net_start: 11, net_end: 20, node: 142 }
+         - { interface: "eth0.20", zone: "RetroNAS VLAN20", net_start: 21, net_end: 30, node: 142 }
+
+     Each VLAN needs a unique, non-overlapping AppleTalk net range.
+     atalkd -seed requires two or more interfaces and a full
+     -phase 2 -net -addr -zone line on each one.
+  5. Re-run Install > netatalk4, then:
+       appletalk-routing.sh check
+       appletalk-routing.sh status
+
+  The host kernel must provide AppleTalk (CONFIG_ATALK=m or y). Debian 13
+  retronas-vm with 6.12.122+deb13-amd64 has CONFIG_ATALK=m. Cloud kernels
+  often omit it; Netatalk then keeps AFP-over-TCP (TCP 548) with appletalk = no.
+
+Experimental fallback: AURP / jrouter (UDP 387)
+  If you cannot trunk VLANs to RetroNAS, an AURP router can tunnel AppleTalk
+  between sites over UDP 387. jrouter (https://github.com/erichelgeson/jrouter)
+  is an experimental Apple Internet Router compatible daemon.
+
+  Caveat: jrouter + netatalk on the SAME host is unsupported. Upstream reports
+  say zones appear and disappear. Run jrouter on a different machine from
+  Netatalk, or use the VLAN trunk + atalkd method above.
+
+  AURP uses UDP 387. Open the retronas-aurp firewalld service only if you run
+  an AURP router. AFP itself uses TCP 548 (retronas-netatalk).
+
+Preview the generated atalkd.conf with:
+  appletalk-routing.sh preview
+EOF
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  check) cmd_check; rc=$?; maybe_pause; exit "${rc}" ;;
+  render|preview) render_atalkd ;;
+  unifi-guide|unifi) cmd_unifi_guide ;;
+  *)
+    echo "Usage: $0 status|check|render|preview|unifi-guide [pause]"
+    maybe_pause
+    exit 1
+    ;;
+esac
+
+maybe_pause
+exit 0
+{% endraw %}
