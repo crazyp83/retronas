@@ -14,6 +14,7 @@
       - build-essential
       - cmark
       - flex
+      - kmod
       - libacl1-dev
       - libavahi-client-dev
       - libcmark-dev
@@ -62,10 +63,15 @@
       - libtracker-miner-2.0-dev
       - libtirpc3
 
-    my_services:
-      - avahi-daemon
-      - atalkd
-      - netatalk
+    # Distinct local names. Never assign retronas_appletalk_* to themselves.
+    appletalk_zone: "{{ retronas_appletalk_zone | default('RetroNAS') }}"
+    appletalk_interface_cfg: "{{ retronas_appletalk_interface | default('') }}"
+    appletalk_seed: "{{ retronas_appletalk_seed | default(true) }}"
+    appletalk_net_start: "{{ retronas_appletalk_net_start | default(1) }}"
+    appletalk_net_end: "{{ retronas_appletalk_net_end | default(1) }}"
+    appletalk_node: "{{ retronas_appletalk_node | default(142) }}"
+    appletalk_vlans: "{{ retronas_appletalk_vlans | default([]) }}"
+    appletalk_aurp: "{{ retronas_appletalk_aurp | default(false) }}"
 
     afp_settings:
       - { section: "Global", option: "uam list", value: "uams_guest.so uams_clrtxt.so uams_dhx.so uams_dhx2.so" }
@@ -75,7 +81,6 @@
       - { section: "Global", option: "log level", value: "info" }
       - { section: "Global", option: "log file", value: "/var/log/afp.log" }
       - { section: "Global", option: "afp listen", value: "0.0.0.0" }
-      - { section: "Global", option: "appletalk", value: "yes" }
       - { section: "Global", option: "spotlight", value: "yes" }
       - { section: "Global", option: "legacy icon", value: "globe" }
     #  - { section: "Global", option: "include", value: "/opt/retronas/bin/netatalk4/etc/retronas.conf" }
@@ -90,7 +95,19 @@
 
     templates:
       - { name: "{{ my_file }}.sh", dest: "{{ retronas_root }}/scripts/", mode: '0755' }
+      - { name: "appletalk-routing.sh", dest: "{{ retronas_root }}/scripts", mode: '0755' }
+      - { name: "atalkd.conf", dest: "/opt/retronas/bin/netatalk4/etc" }
     #  - { name: "retronas.conf", dest: "/opt/retronas/bin/netatalk4/etc" }
+
+    firewalld_templates:
+      - { name: retronas-netatalk }
+      - { name: retronas-aurp }
+
+    firewalld_rules:
+      - { zone: retro,  service: retronas-netatalk }
+      - { zone: modern, service: retronas-netatalk }
+      - { zone: retro,  service: retronas-aurp, state: "{{ 'enabled' if appletalk_aurp | bool else 'disabled' }}" }
+      - { zone: modern, service: retronas-aurp, state: "{{ 'enabled' if appletalk_aurp | bool else 'disabled' }}" }
 
     old_services:
       - { name: "atalkd.service", dest: "/etc/systemd/system"}
@@ -101,15 +118,49 @@
     - name: "{{ my_name }}  - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
+    - name: "{{ my_name }} - resolve the AppleTalk interface"
+      ansible.builtin.set_fact:
+        appletalk_iface: "{{ appletalk_interface_cfg if (appletalk_interface_cfg | length > 0) else (ansible_default_ipv4.interface | default(retronas_net_retro_interface | default('eth0'))) }}"
+
+    - name: "{{ my_name }} - check AppleTalk VLAN net ranges do not overlap"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import json, sys
+        vlans = json.loads('''{{ appletalk_vlans | to_json }}''')
+        rows = []
+        for vlan in vlans:
+            start = int(vlan.get("net_start", 1))
+            end = int(vlan.get("net_end", start))
+            iface = str(vlan.get("interface", ""))
+            if not iface:
+                print("VLAN entry is missing interface")
+                sys.exit(1)
+            if start > end:
+                print("invalid net range on %s: %s-%s" % (iface, start, end))
+                sys.exit(1)
+            rows.append((start, end, iface))
+        for i in range(len(rows)):
+            for j in range(i + 1, len(rows)):
+                a0, a1, ai = rows[i]
+                b0, b1, bi = rows[j]
+                if max(a0, b0) <= min(a1, b1):
+                    print("overlapping AppleTalk net ranges: %s %s-%s and %s %s-%s" % (ai, a0, a1, bi, b0, b1))
+                    sys.exit(1)
+        PY
+      args:
+        executable: /bin/bash
+      when: appletalk_vlans | length > 0
+      changed_when: false
+
     - name: "{{ my_name }}  - check if netatalk package is available"
       ansible.builtin.shell: "/usr/bin/apt-cache search netatalk | grep netatalk"
-      register: result
+      register: netatalk4_pkg_search
       failed_when:
-        - result.rc >= 2
+        - netatalk4_pkg_search.rc >= 2
 
     - name: "{{ my_name }} - unhold netatalk package"
       ansible.builtin.shell: "/usr/bin/apt-mark unhold netatalk"
-      when: result.rc == 0
+      when: netatalk4_pkg_search.rc == 0
 
     - name: "{{ my_name }} - remove package-based Netatalk"
       ansible.builtin.package:
@@ -165,8 +216,58 @@
 
     - name: "{{ my_name }} - install from source"
       ansible.builtin.shell: "{{ retronas_root }}/scripts/{{ my_file }}.sh"
+      register: netatalk4_source_build
       failed_when:
-        - result.rc >= 1
+        - netatalk4_source_build.rc >= 1
+
+    - name: "{{ my_name }} - write atalkd.conf after the source install"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/atalkd.conf.j2"
+        dest: /opt/retronas/bin/netatalk4/etc/atalkd.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - install the AppleTalk routing helper"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/appletalk-routing.sh.j2"
+        dest: "{{ retronas_root }}/scripts/appletalk-routing.sh"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - probe AppleTalk kernel support"
+      ansible.builtin.shell: |
+        # Linux exposes AppleTalk under /proc/net/atalk (Debian 13
+        # 6.12.122+deb13-amd64). Accept /proc/net/appletalk too, in case a
+        # kernel uses that name.
+        atalk_proc_present() {
+          [ -d /proc/net/atalk ] || [ -d /proc/net/appletalk ]
+        }
+        if atalk_proc_present; then
+          echo yes
+          exit 0
+        fi
+        if command -v modprobe >/dev/null 2>&1; then
+          modprobe appletalk >/dev/null 2>&1 || true
+        fi
+        if atalk_proc_present; then
+          echo yes
+        else
+          echo no
+        fi
+      args:
+        executable: /bin/bash
+      register: netatalk4_atalk_probe
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - record whether AppleTalk is usable"
+      ansible.builtin.set_fact:
+        netatalk4_appletalk_ok: "{{ (netatalk4_atalk_probe.stdout | default('no') | trim) == 'yes' }}"
+        # atalkd before netatalk: restarting atalkd drops AFPServer's NBP
+        # registration, so netatalk must (re)start after atalkd is ready.
+        netatalk4_runtime_services: "{{ ['avahi-daemon'] + (['atalkd'] if ((netatalk4_atalk_probe.stdout | default('no') | trim) == 'yes') else []) + ['netatalk'] }}"
 
     - name: "{{ my_name }} - configure"
       ansible.builtin.ini_file:
@@ -175,6 +276,42 @@
         option: "{{ item.option }}"
         value: "{{ item.value }}"
       with_items: "{{ afp_settings }}"
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - enable AFP-over-AppleTalk when the kernel supports it"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "Global"
+        option: "appletalk"
+        value: "yes"
+      when: netatalk4_appletalk_ok | bool
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - register AFP in the configured Chooser zone"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "Global"
+        option: "ddp zone"
+        value: "{{ appletalk_zone }}"
+      when: netatalk4_appletalk_ok | bool
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - fall back to AFP-over-TCP when AppleTalk is unavailable"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "Global"
+        option: "appletalk"
+        value: "no"
+      when: not (netatalk4_appletalk_ok | bool)
+      notify: "{{ my_name }} - Restart service"
+
+    - name: "{{ my_name }} - drop ddp zone when AppleTalk is unavailable"
+      ansible.builtin.ini_file:
+        dest: /opt/retronas/bin/netatalk4/etc/afp.conf
+        section: "Global"
+        option: "ddp zone"
+        state: absent
+      when: not (netatalk4_appletalk_ok | bool)
       notify: "{{ my_name }} - Restart service"
 
     # Opt-in Samba interoperability, see retronas_netatalk_samba_interop in retronas_vars.yml.default
@@ -188,18 +325,30 @@
       when: retronas_netatalk_samba_interop | default(false) | bool
       notify: "{{ my_name }} - Restart service"
 
-    - name: "{{ my_name }} - atalkd"
-      ansible.builtin.lineinfile:
-        path: /opt/retronas/bin/netatalk4/etc/atalkd.conf
-        regexp: "^{{ ansible_default_ipv4.interface }}.*"
-        line: "{{ ansible_default_ipv4.interface }} -router -phase 2 -net 1 -zone \"retroafp\""
-
     - name: "{{ my_name }} - enable startup services"
       ansible.builtin.service:
         name: "{{ item }}"
         state: started
         enabled: true
-      with_items: "{{ my_services }}"
+      with_items: "{{ netatalk4_runtime_services }}"
+
+    - name: "{{ my_name }} - leave atalkd stopped when the kernel has no AppleTalk"
+      ansible.builtin.service:
+        name: atalkd
+        state: stopped
+        enabled: false
+      failed_when: false
+      when: not (netatalk4_appletalk_ok | bool)
+
+    - name: "{{ my_name }} - keep AFP-over-TCP running"
+      ansible.builtin.service:
+        name: netatalk
+        state: started
+        enabled: true
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
 
     - ansible.builtin.import_role:
         name: retronas.role.system-config
@@ -211,4 +360,4 @@
         name: "{{ item }}"
         state: restarted
         daemon-reload: true
-      with_items: "{{ my_services }}"
+      with_items: "{{ netatalk4_runtime_services | default(['avahi-daemon', 'netatalk']) }}"
