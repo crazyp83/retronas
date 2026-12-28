@@ -288,3 +288,15 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# In-VM DOS FAT loop-mount (optional), see doc/dos_fat_image.md
+# Keep the sparse FAT image on the VM disk and mount it inside the guest so
+# EtherDFS / NetMount see a real local FAT filesystem. Do not NFS-export a
+# host-mounted FAT image for the dos folder.
+#retronas_dos_image_path: "/var/lib/retronas/dos-fat.img"
+#retronas_dos_use_vhd: false                 # true = {{ retronas_path }}/vhd/etherdfs.img
+#retronas_dos_mount_path: "/data/retronas/dos"
+#retronas_dos_fat_type: "fat16"              # fat16 (MS-DOS 6.22 / EtherDFS) or fat32
+#retronas_dos_fat_size: "2047M"              # FAT16 max 2047M; use fat32 for larger images
+#retronas_dos_fat_fstype: "vfat"             # vfat or msdos
+#retronas_dos_fat_label: "RETRONAS"

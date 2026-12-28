@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "dos-fat-image",
+        "description": "In-VM FAT16/FAT32 loop mount for EtherDFS/NetMount and storage permissions doctor",
+        "id": "dos_fat_image",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dos_fat_image",
+        "args": ""
       }
     ]
   }

@@ -1598,4 +1598,35 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: In-VM DOS FAT Loop-Mount & Storage Permissions Doctor
+
+The *Install* menu entry *dos-fat-image* (index `124`) creates a local sparse
+FAT image and loop-mounts it **inside** the RetroNAS VM at the `dos` folder.
+EtherDFS (`ethersrv-linux`) and NetMount then see a real `vfat` / `msdos`
+filesystem, and the mount uses `uid`/`gid` of the RetroNAS user with
+`umask=0002`.
+
+This exists because re-exporting a TrueNAS host-mounted FAT image over NFS
+hides the FAT type from EtherDFS and often leaves `dos` as `root:root` `755`.
+NFSv4-ACL exports also cause `root`-ownership drift under the RetroNAS path.
+
+Defaults: FAT16 `2047M` at `/var/lib/retronas/dos-fat.img` (MS-DOS 6.22 /
+EtherDFS 2 GiB limit). Set `retronas_dos_fat_type: fat32` for larger Win9x /
+DOS 7.1 images. The installer never overwrites an existing image.
+
+Helpers:
+
+```
+/opt/retronas/bin/retronas-dos-image status|create|mount|unmount|check
+/opt/retronas/bin/retronas-storage-doctor check|mount-guide
+/opt/retronas/bin/retronas-storage-doctor fix-ownership [--dry-run|--apply]
+```
+
+`fix-ownership` is a dry-run unless `--apply` is passed. Full TrueNAS notes
+(VirtIO zvol vs POSIX-ACL dataset with NFS `mapall`) are in
+[doc/dos_fat_image.md](doc/dos_fat_image.md).
+
+Tests: `tests/test-dos-fat-image.sh`.
+
+
 
