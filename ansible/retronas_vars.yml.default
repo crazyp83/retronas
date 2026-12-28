@@ -176,3 +176,11 @@ retronas_appletalk_aurp: false
 #retronas_netmount_label: "RETRONAS"
 #retronas_netmount_log_level: 3
 #retronas_netmount_readonly: 0
+
+# 3DS CIAServer (optional), see the 3DS CIAServer section of README.md
+# Complements 3DS QR Codes (nginx on port 80). Default HTTP port 8100.
+#retronas_3ds_ciaserver_host: "0.0.0.0"
+#retronas_3ds_ciaserver_port: 8100
+#retronas_3ds_ciaserver_base_url: ""          # empty = detect LAN IP, example: "http://192.168.1.10:8100"
+#retronas_3ds_ciaserver_path: "/data/retronas/3ds"
+#retronas_3ds_ciaserver_fbi_port: 5000        # FBI Receive URLs listener on the 3DS
