@@ -1514,6 +1514,17 @@
         "group": "",
         "command": "webproxy_hub",
         "args": ""
+      },
+      {
+        "index": "139",
+        "title": "mister-autosync",
+        "description": "MiSTer Cloud Saves and USB/SD auto-sync with timestamped backup history",
+        "id": "mister_autosync",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "mister_autosync",
+        "args": ""
       }
     ]
   }

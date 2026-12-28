@@ -1,0 +1,727 @@
+#!/bin/bash
+#
+# RetroNAS MiSTer Cloud Saves & USB/SD Auto-Sync helper.
+#
+#   retronas-mister-sync status
+#   retronas-mister-sync register-device --uuid UUID [--label LABEL] [--name NAME]
+#   retronas-mister-sync list-devices
+#   retronas-mister-sync sync-now [--device NAME|UUID] [--volume DIR --uuid UUID]
+#   retronas-mister-sync history [relative-path]
+#   retronas-mister-sync restore HISTORY_ID [relative-path]
+#   retronas-mister-sync usbsync KERNEL_NAME
+#
+# USB/SD volumes are synced only when UUID or label is listed in the allowlist.
+#
+MISTER_SYNC_CONF="${MISTER_SYNC_CONF:-/etc/retronas/mister-autosync.conf}"
+{% raw %}
+set -u
+
+# Defaults match the RetroNAS MiSTer CIFS layout. Config and environment override.
+RETRONAS_PATH="${RETRONAS_PATH:-/data/retronas}"
+MISTER_SYNC_ROOT="${MISTER_SYNC_ROOT:-${RETRONAS_PATH}/saves/mister-sync}"
+MISTER_SAVES="${MISTER_SAVES:-${RETRONAS_PATH}/saves/mister}"
+MISTER_SAVESTATES="${MISTER_SAVESTATES:-${RETRONAS_PATH}/savestates/mister}"
+MISTER_SHARE_SAVES="${MISTER_SHARE_SAVES:-${RETRONAS_PATH}/mister/saves}"
+MISTER_SHARE_SAVESTATES="${MISTER_SHARE_SAVESTATES:-${RETRONAS_PATH}/mister/savestates}"
+MISTER_ROMS="${MISTER_ROMS:-${RETRONAS_PATH}/mister/games}"
+MISTER_CLOUD_DROP="${MISTER_CLOUD_DROP:-${MISTER_SYNC_ROOT}/cloud}"
+USBSYNC_DEVICES_CONF="${USBSYNC_DEVICES_CONF:-/etc/retronas/usbsync-devices.conf}"
+USBSYNC_MOUNT_ROOT="${USBSYNC_MOUNT_ROOT:-/run/retronas/usbsync}"
+MISTER_SYNC_LOG="${MISTER_SYNC_LOG:-/var/log/retronas-mister-sync.log}"
+MISTER_SYNC_DIR_VOLUMES="${MISTER_SYNC_DIR_VOLUMES:-0}"
+
+# shellcheck disable=SC1090
+if [ -r "${MISTER_SYNC_CONF}" ]; then
+  . "${MISTER_SYNC_CONF}"
+fi
+
+# Environment still wins after the config file so tests can isolate paths.
+RETRONAS_PATH="${RETRONAS_PATH_OVERRIDE:-${RETRONAS_PATH}}"
+MISTER_SYNC_ROOT="${MISTER_SYNC_ROOT_OVERRIDE:-${MISTER_SYNC_ROOT}}"
+MISTER_SAVES="${MISTER_SAVES_OVERRIDE:-${MISTER_SAVES}}"
+MISTER_SAVESTATES="${MISTER_SAVESTATES_OVERRIDE:-${MISTER_SAVESTATES}}"
+MISTER_SHARE_SAVES="${MISTER_SHARE_SAVES_OVERRIDE:-${MISTER_SHARE_SAVES}}"
+MISTER_SHARE_SAVESTATES="${MISTER_SHARE_SAVESTATES_OVERRIDE:-${MISTER_SHARE_SAVESTATES}}"
+MISTER_ROMS="${MISTER_ROMS_OVERRIDE:-${MISTER_ROMS}}"
+MISTER_CLOUD_DROP="${MISTER_CLOUD_DROP_OVERRIDE:-${MISTER_CLOUD_DROP}}"
+USBSYNC_DEVICES_CONF="${USBSYNC_DEVICES_CONF_OVERRIDE:-${USBSYNC_DEVICES_CONF}}"
+USBSYNC_MOUNT_ROOT="${USBSYNC_MOUNT_ROOT_OVERRIDE:-${USBSYNC_MOUNT_ROOT}}"
+MISTER_SYNC_LOG="${MISTER_SYNC_LOG_OVERRIDE:-${MISTER_SYNC_LOG}}"
+
+RSYNC_BIN="${RSYNC_BIN:-rsync}"
+BLKID_BIN="${BLKID_BIN:-blkid}"
+MOUNT_BIN="${MOUNT_BIN:-mount}"
+UMOUNT_BIN="${UMOUNT_BIN:-umount}"
+FINDMNT_BIN="${FINDMNT_BIN:-findmnt}"
+SHA256_BIN="${SHA256_BIN:-sha256sum}"
+
+HISTORY_ROOT="${MISTER_SYNC_ROOT}/history"
+STATE_ROOT="${MISTER_SYNC_ROOT}/state"
+DEVICES_STATE="${MISTER_SYNC_ROOT}/devices"
+
+say() { printf '%s\n' "$*"; }
+err() { printf '%s\n' "$*" >&2; }
+
+log() {
+  local line
+  line="$(date -u +'%Y-%m-%dT%H:%M:%SZ') $*"
+  printf '%s\n' "${line}" >> "${MISTER_SYNC_LOG}" 2>/dev/null || true
+}
+
+usage() {
+  cat <<'EOF'
+Usage: retronas-mister-sync <command> [options]
+
+Commands:
+  status                         Show paths, allowlist, and last sync
+  register-device --uuid UUID [--label LABEL] [--name NAME]
+                                 [--saves REL] [--savestates REL] [--roms REL]
+  list-devices                   Print registered USB/SD volumes
+  sync-now [--device NAME|UUID] [--volume DIR --uuid UUID|--label LABEL]
+                                 Sync NAS saves, cloud drop, and registered cards
+  history [relative-path]        List timestamped backup history
+  restore HISTORY_ID [relative-path]
+                                 Restore a history snapshot (current files are backed up first)
+  usbsync KERNEL                 systemd/udev entry: sync one plugged-in volume
+EOF
+}
+
+utc_stamp() {
+  date -u +'%Y%m%dT%H%M%SZ'
+}
+
+ensure_layout() {
+  mkdir -p "${MISTER_SYNC_ROOT}" "${HISTORY_ROOT}" "${STATE_ROOT}" \
+    "${DEVICES_STATE}" "${MISTER_CLOUD_DROP}" \
+    "${MISTER_SAVES}" "${MISTER_SAVESTATES}" \
+    "${MISTER_SHARE_SAVES}" "${MISTER_SHARE_SAVESTATES}" \
+    "${MISTER_ROMS}" 2>/dev/null || true
+  mkdir -p "$(dirname "${MISTER_SYNC_LOG}")" 2>/dev/null || true
+  if [ ! -f "${USBSYNC_DEVICES_CONF}" ]; then
+    mkdir -p "$(dirname "${USBSYNC_DEVICES_CONF}")" 2>/dev/null || true
+    printf '%s\n' "# RetroNAS USB/SD auto-sync allowlist" > "${USBSYNC_DEVICES_CONF}" 2>/dev/null || true
+  fi
+}
+
+sanitize_name() {
+  printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'
+}
+
+valid_uuid() {
+  printf '%s' "$1" | grep -Eq '^[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}$|^[A-Fa-f0-9-]{8,}$'
+}
+
+valid_label() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._ -]{1,64}$'
+}
+
+valid_relpath() {
+  local p="$1"
+  [ -n "${p}" ] || return 1
+  case "${p}" in
+    /*|*..*|*$'\n'*) return 1 ;;
+  esac
+  return 0
+}
+
+file_hash() {
+  if [ -f "$1" ]; then
+    "${SHA256_BIN}" "$1" | awk '{print $1}'
+  else
+    printf ''
+  fi
+}
+
+# Copy src over dest. If dest exists and differs, keep both copies in history.
+safe_copy_file() {
+  local src="$1" dest="$2" hist="$3" rel="$4"
+  local dest_dir hist_prev hist_in
+  dest_dir="$(dirname "${dest}")"
+  mkdir -p "${dest_dir}"
+  if [ ! -e "${dest}" ]; then
+    cp -a "${src}" "${dest}"
+    return 0
+  fi
+  if [ "$(file_hash "${src}")" = "$(file_hash "${dest}")" ]; then
+    return 0
+  fi
+  hist_prev="${hist}/previous/${rel}"
+  hist_in="${hist}/incoming/${rel}"
+  mkdir -p "$(dirname "${hist_prev}")" "$(dirname "${hist_in}")"
+  cp -a "${dest}" "${hist_prev}"
+  cp -a "${src}" "${hist_in}"
+  cp -a "${src}" "${dest}"
+  log "conflict preserved ${rel} under ${hist}"
+  return 0
+}
+
+safe_sync_tree() {
+  local src="$1" dest="$2" hist="$3"
+  local f rel
+  [ -d "${src}" ] || return 0
+  mkdir -p "${dest}"
+  while IFS= read -r -d '' f; do
+    rel="${f#"${src}"/}"
+    valid_relpath "${rel}" || continue
+    safe_copy_file "${f}" "${dest}/${rel}" "${hist}" "${rel}"
+  done < <(find "${src}" -type f -print0 2>/dev/null)
+}
+
+rsync_backup_tree() {
+  local src="$1" dest="$2" backup_dir="$3"
+  [ -d "${src}" ] || return 0
+  mkdir -p "${dest}" "${backup_dir}"
+  "${RSYNC_BIN}" -a --backup --backup-dir="${backup_dir}" "${src}/" "${dest}/"
+}
+
+snapshot_tree() {
+  local src="$1" hist="$2" prefix="$3"
+  local stamp_file="${STATE_ROOT}/hashes-${prefix}"
+  local tmp newhash oldhash f rel
+  [ -d "${src}" ] || return 0
+  tmp="$(mktemp)"
+  : > "${tmp}"
+  mkdir -p "${hist}/${prefix}"
+  while IFS= read -r -d '' f; do
+    rel="${f#"${src}"/}"
+    valid_relpath "${rel}" || continue
+    newhash="$(file_hash "${f}")"
+    printf '%s  %s\n' "${newhash}" "${rel}" >> "${tmp}"
+    oldhash=""
+    if [ -f "${stamp_file}" ]; then
+      oldhash="$(awk -v r="${rel}" '$2 == r { print $1; exit }' "${stamp_file}")"
+    fi
+    if [ -n "${oldhash}" ] && [ "${oldhash}" != "${newhash}" ]; then
+      mkdir -p "$(dirname "${hist}/${prefix}/${rel}")"
+      # Keep the new bytes; the previous hash is recorded. Previous file bytes
+      # were stored on the last snapshot copy if present.
+      if [ -f "${STATE_ROOT}/mirror-${prefix}/${rel}" ]; then
+        mkdir -p "$(dirname "${hist}/previous/${prefix}/${rel}")"
+        cp -a "${STATE_ROOT}/mirror-${prefix}/${rel}" "${hist}/previous/${prefix}/${rel}"
+      fi
+      mkdir -p "$(dirname "${hist}/incoming/${prefix}/${rel}")"
+      cp -a "${f}" "${hist}/incoming/${prefix}/${rel}"
+      log "NAS save changed ${prefix}/${rel}"
+    fi
+    mkdir -p "$(dirname "${STATE_ROOT}/mirror-${prefix}/${rel}")"
+    cp -a "${f}" "${STATE_ROOT}/mirror-${prefix}/${rel}"
+  done < <(find "${src}" -type f -print0 2>/dev/null)
+  mv "${tmp}" "${stamp_file}"
+}
+
+canonical_saves_dir() {
+  if [ -d "${MISTER_SHARE_SAVES}" ]; then
+    printf '%s\n' "${MISTER_SHARE_SAVES}"
+  else
+    printf '%s\n' "${MISTER_SAVES}"
+  fi
+}
+
+canonical_savestates_dir() {
+  if [ -d "${MISTER_SHARE_SAVESTATES}" ]; then
+    printf '%s\n' "${MISTER_SHARE_SAVESTATES}"
+  else
+    printf '%s\n' "${MISTER_SAVESTATES}"
+  fi
+}
+
+# Allowlist parsing ----------------------------------------------------------
+
+# Each registered device is stored as:
+# uuid=... label=... name=... saves=... savestates=... roms=...
+list_allowlist_lines() {
+  [ -f "${USBSYNC_DEVICES_CONF}" ] || return 0
+  grep -E '^[[:space:]]*uuid=|^[[:space:]]*label=' "${USBSYNC_DEVICES_CONF}" 2>/dev/null || true
+}
+
+field_from_line() {
+  local line="$1" key="$2"
+  printf '%s\n' "${line}" | tr ' ' '\n' | awk -F= -v k="${key}" '$1 == k { sub(/^[^=]*=/, ""); print; exit }'
+}
+
+device_matches() {
+  local line="$1" uuid="$2" label="$3"
+  local want_uuid want_label
+  want_uuid="$(field_from_line "${line}" uuid)"
+  want_label="$(field_from_line "${line}" label)"
+  if [ -z "${want_uuid}" ] && [ -z "${want_label}" ]; then
+    return 1
+  fi
+  if [ -n "${want_uuid}" ] && [ "${want_uuid}" != "${uuid}" ]; then
+    return 1
+  fi
+  if [ -n "${want_label}" ] && [ "${want_label}" != "${label}" ]; then
+    return 1
+  fi
+  return 0
+}
+
+find_registered_line() {
+  local uuid="$1" label="$2"
+  local line
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    if device_matches "${line}" "${uuid}" "${label}"; then
+      printf '%s\n' "${line}"
+      return 0
+    fi
+  done < <(list_allowlist_lines)
+  return 1
+}
+
+is_registered() {
+  find_registered_line "$1" "$2" >/dev/null
+}
+
+cmd_list_devices() {
+  local line uuid label name
+  ensure_layout
+  say "Registered USB/SD auto-sync devices (${USBSYNC_DEVICES_CONF}):"
+  if ! list_allowlist_lines | grep -q .; then
+    say "  (none — unregistered volumes are ignored)"
+    return 0
+  fi
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    uuid="$(field_from_line "${line}" uuid)"
+    label="$(field_from_line "${line}" label)"
+    name="$(field_from_line "${line}" name)"
+    say "  name=${name:-unnamed} uuid=${uuid:-} label=${label:-} saves=$(field_from_line "${line}" saves) roms=$(field_from_line "${line}" roms)"
+  done < <(list_allowlist_lines)
+}
+
+cmd_register_device() {
+  local uuid="" label="" name="" saves="saves" savestates="savestates" roms="games"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --uuid) uuid="${2:-}"; shift 2 ;;
+      --label) label="${2:-}"; shift 2 ;;
+      --name) name="${2:-}"; shift 2 ;;
+      --saves) saves="${2:-}"; shift 2 ;;
+      --savestates) savestates="${2:-}"; shift 2 ;;
+      --roms) roms="${2:-}"; shift 2 ;;
+      *)
+        if [ -z "${uuid}" ] && valid_uuid "$1"; then
+          uuid="$1"; shift
+        elif [ -z "${label}" ]; then
+          label="$1"; shift
+        else
+          err "Unknown register-device argument: $1"
+          return 2
+        fi
+        ;;
+    esac
+  done
+  if [ -z "${uuid}" ] && [ -z "${label}" ]; then
+    err "register-device needs --uuid and/or --label"
+    return 2
+  fi
+  if [ -n "${uuid}" ] && ! valid_uuid "${uuid}"; then
+    err "Invalid UUID: ${uuid}"
+    return 2
+  fi
+  if [ -n "${label}" ] && ! valid_label "${label}"; then
+    err "Invalid label: ${label}"
+    return 2
+  fi
+  valid_relpath "${saves}" || { err "Invalid saves path"; return 2; }
+  valid_relpath "${savestates}" || { err "Invalid savestates path"; return 2; }
+  valid_relpath "${roms}" || { err "Invalid roms path"; return 2; }
+  name="$(sanitize_name "${name:-${label:-${uuid}}}")"
+  ensure_layout
+  if find_registered_line "${uuid}" "${label}" >/dev/null; then
+    err "Device already registered (uuid=${uuid} label=${label})"
+    return 1
+  fi
+  printf 'uuid=%s label=%s name=%s saves=%s savestates=%s roms=%s\n' \
+    "${uuid}" "${label}" "${name}" "${saves}" "${savestates}" "${roms}" \
+    >> "${USBSYNC_DEVICES_CONF}"
+  log "registered device name=${name} uuid=${uuid} label=${label}"
+  say "Registered ${name} (uuid=${uuid:-none} label=${label:-none})"
+}
+
+# Volume identity ------------------------------------------------------------
+
+read_dir_volume_id() {
+  local vol="$1"
+  VOL_UUID=""
+  VOL_LABEL=""
+  if [ -f "${vol}/.retronas-uuid" ]; then
+    VOL_UUID="$(tr -d ' \n' < "${vol}/.retronas-uuid")"
+  fi
+  if [ -f "${vol}/.retronas-label" ]; then
+    VOL_LABEL="$(tr -d '\n' < "${vol}/.retronas-label")"
+  fi
+}
+
+blkid_value() {
+  local dev="$1" key="$2"
+  "${BLKID_BIN}" -s "${key}" -o value "${dev}" 2>/dev/null || true
+}
+
+volume_is_system() {
+  local dev="$1"
+  local mp
+  for mp in / /boot /boot/efi /usr /var "${RETRONAS_PATH}"; do
+    if "${FINDMNT_BIN}" -n -o SOURCE "${mp}" 2>/dev/null | grep -qx "${dev}"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Sync one volume root (already accessible as a directory) --------------------
+
+sync_volume_root() {
+  local vol="$1" line="$2" stamp="$3"
+  local name saves_rel savestates_rel roms_rel hist
+  name="$(sanitize_name "$(field_from_line "${line}" name)")"
+  [ -n "${name}" ] || name="device"
+  saves_rel="$(field_from_line "${line}" saves)"
+  savestates_rel="$(field_from_line "${line}" savestates)"
+  roms_rel="$(field_from_line "${line}" roms)"
+  [ -n "${saves_rel}" ] || saves_rel="saves"
+  [ -n "${savestates_rel}" ] || savestates_rel="savestates"
+  [ -n "${roms_rel}" ] || roms_rel="games"
+  hist="${HISTORY_ROOT}/${stamp}-${name}"
+  mkdir -p "${hist}" "${DEVICES_STATE}/${name}"
+
+  say "Syncing registered volume ${name} from ${vol}"
+  log "sync start name=${name} vol=${vol} hist=${hist}"
+
+  # Device -> NAS saves / savestates (conflict-safe)
+  if [ -d "${vol}/${saves_rel}" ]; then
+    safe_sync_tree "${vol}/${saves_rel}" "$(canonical_saves_dir)" "${hist}/from-device-saves"
+    safe_sync_tree "${vol}/${saves_rel}" "${MISTER_SAVES}" "${hist}/from-device-saves-generic"
+  fi
+  if [ -d "${vol}/${savestates_rel}" ]; then
+    safe_sync_tree "${vol}/${savestates_rel}" "$(canonical_savestates_dir)" "${hist}/from-device-savestates"
+    safe_sync_tree "${vol}/${savestates_rel}" "${MISTER_SAVESTATES}" "${hist}/from-device-savestates-generic"
+  fi
+
+  # NAS -> device saves so the card leaves with the merged set
+  if [ -d "$(canonical_saves_dir)" ]; then
+    mkdir -p "${vol}/${saves_rel}"
+    rsync_backup_tree "$(canonical_saves_dir)" "${vol}/${saves_rel}" "${hist}/rsync-backup-device-saves"
+  fi
+  if [ -d "$(canonical_savestates_dir)" ]; then
+    mkdir -p "${vol}/${savestates_rel}"
+    rsync_backup_tree "$(canonical_savestates_dir)" "${vol}/${savestates_rel}" "${hist}/rsync-backup-device-savestates"
+  fi
+
+  # Curated ROMs: NAS -> device, keep overwritten device files in history
+  if [ -d "${MISTER_ROMS}" ]; then
+    mkdir -p "${vol}/${roms_rel}"
+    rsync_backup_tree "${MISTER_ROMS}" "${vol}/${roms_rel}" "${hist}/rsync-backup-device-roms"
+  fi
+
+  printf '%s\n' "${stamp}" > "${DEVICES_STATE}/${name}/last-sync"
+  log "sync done name=${name}"
+}
+
+sync_nas_and_cloud() {
+  local stamp="$1"
+  local hist="${HISTORY_ROOT}/${stamp}-nas"
+  mkdir -p "${hist}"
+  snapshot_tree "$(canonical_saves_dir)" "${hist}" "saves"
+  snapshot_tree "$(canonical_savestates_dir)" "${hist}" "savestates"
+  if [ -d "${MISTER_SAVES}" ] && [ "$(canonical_saves_dir)" != "${MISTER_SAVES}" ]; then
+    safe_sync_tree "${MISTER_SAVES}" "$(canonical_saves_dir)" "${hist}/generic-to-share"
+  fi
+  if [ -d "${MISTER_CLOUD_DROP}" ]; then
+    if [ -d "${MISTER_CLOUD_DROP}/saves" ]; then
+      safe_sync_tree "${MISTER_CLOUD_DROP}/saves" "$(canonical_saves_dir)" "${hist}/cloud-saves"
+    fi
+    if [ -d "${MISTER_CLOUD_DROP}/savestates" ]; then
+      safe_sync_tree "${MISTER_CLOUD_DROP}/savestates" "$(canonical_savestates_dir)" "${hist}/cloud-savestates"
+    fi
+  fi
+}
+
+cmd_sync_now() {
+  local want="" volume="" uuid="" label=""
+  local stamp line src target name
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --device) want="${2:-}"; shift 2 ;;
+      --volume) volume="${2:-}"; shift 2 ;;
+      --uuid) uuid="${2:-}"; shift 2 ;;
+      --label) label="${2:-}"; shift 2 ;;
+      *) err "Unknown sync-now argument: $1"; return 2 ;;
+    esac
+  done
+  ensure_layout
+  stamp="$(utc_stamp)"
+  sync_nas_and_cloud "${stamp}"
+
+  if [ -n "${volume}" ]; then
+    [ -d "${volume}" ] || { err "Volume path is not a directory: ${volume}"; return 1; }
+    if [ -z "${uuid}" ] && [ -z "${label}" ]; then
+      read_dir_volume_id "${volume}"
+      uuid="${VOL_UUID}"
+      label="${VOL_LABEL}"
+    fi
+    line="$(find_registered_line "${uuid}" "${label}")" || {
+      err "Refusing to sync unregistered volume (uuid=${uuid:-none} label=${label:-none})"
+      log "refused unregistered volume ${volume} uuid=${uuid} label=${label}"
+      return 1
+    }
+    sync_volume_root "${volume}" "${line}" "${stamp}"
+    sync
+    say "Sync complete. History: ${HISTORY_ROOT}/${stamp}-*"
+    return 0
+  fi
+
+  # Sync any already-mounted registered volumes. Unregistered mounts are skipped.
+  local src target uuid label line
+  while IFS= read -r src target; do
+    [ -n "${src}" ] || continue
+    uuid="$(blkid_value "${src}" UUID)"
+    label="$(blkid_value "${src}" LABEL)"
+    line="$(find_registered_line "${uuid}" "${label}")" || continue
+    if [ -n "${want}" ]; then
+      name="$(field_from_line "${line}" name)"
+      [ "${want}" = "${name}" ] || [ "${want}" = "${uuid}" ] || [ "${want}" = "${label}" ] || continue
+    fi
+    sync_volume_root "${target}" "${line}" "${stamp}"
+  done < <("${FINDMNT_BIN}" -n -o SOURCE,TARGET -t vfat,exfat,ext4,ntfs,fuseblk 2>/dev/null || true)
+
+  say "NAS/cloud sync complete. History stamp ${stamp}"
+}
+
+cmd_history() {
+  local filter="${1:-}"
+  local d
+  ensure_layout
+  say "Backup history in ${HISTORY_ROOT}:"
+  if [ ! -d "${HISTORY_ROOT}" ] || [ -z "$(ls -A "${HISTORY_ROOT}" 2>/dev/null)" ]; then
+    say "  (empty)"
+    return 0
+  fi
+  for d in "${HISTORY_ROOT}"/*; do
+    [ -d "${d}" ] || continue
+    if [ -n "${filter}" ]; then
+      if find "${d}" -path "*${filter}*" | grep -q .; then
+        say "  $(basename "${d}")"
+        find "${d}" -path "*${filter}*" -type f | sed 's|^|    |'
+      fi
+    else
+      say "  $(basename "${d}")"
+    fi
+  done
+}
+
+history_rel_to_live() {
+  local r="$1"
+  # Strip snapshot prefixes so history files land back on the live trees.
+  r="${r#previous/}"
+  r="${r#incoming/}"
+  r="${r#from-device-saves/}"
+  r="${r#from-device-saves-generic/}"
+  r="${r#from-device-savestates/}"
+  r="${r#from-device-savestates-generic/}"
+  r="${r#cloud-saves/}"
+  r="${r#cloud-savestates/}"
+  r="${r#generic-to-share/}"
+  case "${r}" in
+    saves/*) printf '%s\n' "$(canonical_saves_dir)/${r#saves/}" ;;
+    savestates/*) printf '%s\n' "$(canonical_savestates_dir)/${r#savestates/}" ;;
+    *) printf '%s\n' "$(canonical_saves_dir)/${r}" ;;
+  esac
+}
+
+cmd_restore() {
+  local hist_id="${1:-}"
+  local rel="${2:-}"
+  local hist src dest stamp backup_hist live_rel
+  [ -n "${hist_id}" ] || { err "restore needs HISTORY_ID"; return 2; }
+  case "${hist_id}" in
+    *..*|*/*) err "Invalid history id"; return 2 ;;
+  esac
+  hist="${HISTORY_ROOT}/${hist_id}"
+  [ -d "${hist}" ] || { err "History id not found: ${hist_id}"; return 1; }
+  ensure_layout
+  stamp="$(utc_stamp)"
+  backup_hist="${HISTORY_ROOT}/${stamp}-pre-restore"
+  mkdir -p "${backup_hist}"
+
+  restore_one() {
+    local from="$1" to="$2" r="$3"
+    [ -f "${from}" ] || return 0
+    if [ -f "${to}" ]; then
+      mkdir -p "$(dirname "${backup_hist}/${r}")"
+      cp -a "${to}" "${backup_hist}/${r}"
+    fi
+    mkdir -p "$(dirname "${to}")"
+    cp -a "${from}" "${to}"
+    say "Restored ${r}"
+  }
+
+  if [ -n "${rel}" ]; then
+    valid_relpath "${rel}" || { err "Invalid restore path"; return 2; }
+    src=""
+    if [ -f "${hist}/previous/${rel}" ]; then
+      src="${hist}/previous/${rel}"
+    elif [ -f "${hist}/incoming/${rel}" ]; then
+      src="${hist}/incoming/${rel}"
+    elif [ -f "${hist}/${rel}" ]; then
+      src="${hist}/${rel}"
+    else
+      src="$(find "${hist}" -type f \( -path "*/previous/${rel}" -o -path "*/incoming/${rel}" -o -path "*/${rel}" \) | head -n 1)"
+    fi
+    if [ -z "${src}" ] || [ ! -f "${src}" ]; then
+      err "No file ${rel} in ${hist_id}"
+      return 1
+    fi
+    live_rel="${rel}"
+    dest="$(history_rel_to_live "${live_rel}")"
+    restore_one "${src}" "${dest}" "${live_rel}"
+    restore_one "${src}" "${MISTER_SAVES}/${live_rel}" "generic/${live_rel}"
+    return 0
+  fi
+
+  # Prefer previous/ (the copy that lived on the NAS before a conflict).
+  local f r tree
+  tree=""
+  if [ -d "${hist}/previous" ]; then
+    tree="${hist}/previous"
+  elif find "${hist}" -type d -name previous | grep -q .; then
+    tree="$(find "${hist}" -type d -name previous | head -n 1)"
+  elif [ -d "${hist}/incoming" ]; then
+    tree="${hist}/incoming"
+  fi
+  [ -n "${tree}" ] || { err "History ${hist_id} has no previous/incoming files to restore"; return 1; }
+
+  while IFS= read -r -d '' f; do
+    r="${f#"${tree}"/}"
+    valid_relpath "${r}" || continue
+    dest="$(history_rel_to_live "${r}")"
+    restore_one "${f}" "${dest}" "${r}"
+  done < <(find "${tree}" -type f -print0)
+}
+
+cmd_status() {
+  ensure_layout
+  say "MiSTer Cloud Saves & USB/SD Auto-Sync"
+  say "  RetroNAS path:     ${RETRONAS_PATH}"
+  say "  Canonical saves:   $(canonical_saves_dir)"
+  say "  Generic saves:     ${MISTER_SAVES}"
+  say "  Savestates:        $(canonical_savestates_dir)"
+  say "  Curated ROMs:      ${MISTER_ROMS}"
+  say "  History:           ${HISTORY_ROOT}"
+  say "  Cloud drop:        ${MISTER_CLOUD_DROP}"
+  say "  Allowlist:         ${USBSYNC_DEVICES_CONF}"
+  say "  History snapshots: $(find "${HISTORY_ROOT}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+  cmd_list_devices
+}
+
+# udev/systemd path ----------------------------------------------------------
+
+wait_for_dev() {
+  local dev="$1" n=0
+  while [ "${n}" -lt 10 ]; do
+    [ -b "${dev}" ] && return 0
+    sleep 0.3
+    n=$((n + 1))
+  done
+  [ -b "${dev}" ]
+}
+
+cmd_usbsync() {
+  local kernel="${1:-}"
+  local dev uuid label line stamp mountpoint mounted_here=0 existing
+  kernel="$(printf '%s' "${kernel}" | tr -cd 'A-Za-z0-9')"
+  [ -n "${kernel}" ] || { err "usbsync needs a kernel device name"; return 2; }
+
+  # Test hook: directory volumes named like a kernel device under a fake root.
+  if [ "${MISTER_SYNC_DIR_VOLUMES}" = "1" ] && [ -d "${kernel}" ]; then
+    :
+  fi
+
+  ensure_layout
+
+  if [ "${MISTER_SYNC_DIR_VOLUMES}" = "1" ] && [ -d "${USBSYNC_TEST_DEVROOT:-}/${kernel}" ]; then
+    read_dir_volume_id "${USBSYNC_TEST_DEVROOT}/${kernel}"
+    uuid="${VOL_UUID}"
+    label="${VOL_LABEL}"
+    line="$(find_registered_line "${uuid}" "${label}")" || {
+      say "Skipping unregistered volume ${kernel} (uuid=${uuid:-none} label=${label:-none})"
+      log "skip unregistered ${kernel} uuid=${uuid} label=${label}"
+      return 0
+    }
+    stamp="$(utc_stamp)"
+    sync_nas_and_cloud "${stamp}"
+    sync_volume_root "${USBSYNC_TEST_DEVROOT}/${kernel}" "${line}" "${stamp}"
+    sync
+    say "Unmounted (test volume) ${kernel}"
+    return 0
+  fi
+
+  dev="/dev/${kernel}"
+  if ! wait_for_dev "${dev}"; then
+    err "Device ${dev} not found"
+    return 1
+  fi
+
+  uuid="$(blkid_value "${dev}" UUID)"
+  label="$(blkid_value "${dev}" LABEL)"
+  line="$(find_registered_line "${uuid}" "${label}")" || {
+    say "Skipping unregistered volume ${kernel} (uuid=${uuid:-none} label=${label:-none})"
+    log "skip unregistered ${kernel} uuid=${uuid} label=${label}"
+    return 0
+  }
+
+  if volume_is_system "${dev}"; then
+    err "Refusing to sync system volume ${dev}"
+    log "refused system volume ${dev}"
+    return 1
+  fi
+
+  mkdir -p "${USBSYNC_MOUNT_ROOT}"
+  mountpoint="${USBSYNC_MOUNT_ROOT}/${kernel}"
+  mkdir -p "${mountpoint}"
+
+  existing="$("${FINDMNT_BIN}" -n -o TARGET --source "${dev}" 2>/dev/null | head -n 1)"
+  if [ -n "${existing}" ]; then
+    mountpoint="${existing}"
+  else
+    if ! "${MOUNT_BIN}" -o rw,nosuid,nodev,noexec "${dev}" "${mountpoint}"; then
+      err "Failed to mount ${dev}"
+      return 1
+    fi
+    mounted_here=1
+  fi
+
+  stamp="$(utc_stamp)"
+  sync_nas_and_cloud "${stamp}"
+  sync_volume_root "${mountpoint}" "${line}" "${stamp}"
+  sync
+
+  if [ "${mounted_here}" -eq 1 ]; then
+    "${UMOUNT_BIN}" "${mountpoint}" || {
+      err "Failed to unmount ${mountpoint}"
+      return 1
+    }
+    say "Unmounted ${dev}"
+  fi
+  say "USB/SD sync finished for ${kernel}"
+}
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+  case "${cmd}" in
+    status) cmd_status "$@" ;;
+    register-device) cmd_register_device "$@" ;;
+    list-devices) cmd_list_devices "$@" ;;
+    sync-now) cmd_sync_now "$@" ;;
+    history) cmd_history "$@" ;;
+    restore) cmd_restore "$@" ;;
+    usbsync) cmd_usbsync "$@" ;;
+    -h|--help|help|"") usage ;;
+    *) err "Unknown command: ${cmd}"; usage; return 2 ;;
+  esac
+}
+
+main "$@"
+{% endraw %}
