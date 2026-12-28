@@ -412,6 +412,67 @@ is opened as `retronas-netatalk`.
 
 Tests (no root): `scripts/maint/tests/test-appletalk-routing.sh`.
 
+## Optional: TimeLord / Tardis and MacIP Gateway
+
+The *Install* menu entry *timelord-macip* adds two Netatalk 4 AppleTalk
+daemons for Classic Mac OS (System 6/7/8/9):
+
+* **TimeLord** (`timelord`) is an AppleTalk time server. Classic Macs with a
+  dead PRAM battery boot to 1904 or 1956. The Tardis / TimeLord Chooser
+  extension syncs the clock from RetroNAS at boot.
+* **MacIP Gateway** (`macipgw`) carries TCP/IP inside AppleTalk DDP. Macs on
+  LocalTalk or EtherTalk that have MacTCP or Open Transport can use the
+  MacIP stack, take an address from a dedicated subnet, and reach the LAN
+  or internet through a TUN interface plus IPv4 NAT. No Ethernet MacTCP
+  card is required.
+
+Netatalk 4 already builds both daemons when AppleTalk is enabled
+(`-Dwith-appletalk=true`, prefix `/opt/retronas/bin/netatalk4`). This
+installer reuses that prefix and only rebuilds Netatalk 4 when `timelord`
+or `macipgw` is missing.
+
+The installer probes `/proc/net/atalk` (or `/proc/net/appletalk`) and
+`/dev/net/tun`:
+
+* If AppleTalk **is** available, `atalkd` is started first, then TimeLord
+  and/or MacIP according to the enable flags.
+* If AppleTalk is **not** available, the installer **warns**, leaves
+  `timelord` and `macipgw` stopped and disabled, and does **not** fail.
+* If TUN is missing, MacIP stays stopped and disabled. TimeLord can still
+  run when AppleTalk is present.
+
+TimeLord and MacIP can be enabled independently in `ansible/retronas_vars.yml`:
+
+```
+retronas_timelord_enable: true
+retronas_timelord_localtime: true
+retronas_macip_enable: true
+retronas_macip_network: "192.168.151.0"
+retronas_macip_netmask: "255.255.255.0"
+retronas_macip_nameserver: "8.8.8.8"
+retronas_macip_zone: ""          # empty = retronas_appletalk_zone
+retronas_macip_nat: true
+```
+
+The MacIP subnet must not overlap any other RetroNAS interface. The first
+address (default `192.168.151.1`) is the gateway; remaining addresses are
+leased to clients. MacIP traffic is AppleTalk DDP, so no extra TCP/UDP
+firewalld port is opened. NAT uses IPv4 forwarding plus MASQUERADE, and
+firewalld masquerade is enabled on the RetroNAS zones when those zones
+exist.
+
+systemd order is `atalkd` before `timelord` and `macipgw`. Linux kernels
+before 6.7 may filter MacIP unless IPDDP is disabled; Debian 13 (6.12) is
+fine.
+
+On the Mac: install Tardis, pick TimeLord in the Chooser, and set the
+clock. For TCP/IP, set MacTCP or Open Transport to AppleTalk (MacIP) and
+let the server assign the address. The TimeLord / MacIP menu has *Status*,
+*Check*, *Preview*, and *Classic Mac Guide*
+(`/opt/retronas/scripts/timelord-macip.sh`).
+
+Tests (no root): `scripts/maint/tests/test-timelord-macip.sh`.
+
 ## Optional: ROM import, DAT mode (igir)
 
 The classic ROM Import tool matches ROMs against the SmokeMonster SMDB files. Those are no longer

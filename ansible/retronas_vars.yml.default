@@ -77,6 +77,22 @@ retronas_appletalk_vlans: []
 # Optional AURP / jrouter fallback (UDP 387). Leave false unless you run AURP.
 retronas_appletalk_aurp: false
 
+# TimeLord / Tardis and MacIP Gateway (optional, see the README).
+# TimeLord syncs Classic Mac clocks over AppleTalk. MacIP Gateway gives
+# LocalTalk / EtherTalk Macs TCP/IP through a TUN interface and NAT.
+# Both need Netatalk 4 AppleTalk. Enable TimeLord and MacIP independently.
+# The MacIP subnet must not overlap any other RetroNAS interface.
+retronas_timelord_enable: true
+retronas_timelord_localtime: true         # -l: serve local time, not GMT
+retronas_timelord_nbp_name: ""            # empty = hostname
+retronas_macip_enable: true
+retronas_macip_network: "192.168.151.0"
+retronas_macip_netmask: "255.255.255.0"
+retronas_macip_nameserver: "8.8.8.8"
+retronas_macip_zone: ""                   # empty = retronas_appletalk_zone
+retronas_macip_nat: true                  # IPv4 forward + MASQUERADE
+retronas_macip_interface: ""              # empty = default-route interface
+
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
 #retronas_nfsv2_readonly: false               # true: clients can only read
