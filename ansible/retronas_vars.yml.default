@@ -77,6 +77,19 @@ retronas_appletalk_vlans: []
 # Optional AURP / jrouter fallback (UDP 387). Leave false unless you run AURP.
 retronas_appletalk_aurp: false
 
+# AppleTalk Print Server (papd -> CUPS), optional, see the README.
+# Install Netatalk 4 first. Empty retronas_papd_zone uses retronas_appletalk_zone.
+# cupsautoadd exports every CUPS queue as an NBP LaserWriter name in that zone.
+retronas_papd_cupsautoadd: true
+retronas_papd_zone: ""
+retronas_papd_nbp_type: "LaserWriter"
+retronas_papd_operator: "root"
+retronas_papd_ppd: ""
+retronas_papd_printers: []
+# Explicit Chooser names (override cupsautoadd for that queue):
+#retronas_papd_printers:
+#  - { name: "RetroNAS PDF", queue: "RetroNAS-PDF", zone: "RetroNAS", type: "LaserWriter", ppd: "" }
+
 # NFSv2 userspace server (legacy, insecure), all optional, see the NFSv2 section of README.md. Run its installer again after a change.
 #retronas_nfsv2_path: "/data/retronas"        # exported folder, default: retronas_path
 #retronas_nfsv2_readonly: false               # true: clients can only read

@@ -1,0 +1,19 @@
+[Unit]
+Description=AppleTalk PAP printer server daemon (papd -> CUPS)
+Documentation=man:papd(8) man:papd.conf(5)
+Documentation=https://netatalk.io/
+After=network-online.target cups.service atalkd.service
+Requires=atalkd.service
+Wants=cups.service
+
+[Service]
+Type=forking
+GuessMainPID=no
+ExecStart={{ retronas_root }}/bin/netatalk4/sbin/papd -f {{ retronas_root }}/bin/netatalk4/etc/papd.conf
+PIDFile=/var/lock/papd
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

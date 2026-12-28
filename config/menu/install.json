@@ -1239,6 +1239,17 @@
         "group": "",
         "command": "netmount",
         "args": ""
+      },
+      {
+        "index": "114",
+        "title": "appletalk-print",
+        "description": "Classic Mac AppleTalk printing (papd -> CUPS, Chooser LaserWriter)",
+        "id": "appletalk_print",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "appletalk_print",
+        "args": ""
       }
     ]
   }

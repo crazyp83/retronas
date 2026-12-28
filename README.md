@@ -586,6 +586,63 @@ without AppArmor skip the reload.
 
 Tests: `scripts/maint/tests/test-printing.sh` (no root or physical printer required).
 
+## Optional: AppleTalk Print Server (papd -> CUPS)
+
+The *Install* menu entry *appletalk-print* (index `114`) shares CUPS
+queues with Classic Mac OS over AppleTalk PAP. System 7, Mac OS 8 and Mac OS 9 print
+from the **Chooser** with **LaserWriter 8**. Netatalk 4 `papd` registers each queue as
+an NBP `LaserWriter` name and hands the job to CUPS.
+
+Install **netatalk4** first so `atalkd` and `papd` exist under
+`/opt/retronas/bin/netatalk4`. The print installer adds CUPS (same packages and
+Debian 13 cups-pdf AppArmor override as the Printing module), writes
+`papd.conf`, and installs `papd.service`. `cups` and `atalkd` start before `papd`.
+
+PAP needs kernel AppleTalk. The installer probes `/proc/net/atalk` (or
+`/proc/net/appletalk` if a kernel uses that name), matching Netatalk 4:
+
+* If AppleTalk **is** available, `papd` is enabled and started.
+* If AppleTalk is **not** available (typical cloud kernel), the installer warns,
+  writes `papd.conf`, and leaves `papd` stopped and disabled. The playbook does
+  not fail. AFP-over-TCP cannot carry Chooser LaserWriter jobs.
+
+### Chooser / LaserWriter 8
+
+1. On the Mac, open the Chooser and turn AppleTalk **On**.
+2. Select **LaserWriter** (LaserWriter 8 on System 7.1 and later).
+3. If zones are listed, pick the RetroNAS zone (default `RetroNAS`).
+4. Select the printer. LaserWriter 8: click **Setup**.
+5. Choose a PPD. **Generic** / LaserWriter is enough for RetroNAS-PDF. For a
+   real printer, pick the PPD that matches the CUPS queue.
+6. Print a test page.
+
+With `cupsautoadd` (the default), `papd` uses the PPD already configured on the
+CUPS queue unless you set `retronas_papd_ppd` or a per-printer `ppd`.
+
+### papd.conf, cupsautoadd, custom zone
+
+```
+retronas_papd_cupsautoadd: true
+retronas_papd_zone: ""              # empty = retronas_appletalk_zone
+retronas_papd_nbp_type: "LaserWriter"
+retronas_papd_operator: "root"
+retronas_papd_ppd: ""               # optional global PPD path
+retronas_papd_printers: []
+```
+
+`cupsautoadd` is the first `papd.conf` entry and exports every CUPS queue,
+including `RetroNAS-PDF`. Optional `retronas_papd_printers` lines override a
+single queue (Chooser name, zone, PPD). AFP and PAP should use the same zone
+(`retronas_appletalk_zone`, default `RetroNAS`). Re-run *Install > appletalk-print*
+after changing the vars.
+
+The AppleTalk Print menu has *Print Status*, *Print Check*, *List Printers*,
+*Preview papd.conf*, *Restart papd*, *Reload papd* and *Chooser Guide*
+(`appletalk-print.sh`). *List Printers* shows `papd.conf` entries and NBP
+`LaserWriter` registrations from `nbplkup`.
+
+Tests (no root): `scripts/maint/tests/test-appletalk-print.sh`.
+
 ## Optional: Floppy Disk Manager
 
 The *Install* menu entry *floppy manager* (index `104` on this branch) installs `mtools` and `dosfstools` and the
