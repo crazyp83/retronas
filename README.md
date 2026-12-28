@@ -1598,4 +1598,38 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: Original Xbox Project Stellar NetISO
+
+The *Install* menu entry *xbox-stellar-netiso* (index `124`) prepares an
+Original Xbox library for MakeMHz Project Stellar firmware 1.6.0+ NetISO.
+Stellar streams `.iso` / `.xiso.iso` images over **SMB2** (TCP 445). This
+module creates `{{ retronas_path }}/xbox/netiso/`, exports Samba share
+`[xbox-netiso]` when Samba is installed, and starts
+`retronas-stellar-netiso.service`, an HTTP catalog and ISO/XISO validator on
+TCP `8103`.
+
+RetroNAS does **not** download or include game images.
+
+Install Samba first, then *Install* > *xbox-stellar-netiso* > *Install*
+(or run `ansible-playbook ansible/install_xbox_stellar_netiso.yml`).
+
+On the Xbox: StellarOS > Enhancements > enable **SMB Filesystem Driver -
+NetISO**, reboot, then File Explorer > add a share with Network URL
+`retronas@<retronas-ip>/xbox-netiso` and the RetroNAS Samba password.
+
+Helper: `/opt/retronas/bin/retronas-stellar-netiso status|list|validate|client-info`.
+
+Full notes, including XISO preparation with extract-xiso:
+`doc/xbox_stellar_netiso.md`.
+
+Optional settings in `ansible/retronas_vars.yml`:
+
+```
+#retronas_xbox_stellar_netiso_path: "/data/retronas/xbox/netiso"
+#retronas_xbox_stellar_netiso_http_port: 8103
+#retronas_xbox_stellar_netiso_share: "xbox-netiso"
+```
+
+Tests: `tests/test-xbox-stellar-netiso.sh`.
+
 

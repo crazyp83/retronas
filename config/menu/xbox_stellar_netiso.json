@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "Xbox Stellar NetISO",
+    "description": "Original Xbox Project Stellar NetISO share and catalog.||Stellar firmware 1.6.0+ streams .iso / .xiso.iso images over SMB2. Copy your own images into xbox/netiso. RetroNAS does not include game images.||Install Samba first so TCP 445 is available.",
+    "id": "xbox_stellar_netiso",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Create xbox/netiso, Samba share, HTTP catalog, and retronas-stellar-netiso.service",
+        "id": "xbox_stellar_netiso",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "xbox_stellar_netiso",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the library, Samba URL, HTTP catalog, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List",
+        "description": "List indexed .iso / .xiso.iso images",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Validate",
+        "description": "Check XDVDFS / ISO9660 headers on every image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": "validate pause"
+      },
+      {
+        "index": "06",
+        "title": "Client info",
+        "description": "Print StellarOS SMB2 share settings and attach.ini notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-stellar-netiso service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-stellar-netiso service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-stellar-netiso service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-stellar-netiso service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-stellar-netiso",
+        "args": ""
+      }
+    ]
+  }
+}

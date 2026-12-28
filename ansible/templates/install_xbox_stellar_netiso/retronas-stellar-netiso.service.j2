@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS Original Xbox Project Stellar NetISO catalog
+After=network-online.target smbd.service
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+EnvironmentFile=-/etc/retronas/stellar-netiso.env
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/xbox_stellar_netiso/stellar-netiso-server.py --serve --host {{ stellar_netiso_host }} --port {{ stellar_netiso_http_port }} --library {{ stellar_netiso_path }} --share-name {{ stellar_netiso_share }} --smb-user {{ retronas_user }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

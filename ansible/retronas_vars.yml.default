@@ -288,3 +288,10 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Original Xbox Project Stellar NetISO (optional), see doc/xbox_stellar_netiso.md
+# Stellar firmware 1.6.0+ streams ISO/XISO over SMB2 TCP 445. HTTP catalog default 8103.
+#retronas_xbox_stellar_netiso_path: "/data/retronas/xbox/netiso"
+#retronas_xbox_stellar_netiso_host: "0.0.0.0"
+#retronas_xbox_stellar_netiso_http_port: 8103
+#retronas_xbox_stellar_netiso_share: "xbox-netiso"
