@@ -325,6 +325,7 @@ write_ipxe_scripts() {
     echo "isset \${next-server} || set next-server \${proxydhcp/dhcp-server}"
     echo "set tftp tftp://\${next-server}/pxe"
     echo "set http http://\${next-server}:${PXE_HTTP_PORT}"
+    echo "set menu \${tftp}/ipxe/menu.ipxe"
     echo "menu RetroNAS iPXE Boot Menu"
     echo "item --gap Local and tools"
     echo "item local Boot from local disk"
@@ -374,7 +375,7 @@ write_ipxe_scripts() {
     echo "goto startmenu"
     echo ""
     echo ":startmenu"
-    echo "chain \${menu} || exit"
+    echo "chain \${menu} || chain \${http}/ipxe/menu.ipxe || exit"
 
     if [ "${PLOP_MAIN}" -eq 1 ]
     then
@@ -454,7 +455,7 @@ write_ipxe_scripts() {
     echo ":failed"
     echo "echo Boot failed, returning to the menu"
     echo "sleep 3"
-    echo "chain \${menu} || exit"
+    echo "chain \${menu} || chain \${http}/ipxe/menu.ipxe || exit"
   } > "${IPXE_MENU}"
 
   if [ "${DRYRUN}" -eq 1 ]

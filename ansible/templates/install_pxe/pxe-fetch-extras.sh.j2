@@ -131,9 +131,20 @@ rebuild() {
   fi
 }
 
+want_force() {
+  local A
+  for A in "$@"
+  do
+    case "${A}" in
+      -f|--force) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 do_freedos() {
   local FORCE=0 IMG OPTS
-  [ "${1:-}" = "-f" ] && FORCE=1
+  want_force "$@" && FORCE=1
   need curl unzip sha256sum
   check_pxe
   IMG="${PXE_DIR}/images/${FREEDOS_NAME}"
@@ -248,7 +259,7 @@ install_member() { # zip member dest sha256 [size]
 
 do_plop() {
   local FORCE=0
-  [ "${1:-}" = "-f" ] && FORCE=1
+  want_force "$@" && FORCE=1
   need curl unzip sha256sum
   check_pxe
   mkdir -p "${PXE_DIR}/plop" "${PXE_DIR}/floppies" || die "cannot create PLOP folders"
@@ -365,11 +376,24 @@ do_status() {
 
 CMD="${1:-}"
 [ $# -gt 0 ] && shift
+# RetroNAS script_runner.sh passes VALUE and then the original args, so the menu
+# item "plop -f" arrives as "plop plop -f". Drop a duplicated leading command word.
+if [ "${1:-}" = "${CMD}" ]
+then
+  shift
+fi
+# Ignore a trailing "pause" from other RetroNAS menus; scan the rest for -f.
+ARGS=()
+for A in "$@"
+do
+  [ "${A}" = "pause" ] && continue
+  ARGS+=("${A}")
+done
 case "${CMD}" in
-  freedos)           do_freedos "${1:-}" ;;
+  freedos)           do_freedos "${ARGS[@]}" ;;
   netbootxyz)        do_netbootxyz ;;
   remove-netbootxyz) do_remove_netbootxyz ;;
-  plop)              do_plop "${1:-}" ;;
+  plop)              do_plop "${ARGS[@]}" ;;
   remove-plop)       do_remove_plop ;;
   ipxe)              do_ipxe ;;
   remove-ipxe)       do_remove_ipxe ;;

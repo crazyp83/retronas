@@ -199,8 +199,16 @@ check "files are world readable (tftp)"       '[ "$(stat -c %a "${PXE}/plop/plpb
 printf 'MINE' > "${PXE}/plop/plpbt.bin"
 OUT="$("${XS}" plop 2>&1)"; R=$?
 check "second run leaves plpbt.bin alone"     '[ ${R} -eq 0 ] && [ "$(cat "${PXE}/plop/plpbt.bin")" = "MINE" ]'
+"${XS}" plop plop >/dev/null 2>&1; R=$?
+check "duplicated plop without -f leaves file" '[ ${R} -eq 0 ] && [ "$(cat "${PXE}/plop/plpbt.bin")" = "MINE" ]'
 "${XS}" plop -f >/dev/null 2>&1; R=$?
 check "-f replaces plpbt.bin"                 '[ ${R} -eq 0 ] && grep -q PLOPMAIN "${PXE}/plop/plpbt.bin"'
+printf 'MINE' > "${PXE}/plop/plpbt.bin"
+"${XS}" plop plop -f >/dev/null 2>&1; R=$?
+check "menu-style plop plop -f force-refresh" '[ ${R} -eq 0 ] && grep -q PLOPMAIN "${PXE}/plop/plpbt.bin"'
+printf 'MINE' > "${PXE}/plop/plpbt.bin"
+"${XS}" plop plop --force pause >/dev/null 2>&1; R=$?
+check "plop plop --force pause force-refresh" '[ ${R} -eq 0 ] && grep -q PLOPMAIN "${PXE}/plop/plpbt.bin"'
 cp "${PXE}/plop/plpbt.bin" "${T}/plop.keep"
 export PLOP_ZIP_SHA256="$(printf 0%.0s {1..64})"
 "${XS}" plop -f >/dev/null 2>"${T}/err"; R=$?
@@ -290,6 +298,15 @@ check "UEFI loaders copied"                   '[ "$(head -c 2 "${PXE}/ipxe/ipxe.
 check "autoexec.ipxe written"                 'grep -q "^#!ipxe$" "${PXE}/ipxe/autoexec.ipxe" && grep -q "menu.ipxe" "${PXE}/ipxe/autoexec.ipxe"'
 check "menu.ipxe written"                     'grep -q "^#!ipxe$" "${PXE}/ipxe/menu.ipxe" && grep -q "RetroNAS iPXE Boot Menu" "${PXE}/ipxe/menu.ipxe"'
 check "menu.ipxe offers HTTP and TFTP"        'grep -q "set http http://" "${PXE}/ipxe/menu.ipxe" && grep -q "set tftp tftp://" "${PXE}/ipxe/menu.ipxe"'
+"${PYTHON}" - "${PXE}/ipxe/menu.ipxe" <<'PY'
+import sys
+text = open(sys.argv[1]).read().splitlines()
+set_at = next((i for i, l in enumerate(text) if l.strip() == "set menu ${tftp}/ipxe/menu.ipxe"), None)
+chain_at = [i for i, l in enumerate(text) if "chain ${menu}" in l]
+ok = set_at is not None and chain_at and all(set_at < i for i in chain_at)
+sys.exit(0 if ok else 1)
+PY
+check "menu.ipxe defines menu before chain \${menu}" '[ $? -eq 0 ]'
 check "menu.ipxe lists a floppy over HTTP"    'grep -q "initrd \${http}/floppies/freedos.img" "${PXE}/ipxe/menu.ipxe"'
 check "menu.ipxe falls back to TFTP"          'grep -q "initrd \${tftp}/floppies/freedos.img" "${PXE}/ipxe/menu.ipxe"'
 check "BIOS lkrn menu entry"                  'grep -A4 "^LABEL ipxe$" "${CFG}" | grep -q "KERNEL ipxe/ipxe.lkrn" && grep -A4 "^LABEL ipxe$" "${CFG}" | grep -q "INITRD ipxe/autoexec.ipxe"'
