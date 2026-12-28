@@ -282,13 +282,23 @@ backend.
 Optional config.yaml keys read_only, auth_token, and unar are supported
 in v0.3.0 and may be omitted. Optional v0.4.0 keys mdns, mdns_name, and
 max_upload_mb may also be omitted; the defaults are true, ResFork, and
-512. Existing v0.2.0 and v0.3.0 config files keep working.
+512. The optional v0.5.0 key allow_private_fetch may also be omitted;
+the default is false, so POST /api/fetch refuses private, loopback, and
+link-local addresses. Existing v0.2.0, v0.3.0, and v0.4.0 config files
+keep working.
 
 v0.4.0 accepts POST /api/upload (multipart or a raw body with X-Filename)
 into the watch folder, and the Web UI has an Upload File button. The
 daemon advertises _resfork._tcp.local. with pure-Go Bonjour/mDNS so
 companion apps can find it on the LAN. Compressed UDIF .dmg images and
 Disk Copy 6 NDIF images decompress in pure Go.
+
+v0.5.0 adds POST /api/fetch and resfork fetch to download a Classic Mac
+archive or disk image from a URL, with optional unpack and auto-fix.
+BlueSCSI / ZuluSCSI image prep writes HD<id>0_512_<Label>.hda or
+CD<id>0_2048_<Label>.iso images. Fix Icons repairs Finder bundle and
+custom icon flags on the share and inside HFS disk images, and the Web UI
+can edit Finder labels and flags and preview snd audio and TEXT resources.
 
 backend xattr stores Finder info in user.org.netatalk.Metadata and the
 resource fork in user.org.netatalk.ResourceFork. That matches Netatalk 4

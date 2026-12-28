@@ -2,7 +2,7 @@
     "menu":
     {
         "title": "ResFork",
-        "description": "Classic Mac OS resource forks and Type/Creator.||Watches the macintosh incoming folder, unpacks .bin/.hqx/.as drops plus StuffIt/Compact Pro archives when unar is installed, and serves a web UI on TCP 8480 with Upload File, Bonjour/mDNS, and UDIF/NDIF extract.||Default backend xattr matches Netatalk 4 and Samba vfs_fruit. appledouble is the fallback.",
+        "description": "Classic Mac OS resource forks and Type/Creator.||Watches the macintosh incoming folder, unpacks .bin/.hqx/.as drops plus StuffIt/Compact Pro archives when unar is installed, and serves a web UI on TCP 8480 with Upload File, URL Fetch, Bonjour/mDNS, UDIF/NDIF extract, Fix Icons, and BlueSCSI/ZuluSCSI image prep.||Default backend xattr matches Netatalk 4 and Samba vfs_fruit. appledouble is the fallback.",
         "id": "resfork",
         "prompt": "",
         "type": "menu",
@@ -21,7 +21,7 @@
             {
                 "index": "02",
                 "title": "Install/Update",
-                "description": "Install ResFork 0.4.0 and unar, write config, open TCP 8480, start the service",
+                "description": "Install ResFork 0.5.0 and unar, write config, open TCP 8480, start the service",
                 "id": "resfork",
                 "prompt": "",
                 "type": "install",
