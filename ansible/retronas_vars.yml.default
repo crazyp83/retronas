@@ -75,3 +75,9 @@ retronas_netatalk_samba_interop: false
 # PS4 FPKGi HTTP package server (optional)
 #retronas_fpkgi_host: "0.0.0.0"
 #retronas_fpkgi_port: 8098
+
+# Floppy Disk Manager (optional), see the Floppy Disk Manager section of README.md
+#retronas_floppy_path: "/data/retronas/floppy"
+#retronas_floppy_label: "RETRONAS"
+#retronas_floppy_flashfloppy_host: "ibmpc"
+#retronas_floppy_flashfloppy_interface: "ibmpc"

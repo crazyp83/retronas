@@ -1129,6 +1129,17 @@
         "group": "",
         "command": "munt",
         "args": ""
+      },
+      {
+        "index": "104",
+        "title": "floppy manager",
+        "description": "1.44 MB FAT12 floppy images, FlashFloppy / Gotek export, USB floppy read/write",
+        "id": "floppy_manager",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "floppy_manager",
+        "args": ""
       }
     ]
   }
