@@ -1250,6 +1250,17 @@
         "group": "",
         "command": "appletalk_print",
         "args": ""
+      },
+      {
+        "index": "115",
+        "title": "timelord-macip",
+        "description": "Classic Mac TimeLord clock sync and MacIP TCP/IP gateway",
+        "id": "timelord-macip",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "timelord-macip",
+        "args": ""
       }
     ]
   }

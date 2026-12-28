@@ -1,0 +1,144 @@
+{
+    "menu":
+    {
+        "title": "TimeLord / MacIP",
+        "description": "Classic Mac AppleTalk time server (Tardis / TimeLord) and MacIP Gateway (TCP/IP over LocalTalk / EtherTalk).||Needs Netatalk 4 AppleTalk. If the kernel has no AppleTalk, the installer warns and leaves the services stopped.||MacIP uses a dedicated IPv4 subnet (default 192.168.151.0/24) that must not overlap the LAN.",
+        "id": "timelord-macip",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install",
+                "description": "Install TimeLord and MacIP Gateway (Netatalk 4 AppleTalk daemons)",
+                "id": "timelord_macip",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "timelord_macip",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Kernel AppleTalk, TUN, services, NBP names, MacIP subnet",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "timelord-macip",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Check",
+                "description": "Validate binaries, MacIP subnet, zone, TUN, and atalkd ordering",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "timelord-macip",
+                "args": "check pause"
+            },
+            {
+                "index": "05",
+                "title": "Preview",
+                "description": "Print macipgw.conf, daemon command lines, and NAT rules",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "timelord-macip",
+                "args": "preview pause"
+            },
+            {
+                "index": "06",
+                "title": "Classic Mac Guide",
+                "description": "Tardis / TimeLord and MacTCP / Open Transport MacIP setup",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "timelord-macip",
+                "args": "guide pause"
+            },
+            {
+                "index": "20",
+                "title": "Start TimeLord",
+                "description": "Start the AppleTalk TimeLord time server",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "timelord",
+                "args": ""
+            },
+            {
+                "index": "21",
+                "title": "TimeLord Status",
+                "description": "Query the TimeLord service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "timelord",
+                "args": ""
+            },
+            {
+                "index": "22",
+                "title": "Stop TimeLord",
+                "description": "Stop the AppleTalk TimeLord time server",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "timelord",
+                "args": ""
+            },
+            {
+                "index": "30",
+                "title": "Start MacIP",
+                "description": "Start the MacIP Gateway",
+                "id": "",
+                "prompt": "",
+                "type": "service_start",
+                "group": "",
+                "command": "macipgw",
+                "args": ""
+            },
+            {
+                "index": "31",
+                "title": "MacIP Status",
+                "description": "Query the MacIP Gateway service status",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "macipgw",
+                "args": ""
+            },
+            {
+                "index": "32",
+                "title": "Stop MacIP",
+                "description": "Stop the MacIP Gateway",
+                "id": "",
+                "prompt": "",
+                "type": "service_stop",
+                "group": "",
+                "command": "macipgw",
+                "args": ""
+            }
+        ]
+    }
+}
