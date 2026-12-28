@@ -1349,6 +1349,17 @@
         "group": "",
         "command": "beigeboot",
         "args": ""
+      },
+      {
+        "index": "124",
+        "title": "retro-usenet",
+        "description": "Local Usenet / NNTP server (WendzelNNTPd) for vintage newsreaders",
+        "id": "retro_usenet",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retro_usenet",
+        "args": ""
       }
     ]
   }

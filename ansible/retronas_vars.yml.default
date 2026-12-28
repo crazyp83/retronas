@@ -288,3 +288,17 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# Local Usenet / NNTP server (WendzelNNTPd), see the Local Usenet section of README.md
+# Private LAN news spool for Outlook Express, Collabra, NewsWatcher, slrn and tin.
+# Not a public Usenet feed. Default port 119; use 1119 if 119 is already taken.
+retronas_retro_usenet_port: 119
+retronas_retro_usenet_bind: "0.0.0.0"
+retronas_retro_usenet_welcome: true
+retronas_retro_usenet_auth: false
+retronas_retro_usenet_groups:
+  - retro.general
+  - retro.pc
+  - retro.mac
+  - retro.consoles
+  - retro.binaries

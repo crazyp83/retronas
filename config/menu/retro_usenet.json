@@ -1,0 +1,121 @@
+{
+  "menu": {
+    "title": "Local Usenet",
+    "description": "Local NNTP / Usenet server (WendzelNNTPd) for vintage newsreaders.||Outlook Express, Netscape Collabra, NewsWatcher, slrn and tin. Default TCP 119.||This is a private LAN news spool. RetroNAS does not download public Usenet feeds.",
+    "id": "retro_usenet",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install WendzelNNTPd, seed retro.* groups, open the NNTP port, start the service",
+        "id": "retro_usenet",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "retro_usenet",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the NNTP port, bind address, daemon version, and service state",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retro-usenet",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Groups",
+        "description": "List local newsgroups on this RetroNAS spool",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retro-usenet",
+        "args": "list-groups pause"
+      },
+      {
+        "index": "05",
+        "title": "Client Info",
+        "description": "Outlook Express, Collabra, NewsWatcher, slrn and tin setup notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retro-usenet",
+        "args": "client-info pause"
+      },
+      {
+        "index": "06",
+        "title": "Seed Groups",
+        "description": "Create the starter retro.* groups and the optional welcome post",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retro-usenet",
+        "args": "seed pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-retro-usenet service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-retro-usenet",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-retro-usenet service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-retro-usenet",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-retro-usenet service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-retro-usenet",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-retro-usenet service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-retro-usenet",
+        "args": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS local Usenet</short>
+  <description>Local NNTP / Usenet server (WendzelNNTPd) for vintage newsreaders. Default TCP {{ retronas_retro_usenet_port | default(119) }}.</description>
+  <port protocol="tcp" port="{{ retronas_retro_usenet_port | default(119) }}"/>
+</service>
