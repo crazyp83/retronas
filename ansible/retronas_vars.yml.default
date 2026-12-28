@@ -291,8 +291,9 @@ retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 sh
 
 # Local web-exploit host (optional), see doc/web_exploits.md
 # Serves YOUR OWN console browser pages. RetroNAS does not include payloads.
-# Default TCP 8110 so it does not collide with 3DS/Vita/PS3 (8100), Switch (9000),
-# FPKGi (8098), EmulatorJS (8088), LanDisc (8089), or Cockpit (9090).
+# Default TCP 8110 so it does not collide with 3DS (8100), Vita PKGj (8101),
+# PS3 PKG (8102), Switch (9000), FPKGi (8098), EmulatorJS (8088), LanDisc (8089),
+# or Cockpit (9090).
 retronas_web_exploits_host: "0.0.0.0"
 retronas_web_exploits_port: 8110
 retronas_web_exploits_path: "/data/retronas/web-exploits"
