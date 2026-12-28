@@ -186,9 +186,16 @@ check "usb-put refuses the system disk" \
   '! fm usb-put sda "${FLOPPY_ROOT}/files/README.TXT" --yes >/dev/null 2>&1'
 check "usb-get reads files from the USB floppy" \
   'fm usb-get sdb "${T}/usbget" >/dev/null && grep -q "hello floppy" "${T}/usbget/README.TXT"'
-check "usb-mount refuses the system disk" '! fm usb-mount sda >/dev/null 2>&1'
+check "usb-mount refuses the system disk" '! fm usb-mount sda --yes >/dev/null 2>&1'
+check "usb-mount without confirmation does not mount" \
+  '! fm usb-mount sdb </dev/null >/dev/null 2>&1'
 check "a mounted USB floppy is not overwritten" \
   'echo "${DEV_DIR}/sdb /mnt/retronas-floppy vfat rw 0 0" >> "${PROC_MOUNTS}" && ! fm usb-write sdb packed --yes >/dev/null 2>&1'
+cp "${DEV_DIR}/sdb" "${T}/sdb.before-put"
+check "usb-put refuses a mounted USB floppy" \
+  '! fm usb-put sdb "${FLOPPY_ROOT}/files/README.TXT" --yes >/dev/null 2>&1 && cmp -s "${T}/sdb.before-put" "${DEV_DIR}/sdb"'
+check "usb-mount refuses an already mounted USB floppy" \
+  '! fm usb-mount sdb --yes >/dev/null 2>&1'
 
 echo "== playbook, menu, files"
 check "playbook is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${PLAY}"'
@@ -242,7 +249,7 @@ print("menu ok")
 PY
 check "menu JSON: install index 104, script commands, unique indexes" '"${PYTHON}" "${T}/menu.py" "${REPO}"'
 check "documented in the README" \
-  'grep -q "^## Optional: Floppy Disk Manager" "${REPO}/README.md" && grep -q "floppy/flashfloppy" "${REPO}/README.md"'
+  'grep -q "^## Optional: Floppy Disk Manager" "${REPO}/README.md" && grep -q "floppy/flashfloppy" "${REPO}/README.md" && ! sed -n "/^## Optional: Floppy Disk Manager/,\$p" "${REPO}/README.md" | grep -q "Samba share"'
 check "defaults mention the floppy path" 'grep -q retronas_floppy_path "${REPO}/ansible/retronas_vars.yml.default"'
 
 echo

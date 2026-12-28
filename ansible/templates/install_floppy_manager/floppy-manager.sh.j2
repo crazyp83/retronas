@@ -466,10 +466,10 @@ pick_device() {
   die "more than one USB floppy drive found, pass the device name"
 }
 
-confirm_write() {
-  local name="$1" what="$2" ans=""
-  echo "About to WRITE ${what} to ${DEV_DIR}/${name} ($(device_bytes "${name}") bytes)."
-  echo "This replaces the contents of that floppy."
+confirm_device() {
+  local name="$1" action="$2" detail="$3" ans=""
+  echo "About to ${action} ${DEV_DIR}/${name} ($(device_bytes "${name}") bytes)."
+  [ -n "${detail}" ] && echo "${detail}"
   if [ "${YES}" -eq 1 ]
   then
     echo "Confirmation skipped with --yes after the safety checks passed."
@@ -477,10 +477,26 @@ confirm_write() {
   fi
   if [ ! -t 0 ]
   then
-    die "refusing to write without confirmation (pass --yes only after checking the device)"
+    die "refusing to ${action} without confirmation (pass --yes only after checking the device)"
   fi
   read -r -p "Type the device name ${name} to confirm: " ans || true
-  [ "${ans}" = "${name}" ] || die "write cancelled"
+  [ "${ans}" = "${name}" ] || die "${action} cancelled"
+}
+
+confirm_write() {
+  confirm_device "$1" "WRITE $2 to" "This replaces the contents of that floppy."
+}
+
+refuse_if_mounted() {
+  local name="$1"
+  if device_is_mounted "${name}"
+  then
+    die "refusing ${DEV_DIR}/${name}: it is mounted, unmount it first"
+  fi
+}
+
+mountpoint_busy() {
+  grep -q " ${FLOPPY_MNT} " "${PROC_MOUNTS}" 2>/dev/null
 }
 
 cmd_usb_list() {
@@ -548,12 +564,10 @@ cmd_usb_write() {
   fi
   assert_image "${img}"
   assert_safe_floppy "${name}"
-  if device_is_mounted "${name}"
-  then
-    die "refusing ${DEV_DIR}/${name}: it is mounted, unmount it first"
-  fi
+  refuse_if_mounted "${name}"
   confirm_write "${name}" "${img}"
   assert_safe_floppy "${name}"
+  refuse_if_mounted "${name}"
   dd if="${img}" of="${DEV_DIR}/${name}" bs=512 count="${IMG_SECTORS}" conv=fsync status=none
   echo "Wrote ${img} to ${DEV_DIR}/${name}"
 }
@@ -569,7 +583,10 @@ cmd_usb_put() {
     name="$(pick_device "")"
   fi
   assert_safe_floppy "${name}"
+  refuse_if_mounted "${name}"
   confirm_write "${name}" "files"
+  assert_safe_floppy "${name}"
+  refuse_if_mounted "${name}"
   if [ $# -eq 0 ]
   then
     set -- "${FLOPPY_FILES}"
@@ -612,15 +629,28 @@ cmd_usb_inspect() {
 
 cmd_usb_mount() {
   local name
-  name="$(pick_device "${1:-}")"
+  if looks_like_device "${1:-}"
+  then
+    name="$(pick_device "${1}")"
+  else
+    name="$(pick_device "")"
+  fi
   assert_safe_floppy "${name}"
+  refuse_if_mounted "${name}"
+  if mountpoint_busy
+  then
+    die "refusing to mount: ${FLOPPY_MNT} is already mounted"
+  fi
+  confirm_device "${name}" "MOUNT" "This mounts the floppy read-write on ${FLOPPY_MNT}."
+  assert_safe_floppy "${name}"
+  refuse_if_mounted "${name}"
   mkdir -p "${FLOPPY_MNT}"
   mount -t vfat "${DEV_DIR}/${name}" "${FLOPPY_MNT}" || die "mount failed (need root and a FAT floppy)"
   echo "Mounted ${DEV_DIR}/${name} on ${FLOPPY_MNT}"
 }
 
 cmd_usb_umount() {
-  if ! grep -q " ${FLOPPY_MNT} " "${PROC_MOUNTS}" 2>/dev/null
+  if ! mountpoint_busy
   then
     echo "${FLOPPY_MNT} is not mounted"
     return 0

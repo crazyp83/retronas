@@ -506,7 +506,7 @@ The *Install* menu entry *floppy manager* (index `104` on this branch) installs 
 helper `floppy-manager.sh`. It builds standard **1.44 MB FAT12** floppy images (`512 x 18 x 80 x 2`, 1 474 560 bytes)
 and works on the image files directly, so creating, listing and filling a disk does **not** need a loop mount or root.
 
-Folders under `<retronas_path>/floppy` (Samba share: `floppy`). FlashFloppy export goes to `floppy/flashfloppy`:
+Folders under `<retronas_path>/floppy` on RetroNAS storage. FlashFloppy export goes to `floppy/flashfloppy`:
 
 | Folder | Use |
 | --- | --- |
@@ -526,7 +526,8 @@ Folders under `<retronas_path>/floppy` (Samba share: `floppy`). FlashFloppy expo
 **USB floppy drives.** *List USB Floppy Drives* accepts classic `/dev/fdN` devices and USB `sdX` drives that are
 removable, floppy-sized (at most 2.88 MB) and not a system disk. *Read USB Floppy* dumps the disk to an image.
 *Write USB Floppy*, *Copy Files To USB Floppy* and *Mount USB Floppy* run the same checks again immediately before
-writing, refuse a mounted disk, and ask you to type the device name. A large USB stick, the root disk, NVMe, loop
+the operation, refuse a disk that is already mounted, and ask you to type the device name. *Mount USB Floppy* also
+needs root and mounts the disk read-write on `/mnt/retronas-floppy`. A large USB stick, the root disk, NVMe, loop
 and similar devices are rejected even if `--yes` is passed.
 
 Tests: `scripts/maint/tests/test-floppy-manager.sh` (no root or physical floppy drive required).
