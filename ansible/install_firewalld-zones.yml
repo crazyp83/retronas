@@ -27,6 +27,7 @@
       - { name: "retronas-netatalk.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-aurp.xml",                  sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-netmount.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-3ds-ciaserver.xml",         sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-vita-pkgj.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
@@ -89,6 +90,11 @@
         rules:
           - { zone: "retro",  service: "retronas-netmount" }
           - { zone: "modern", service: "retronas-netmount" }
+      - name: "3ds-ciaserver"
+        path: "/opt/retronas/bin/3ds_ciaserver/3ds-ciaserver-server.py"
+        rules:
+          - { zone: "retro",  service: "retronas-3ds-ciaserver" }
+          - { zone: "modern", service: "retronas-3ds-ciaserver" }
       - name: "vita_pkgj"
         path: "/opt/retronas/bin/vita_pkgj/vita-pkgj-server.py"
         rules:

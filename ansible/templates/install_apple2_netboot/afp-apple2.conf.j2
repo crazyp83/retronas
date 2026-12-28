@@ -1,0 +1,27 @@
+# BEGIN RetroNAS Apple II NetBoot
+# Apple II / IIGS AFP volumes. A2BOOT is last so GS/OS NetBoot sees it first
+# (Netatalk presents volumes in reverse order). prodos = yes sets the Apple II
+# boot flag and caps reported free space at 32 MB. casefold = toupper matches
+# GS/OS lookups such as SYSTEM/START.GS.OS.
+# Safe names: ProDOS 15-character names, A-Z 0-9 and period.
+
+[{{ apple2_afp_volume }}]
+volume name = {{ apple2_afp_volume }}
+path = {{ apple2_dir }}/A2FILES
+prodos = yes
+casefold = toupper
+file perm = 0664
+directory perm = 02775
+rwlist = {{ retronas_user }}
+unix priv = yes
+
+[{{ apple2_afp_boot_volume }}]
+volume name = {{ apple2_afp_boot_volume }}
+path = {{ apple2_dir }}/A2BOOT
+prodos = yes
+casefold = toupper
+file perm = 0664
+directory perm = 02775
+rwlist = {{ retronas_user }}
+unix priv = yes
+# END RetroNAS Apple II NetBoot

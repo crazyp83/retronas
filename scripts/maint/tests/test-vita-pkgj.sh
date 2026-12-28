@@ -108,7 +108,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "vita_pkgj"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "114", matches[0]
+assert matches[0]["index"] == "119", matches[0]
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "vita_pkgj", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -137,7 +137,7 @@ assert "test-vita-pkgj.sh" in readme
 assert "8100" in readme
 PY
 }
-check "install.json index 114 and vita_pkgj.json" t_menu
+check "install.json index 119 and vita_pkgj.json" t_menu
 check "README documents Vita PKGj" 'grep -q "Optional: PS Vita PKGj custom repo" "${REPO}/README.md" && grep -q "test-vita-pkgj.sh" "${REPO}/README.md"'
 
 echo "== synthetic PKG + zRIF TSV generation"
