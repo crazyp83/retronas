@@ -165,3 +165,8 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Unix Workstation NetBoot (SGI IRIX, Sun SPARC, DEC VAX)
+update_config_literal "retronas_workstation_netboot_path"
+update_config_literal "retronas_workstation_netboot_server_ip"
+update_config_literal "retronas_workstation_sun_arch"

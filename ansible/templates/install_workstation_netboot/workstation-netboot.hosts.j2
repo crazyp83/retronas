@@ -1,0 +1,11 @@
+# RetroNAS workstation NetBoot host database.
+# One client per line:
+#   <sgi|sun|vax> <name> <mac> <ip> <bootfile> [sun-arch]
+#
+# Examples (replace with your machines):
+#   sgi indy 08:00:69:12:34:56 192.168.1.50 workstations/sgi-irix/boot/sash
+#   sun sparc1 08:00:20:12:34:56 192.168.1.51 inetboot SUN4M
+#   vax vax4000 08:00:2b:12:34:56 192.168.1.52 boot.mop
+#
+# Add hosts with:
+#   retronas-workstation-netboot add-host sgi indy 08:00:69:12:34:56 192.168.1.50 sash

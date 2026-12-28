@@ -1415,6 +1415,17 @@
         "group": "",
         "command": "resfork",
         "args": ""
+      },
+      {
+        "index": "130",
+        "title": "workstation-netboot",
+        "description": "Unix Workstation NetBoot (SGI IRIX bootp, Sun SPARC rarpd/bootparamd, DEC VAX mopd)",
+        "id": "workstation_netboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "workstation_netboot",
+        "args": ""
       }
     ]
   }

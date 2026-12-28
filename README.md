@@ -1807,4 +1807,31 @@ Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
 
 Tests: `scripts/maint/tests/test-resfork.sh`.
 
+## Optional: Workstation NetBoot (SGI IRIX, Sun SPARC, DEC VAX)
+
+The *Install* menu entry *workstation-netboot* (index 130) prepares RetroNAS
+as a Unix workstation NetBoot server:
+
+- **SGI IRIX** (`irixboot`): bootp / TFTP plus an `inst` distribution folder
+- **Sun SPARC**: `rarpd` (`/etc/ethers`), `rpc.bootparamd` (`/etc/bootparams`),
+  and TFTP hex-IP names such as `C0A80164.SUN4M`
+- **DEC VAX / Alpha**: `mopd` (`netbsd-mopd`) serving `/tftpboot/mop`
+
+Drop YOUR OWN OS media into `<retronas_path>/workstations/{sgi-irix,sun-sparc,dec-vax}`.
+RetroNAS does not include IRIX, SunOS, Solaris, VMS, Ultrix, or NetBSD files.
+
+Helper: `/opt/retronas/bin/retronas-workstation-netboot` with `status`,
+`add-host`, `list-hosts`, `remove-host`, `rebuild`, and `client-info`.
+
+SGI PROM: `bootp():`. Sun OpenBoot: `boot net`. VAX console: `>>> B ESA0`.
+
+Older SGI PROMs need `net.ipv4.ip_no_pmtu_disc=1` and
+`net.ipv4.ip_local_port_range=2048 32767` (the installer writes
+`/etc/sysctl.d/99-retronas-workstation-netboot.conf`).
+
+Firewalld service `retronas-workstation-netboot` opens UDP 67, 69, 111, and
+635 in the retro and modern zones.
+
+See `doc/workstation_netboot.md`. Tests: `scripts/test-workstation-netboot.sh`.
+
 

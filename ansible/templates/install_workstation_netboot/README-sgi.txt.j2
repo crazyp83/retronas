@@ -1,0 +1,21 @@
+SGI IRIX network boot / inst
+============================
+
+Drop YOUR OWN IRIX files here. RetroNAS does not include IRIX.
+
+  boot/     sash, sash64, fx.ARCS, unix (from your IRIX media)
+  inst/     IRIX inst distribution tree (the .idb / dist directories)
+
+On the PROM:
+  setenv netaddr <client-ip>
+  bootp():
+
+Or boot a specific file:
+  boot -f bootp():workstations/sgi-irix/boot/sash
+
+Older PROMs need these sysctls on the Linux server (the installer sets them):
+  net.ipv4.ip_no_pmtu_disc = 1
+  net.ipv4.ip_local_port_range = 2048 32767
+
+Register a machine:
+  retronas-workstation-netboot add-host sgi indy 08:00:69:aa:bb:cc <ip> sash

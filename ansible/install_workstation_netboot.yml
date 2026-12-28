@@ -1,0 +1,263 @@
+# Unix Workstation NetBoot servers:
+#   SGI IRIX   bootp / TFTP + inst distribution (irixboot)
+#   Sun SPARC  rarpd (/etc/ethers) + rpc.bootparamd (/etc/bootparams) + hex-IP TFTP names
+#   DEC VAX    mopd (netbsd-mopd / linux-mopd) from /tftpboot/mop
+#
+# Vendor OS media is copyrighted. RetroNAS does not include or download IRIX,
+# SunOS, Solaris, VMS, Ultrix, or NetBSD boot files. Drop your own files into
+# {{ retronas_path }}/workstations/.
+#
+# Older SGI PROMs need:
+#   net.ipv4.ip_no_pmtu_disc = 1
+#   net.ipv4.ip_local_port_range = 2048 32767
+
+- import_playbook: install_tftpd-hpa.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "workstation_netboot"
+    my_file: "install_workstation_netboot"
+    module_name: "workstation_netboot"
+
+    workstation_path: "{{ retronas_workstation_netboot_path | default(retronas_path ~ '/workstations', true) }}"
+    workstation_server_ip: "{{ retronas_workstation_netboot_server_ip | default('') }}"
+    workstation_sun_arch: "{{ retronas_workstation_sun_arch | default('SUN4M') }}"
+    workstation_conf: "/etc/retronas/workstation-netboot.conf"
+
+    mopd_repo: "https://github.com/dreamlayers/netbsd-mopd"
+    mopd_commit: "90674cf227217e85aae00298d0f87e5264ec585c"
+    mopd_src: "{{ retronas_root }}/src/netbsd-mopd"
+    mopd_prefix: "{{ retronas_root }}/bin/mopd"
+    mopd_bin: "{{ mopd_prefix }}/mopd"
+
+    packages:
+      - bootp
+      - bootparamd
+      - rarpd
+      - rpcbind
+      - nfs-kernel-server
+      - tftpd-hpa
+      - gcc
+      - make
+      - git
+      - libc6-dev
+      - python3
+
+    paths:
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "mopd", dest: "{{ retronas_root }}/bin" }
+
+    templates:
+      - { name: "install_workstation_netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "workstation-netboot.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-workstation-netboot", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "irixboot", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "workstation-netboot.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "workstation-netboot.hosts", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-mopd.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-irix-bootp.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-workstation-netboot.service", dest: "/etc/systemd/system" }
+      - { name: "99-retronas-workstation-netboot.conf", dest: "/etc/sysctl.d" }
+
+    firewalld_templates:
+      - { name: retronas-workstation-netboot }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-workstation-netboot }
+      - { zone: modern, service: retronas-workstation-netboot }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Resolve settings after retronas_vars.yml"
+      ansible.builtin.set_fact:
+        workstation_path: "{{ retronas_workstation_netboot_path | default(retronas_path ~ '/workstations', true) }}"
+        workstation_server_ip: "{{ retronas_workstation_netboot_server_ip | default('') }}"
+        workstation_sun_arch: "{{ retronas_workstation_sun_arch | default('SUN4M') }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - drop folders"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - "{{ workstation_path }}"
+        - "{{ workstation_path }}/sgi-irix"
+        - "{{ workstation_path }}/sgi-irix/boot"
+        - "{{ workstation_path }}/sgi-irix/inst"
+        - "{{ workstation_path }}/sun-sparc"
+        - "{{ workstation_path }}/sun-sparc/tftpboot"
+        - "{{ workstation_path }}/dec-vax"
+        - "{{ workstation_path }}/dec-vax/mop"
+
+    - name: "{{ my_name }} - Unix TFTP and MOP staging"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /tftpboot
+        - /tftpboot/mop
+
+    - ansible.builtin.import_role:
+        name: retronas.role.package.latest
+
+    - ansible.builtin.import_role:
+        name: retronas.role.paths
+
+    - ansible.builtin.import_role:
+        name: retronas.role.templates
+
+    - name: "{{ my_name }} - drop folder READMEs"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+        force: no
+      loop:
+        - { src: "README-sgi.txt.j2", dest: "{{ workstation_path }}/sgi-irix/README.txt" }
+        - { src: "README-sun.txt.j2", dest: "{{ workstation_path }}/sun-sparc/README.txt" }
+        - { src: "README-vax.txt.j2", dest: "{{ workstation_path }}/dec-vax/README.txt" }
+
+    - name: "{{ my_name }} - apply SGI PROM sysctls"
+      ansible.builtin.command: sysctl --system
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - look for a packaged mopd"
+      ansible.builtin.shell: command -v mopd || command -v linux-mopd || true
+      args:
+        executable: /bin/bash
+      register: workstation_mopd_pkg
+      changed_when: false
+
+    - name: "{{ my_name }} - Check whether the netbsd-mopd source is a usable git checkout"
+      ansible.builtin.command: "git -C {{ mopd_src }} rev-parse --verify HEAD"
+      register: workstation_mopd_git
+      changed_when: false
+      failed_when: false
+      when: workstation_mopd_pkg.stdout | default('') | trim == ''
+
+    - name: "{{ my_name }} - Remove an incomplete netbsd-mopd source folder"
+      ansible.builtin.file:
+        path: "{{ mopd_src }}"
+        state: absent
+      when:
+        - workstation_mopd_pkg.stdout | default('') | trim == ''
+        - workstation_mopd_git.rc | default(1) != 0
+
+    - name: "{{ my_name }} - Get netbsd-mopd (pinned Linux port)"
+      ansible.builtin.git:
+        repo: "{{ mopd_repo }}"
+        dest: "{{ mopd_src }}"
+        version: "{{ mopd_commit }}"
+        force: true
+        recursive: false
+      when: workstation_mopd_pkg.stdout | default('') | trim == ''
+
+    - name: "{{ my_name }} - Build netbsd-mopd when no distro package is installed"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_workstation_netboot.sh"
+      register: workstation_mopd_build
+      changed_when: "'BUILT' in workstation_mopd_build.stdout | default('')"
+      failed_when: false
+      when: workstation_mopd_pkg.stdout | default('') | trim == ''
+
+    - name: "{{ my_name }} - Use a packaged mopd binary when present"
+      ansible.builtin.set_fact:
+        mopd_bin: "{{ workstation_mopd_pkg.stdout | trim }}"
+      when: workstation_mopd_pkg.stdout | default('') | trim != ''
+
+    - name: "{{ my_name }} - Rewrite the mopd unit if a packaged binary is used"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas-mopd.service.j2"
+        dest: /etc/systemd/system/retronas-mopd.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: workstation_mopd_pkg.stdout | default('') | trim != ''
+
+    - name: "{{ my_name }} - rebuild protocol files"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-workstation-netboot rebuild"
+      changed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - reload systemd units"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - enable rpcbind, rarpd, bootparamd, tftpd-hpa"
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - rpcbind
+        - rarpd
+        - bootparamd
+        - tftpd-hpa
+      failed_when: false
+
+    - name: "{{ my_name }} - enable mopd and the rebuild unit"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - retronas-mopd.service
+        - retronas-workstation-netboot.service
+      failed_when: false
+
+    - name: "{{ my_name }} - see whether UDP 67 is already taken"
+      ansible.builtin.shell: ss -uln | grep -q ':67 '
+      args:
+        executable: /bin/bash
+      register: workstation_bootp_busy
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - start SGI bootpd only when UDP 67 is free"
+      ansible.builtin.systemd:
+        name: retronas-irix-bootp.service
+        state: started
+        enabled: true
+      failed_when: false
+      when: workstation_bootp_busy.rc | default(1) != 0
+
+    - name: "{{ my_name }} - leave bootpd stopped when PXE or DHCP already owns UDP 67"
+      ansible.builtin.debug:
+        msg: >-
+          UDP 67 is already in use. SGI bootptab and the dnsmasq drop-in were
+          written. bootpd was not started so PXE and existing DHCP keep working.
+      when: workstation_bootp_busy.rc | default(1) == 0
+
+    - name: "{{ my_name }} - remind the admin to supply boot files"
+      ansible.builtin.debug:
+        msg: >-
+          Workstation NetBoot is installed. Copy YOUR OWN IRIX, Sun, and VAX
+          boot files into {{ workstation_path }}. Register clients with
+          {{ retronas_root }}/bin/retronas-workstation-netboot add-host.
+          SGI PROM: bootp():   Sun OpenBoot: boot net   VAX: >>> B ESA0
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

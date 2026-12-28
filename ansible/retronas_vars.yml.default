@@ -383,3 +383,10 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# Unix Workstation NetBoot (optional, see doc/workstation_netboot.md)
+# SGI IRIX bootp/TFTP, Sun SPARC rarpd/bootparamd, DEC VAX mopd.
+# Empty path = {{ retronas_path }}/workstations
+retronas_workstation_netboot_path: ""
+retronas_workstation_netboot_server_ip: ""
+retronas_workstation_sun_arch: "SUN4M"

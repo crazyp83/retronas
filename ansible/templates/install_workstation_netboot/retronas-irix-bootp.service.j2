@@ -1,0 +1,15 @@
+## RetroNAS config.
+## SGI IRIX bootp. Started only when UDP 67 is free (PXE/dnsmasq keep their listener).
+[Unit]
+Description=RetroNAS SGI IRIX bootp (bootpd)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=forking
+ExecStart=/usr/sbin/bootpd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

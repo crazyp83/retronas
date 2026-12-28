@@ -1,0 +1,41 @@
+# RetroNAS Unix Workstation NetBoot settings.
+# Written once by install_workstation_netboot.yml and NOT overwritten on reinstall.
+# After a change: retronas-workstation-netboot rebuild
+#
+# Drop YOUR OWN IRIX, SunOS/Solaris, and VMS/Ultrix/NetBSD boot files into:
+#   {{ workstation_path }}/sgi-irix
+#   {{ workstation_path }}/sun-sparc
+#   {{ workstation_path }}/dec-vax
+# RetroNAS does not include vendor OS media.
+
+# Unified drop-folder root
+WS_ROOT="{{ workstation_path }}"
+
+# TFTP root. RetroNAS tftpd-hpa serves {{ retronas_path }}.
+TFTP_ROOT="{{ retronas_path }}"
+
+# Classic Unix TFTP / MOP staging. mopd serves files from MOP_DIR.
+UNIX_TFTPBOOT="/tftpboot"
+MOP_DIR="/tftpboot/mop"
+
+# Address advertised to clients. Empty = detect from the default route.
+SERVER_IP="{{ workstation_server_ip }}"
+
+# Default Sun TFTP architecture suffix (C0A80164.SUN4M).
+SUN_ARCH="{{ workstation_sun_arch }}"
+
+# Host database used by retronas-workstation-netboot add-host / rebuild
+HOSTS_DB="/etc/retronas/workstation-netboot.hosts"
+
+# Generated protocol files
+BOOTPTAB="/etc/bootptab"
+DNSMASQ_DROPIN="/etc/dnsmasq.d/retronas-workstation-netboot.conf"
+ETHERS="/etc/ethers"
+BOOTPARAMS="/etc/bootparams"
+SYS_HOSTS="/etc/hosts"
+
+# NFS root prefix for Sun diskless clients (rebuild writes bootparams)
+SUN_NFS_ROOT="{{ workstation_path }}/sun-sparc"
+
+# IRIX inst distribution directory (network install media you supply)
+IRIX_INST="{{ workstation_path }}/sgi-irix/inst"

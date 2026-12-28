@@ -1,0 +1,560 @@
+#!/bin/bash
+#
+# RetroNAS helper for Unix Workstation NetBoot.
+#
+#   retronas-workstation-netboot status
+#   retronas-workstation-netboot add-host <sgi|sun|vax> <name> <mac> <ip> <bootfile> [arch]
+#   retronas-workstation-netboot list-hosts
+#   retronas-workstation-netboot remove-host <name>
+#   retronas-workstation-netboot rebuild
+#   retronas-workstation-netboot client-info
+#   retronas-workstation-netboot irixboot [status|rebuild]
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   workstation-netboot.sh status status pause
+#
+DEFAULT_CONF="{{ workstation_conf }}"
+DEFAULT_ROOT="{{ retronas_root }}"
+DEFAULT_PATH="{{ retronas_path }}"
+DEFAULT_WS="{{ workstation_path }}"
+DEFAULT_USER="{{ retronas_user }}"
+MOPD_BIN_DEFAULT="{{ mopd_bin }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+CONF="${WSNB_CONF:-${DEFAULT_CONF}}"
+WS_ROOT="${WSNB_WS_ROOT:-${DEFAULT_WS}}"
+TFTP_ROOT="${WSNB_TFTP_ROOT:-${DEFAULT_PATH}}"
+UNIX_TFTPBOOT="${WSNB_UNIX_TFTPBOOT:-/tftpboot}"
+MOP_DIR="${WSNB_MOP_DIR:-/tftpboot/mop}"
+SERVER_IP="${WSNB_SERVER_IP:-}"
+SUN_ARCH="${WSNB_SUN_ARCH:-SUN4M}"
+HOSTS_DB="${WSNB_HOSTS_DB:-/etc/retronas/workstation-netboot.hosts}"
+BOOTPTAB="${WSNB_BOOTPTAB:-/etc/bootptab}"
+DNSMASQ_DROPIN="${WSNB_DNSMASQ_DROPIN:-/etc/dnsmasq.d/retronas-workstation-netboot.conf}"
+ETHERS="${WSNB_ETHERS:-/etc/ethers}"
+BOOTPARAMS="${WSNB_BOOTPARAMS:-/etc/bootparams}"
+SYS_HOSTS="${WSNB_SYS_HOSTS:-/etc/hosts}"
+SUN_NFS_ROOT="${WSNB_SUN_NFS_ROOT:-}"
+IRIX_INST="${WSNB_IRIX_INST:-}"
+SKIP_SYSTEMD="${WSNB_SKIP_SYSTEMD:-0}"
+MOPD_BIN="${WSNB_MOPD_BIN:-${MOPD_BIN_DEFAULT}}"
+
+load_conf() {
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+  WS_ROOT="${WSNB_WS_ROOT:-${WS_ROOT}}"
+  TFTP_ROOT="${WSNB_TFTP_ROOT:-${TFTP_ROOT}}"
+  UNIX_TFTPBOOT="${WSNB_UNIX_TFTPBOOT:-${UNIX_TFTPBOOT}}"
+  MOP_DIR="${WSNB_MOP_DIR:-${MOP_DIR}}"
+  SERVER_IP="${WSNB_SERVER_IP:-${SERVER_IP}}"
+  SUN_ARCH="${WSNB_SUN_ARCH:-${SUN_ARCH}}"
+  HOSTS_DB="${WSNB_HOSTS_DB:-${HOSTS_DB}}"
+  BOOTPTAB="${WSNB_BOOTPTAB:-${BOOTPTAB}}"
+  DNSMASQ_DROPIN="${WSNB_DNSMASQ_DROPIN:-${DNSMASQ_DROPIN}}"
+  ETHERS="${WSNB_ETHERS:-${ETHERS}}"
+  BOOTPARAMS="${WSNB_BOOTPARAMS:-${BOOTPARAMS}}"
+  SYS_HOSTS="${WSNB_SYS_HOSTS:-${SYS_HOSTS}}"
+  SUN_NFS_ROOT="${WSNB_SUN_NFS_ROOT:-${SUN_NFS_ROOT:-${WS_ROOT}/sun-sparc}}"
+  IRIX_INST="${WSNB_IRIX_INST:-${IRIX_INST:-${WS_ROOT}/sgi-irix/inst}}"
+}
+
+detect_server_ip() {
+  if [ -n "${SERVER_IP}" ]; then
+    echo "${SERVER_IP}"
+    return
+  fi
+  local ip=""
+  ip="$(ip -4 -br a 2>/dev/null | awk '!/127/{sub(/\/[0-9].+$/, "", $3); print $3; exit}')"
+  echo "${ip:-127.0.0.1}"
+}
+
+normalize_mac() {
+  local mac="$1"
+  mac="$(echo "${mac}" | tr 'A-F' 'a-f' | tr '-' ':')"
+  if echo "${mac}" | grep -Eq '^[0-9a-f]{12}$'; then
+    mac="$(echo "${mac}" | sed 's/\(..\)/\1:/g;s/:$//')"
+  fi
+  echo "${mac}"
+}
+
+valid_mac() {
+  echo "$1" | grep -Eq '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+}
+
+valid_ip() {
+  echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+  local IFS=.
+  # shellcheck disable=SC2086
+  set -- $1
+  [ "$1" -le 255 ] && [ "$2" -le 255 ] && [ "$3" -le 255 ] && [ "$4" -le 255 ]
+}
+
+valid_name() {
+  echo "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$'
+}
+
+valid_type() {
+  case "$1" in
+    sgi|sun|vax|alpha) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+canon_type() {
+  case "$1" in
+    alpha) echo vax ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# 192.168.1.100 -> C0A80164
+ip_to_hex() {
+  local ip="$1" a b c d
+  IFS=. read -r a b c d <<< "${ip}"
+  printf '%02X%02X%02X%02X' "${a}" "${b}" "${c}" "${d}"
+}
+
+mac_to_mop_name() {
+  local mac="$1"
+  echo "${mac}" | tr -d ':' | tr 'A-F' 'a-f'
+}
+
+mac_to_bootptab() {
+  echo "$1" | tr -d ':' | tr 'a-f' 'A-F'
+}
+
+ensure_hosts_db() {
+  local dir
+  dir="$(dirname "${HOSTS_DB}")"
+  mkdir -p "${dir}"
+  if [ ! -f "${HOSTS_DB}" ]; then
+    cat > "${HOSTS_DB}" <<'EOF'
+# RetroNAS workstation NetBoot host database.
+# <sgi|sun|vax> <name> <mac> <ip> <bootfile> [sun-arch]
+EOF
+  fi
+}
+
+each_host() {
+  # prints: type name mac ip bootfile arch
+  [ -f "${HOSTS_DB}" ] || return 0
+  local typ name mac ip boot arch
+  while read -r typ name mac ip boot arch; do
+    case "${typ}" in
+      ''|\#*) continue ;;
+    esac
+    arch="${arch:-${SUN_ARCH}}"
+    printf '%s %s %s %s %s %s\n' "${typ}" "${name}" "${mac}" "${ip}" "${boot}" "${arch}"
+  done < "${HOSTS_DB}"
+}
+
+replace_block() {
+  local file="$1" begin="$2" end="$3" body="$4"
+  local tmp dir
+  dir="$(dirname "${file}")"
+  mkdir -p "${dir}"
+  tmp="$(mktemp)"
+  if [ -f "${file}" ]; then
+    awk -v b="${begin}" -v e="${end}" '
+      $0 == b {skip=1; next}
+      $0 == e {skip=0; next}
+      !skip {print}
+    ' "${file}" > "${tmp}"
+  else
+    : > "${tmp}"
+  fi
+  {
+    cat "${tmp}"
+    echo "${begin}"
+    printf '%s\n' "${body}"
+    echo "${end}"
+  } > "${file}"
+  rm -f "${tmp}"
+}
+
+resolve_boot_path() {
+  local boot="$1"
+  if [ -z "${boot}" ]; then
+    echo ""
+    return
+  fi
+  if [ -e "${boot}" ]; then
+    echo "${boot}"
+    return
+  fi
+  if [ -e "${TFTP_ROOT}/${boot}" ]; then
+    echo "${TFTP_ROOT}/${boot}"
+    return
+  fi
+  if [ -e "${WS_ROOT}/${boot}" ]; then
+    echo "${WS_ROOT}/${boot}"
+    return
+  fi
+  echo "${TFTP_ROOT}/${boot}"
+}
+
+ensure_layout() {
+  mkdir -p \
+    "${WS_ROOT}/sgi-irix/boot" \
+    "${WS_ROOT}/sgi-irix/inst" \
+    "${WS_ROOT}/sun-sparc/tftpboot" \
+    "${WS_ROOT}/dec-vax/mop" \
+    "${UNIX_TFTPBOOT}" \
+    "${MOP_DIR}" \
+    "${TFTP_ROOT}"
+}
+
+write_bootptab() {
+  local sip body="" line typ name mac ip boot arch ha
+  sip="$(detect_server_ip)"
+  body="# generated by retronas-workstation-netboot
+.default:\\
+        :hd=${TFTP_ROOT}:\\
+        :ds=${sip}:\\
+        :gw=${sip}:\\
+        :sm=255.255.255.0:\\
+        :ht=ethernet:"
+  while read -r typ name mac ip boot arch; do
+    [ "${typ}" = "sgi" ] || continue
+    ha="$(mac_to_bootptab "${mac}")"
+    body="${body}
+${name}:ht=ethernet:ha=${ha}:ip=${ip}:bf=${boot}:sa=${sip}:hd=${TFTP_ROOT}:"
+  done < <(each_host)
+  mkdir -p "$(dirname "${BOOTPTAB}")"
+  printf '%s\n' "${body}" > "${BOOTPTAB}"
+}
+
+write_dnsmasq() {
+  local sip body="" typ name mac ip boot arch
+  sip="$(detect_server_ip)"
+  body="# generated by retronas-workstation-netboot
+# SGI IRIX bootp / TFTP. Does not replace PXE proxyDHCP.
+enable-tftp
+tftp-root=${TFTP_ROOT}
+dhcp-range=0.0.0.0,static
+"
+  while read -r typ name mac ip boot arch; do
+    [ "${typ}" = "sgi" ] || continue
+    body="${body}dhcp-host=${mac},${ip},${name}
+dhcp-boot=tag:${name},${boot},${sip},${sip}
+"
+  done < <(each_host)
+  mkdir -p "$(dirname "${DNSMASQ_DROPIN}")"
+  printf '%s\n' "${body}" > "${DNSMASQ_DROPIN}"
+}
+
+write_ethers_bootparams() {
+  local sip ethers_body="" bootp_body="" hosts_body=""
+  local typ name mac ip boot arch hex src dest
+  sip="$(detect_server_ip)"
+  ethers_body="# generated by retronas-workstation-netboot"
+  bootp_body="# generated by retronas-workstation-netboot"
+  hosts_body="# generated by retronas-workstation-netboot"
+  while read -r typ name mac ip boot arch; do
+    hosts_body="${hosts_body}
+${ip} ${name}"
+    if [ "${typ}" = "sun" ]; then
+      ethers_body="${ethers_body}
+${mac} ${name}"
+      bootp_body="${bootp_body}
+${name} root=${sip}:${SUN_NFS_ROOT}/${name}/root swap=${sip}:${SUN_NFS_ROOT}/${name}/swap"
+    fi
+  done < <(each_host)
+  replace_block "${ETHERS}" "# BEGIN RetroNAS workstation-netboot" "# END RetroNAS workstation-netboot" "${ethers_body}"
+  replace_block "${BOOTPARAMS}" "# BEGIN RetroNAS workstation-netboot" "# END RetroNAS workstation-netboot" "${bootp_body}"
+  replace_block "${SYS_HOSTS}" "# BEGIN RetroNAS workstation-netboot" "# END RetroNAS workstation-netboot" "${hosts_body}"
+}
+
+write_sun_symlinks() {
+  local typ name mac ip boot arch hex src dest tftpdirs d
+  tftpdirs="${TFTP_ROOT} ${UNIX_TFTPBOOT} ${WS_ROOT}/sun-sparc/tftpboot"
+  while read -r typ name mac ip boot arch; do
+    [ "${typ}" = "sun" ] || continue
+    hex="$(ip_to_hex "${ip}")"
+    src="$(resolve_boot_path "${boot}")"
+    if [ ! -e "${src}" ]; then
+      mkdir -p "${WS_ROOT}/sun-sparc/tftpboot"
+      src="${WS_ROOT}/sun-sparc/tftpboot/${boot}"
+      [ -e "${src}" ] || : > "${src}.placeholder"
+    fi
+    for d in ${tftpdirs}; do
+      mkdir -p "${d}"
+      dest="${d}/${hex}"
+      ln -sfn "${src}" "${dest}"
+      ln -sfn "${src}" "${d}/${hex}.${arch}"
+    done
+  done < <(each_host)
+}
+
+stage_mop() {
+  local typ name mac ip boot arch src mopname dest
+  mkdir -p "${MOP_DIR}" "${WS_ROOT}/dec-vax/mop" "${UNIX_TFTPBOOT}"
+  # Keep /tftpboot/mop in sync with the drop folder.
+  if [ -d "${WS_ROOT}/dec-vax/mop" ]; then
+    for src in "${WS_ROOT}/dec-vax/mop/"*; do
+      [ -e "${src}" ] || continue
+      dest="${MOP_DIR}/$(basename "${src}")"
+      if [ ! -e "${dest}" ]; then
+        ln -sfn "${src}" "${dest}"
+      fi
+    done
+  fi
+  while read -r typ name mac ip boot arch; do
+    [ "${typ}" = "vax" ] || continue
+    src="$(resolve_boot_path "${boot}")"
+    if [ ! -e "${src}" ]; then
+      if [ -e "${WS_ROOT}/dec-vax/mop/${boot}" ]; then
+        src="${WS_ROOT}/dec-vax/mop/${boot}"
+      elif [ -e "${MOP_DIR}/${boot}" ]; then
+        src="${MOP_DIR}/${boot}"
+      fi
+    fi
+    mopname="$(mac_to_mop_name "${mac}").SYS"
+    if [ -e "${src}" ]; then
+      ln -sfn "${src}" "${MOP_DIR}/${mopname}"
+      ln -sfn "${src}" "${WS_ROOT}/dec-vax/mop/${mopname}"
+      if [ ! -e "${MOP_DIR}/$(basename "${boot}")" ]; then
+        ln -sfn "${src}" "${MOP_DIR}/$(basename "${boot}")"
+      fi
+    else
+      # Still create the expected mopd name so status can report the miss.
+      : > "${MOP_DIR}/${mopname}.missing"
+    fi
+  done < <(each_host)
+}
+
+stage_sgi() {
+  local typ name mac ip boot arch src dest
+  mkdir -p "${WS_ROOT}/sgi-irix/boot" "${IRIX_INST}"
+  while read -r typ name mac ip boot arch; do
+    [ "${typ}" = "sgi" ] || continue
+    src="$(resolve_boot_path "${boot}")"
+    dest="${TFTP_ROOT}/${boot}"
+    if [ -e "${src}" ] && [ "${src}" != "${dest}" ]; then
+      mkdir -p "$(dirname "${dest}")"
+      ln -sfn "${src}" "${dest}"
+    fi
+    if [ -e "${WS_ROOT}/sgi-irix/boot/$(basename "${boot}")" ]; then
+      ln -sfn "${WS_ROOT}/sgi-irix/boot/$(basename "${boot}")" "${TFTP_ROOT}/$(basename "${boot}")"
+    fi
+  done < <(each_host)
+}
+
+cmd_rebuild() {
+  load_conf
+  ensure_hosts_db
+  ensure_layout
+  write_bootptab
+  write_dnsmasq
+  write_ethers_bootparams
+  write_sun_symlinks
+  stage_mop
+  stage_sgi
+  echo "Rebuilt workstation NetBoot files."
+  echo "  bootptab:    ${BOOTPTAB}"
+  echo "  dnsmasq:     ${DNSMASQ_DROPIN}"
+  echo "  ethers:      ${ETHERS}"
+  echo "  bootparams:  ${BOOTPARAMS}"
+  echo "  mop:         ${MOP_DIR}"
+}
+
+cmd_add_host() {
+  load_conf
+  local typ="${REST[0]:-}" name="${REST[1]:-}" mac="${REST[2]:-}" ip="${REST[3]:-}" boot="${REST[4]:-}" arch="${REST[5]:-}"
+  [ -n "${typ}" ] && [ -n "${name}" ] && [ -n "${mac}" ] && [ -n "${ip}" ] && [ -n "${boot}" ] \
+    || die "usage: add-host <sgi|sun|vax> <name> <mac> <ip> <bootfile> [arch]"
+  typ="$(echo "${typ}" | tr 'A-Z' 'a-z')"
+  valid_type "${typ}" || die "type must be sgi, sun, or vax"
+  typ="$(canon_type "${typ}")"
+  valid_name "${name}" || die "invalid host name: ${name}"
+  mac="$(normalize_mac "${mac}")"
+  valid_mac "${mac}" || die "invalid MAC: ${mac}"
+  valid_ip "${ip}" || die "invalid IP: ${ip}"
+  echo "${boot}" | grep -Eq '^[A-Za-z0-9._+/-]+$' || die "invalid bootfile: ${boot}"
+  if [ -n "${arch}" ]; then
+    echo "${arch}" | grep -Eq '^[A-Za-z0-9._-]+$' || die "invalid arch: ${arch}"
+  else
+    arch="${SUN_ARCH}"
+  fi
+  ensure_hosts_db
+  if grep -Eq "^[^#]*[[:space:]]${name}[[:space:]]" "${HOSTS_DB}"; then
+    die "host already exists: ${name}"
+  fi
+  if [ "${typ}" = "sun" ]; then
+    echo "${typ} ${name} ${mac} ${ip} ${boot} ${arch}" >> "${HOSTS_DB}"
+  else
+    echo "${typ} ${name} ${mac} ${ip} ${boot}" >> "${HOSTS_DB}"
+  fi
+  cmd_rebuild
+  echo "Added ${typ} host ${name}"
+}
+
+cmd_remove_host() {
+  load_conf
+  local name="${REST[0]:-}"
+  [ -n "${name}" ] || die "usage: remove-host <name>"
+  valid_name "${name}" || die "invalid host name: ${name}"
+  ensure_hosts_db
+  local tmp
+  tmp="$(mktemp)"
+  awk -v n="${name}" '
+    $1 ~ /^#/ {print; next}
+    NF >= 2 && $2 == n {next}
+    {print}
+  ' "${HOSTS_DB}" > "${tmp}"
+  mv "${tmp}" "${HOSTS_DB}"
+  cmd_rebuild
+  echo "Removed host ${name}"
+}
+
+cmd_list_hosts() {
+  load_conf
+  ensure_hosts_db
+  echo "TYPE  NAME  MAC  IP  BOOTFILE  ARCH"
+  each_host | awk '{printf "%s  %s  %s  %s  %s  %s\n", $1, $2, $3, $4, $5, $6}'
+}
+
+svc_state() {
+  local unit="$1"
+  if [ "${SKIP_SYSTEMD}" = "1" ] || ! have_cmd systemctl; then
+    echo "unknown"
+    return
+  fi
+  systemctl is-active "${unit}" 2>/dev/null || echo "inactive"
+}
+
+cmd_status() {
+  load_conf
+  local sip hex_example
+  sip="$(detect_server_ip)"
+  hex_example="$(ip_to_hex "192.168.1.100")"
+  echo "RetroNAS Unix Workstation NetBoot"
+  echo "  drop folder:  ${WS_ROOT}"
+  echo "  tftp root:    ${TFTP_ROOT}"
+  echo "  mop dir:      ${MOP_DIR}"
+  echo "  server IP:    ${sip}"
+  echo "  hosts db:     ${HOSTS_DB}"
+  echo
+  echo "Services:"
+  echo "  tftpd-hpa:    $(svc_state tftpd-hpa)"
+  echo "  rarpd:        $(svc_state rarpd)"
+  echo "  bootparamd:   $(svc_state bootparamd)"
+  echo "  rpcbind:      $(svc_state rpcbind)"
+  echo "  mopd:         $(svc_state retronas-mopd)"
+  echo "  irix bootp:   $(svc_state retronas-irix-bootp)"
+  echo
+  echo "SGI PROM sysctl (needed by older MIPS PROMs):"
+  echo "  net.ipv4.ip_no_pmtu_disc = 1"
+  echo "  net.ipv4.ip_local_port_range = 2048 32767"
+  if [ -r /proc/sys/net/ipv4/ip_no_pmtu_disc ]; then
+    echo "  current ip_no_pmtu_disc=$(cat /proc/sys/net/ipv4/ip_no_pmtu_disc)"
+    echo "  current ip_local_port_range=$(cat /proc/sys/net/ipv4/ip_local_port_range)"
+  fi
+  echo
+  echo "Hosts:"
+  cmd_list_hosts
+  echo
+  echo "Hex-IP example: 192.168.1.100 -> ${hex_example}.SUN4M"
+}
+
+cmd_client_info() {
+  load_conf
+  local sip
+  sip="$(detect_server_ip)"
+  cat <<EOF
+SGI IRIX PROM
+  setenv netaddr <client-ip>
+  bootp():
+  boot -f bootp():workstations/sgi-irix/boot/sash
+  inst from ${IRIX_INST}
+
+Sun SPARC OpenBoot
+  boot net
+  TFTP name is the hex IP, for example C0A80164.SUN4M
+  rarpd reads /etc/ethers, rpc.bootparamd reads /etc/bootparams
+
+DEC VAX console
+  >>> B ESA0
+  >>> B XQA0
+  mopd serves ${MOP_DIR}/<mac>.SYS
+
+DEC Alpha SRM
+  >>> b eza0
+
+Server IP: ${sip}
+Helper: ${DEFAULT_ROOT}/bin/retronas-workstation-netboot
+EOF
+}
+
+cmd_irixboot() {
+  local sub="${REST[0]:-status}"
+  case "${sub}" in
+    rebuild) cmd_rebuild ;;
+    *) cmd_status ;;
+  esac
+}
+
+cmd_help() {
+  cat <<'EOF'
+retronas-workstation-netboot status
+retronas-workstation-netboot add-host <sgi|sun|vax> <name> <mac> <ip> <bootfile> [arch]
+retronas-workstation-netboot list-hosts
+retronas-workstation-netboot remove-host <name>
+retronas-workstation-netboot rebuild
+retronas-workstation-netboot client-info
+retronas-workstation-netboot irixboot [status|rebuild]
+EOF
+}
+
+load_conf
+
+case "${CMD}" in
+  status) cmd_status ;;
+  add-host) cmd_add_host ;;
+  list-hosts) cmd_list_hosts ;;
+  remove-host) cmd_remove_host ;;
+  rebuild) cmd_rebuild ;;
+  client-info) cmd_client_info ;;
+  irixboot) cmd_irixboot ;;
+  help|-h|--help) cmd_help ;;
+  *) die "unknown command: ${CMD}" ;;
+esac
+
+maybe_pause
+{% endraw %}

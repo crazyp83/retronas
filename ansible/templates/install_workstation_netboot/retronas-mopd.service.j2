@@ -1,0 +1,15 @@
+## RetroNAS config.
+## DEC VAX / Alpha / DECstation MOP boot (netbsd-mopd).
+[Unit]
+Description=RetroNAS DEC MOP boot daemon (mopd)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=forking
+ExecStart={{ mopd_bin }} -a -4
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
