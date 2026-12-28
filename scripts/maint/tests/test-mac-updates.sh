@@ -349,6 +349,31 @@ printf 'stand-in stuffit expander\n' > "${T}/import/StuffIt_Expander_7.0.3.sit"
 check "imported required utility is badged LOCAL" \
   '"${CLI[@]}" import macos9 "${T}/import/StuffIt_Expander_7.0.3.sit" >/dev/null && "${CLI[@]}" apps macos9 | grep -q "\[LOCAL\] StuffIt Expander 7.0.3"'
 
+echo "== modern hardware and ai-discover"
+check "/apps/macos9 lists modern hardware compatibility" \
+  'echo "${APPS9_HTML}" | grep -q "Modern Hardware Compatibility" && echo "${APPS9_HTML}" | grep -q "MacOS9-USB2-EHCI" && echo "${APPS9_HTML}" | grep -q "MacOS9-Airport-Extreme" && echo "${APPS9_HTML}" | grep -q "MacOS9-Bluetooth" && echo "${APPS9_HTML}" | grep -q "ai-discover"'
+check "/apps/macos9 lists G4 MDD FW800 and unsupported-G4 extras" \
+  'echo "${APPS9_HTML}" | grep -q "USB2_MDD_G4_FW800_ROM.hqx" && echo "${APPS9_HTML}" | grep -q "MDD_G4_EHCI_Ext.bin" && echo "${APPS9_HTML}" | grep -q "Mac_OS_9.2.2_Unsupported_G4s.iso" && echo "${APPS9_HTML}" | grep -q "PowerMac3,6" && echo "${APPS9_HTML}" | grep -q "PowerMac10,1" && echo "${APPS9_HTML}" | grep -q "PowerMac6,4" && echo "${APPS9_HTML}" | grep -q "PowerMac6,1" && echo "${APPS9_HTML}" | grep -q "PowerBook6,3" && echo "${APPS9_HTML}" | grep -q "PowerBook5,1" && echo "${APPS9_HTML}" | grep -q "OS9Forever" && echo "${APPS9_HTML}" | grep -q "OS9 Helper" && echo "${APPS9_HTML}" | grep -q "PowerBook Wallstreet" && echo "${APPS9_HTML}" | grep -q "Mac mini G4" && echo "${APPS9_HTML}" | grep -q "iBook G4" && echo "${APPS9_HTML}" | grep -q "MacOS9-FW800-FireWire" && echo "${APPS9_HTML}" | grep -q "MacOS9-Sleep-Assistant" && echo "${APPS9_HTML}" | grep -q "MacOS9-G4-CPU-Temp" && echo "${APPS9_HTML}" | grep -q "MacOS9-SiI3512-eSATA" && echo "${APPS9_HTML}" | grep -q "G4-Mac-Mini-Audio" && echo "${APPS9_HTML}" | grep -q "G4-Mac-Mini-VBL-Fix" && echo "${APPS9_HTML}" | grep -q "Drive Setup 1.9.2" && echo "${APPS9_HTML}" | grep -q "Disk Copy 6.5b13" && echo "${APPS9_HTML}" | grep -q "Virtual CD/DVD-ROM Utility" && echo "${APPS9_HTML}" | grep -q "Thursby DAVE" && echo "${APPS9_HTML}" | grep -q "QuickTime 6.0.3" && echo "${APPS9_HTML}" | grep -q "FW400 BootROM"'
+check "/apps/macos9 lists ResFork OS 9 essentials" \
+  'echo "${APPS9_HTML}" | grep -q "OpenGL 1.2.4" && echo "${APPS9_HTML}" | grep -q "AppleShare Client 3.9.2" && echo "${APPS9_HTML}" | grep -q "Sonnet Tempo SATA" && echo "${APPS9_HTML}" | grep -q "FirmTek SeriTek/1S2" && echo "${APPS9_HTML}" | grep -q "USB Adapter Card Support 1.4.1" && echo "${APPS9_HTML}" | grep -q "Radeon 9000/9200" && echo "${APPS9_HTML}" | grep -q "GeForce4 MX/Ti" && echo "${APPS9_HTML}" | grep -q "Drive Setup 2.0.7" && echo "${APPS9_HTML}" | grep -q "Lido 7.56" && echo "${APPS9_HTML}" | grep -q "Toast Titanium 5.2.1" && echo "${APPS9_HTML}" | grep -q "FileTyper" && echo "${APPS9_HTML}" | grep -q "Snitch" && echo "${APPS9_HTML}" | grep -q "DiskWarrior 2.1.1" && echo "${APPS9_HTML}" | grep -q "TomeViewer" && echo "${APPS9_HTML}" | grep -q "SoundApp 2.7.3" && echo "${APPS9_HTML}" | grep -q "resource forks"'
+check "apps macos9 lists modern-hardware badges" \
+  '"${CLI[@]}" apps macos9 | grep -q "Modern Hardware Compatibility" && "${CLI[@]}" apps macos9 | grep -q "MacOS9-USB2-EHCI" && "${CLI[@]}" apps macos9 | grep -q "modern-hardware" && "${CLI[@]}" apps macos9 | grep -q "ONLINE LINK"'
+check "apps system6 lists Clarice and BlueSCSI" \
+  '"${CLI[@]}" apps system6 | grep -q "Clarice" && "${CLI[@]}" apps system6 | grep -q "BlueSCSI"'
+check "/paths lists modern hardware for 9.2.1 and 6.0" \
+  'echo "${PATHS}" | grep -q "Modern Hardware Compatibility" && echo "${PATHS}" | grep -q "MacOS9-USB2-EHCI" && echo "${PATHS}" | grep -q "Clarice"'
+BEFORE_DISCOVER="$(find "${MU_PATH}" -type f | wc -l)"
+check "ai-discover without lookup prints curated JSON and downloads nothing" \
+  'MAC_UPDATES_AI_BIN="${T}/missing-ai-lookup" "${CLI[@]}" ai-discover --os macos9 >"${T}/discover-offline.json" && "${PYTHON}" -c "import json; d=json.load(open(\"${T}/discover-offline.json\")); assert d[\"downloaded\"] is False; ids=[i[\"id\"] for i in d[\"items\"]]; assert \"macos9-usb2-ehci\" in ids; assert \"opengl-124-9\" in ids; assert \"macos9-fw800-firewire\" in ids; assert \"os9forever-9\" in ids" && [ "$(find "${MU_PATH}" -type f | wc -l)" = "${BEFORE_DISCOVER}" ]'
+cat > "${T}/retronas-ai-lookup" <<'EOF'
+#!/bin/sh
+# Offline mock of retronas-ai-lookup for ai-discover tests.
+printf '%s\n' '{"ok": true, "answer": "New OS 9 USB driver https://macos9lives.com/discover-usb2.sit", "search": [{"title": "MacOS9 USB2 rediscovery", "url": "https://macos9lives.com/discover-usb2.sit"}]}'
+EOF
+chmod 0755 "${T}/retronas-ai-lookup"
+check "ai-discover mocked lookup adds forum suggestions without downloading" \
+  'MAC_UPDATES_AI_BIN="${T}/retronas-ai-lookup" "${CLI[@]}" ai-discover --os macos9 >"${T}/discover-mock.json" && "${PYTHON}" -c "import json; d=json.load(open(\"${T}/discover-mock.json\")); assert d[\"downloaded\"] is False; assert d[\"lookup_used\"] is True; urls=[u for i in d[\"items\"] for u in i.get(\"urls\") or []]; assert \"https://macos9lives.com/discover-usb2.sit\" in urls; assert \"68kMLA\" in d[\"forums\"] and \"MacOS9Lives\" in d[\"forums\"]" && [ ! -f "${MU_PATH}/macos9/discover-usb2.sit" ] && [ "$(find "${MU_PATH}" -type f | wc -l)" = "${BEFORE_DISCOVER}" ]'
+
 echo "== lean storage"
 LINK_ROOT="${T}/link-root"
 mkdir -p "${LINK_ROOT}"

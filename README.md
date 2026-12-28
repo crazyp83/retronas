@@ -1829,9 +1829,15 @@ sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate CatalogURL htt
 Mac OS 9 Software Update can use the `swscan.apple.com` / `swquery.apple.com`
 responders after LAN DNS or a proxy points those names at RetroNAS.
 System 6/7 and Mac OS 8 use the numbered AFP folders or
-`RetroNAS-Auto-Updater.applescript`. Each era also lists required utilities
-and recommended everyday apps at `http://<retronas-ip>:8116/apps` or
-`retronas-mac-updates apps <os>`.
+`RetroNAS-Auto-Updater.applescript`. Each era also lists required utilities, recommended everyday apps, and
+modern-hardware drivers at `http://<retronas-ip>:8116/apps` or
+`retronas-mac-updates apps <os>`. `retronas-mac-updates ai-discover`
+prints suggested manifest entries from forum search and never downloads
+files. Prefer `.bin` / `.sit` or ResFork-unpacked Netatalk 4 shares so
+resource forks stay intact. For G4 MDD FW800 and other unsupported G4s,
+use patched Mac OS ROMs. Do not use the irreversible FW400 BootROM
+downgrade. `OS9Forever` (`OS9 Helper`) unlocks Mac OS 9.2.1/9.2.2 on
+Old World PCI Power Macs that otherwise stop at 9.1.
 
 Full notes: [doc/mac_updates.md](doc/mac_updates.md).
 Helper: `/opt/retronas/bin/retronas-mac-updates`.

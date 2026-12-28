@@ -132,11 +132,11 @@ STEPS = {
         {"id": "macos904", "title": "Mac OS 9.0.4 Update", "match": ["9.0.4", "904"]},
         {"id": "macos91", "title": "Mac OS 9.1 Update", "match": ["9.1", "macos91", "mac_os_9.1"]},
         {"id": "macos921", "title": "Mac OS 9.2.1 Update", "match": ["9.2.1", "921"]},
-        {"id": "macos922", "title": "Mac OS 9.2.2 Update", "match": ["9.2.2", "922"]},
+        {"id": "macos922", "title": "Mac OS 9.2.2 Update", "match": ["9.2.2 update", "9.2.2_update", "macos922"]},
         {"id": "ot9", "title": "Open Transport", "match": ["open transport", "opentpt"]},
         {"id": "carbonlib9", "title": "CarbonLib", "match": ["carbonlib", "carbon lib"]},
         {"id": "qt9", "title": "QuickTime", "match": ["quicktime", "quick time"]},
-        {"id": "usbfirewire", "title": "USB / FireWire support", "match": ["usb", "firewire", "fire wire"]},
+        {"id": "usbfirewire", "title": "USB / FireWire support", "match": ["usb adapter", "usb_firewire", "usb/firewire", "firewire support"]},
     ],
 }
 
@@ -252,6 +252,14 @@ CLASSIC_APPS = {
                   "List SCSI devices and mount removable volumes.",
                   "SCSIProbe.sit", ["scsprobe", "scsi probe", "scsi"],
                   ["https://archive.org/download/Macintosh_Garden/SCSIProbe.sit"]),
+        app_entry("clarice-6", "Clarice", "recommended", "modern-hardware",
+                  "Native Unix-like shell and 86 utilities, including vi, awk, sed, grep, tar, ftpget, and telnet, in 768 KiB RAM.",
+                  "Clarice.sit", ["clarice"],
+                  ["https://68kmla.org/", "https://archive.org/download/Macintosh_Garden/Clarice.sit"]),
+        app_entry("bluescsi-6", "BlueSCSI / ZuluSCSI toolbox", "recommended", "modern-hardware",
+                  "Mount and manage BlueSCSI or ZuluSCSI disk images on 68k Macs with modern SD storage.",
+                  "BlueSCSI_Toolbox.sit", ["bluescsi", "zuluscsi", "blue scsi", "zulu scsi"],
+                  ["https://bluescsi.com/", "https://zuluscsi.com/"]),
     ],
     "system7": [
         app_entry("stuffit55-7", "StuffIt Expander 5.5", "required", "utility",
@@ -306,6 +314,14 @@ CLASSIC_APPS = {
                   "Integrated word processor, spreadsheet, and database.",
                   "ClarisWorks.sit", ["clarisworks", "claris works", "appleworks"],
                   ["https://archive.org/download/Macintosh_Garden/ClarisWorks.sit"]),
+        app_entry("clarice-7", "Clarice", "recommended", "modern-hardware",
+                  "Native Unix-like shell and 86 utilities, including vi, awk, sed, grep, tar, ftpget, and telnet, in 768 KiB RAM.",
+                  "Clarice.sit", ["clarice"],
+                  ["https://68kmla.org/", "https://archive.org/download/Macintosh_Garden/Clarice.sit"]),
+        app_entry("bluescsi-7", "BlueSCSI / ZuluSCSI toolbox", "recommended", "modern-hardware",
+                  "Mount and manage BlueSCSI or ZuluSCSI disk images on 68k Macs with modern SD storage.",
+                  "BlueSCSI_Toolbox.sit", ["bluescsi", "zuluscsi", "blue scsi", "zulu scsi"],
+                  ["https://bluescsi.com/", "https://zuluscsi.com/"]),
     ],
     "macos8": [
         app_entry("stuffit55-8", "StuffIt Expander 5.5", "required", "utility",
@@ -376,7 +392,7 @@ CLASSIC_APPS = {
                   ["https://archive.org/download/Macintosh_Garden/StuffIt_Expander_7.0.3.sit"]),
         app_entry("diskcopy633-9", "Disk Copy 6.3.3", "required", "utility",
                   "Mount .img, .smi, and Disk Copy 6 images.",
-                  "DiskCopy6.3.3.smi.bin", ["disk copy", "diskcopy", "disk_copy"],
+                  "DiskCopy6.3.3.smi.bin", ["disk copy 6.3.3", "diskcopy6.3.3", "disk_copy_6.3.3"],
                   ["https://archive.org/download/Macintosh_Garden/Disk_Copy_6.3.3.smi.bin"]),
         app_entry("shrinkwrap-9", "ShrinkWrap", "required", "utility",
                   "Mount disk images that Disk Copy cannot open.",
@@ -396,7 +412,7 @@ CLASSIC_APPS = {
                   ["https://archive.org/download/Macintosh_Garden/QuickTime.smi.bin"]),
         app_entry("usbfirewire-9", "USB / FireWire updates", "required", "utility",
                   "USB Adapter Card Support and FireWire Support for Mac OS 9.",
-                  "USB_FireWire.smi.bin", ["usb", "firewire", "fire wire"],
+                  "USB_FireWire.smi.bin", ["usb adapter", "usb_firewire", "usb/firewire", "firewire support"],
                   ["https://archive.org/download/Macintosh_Garden/USB_FireWire.smi.bin"]),
         app_entry("classilla-9", "Classilla", "recommended", "everyday",
                   "Modernized Mozilla browser for Mac OS 9.",
@@ -434,6 +450,154 @@ CLASSIC_APPS = {
                   "Integrated word processor, spreadsheet, and database.",
                   "ClarisWorks.sit", ["clarisworks", "claris works", "appleworks"],
                   ["https://archive.org/download/Macintosh_Garden/ClarisWorks.sit"]),
+        app_entry("macos9-usb2-ehci", "MacOS9-USB2-EHCI", "recommended", "modern-hardware",
+                  "UnexpectedBomb ROM-integrated USB 2.0 Hi-Speed mass-storage stack, including built-in USB 2.0 ports on G4 MDD FW800 with no PCI card, plus NEC PCI cards on FW400 MDD, G3, G4, and Mac mini G4. Includes USB2_MDD_G4_FW800_ROM.hqx and MDD_G4_EHCI_Ext.bin, plus Mac mini G4, MDD+PCI, and B&W G3 ROM variants. Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+                  "MacOS9-USB2-EHCI.sit", ["macos9-usb2", "usb2-ehci", "unexpectedbomb", "ehci", "usb2_mdd_g4_fw800_rom", "mdd_g4_ehci"],
+                  ["https://macos9lives.com/", "https://github.com/UnexpectedBomb/"]),
+        app_entry("macos9-airport-extreme", "MacOS9-Airport-Extreme", "recommended", "modern-hardware",
+                  "Native 802.11g AirPort Extreme driver with WPA2 for Mac OS 9.2.2 on G4 MDD FW800 / BCM4306.",
+                  "MacOS9-Airport-Extreme.sit", ["macos9-airport", "airport extreme", "bcm4306", "wpa2"],
+                  ["https://macos9lives.com/"]),
+        app_entry("macos9-bluetooth", "MacOS9-Bluetooth", "recommended", "modern-hardware",
+                  "Native Bluetooth HID host stack for Bluetooth keyboards and mice on Mac OS 9.2.2.",
+                  "MacOS9-Bluetooth.sit", ["macos9-bluetooth", "bluetooth hid"],
+                  ["https://macos9lives.com/"]),
+        app_entry("macos9lives-922", "MacOS9Lives Universal 9.2.2 and Unsupported G4 ROMs", "recommended", "modern-hardware",
+                  "Universal Mac OS 9.2.2 install and ROM patches for unsupported G4s, including MDD FW800, Mac mini G4, G3 B&W, and G4 Sawtooth. Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+                  "MacOS9Lives_Universal_9.2.2.iso", ["macos9lives", "universal 9.2.2"],
+                  ["https://macos9lives.com/"]),
+        app_entry("macos922-unsupported-g4", "Mac_OS_9.2.2_Unsupported_G4s.iso", "recommended", "modern-hardware",
+                  "MacOS9Lives / Macintosh Garden unsupported-G4 installer with CPU Software 5.9 and iMic modified Mac OS ROM 10.2.1. Use this alongside Universal 9.2.2. Model IDs: PowerMac3,6 FW800 MDD; PowerMac10,1/10,2 Mac mini G4; PowerMac6,4 eMac; PowerMac6,1/6,3 iMac G4; PowerBook6,3/6,5/6,7 iBook G4; PowerBook5,1-5,4 and 6,1/6,2/6,4/6,8 PowerBook G4 Al. Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+                  "Mac_OS_9.2.2_Unsupported_G4s.iso", ["unsupported_g4s", "unsupported g4s", "9.2.2_unsupported"],
+                  ["https://macos9lives.com/", "https://macintoshgarden.org/"]),
+        app_entry("os9forever-9", "OS9Forever (OS9 Helper)", "recommended", "modern-hardware",
+                  "Unlocks Mac OS 9.2.1/9.2.2 on Old World PCI Power Macs capped at 9.1: Power Mac 7200-9600, Beige G3, PowerBook Wallstreet, and clones.",
+                  "OS9Forever.sit", ["os9forever", "os9 forever", "os9 helper", "os9helper"],
+                  ["https://macos9lives.com/", "https://macintoshgarden.org/"]),
+        app_entry("macmini-g4-rom-9", "Mac mini G4 OS 9 ROM (ELN / MacOS9Lives v9)", "recommended", "modern-hardware",
+                  "Mac mini G4 Mac OS 9 boot support from ELN / MacOS9Lives v9. Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+                  "Mac_mini_G4_OS9_ROM.hqx", ["mac mini g4", "macmini g4", "eln"],
+                  ["https://macos9lives.com/"]),
+        app_entry("ibook-g4-rom-9", "iBook G4 OS 9 ROM and Mobility Radeon 9200", "recommended", "modern-hardware",
+                  "darthnVader iBook G4 Mac OS ROM plus Mobility Radeon 9200 extensions for Mac OS 9. Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+                  "iBook_G4_OS9_ROM.hqx", ["ibook g4", "darthnvader", "mobility radeon 9200"],
+                  ["https://macos9lives.com/"]),
+        app_entry("speedtools-ata-9", "SpeedTools ATA Hi-Cap", "recommended", "modern-hardware",
+                  "48-bit LBA support for IDE disks larger than 128 GB on Mac OS 9.",
+                  "SpeedTools_ATA_HiCap.sit", ["speedtools", "hi-cap", "hicap", "48-bit"],
+                  ["https://macos9lives.com/", "https://www.speedtools.com/"]),
+        app_entry("sata-pci-9", "SATA PCI Sil3112 / Sil3132", "recommended", "modern-hardware",
+                  "Mac OS 9 drivers for Sil3112 and Sil3132 SATA PCI cards.",
+                  "SATA_Sil3112_Sil3132.sit", ["sil3112", "sil3132", "sata pci"],
+                  ["https://macos9lives.com/"]),
+        app_entry("bluescsi-9", "BlueSCSI / ZuluSCSI utilities", "recommended", "modern-hardware",
+                  "BlueSCSI and ZuluSCSI utilities for modern SD storage on Mac OS 9.",
+                  "BlueSCSI_ZuluSCSI.sit", ["bluescsi", "zuluscsi", "blue scsi", "zulu scsi"],
+                  ["https://bluescsi.com/", "https://zuluscsi.com/"]),
+        app_entry("opengl-124-9", "OpenGL 1.2.4", "recommended", "modern-hardware",
+                  "OpenGL 1.2.4 runtime for Mac OS 9 games and 3D apps on ATI and NVIDIA cards.",
+                  "OpenGL_1.2.4.smi.bin", ["opengl 1.2.4", "opengl124", "opengl"],
+                  ["https://archive.org/download/Macintosh_Garden/OpenGL_1.2.4.smi.bin"]),
+        app_entry("usb-adapter-141-9", "Apple USB Adapter Card Support 1.4.1", "recommended", "modern-hardware",
+                  "Apple USB Adapter Card Support 1.4.1 for PCI USB cards on Mac OS 9.",
+                  "USB_Adapter_Card_Support_1.4.1.smi.bin", ["usb adapter", "adapter card support 1.4.1"],
+                  ["https://archive.org/download/Macintosh_Garden/USB_Adapter_Card_Support_1.4.1.smi.bin"]),
+        app_entry("sonnet-tempo-sata-9", "Sonnet Tempo SATA", "recommended", "modern-hardware",
+                  "Mac OS 9 driver for Sonnet Tempo SATA PCI cards.",
+                  "Sonnet_Tempo_SATA.sit", ["sonnet tempo", "tempo sata"],
+                  ["https://macos9lives.com/", "https://www.sonnettech.com/"]),
+        app_entry("firmtek-seritek-9", "FirmTek SeriTek/1S2", "recommended", "modern-hardware",
+                  "Mac OS 9 driver for FirmTek SeriTek/1S2 SATA PCI cards.",
+                  "FirmTek_SeriTek_1S2.sit", ["firmtek", "seritek", "1s2"],
+                  ["https://macos9lives.com/", "https://www.firmtek.com/"]),
+        app_entry("ati-radeon-9", "ATI Displays / Radeon 9000/9200", "recommended", "modern-hardware",
+                  "ATI Displays and Radeon 9000/9200 drivers for Mac OS 9 on G4 towers.",
+                  "ATI_Radeon_9000_9200.sit", ["ati displays", "radeon 9000", "radeon 9200", "radeon"],
+                  ["https://macos9lives.com/"]),
+        app_entry("nvidia-geforce4-9", "NVIDIA GeForce4 MX/Ti", "recommended", "modern-hardware",
+                  "NVIDIA GeForce4 MX and Ti drivers for Mac OS 9.",
+                  "NVIDIA_GeForce4_MX_Ti.sit", ["geforce4", "geforce 4", "nvidia geforce"],
+                  ["https://macos9lives.com/"]),
+        app_entry("appleshare-392-9", "AppleShare Client 3.9.2", "required", "utility",
+                  "AFP over TCP/IP client for Netatalk 4 and RetroNAS shares.",
+                  "AppleShare_Client_3.9.2.smi.bin", ["appleshare client 3.9.2", "appleshare", "apple share"],
+                  ["https://archive.org/download/Macintosh_Garden/AppleShare_Client_3.9.2.smi.bin"]),
+        app_entry("drivesetup-207-9", "Drive Setup 2.0.7", "recommended", "maintenance",
+                  "Initialize and update internal ATA disks on Mac OS 9, including modern replacements.",
+                  "Drive_Setup_2.0.7.smi.bin", ["drive setup 2.0.7", "drive_setup_2.0.7"],
+                  ["https://archive.org/download/Macintosh_Garden/Drive_Setup_2.0.7.smi.bin"]),
+        app_entry("lido-756-9", "Lido 7.56", "recommended", "maintenance",
+                  "Format and mount SCSI, IDE, and modern replacement disks.",
+                  "Lido_7.56.sit", ["lido"],
+                  ["https://archive.org/download/Macintosh_Garden/Lido_7.56.sit"]),
+        app_entry("toast-521-9", "Roxio Toast Titanium 5.2.1", "recommended", "everyday",
+                  "Burn CDs and disk images on Mac OS 9.",
+                  "Toast_Titanium_5.2.1.sit", ["toast titanium", "toast 5.2.1", "roxio toast"],
+                  ["https://archive.org/download/Macintosh_Garden/Toast_Titanium_5.2.1.sit"]),
+        app_entry("filetyper-9", "FileTyper", "recommended", "maintenance",
+                  "Change Type and Creator codes after HTTP or ZIP transfers.",
+                  "FileTyper.sit", ["filetyper", "file typer"],
+                  ["https://archive.org/download/Macintosh_Garden/FileTyper.sit"]),
+        app_entry("snitch-9", "Snitch", "recommended", "maintenance",
+                  "Inspect and repair Type, Creator, and Finder flags.",
+                  "Snitch.sit", ["snitch"],
+                  ["https://archive.org/download/Macintosh_Garden/Snitch.sit"]),
+        app_entry("diskwarrior-211-9", "DiskWarrior 2.1.1", "recommended", "maintenance",
+                  "Rebuild Mac OS 9 directories and recover damaged HFS volumes.",
+                  "DiskWarrior_2.1.1.sit", ["diskwarrior", "disk warrior"],
+                  ["https://archive.org/download/Macintosh_Garden/DiskWarrior_2.1.1.sit"]),
+        app_entry("tomeviewer-9", "TomeViewer", "recommended", "utility",
+                  "Open Apple Installer Tome archives used by many OS 9 packages.",
+                  "TomeViewer.sit", ["tomeviewer", "tome viewer"],
+                  ["https://archive.org/download/Macintosh_Garden/TomeViewer.sit"]),
+        app_entry("soundapp-273-9", "SoundApp 2.7.3", "recommended", "everyday",
+                  "Play classic Mac and PC audio files on Mac OS 9.",
+                  "SoundApp_2.7.3.sit", ["soundapp", "sound app"],
+                  ["https://archive.org/download/Macintosh_Garden/SoundApp_2.7.3.sit"]),
+        app_entry("macos9-fw800-firewire", "MacOS9-FW800-FireWire", "recommended", "modern-hardware",
+                  "Patched FireWire Enabler 2.8.8 so FW400 S400 and FW800 S800 work at the same time, plus FWFixCheck.bin.",
+                  "MacOS9-FW800-FireWire.sit", ["macos9-fw800", "fw800-firewire", "fwfixcheck", "firewire enabler 2.8.8"],
+                  ["https://github.com/UnexpectedBomb/MacOS9-FW800-FireWire"]),
+        app_entry("macos9-sleep-assistant", "MacOS9-Sleep-Assistant", "recommended", "modern-hardware",
+                  "Fixes deep sleep/wake hangs and dead NEC USB 2.0 HID on FW800 MDD.",
+                  "MacOS9-Sleep-Assistant.sit", ["macos9-sleep", "sleep-assistant", "sleep assistant"],
+                  ["https://github.com/UnexpectedBomb/MacOS9-Sleep-Assistant"]),
+        app_entry("macos9-g4-cpu-temp", "MacOS9-G4-CPU-Temp", "recommended", "modern-hardware",
+                  "Live DS1775/ADM1030 CPU and case temperature Control Strip module.",
+                  "MacOS9-G4-CPU-Temp.sit", ["macos9-g4-cpu-temp", "g4-cpu-temp", "ds1775", "adm1030"],
+                  ["https://github.com/UnexpectedBomb/MacOS9-G4-CPU-Temp"]),
+        app_entry("macos9-sii3512-esata", "MacOS9-SiI3512-eSATA", "recommended", "modern-hardware",
+                  "Silicon Image SiI3512 SATA/eSATA PCI driver for Mac OS 9.",
+                  "MacOS9-SiI3512-eSATA.sit", ["sii3512", "sil3512", "esata"],
+                  ["https://github.com/UnexpectedBomb/MacOS9-SiI3512-eSATA"]),
+        app_entry("g4-mac-mini-audio", "G4-Mac-Mini-Audio", "recommended", "modern-hardware",
+                  "Mac OS 9 audio support for the G4 Mac mini.",
+                  "G4-Mac-Mini-Audio.sit", ["g4-mac-mini-audio", "mac mini audio"],
+                  ["https://github.com/UnexpectedBomb/G4-Mac-Mini-Audio"]),
+        app_entry("g4-mac-mini-vbl-fix", "G4-Mac-Mini-VBL-Fix", "recommended", "modern-hardware",
+                  "Fixes VBL timing problems on the G4 Mac mini under Mac OS 9.",
+                  "G4-Mac-Mini-VBL-Fix.sit", ["g4-mac-mini-vbl", "vbl-fix", "vbl fix"],
+                  ["https://github.com/UnexpectedBomb/G4-Mac-Mini-VBL-Fix"]),
+        app_entry("drivesetup-192-9", "Drive Setup 1.9.2", "recommended", "maintenance",
+                  "Format FireWire disks on Mac OS 9. Use Drive Setup 2.0.7 for internal ATA.",
+                  "Drive_Setup_1.9.2.smi.bin", ["drive setup 1.9.2", "drive_setup_1.9.2"],
+                  ["https://archive.org/download/Macintosh_Garden/Drive_Setup_1.9.2.smi.bin"]),
+        app_entry("diskcopy-65b13-9", "Disk Copy 6.5b13", "recommended", "utility",
+                  "Later Disk Copy build for Mac OS 9 disk images.",
+                  "Disk_Copy_6.5b13.smi.bin", ["disk copy 6.5", "diskcopy 6.5", "6.5b13"],
+                  ["https://archive.org/download/Macintosh_Garden/Disk_Copy_6.5b13.smi.bin"]),
+        app_entry("virtual-cd-9", "Virtual CD/DVD-ROM Utility", "recommended", "utility",
+                  "Mount CD and DVD images on Mac OS 9 without burning media.",
+                  "Virtual_CD_DVD_Utility.sit", ["virtual cd", "virtual dvd", "virtual cd/dvd"],
+                  ["https://archive.org/download/Macintosh_Garden/Virtual_CD_DVD_Utility.sit"]),
+        app_entry("dave-9", "Thursby DAVE", "recommended", "everyday",
+                  "SMB file sharing alongside AFP on Mac OS 9.",
+                  "Thursby_DAVE.sit", ["thursby dave", "dave smb", "thursby"],
+                  ["https://archive.org/download/Macintosh_Garden/Thursby_DAVE.sit"]),
+        app_entry("quicktime-603-9", "QuickTime 6.0.3", "recommended", "utility",
+                  "QuickTime 6.0.3 for Mac OS 9 media playback and installers.",
+                  "QuickTime_6.0.3.smi.bin", ["quicktime 6.0.3", "quicktime_6.0.3"],
+                  ["https://archive.org/download/Macintosh_Garden/QuickTime_6.0.3.smi.bin"]),
     ],
 }
 
@@ -511,6 +675,10 @@ def osx_apps_for(version, folder):
                   "Install Unix tools and libraries from a package manager.",
                   pkg_file, pkg_match, pkg_url),
     ]
+
+
+def modern_hardware_for(os_name):
+    return [app for app in apps_for_os(os_name) if app.get("category") == "modern-hardware"]
 
 
 def apps_for_os(os_name):
@@ -1182,12 +1350,31 @@ def plan_path(cfg, version, arch):
             "files": hits,
             "sync": "retronas-mac-updates sync --os %s" % os_name,
         })
+    hardware = []
+    hardware_os = os_for_version(version)
+    if arch == "68k" and hardware_os in ("macos8", "macos9"):
+        hardware_os = "system7"
+    for app in modern_hardware_for(hardware_os):
+        status, item = app_status(cfg, hardware_os, app, files)
+        hardware.append({
+            "id": app["id"],
+            "title": app["title"],
+            "desc": app["desc"],
+            "status": status,
+            "href": (item or {}).get("href") or ("/proxy/%s" % app["id"] if app.get("urls") else ""),
+            "os": hardware_os,
+        })
+    if hardware:
+        notes.append("Modern hardware compatibility items stay in lean link mode unless you cache, pin, or mirror them.")
+        notes.append("Keep resource forks intact: prefer .bin/.sit archives, or ResFork-unpacked files on a Netatalk 4 share.")
+        notes.append("Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.")
     return {
         "version": version,
         "arch": arch,
         "os": os_for_version(version),
         "notes": notes,
         "steps": planned,
+        "hardware": hardware,
     }
 
 
@@ -1203,7 +1390,6 @@ def format_path(plan):
         lines.append("")
     if not plan["steps"]:
         lines.append("No further updater steps for this version.")
-        return "\n".join(lines) + "\n"
     for step in plan["steps"]:
         badge = "[%s]" % step.get("status", "MISSING")
         lines.append("%d. %s %s" % (step["step"], badge, step["title"]))
@@ -1212,6 +1398,13 @@ def format_path(plan):
                 lines.append("     %s %s (%d bytes)" % (item.get("status", ""), item.get("href") or item["rel"], item["size"]))
         else:
             lines.append("     fetch with: %s" % step["sync"])
+    if plan.get("hardware"):
+        lines.append("")
+        lines.append("Modern Hardware Compatibility")
+        for item in plan["hardware"]:
+            lines.append("  [%s] %s - %s" % (item["status"], item["title"], item["desc"]))
+            if item.get("href"):
+                lines.append("      %s" % item["href"])
     return "\n".join(lines) + "\n"
 
 
@@ -1786,6 +1979,16 @@ def paths_html(cfg):
                 line += " (%s)" % html.escape(step["sync"])
             parts.append("<LI>%s</LI>" % line)
         parts.append("</OL>")
+        if plan.get("hardware"):
+            parts.append("<H3>Modern Hardware Compatibility</H3>")
+            parts.append("<UL>")
+            for item in plan["hardware"]:
+                label = html.escape(item["title"])
+                if item.get("href"):
+                    label = "<A HREF=\"%s\">%s</A>" % (html.escape(item["href"]), html.escape(item["title"]))
+                parts.append("<LI>[%s] %s - %s</LI>" % (
+                    html.escape(item["status"]), label, html.escape(item["desc"])))
+            parts.append("</UL>")
     return html_page("Classic Mac Upgrade Path Planner", "\n".join(parts))
 
 
@@ -1821,6 +2024,10 @@ def format_apps(cfg, os_name=None, lookup=False):
     lines = [
         "Required Utilities + Recommended Everyday & Maintenance Apps",
         "Storage mode: %s. Required utilities are included in the auto-updater." % cfg.storage_mode,
+        "Modern hardware items default to link mode. Cache, pin, or mirror them only when you want a local copy.",
+        "Keep resource forks intact: prefer .bin/.sit archives, or ResFork-unpacked files on a Netatalk 4 share.",
+        "Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.",
+        "Discover newly released drivers with: retronas-mac-updates ai-discover --os <os>",
         "",
     ]
     for folder in folders:
@@ -1828,11 +2035,17 @@ def format_apps(cfg, os_name=None, lookup=False):
         if not apps:
             continue
         lines.append("== %s ==" % folder)
-        for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday & Maintenance Apps")):
+        groups = (
+            ("required", "Required Utilities", lambda app: app["tier"] == "required" and app["category"] != "modern-hardware"),
+            ("recommended", "Recommended Everyday & Maintenance Apps", lambda app: app["tier"] == "recommended" and app["category"] != "modern-hardware"),
+            ("modern-hardware", "Modern Hardware Compatibility", lambda app: app["category"] == "modern-hardware"),
+        )
+        for _key, heading, predicate in groups:
+            matching = [app for app in apps if predicate(app)]
+            if not matching:
+                continue
             lines.append(heading)
-            for app in apps:
-                if app["tier"] != tier:
-                    continue
+            for app in matching:
                 urls = maybe_lookup_app(cfg, app, lookup=lookup)
                 status, item = app_status(cfg, folder, dict(app, urls=urls), files)
                 href = ""
@@ -1851,6 +2064,10 @@ def apps_html(cfg, os_name=None):
     files = inventory(cfg)
     parts = [
         "<P>Required utilities are included in the auto-updater. Recommended apps are optional for everyday use and maintenance.</P>",
+        "<P>Modern Hardware Compatibility items default to lean link mode. Cache, pin, or mirror them only when you want a local copy.</P>",
+        "<P>Keep resource forks intact: prefer .bin or .sit archives, or ResFork-unpacked files on a Netatalk 4 share.</P>",
+        "<P>Do NOT use the irreversible FW400 BootROM downgrade; use patched Mac OS ROMs instead.</P>",
+        "<P>Discover newly released Classic Mac, OS 9, and OS X drivers with <CODE>retronas-mac-updates ai-discover</CODE>. That helper queries retronas-ai-lookup when it is installed and never downloads files.</P>",
         "<P>Storage mode: %s. Badges: [LOCAL] hosted, [CACHED] on-demand, [ONLINE LINK] proxied.</P>"
         % html.escape(cfg.storage_mode),
         "<P><A HREF=\"/\">Back to downloads</A> | <A HREF=\"/paths\">Upgrade Path Planner</A></P>",
@@ -1869,13 +2086,18 @@ def apps_html(cfg, os_name=None):
         if not apps:
             continue
         parts.append("<H2>%s</H2>" % html.escape(folder))
-        for tier, heading in (("required", "Required Utilities"), ("recommended", "Recommended Everyday &amp; Maintenance Apps")):
+        groups = (
+            ("Required Utilities", lambda app: app["tier"] == "required" and app["category"] != "modern-hardware"),
+            ("Recommended Everyday &amp; Maintenance Apps", lambda app: app["tier"] == "recommended" and app["category"] != "modern-hardware"),
+            ("Modern Hardware Compatibility", lambda app: app["category"] == "modern-hardware"),
+        )
+        for heading, predicate in groups:
+            matching = [app for app in apps if predicate(app)]
+            if not matching:
+                continue
             parts.append("<H3>%s</H3>" % heading)
             parts.append("<UL>")
-            shown = 0
-            for app in apps:
-                if app["tier"] != tier:
-                    continue
+            for app in matching:
                 status, item = app_status(cfg, folder, app, files)
                 href = ""
                 if item:
@@ -1887,9 +2109,6 @@ def apps_html(cfg, os_name=None):
                     label = "<A HREF=\"%s\">%s</A>" % (html.escape(href), html.escape(app["title"]))
                 parts.append("<LI>[%s] %s (%s) - %s</LI>" % (
                     html.escape(status), label, html.escape(app["category"]), html.escape(app["desc"])))
-                shown += 1
-            if not shown:
-                parts.append("<LI>None listed.</LI>")
             parts.append("</UL>")
     return html_page("Required Utilities and Recommended Apps", "\n".join(parts))
 
@@ -2266,6 +2485,140 @@ def ai_lookup_urls(cfg, item):
     return clean
 
 
+DISCOVER_FORUMS = (
+    ("68kMLA", "site:68kmla.org Classic Mac OS 9 driver utility"),
+    ("MacOS9Lives", "site:macos9lives.com Mac OS 9 driver utility"),
+    ("TinkerDifferent", "site:tinkerdifferent.com Classic Mac driver utility"),
+    ("Macintosh Garden", "site:macintoshgarden.org Classic Mac OS 9 utility"),
+    ("Reddit VintageApple", "site:reddit.com/r/VintageApple Classic Mac OS 9 driver"),
+)
+
+
+def ai_lookup_discover(cfg, os_name, forum, query):
+    binary = cfg.ai_bin
+    if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+        return None
+    prompt = (
+        "Find newly released Classic Mac, Mac OS 9, or Mac OS X drivers and utilities "
+        "for %s discussed on %s. Return public download or project URLs only. "
+        "Do not invent files."
+    ) % (os_name or "all supported Mac OS eras", forum)
+    try:
+        proc = subprocess.Popen(
+            [binary, "query", prompt, "--search", query, "--json"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        out, _err = proc.communicate()
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    text = out.decode("utf-8", "replace")
+    try:
+        return json.loads(text)
+    except Exception:
+        return {"ok": True, "answer": text, "search": []}
+
+
+def slug_id(text):
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return slug[:48] or "discovered"
+
+
+def cmd_ai_discover(cfg, os_name=None):
+    folder = resolve_apps_os(os_name) if os_name else None
+    if os_name and not folder:
+        print("Unknown OS: %s" % os_name, file=sys.stderr)
+        return 1
+    folders = [folder] if folder else ["system6", "system7", "macos9", "macosx-10.4"]
+    items = []
+    seen = set()
+    for current in folders:
+        for app in apps_for_os(current):
+            if app.get("category") != "modern-hardware" and app.get("tier") != "required":
+                continue
+            key = (current, app["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append({
+                "id": app["id"],
+                "os": current,
+                "title": app["title"],
+                "filename": app["filename"],
+                "urls": list(app.get("urls") or []),
+                "sha256": "",
+                "tier": app["tier"],
+                "category": app["category"],
+                "source": "curated-catalog",
+            })
+    lookup_used = False
+    lookup_available = bool(cfg.ai_bin and os.path.isfile(cfg.ai_bin) and os.access(cfg.ai_bin, os.X_OK))
+    if lookup_available:
+        for current in folders:
+            for forum, query in DISCOVER_FORUMS:
+                payload = ai_lookup_discover(cfg, current, forum, "%s %s" % (query, current))
+                if not payload:
+                    continue
+                lookup_used = True
+                urls = []
+                answer = payload.get("answer") or ""
+                urls.extend(re.findall(r"https?://[^\s\"']+", answer))
+                for hit in payload.get("search") or []:
+                    if isinstance(hit, dict) and hit.get("url"):
+                        urls.append(hit["url"])
+                        title = hit.get("title") or hit.get("url")
+                    else:
+                        title = None
+                    if isinstance(hit, dict) and hit.get("url"):
+                        ident = slug_id("%s-%s" % (current, title or hit["url"]))
+                        key = (current, ident)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        items.append({
+                            "id": ident,
+                            "os": current,
+                            "title": title or ident,
+                            "filename": slug_id(title or ident) + ".sit",
+                            "urls": [hit["url"].rstrip(").,]")],
+                            "sha256": "",
+                            "tier": "recommended",
+                            "category": "modern-hardware",
+                            "source": forum,
+                        })
+                for url in urls:
+                    url = url.rstrip(").,]")
+                    ident = slug_id("%s-%s" % (current, url))
+                    key = (current, ident)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    items.append({
+                        "id": ident,
+                        "os": current,
+                        "title": "Discovered on %s" % forum,
+                        "filename": ident + ".sit",
+                        "urls": [url],
+                        "sha256": "",
+                        "tier": "recommended",
+                        "category": "modern-hardware",
+                        "source": forum,
+                    })
+    report = {
+        "schema_version": 1,
+        "os": folder or "all",
+        "downloaded": False,
+        "lookup_available": lookup_available,
+        "lookup_used": lookup_used,
+        "forums": [name for name, _query in DISCOVER_FORUMS],
+        "note": "Suggested manifest entries only. Nothing was downloaded. Review URLs before adding them to /etc/retronas/mac-updates-sources.json.",
+        "items": items,
+    }
+    sys.stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    return 0
+
+
 def download_one(url, dest, dry_run=False):
     if dry_run:
         print("DRY-RUN download %s -> %s" % (url, dest))
@@ -2474,6 +2827,8 @@ def build_parser():
     p_apps = sub.add_parser("apps")
     p_apps.add_argument("os_name", nargs="?")
     p_apps.add_argument("--lookup", action="store_true")
+    p_discover = sub.add_parser("ai-discover")
+    p_discover.add_argument("--os", dest="os_name")
     sub.add_parser("serve")
     return parser
 
@@ -2517,6 +2872,8 @@ def main(argv=None):
             return 1
         sys.stdout.write(format_apps(cfg, os_name, lookup=args.lookup))
         return 0
+    if cmd == "ai-discover":
+        return cmd_ai_discover(cfg, args.os_name)
     if cmd == "serve":
         serve(cfg)
         return 0

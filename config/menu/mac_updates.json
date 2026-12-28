@@ -129,6 +129,17 @@
       },
       {
         "index": "12",
+        "title": "Discover New Drivers",
+        "description": "Ask retronas-ai-lookup for newly released Classic Mac drivers and print suggested manifest JSON without downloading",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "mac-updates",
+        "args": "ai-discover --os macos9 pause"
+      },
+      {
+        "index": "13",
         "title": "Storage",
         "description": "Show link/cache/mirror mode, cache usage, and file badges",
         "id": "",
@@ -139,7 +150,7 @@
         "args": "storage pause"
       },
       {
-        "index": "13",
+        "index": "14",
         "title": "Prune Cache",
         "description": "Evict oldest unpinned cached files until the cache is under the cap",
         "id": "",

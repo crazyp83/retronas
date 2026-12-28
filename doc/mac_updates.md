@@ -144,6 +144,52 @@ installed, `apps --lookup` asks that helper for a public archive URL.
 | System 7 / Mac OS 8 / 9 | StuffIt Expander, Disk Copy 6.3.3, ShrinkWrap, Open Transport, CarbonLib, QuickTime, USB/FireWire | Classilla / iCab, Fetch / Anarchie, BBEdit Lite, GraphicConverter, SoundJam MP / Audion, ResEdit, Conflict Catcher / Extension Overload, TechTool / Disk First Aid, ClarisWorks |
 | Mac OS X 10.0-10.15 | The Unarchiver, root/TLS certificate updates, Command Line Tools | OnyX for that release, Carbon Copy Cloner, VLC, TenFourFox / AquaFox / InterWebPPC, Cyberduck, AppCleaner, CoconutBattery, MacPorts / Tigerbrew |
 
+## Modern Hardware Compatibility
+
+These catalog entries use category `modern-hardware` and default to lean
+`link` mode. Cache, pin, or mirror them only when you want a local copy.
+`/apps` and `/paths` list them with `[LOCAL]`, `[CACHED]`, or `[ONLINE LINK]`.
+
+Mac OS 9 on Power Mac G4 MDD / FW800, Mac mini G4, G3 B&W, and G4 Sawtooth:
+
+- `MacOS9-USB2-EHCI` — UnexpectedBomb USB 2.0 Hi-Speed mass storage, including built-in USB 2.0 ports on G4 MDD FW800 with no PCI card. Includes `USB2_MDD_G4_FW800_ROM.hqx` and `MDD_G4_EHCI_Ext.bin`, plus Mac mini G4, MDD+PCI, and B&W G3 ROM variants
+- `MacOS9-Airport-Extreme` — 802.11g AirPort Extreme with WPA2 on G4 MDD FW800 / BCM4306
+- `MacOS9-Bluetooth` — Bluetooth HID keyboards and mice on Mac OS 9.2.2
+- MacOS9Lives Universal 9.2.2 and `Mac_OS_9.2.2_Unsupported_G4s.iso` (CPU Software 5.9 + iMic modified Mac OS ROM 10.2.1). Unsupported G4 Model IDs: `PowerMac3,6` FW800 MDD; `PowerMac10,1`/`10,2` Mac mini G4; `PowerMac6,4` eMac; `PowerMac6,1`/`6,3` iMac G4; `PowerBook6,3`/`6,5`/`6,7` iBook G4; `PowerBook5,1`–`5,4` and `6,1`/`6,2`/`6,4`/`6,8` PowerBook G4 Al
+- `OS9Forever` (`OS9 Helper`) — unlocks Mac OS 9.2.1/9.2.2 on Old World PCI Power Macs capped at 9.1 (Power Mac 7200–9600, Beige G3, PowerBook Wallstreet, and clones)
+- Mac mini G4 ROM (ELN / MacOS9Lives v9) and iBook G4 ROM (darthnVader + Mobility Radeon 9200)
+- UnexpectedBomb: `MacOS9-FW800-FireWire`, `MacOS9-Sleep-Assistant`, `MacOS9-G4-CPU-Temp`, `MacOS9-SiI3512-eSATA`, `G4-Mac-Mini-Audio`, `G4-Mac-Mini-VBL-Fix`
+- SpeedTools ATA Hi-Cap for IDE disks larger than 128 GB
+- SATA PCI drivers for Sil3112 / Sil3132, Sonnet Tempo SATA, and FirmTek SeriTek/1S2
+- BlueSCSI / ZuluSCSI utilities
+- OpenGL 1.2.4, Apple USB Adapter Card Support 1.4.1
+- ATI Displays / Radeon 9000/9200 and NVIDIA GeForce4 MX/Ti drivers
+
+Do **not** use the irreversible FW400 BootROM downgrade. Use patched Mac OS
+ROMs instead.
+
+68k System 6 / 7: Clarice, plus the BlueSCSI / ZuluSCSI toolbox.
+
+Mac OS 9 also lists AppleShare Client 3.9.2 for AFP over TCP/IP with
+Netatalk 4, Drive Setup 1.9.2 for FireWire disks, Drive Setup 2.0.7 for
+internal ATA, Disk Copy 6.5b13, Virtual CD/DVD-ROM Utility, Thursby DAVE
+for SMB alongside AFP, QuickTime 6.0.3, Lido 7.56, Roxio Toast Titanium
+5.2.1, FileTyper, Snitch, DiskWarrior 2.1.1, TomeViewer, and SoundApp 2.7.3.
+
+Keep resource forks intact: prefer `.bin` / `.sit` archives, or
+ResFork-unpacked files on a Netatalk 4 share.
+
+## AI discover
+
+```
+retronas-mac-updates ai-discover --os macos9
+```
+
+When `/opt/retronas/bin/retronas-ai-lookup` is installed, this queries
+LiteLLM + SearXNG across 68kMLA, MacOS9Lives, TinkerDifferent, Macintosh
+Garden, and Reddit `r/VintageApple`. It prints suggested manifest JSON
+entries and never downloads files. `/apps` notes the same helper.
+
 ## Machines with no Software Update control panel
 
 System 6, System 7, and Mac OS 8.0-8.6 never had a working Software Update
@@ -306,6 +352,7 @@ AI lookup helper for archived Apple updater URLs.
 /opt/retronas/bin/retronas-mac-updates pin macos922
 /opt/retronas/bin/retronas-mac-updates evict macos922
 /opt/retronas/bin/retronas-mac-updates apps macos9
+/opt/retronas/bin/retronas-mac-updates ai-discover --os macos9
 ```
 
 Menu wrapper: `/opt/retronas/scripts/mac-updates.sh`.
