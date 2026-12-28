@@ -28,6 +28,17 @@
                 "group": "",
                 "command": "resfork",
                 "args": ""
+            },
+            {
+                "index": "03",
+                "title": "cassette-web",
+                "description": "Cassette HTTP/1.0 browser and player (TCP 8121)",
+                "id": "",
+                "prompt": "",
+                "type": "service_status",
+                "group": "",
+                "command": "retronas-cassette-web",
+                "args": ""
             }
         ]
     }

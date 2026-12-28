@@ -383,3 +383,20 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# CBM Tape Pi and cassette audio tools (optional, see doc/cbm_tape.md)
+# Commodore Datasette images live in commodore/tapes. Other 8-bit cassette
+# ports use cassette/. The HTTP/1.0 phone player defaults to TCP 8121.
+retronas_cbm_tape_commodore_path: "/data/retronas/commodore/tapes"
+retronas_cbm_tape_cassette_path: "/data/retronas/cassette"
+retronas_cbm_tape_web_enable: true
+retronas_cbm_tape_web_host: "0.0.0.0"
+retronas_cbm_tape_web_port: 8121
+retronas_cbm_tape_alsa_device: "default"
+retronas_cbm_tape_gpio_enable: false
+retronas_cbm_tape_gpio_read: 11
+retronas_cbm_tape_gpio_write: 10
+retronas_cbm_tape_gpio_sense: 9
+retronas_cbm_tape_gpio_motor: 25
+retronas_cbm_tape_motor_asserted: "0"
+retronas_cbm_tape_gpio_selected: ""

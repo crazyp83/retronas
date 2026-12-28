@@ -1,0 +1,184 @@
+# CBM Tape Pi and cassette audio tools for Commodore Datasette and other
+# 8-bit cassette ports (ZX Spectrum, MSX, Atari, BBC, Apple II).
+#
+# Creates:
+#   {{ retronas_path }}/commodore/tapes/   C64 / VIC-20 / C16 / Plus/4 / PET
+#   {{ retronas_path }}/cassette/          other 8-bit cassette images
+# Installs sox, alsa-utils, and a Python helper that converts .tap / .t64 /
+# .tzx / .cas to .wav and plays WAV/MP3 through the audio jack or a USB DAC.
+# Optional HTTP/1.0 browser on TCP 8121 so a phone can trigger playback.
+# Optional GPIO motor trigger for a CBM Tape Pi style interface.
+#
+# CBM Tape Pi v1.7.0 (RhinoDevel) is bare-metal firmware. RetroNAS Linux
+# stores the tapes and plays cassette audio; a dedicated Pi can still run
+# the original CBM Tape Pi kernel.img for PRG load/save over the tape port.
+#
+# RetroNAS does not include commercial tape dumps.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "cbm_tape"
+    my_file: "install_cbm_tape"
+    module_name: "cbm_tape"
+
+    cbm_tape_commodore_path: "{{ retronas_cbm_tape_commodore_path | default(retronas_path + '/commodore/tapes') }}"
+    cbm_tape_cassette_path: "{{ retronas_cbm_tape_cassette_path | default(retronas_path + '/cassette') }}"
+    cbm_tape_web_enable: "{{ retronas_cbm_tape_web_enable | default(true) }}"
+    cbm_tape_web_host: "{{ retronas_cbm_tape_web_host | default('0.0.0.0') }}"
+    cbm_tape_web_port: "{{ retronas_cbm_tape_web_port | default(8121) }}"
+    cbm_tape_alsa_device: "{{ retronas_cbm_tape_alsa_device | default('default') }}"
+    cbm_tape_gpio_enable: "{{ retronas_cbm_tape_gpio_enable | default(false) }}"
+    cbm_tape_gpio_read: "{{ retronas_cbm_tape_gpio_read | default(11) }}"
+    cbm_tape_gpio_write: "{{ retronas_cbm_tape_gpio_write | default(10) }}"
+    cbm_tape_gpio_sense: "{{ retronas_cbm_tape_gpio_sense | default(9) }}"
+    cbm_tape_gpio_motor: "{{ retronas_cbm_tape_gpio_motor | default(25) }}"
+    cbm_tape_motor_asserted: "{{ retronas_cbm_tape_motor_asserted | default('0') }}"
+    cbm_tape_gpio_selected: "{{ retronas_cbm_tape_gpio_selected | default('') }}"
+
+    packages:
+      - python3
+      - sox
+      - libsox-fmt-mp3
+      - alsa-utils
+
+    paths:
+      - { name: "commodore", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "tapes", dest: "{{ retronas_path }}/commodore", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "c64", dest: "{{ cbm_tape_commodore_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "vic20", dest: "{{ cbm_tape_commodore_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "c16", dest: "{{ cbm_tape_commodore_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "plus4", dest: "{{ cbm_tape_commodore_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "pet", dest: "{{ cbm_tape_commodore_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cassette", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "zxspectrum", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "msx", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "atari", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bbc", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "apple2", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "wav", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cbm_tape", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755" }
+
+    templates:
+      - { name: "retronas-cassette.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-cassette.py", dest: "{{ retronas_root }}/bin/cbm_tape", mode: "0755" }
+      - { name: "retronas-cassette-web.py", dest: "{{ retronas_root }}/bin/cbm_tape", mode: "0755" }
+      - { name: "retronas-cassette-web.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-cbmtapepi-gpio.service", dest: "/etc/systemd/system" }
+      - { name: "cassette.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "cbmtapepi.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "README.txt", dest: "{{ cbm_tape_cassette_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: "retronas-cassette-web" }
+
+    firewalld_rules:
+      - { zone: "retro",  service: "retronas-cassette-web" }
+      - { zone: "modern", service: "retronas-cassette-web" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve cassette settings"
+      ansible.builtin.set_fact:
+        cbm_tape_commodore_path: "{{ retronas_cbm_tape_commodore_path | default(retronas_path + '/commodore/tapes') }}"
+        cbm_tape_cassette_path: "{{ retronas_cbm_tape_cassette_path | default(retronas_path + '/cassette') }}"
+        cbm_tape_web_enable: "{{ retronas_cbm_tape_web_enable | default(true) | bool }}"
+        cbm_tape_web_host: "{{ retronas_cbm_tape_web_host | default('0.0.0.0') }}"
+        cbm_tape_web_port: "{{ retronas_cbm_tape_web_port | default(8121) }}"
+        cbm_tape_alsa_device: "{{ retronas_cbm_tape_alsa_device | default('default') }}"
+        cbm_tape_gpio_enable: "{{ retronas_cbm_tape_gpio_enable | default(false) | bool }}"
+        cbm_tape_gpio_read: "{{ retronas_cbm_tape_gpio_read | default(11) }}"
+        cbm_tape_gpio_write: "{{ retronas_cbm_tape_gpio_write | default(10) }}"
+        cbm_tape_gpio_sense: "{{ retronas_cbm_tape_gpio_sense | default(9) }}"
+        cbm_tape_gpio_motor: "{{ retronas_cbm_tape_gpio_motor | default(25) }}"
+        cbm_tape_motor_asserted: "{{ retronas_cbm_tape_motor_asserted | default('0') }}"
+        cbm_tape_gpio_selected: "{{ retronas_cbm_tape_gpio_selected | default('') }}"
+
+    - name: "{{ my_name }} - Check web port and paths"
+      ansible.builtin.assert:
+        that:
+          - cbm_tape_web_port | int >= 1
+          - cbm_tape_web_port | int <= 65535
+          - cbm_tape_commodore_path | length > 0
+          - cbm_tape_cassette_path | length > 0
+        fail_msg: >-
+          retronas_cbm_tape_web_port must be 1-65535 and the tape paths
+          must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Add the RetroNAS user to audio"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - audio
+        append: true
+
+    - name: "{{ my_name }} - install retronas-cassette helper"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/retronas-cassette.sh"
+        dest: "{{ retronas_root }}/bin/retronas-cassette"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - install menu helper cbm_tape.sh"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/retronas-cassette.sh"
+        dest: "{{ retronas_root }}/scripts/cbm_tape.sh"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - cassette web service"
+      ansible.builtin.systemd:
+        name: retronas-cassette-web.service
+        state: "{{ 'started' if cbm_tape_web_enable else 'stopped' }}"
+        enabled: "{{ cbm_tape_web_enable }}"
+        daemon_reload: true
+
+    - name: "{{ my_name }} - optional CBM Tape Pi GPIO trigger"
+      ansible.builtin.systemd:
+        name: retronas-cbmtapepi-gpio.service
+        state: "{{ 'started' if cbm_tape_gpio_enable else 'stopped' }}"
+        enabled: "{{ cbm_tape_gpio_enable }}"
+        daemon_reload: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+      when: cbm_tape_web_enable | bool
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Cassette folders are ready."
+          - "Commodore tapes: {{ cbm_tape_commodore_path }}"
+          - "Other cassette images: {{ cbm_tape_cassette_path }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-cassette status|list|to-wav|play|web-info"
+          - "Web player: {{ 'TCP ' + (cbm_tape_web_port | string) if cbm_tape_web_enable else 'disabled' }}"
+          - "GPIO trigger: {{ 'enabled' if cbm_tape_gpio_enable else 'disabled' }}"
+          - "Copy your own .tap / .t64 / .tzx / .cas / .wav / .mp3 files. RetroNAS does not include tape dumps."

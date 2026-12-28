@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS cassette browser and player (HTTP/1.0)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ cbm_tape_commodore_path }} {{ cbm_tape_cassette_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+SupplementaryGroups=audio
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/cbm_tape/retronas-cassette-web.py --host {{ cbm_tape_web_host }} --port {{ cbm_tape_web_port }} --helper {{ retronas_root }}/bin/retronas-cassette --device {{ cbm_tape_alsa_device }} --root {{ cbm_tape_commodore_path }} --root {{ cbm_tape_cassette_path }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
