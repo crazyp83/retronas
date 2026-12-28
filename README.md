@@ -1709,3 +1709,30 @@ Helper: `/opt/retronas/bin/swiss-share status|audit|generate-config`.
 Full notes: `doc/gamecube_swiss.md`. Tests: `scripts/test-gamecube-swiss.sh`.
 
 
+## Optional: IPXBox (DOS IPX/SPX LAN tunnel)
+
+The *Install* menu entry *ipxbox* (index 128) builds
+[ipxbox](https://github.com/fragglet/ipxbox) from a pinned source commit
+(`217f386de1e451ad5a5cce608e142686e3fd81df`) and runs it as
+`retronas-ipxbox.service` under the unprivileged `ipxbox` user. DOSBox clients
+join over UDP (default port **10000**). Real MS-DOS and Windows 9x machines
+can join the same IPX network when TAP or libpcap bridging is enabled.
+
+On DOSBox:
+
+    config -set ipx true
+    IPXNET CONNECT 192.168.1.10 10000
+
+Settings live in `/etc/retronas/ipxbox.conf`. Status and client notes:
+`/opt/retronas/bin/ipxbox-ctl status`. Change the port, TAP interface, pcap
+bridge, or packet dump with `ipxbox-ctl configure`. UDP-only mode needs no
+extra capabilities. TAP / pcap add a systemd drop-in with `CAP_NET_ADMIN`
+and `CAP_NET_RAW`.
+
+The real upstream flags are `--port`, `--bridge=tap[:NAME]`,
+`--bridge=pcap:IFACE`, and `--dump_packets`. There is no `--tap`, `--pcap`,
+or `--qix` flag. DOSBox IPX has no encryption: use a trusted LAN or VPN.
+UDP 10000 is opened in the retro and modern firewalld zones.
+
+More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
+

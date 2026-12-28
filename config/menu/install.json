@@ -1393,6 +1393,17 @@
         "group": "",
         "command": "gamecube_swiss",
         "args": ""
+      },
+      {
+        "index": "128",
+        "title": "ipxbox",
+        "description": "DOS IPX/SPX LAN tunnel (DOSBox, MS-DOS, Windows 9x)",
+        "id": "ipxbox",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "ipxbox",
+        "args": ""
       }
     ]
   }

@@ -355,3 +355,13 @@ retronas_gamecube_swiss_http_host: "0.0.0.0"
 retronas_gamecube_swiss_http_port: 8091
 retronas_gamecube_swiss_fsp_enable: false
 retronas_gamecube_swiss_fsp_port: 2121
+
+# IPXBox DOS IPX/SPX LAN tunnel (optional, see the IPXBox section of README.md)
+# DOSBox clients use UDP. Default port 10000 so the unprivileged ipxbox user can bind.
+# Real Ethernet clients need BRIDGE=tap, tap:NAME, or pcap:IFACE.
+#retronas_ipxbox_port: 10000
+#retronas_ipxbox_bridge: ""
+#retronas_ipxbox_ethernet_framing: "auto"
+#retronas_ipxbox_dump_packets: ""
+#retronas_ipxbox_enable_ipxpkt: 0
+#retronas_ipxbox_logging: "syslog"

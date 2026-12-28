@@ -1,0 +1,529 @@
+#!/bin/bash
+#
+# RetroNAS helper for IPXBox (DOS IPX/SPX LAN tunnel).
+#
+#   ipxbox.sh status              service, UDP port, server IP, client lines
+#   ipxbox.sh configure ...       update port, TAP, pcap bridge, dump toggle
+#   ipxbox.sh start|stop|restart  control retronas-ipxbox
+#   ipxbox.sh logs                journalctl for retronas-ipxbox
+#   ipxbox.sh client              DOSBox and real-DOS client instructions
+#   ipxbox.sh apply-unit          write the systemd capability drop-in
+#   ipxbox.sh run                 foreground server (used by the systemd unit)
+#
+# configure examples:
+#   ipxbox.sh configure port 10000
+#   ipxbox.sh configure tap ipxbox0
+#   ipxbox.sh configure tap off
+#   ipxbox.sh configure pcap eth0
+#   ipxbox.sh configure pcap off
+#   ipxbox.sh configure dump on
+#   ipxbox.sh configure dump off
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   ipxbox.sh status status pause
+#
+CONF="${IPXBOX_CONF:-/etc/retronas/ipxbox.conf}"
+BIN="${IPXBOX_BIN:-{{ ipxbox_prefix }}/ipxbox}"
+SERVICE="retronas-ipxbox"
+DEFAULT_PORT="{{ ipxbox_port }}"
+DROPIN_DIR="${IPXBOX_DROPIN_DIR:-/etc/systemd/system/${SERVICE}.service.d}"
+LOGDIR="{{ ipxbox_logdir }}"
+DEFAULT_DUMP="${LOGDIR}/ipxbox.pcap"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+REST=()
+# Scan every argument. The RetroNAS menu passes the subcommand twice
+# ("status status pause") and may put pause after that duplicate.
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  # Ignore a duplicated leading subcommand from script_runner.sh.
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  REST+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+die78() { echo "ERROR: $*" >&2; exit 78; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  PORT="${DEFAULT_PORT}"
+  BRIDGE=""
+  ETHERNET_FRAMING="auto"
+  DUMP_PACKETS=""
+  ENABLE_IPXPKT="0"
+  LOGGING="syslog"
+  if [ -r "${CONF}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF}"
+  fi
+}
+
+valid_port() {
+  [[ "${1}" =~ ^[0-9]+$ ]] && [ "${1}" -ge 1 ] && [ "${1}" -le 65535 ]
+}
+
+valid_iface() {
+  [[ "${1}" =~ ^[A-Za-z0-9._-]+$ ]]
+}
+
+valid_bridge() {
+  local b="$1"
+  [ -z "${b}" ] && return 0
+  [ "${b}" = "tap" ] && return 0
+  if [[ "${b}" =~ ^tap:([A-Za-z0-9._-]+)$ ]]; then
+    return 0
+  fi
+  if [[ "${b}" =~ ^pcap:([A-Za-z0-9._-]+)$ ]]; then
+    return 0
+  fi
+  return 1
+}
+
+valid_framing() {
+  case "$1" in
+    auto|802.2|802.3raw|snap|eth-ii) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+valid_dump() {
+  local d="$1"
+  [ -z "${d}" ] && return 0
+  [[ "${d}" =~ ^/var/log/ipxbox/[A-Za-z0-9._-]+\.pcap$ ]] && return 0
+  # Tests may point LOGDIR at a temp tree.
+  if [ -n "${IPXBOX_CONF:-}" ]; then
+    [[ "${d}" =~ ^/.+\.pcap$ ]] && return 0
+  fi
+  return 1
+}
+
+validate_conf() {
+  valid_port "${PORT}" || return 1
+  valid_bridge "${BRIDGE}" || return 1
+  valid_framing "${ETHERNET_FRAMING}" || return 1
+  valid_dump "${DUMP_PACKETS}" || return 1
+  case "${ENABLE_IPXPKT}" in
+    0|1) ;;
+    *) return 1 ;;
+  esac
+  case "${LOGGING}" in
+    none|stdout|syslog) ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+tap_iface() {
+  case "${BRIDGE}" in
+    tap) printf 'tap0' ;;
+    tap:*) printf '%s' "${BRIDGE#tap:}" ;;
+    *) printf '' ;;
+  esac
+}
+
+needs_bridge_caps() {
+  [ -n "${BRIDGE}" ]
+}
+
+needs_bind_cap() {
+  valid_port "${PORT}" && [ "${PORT}" -lt 1024 ]
+}
+
+server_ip() {
+  local ip=""
+  if have_cmd hostname; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  if [ -z "${ip}" ] && have_cmd ip; then
+    ip="$(ip -4 -br a 2>/dev/null | awk '!/127/{sub(/\/[0-9].+$/, "", $3); print $3; exit}')"
+  fi
+  [ -n "${ip}" ] || ip="RETRO NAS_IP"
+  printf '%s' "${ip}"
+}
+
+port_listening() {
+  local port="$1"
+  if have_cmd ss; then
+    ss -lnu 2>/dev/null | grep -qE ":${port}\\b"
+    return $?
+  fi
+  if have_cmd netstat; then
+    netstat -lnu 2>/dev/null | grep -qE ":${port}\\b"
+    return $?
+  fi
+  python3 - "${port}" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("0.0.0.0", port))
+except OSError:
+    sys.exit(0)
+sys.exit(1)
+PY
+}
+
+build_argv() {
+  ARGV=("${BIN}" "--port=${PORT}" "--logging=${LOGGING}")
+  if [ -n "${BRIDGE}" ]; then
+    ARGV+=("--bridge=${BRIDGE}")
+    ARGV+=("--ethernet_framing=${ETHERNET_FRAMING}")
+  fi
+  if [ -n "${DUMP_PACKETS}" ]; then
+    ARGV+=("--dump_packets=${DUMP_PACKETS}")
+  fi
+  if [ "${ENABLE_IPXPKT}" = "1" ]; then
+    ARGV+=("--enable_ipxpkt")
+  fi
+}
+
+bring_tap_up() {
+  local iface="$1"
+  [ -n "${iface}" ] || return 0
+  have_cmd ip || return 0
+  local n=0
+  while [ "${n}" -lt 50 ]; do
+    if ip link show "${iface}" >/dev/null 2>&1; then
+      ip link set "${iface}" up || true
+      return 0
+    fi
+    n=$((n + 1))
+    sleep 0.1
+  done
+  echo "WARNING: TAP interface ${iface} did not appear" >&2
+  return 0
+}
+
+cmd_run() {
+  load_conf
+  [ -x "${BIN}" ] || die78 "ipxbox is not installed: ${BIN}"
+  validate_conf || die78 "invalid setting in ${CONF}"
+  if [ -n "${DUMP_PACKETS}" ]; then
+    mkdir -p "$(dirname "${DUMP_PACKETS}")" 2>/dev/null || true
+  fi
+  build_argv
+  local iface
+  iface="$(tap_iface)"
+  if [ -n "${iface}" ]; then
+    "${ARGV[@]}" &
+    local pid=$!
+    bring_tap_up "${iface}"
+    wait "${pid}"
+    exit $?
+  fi
+  exec "${ARGV[@]}"
+}
+
+print_client() {
+  load_conf
+  local ip
+  ip="$(server_ip)"
+  cat <<EOF
+=== DOSBox ===
+Z:\\>config -set ipx true
+Z:\\>ipxnet connect ${ip} ${PORT}
+
+=== Real DOS (packet driver + IPX) ===
+Real Ethernet IPX needs bridging on this server:
+  ipxbox-ctl configure pcap <lan-iface>
+  ipxbox-ctl restart
+Then match frame type on every client (ETHERNET_FRAMING, default auto / 802.2).
+
+1. Load a Packet Driver class 1 for the NIC, for example:
+     rtspkt.com 0x60
+2. Load the IPX stack. Novell ODI example:
+     lsl.com
+     ne2000.com
+     ipxodi.com
+   NET.CFG FRAME must match the other machines (Ethernet_802.2 or Ethernet_II).
+3. Start the IPX game and pick network / IPX multiplayer.
+
+Windows 9x: Control Panel -> Network -> IPX/SPX-compatible Protocol,
+bound to the Ethernet card. Frame Type must match.
+
+QIPX / other DOS IPX stacks work the same way once they sit on Ethernet IPX.
+There is no --qix / --enable-qix flag on ipxbox.
+
+DOSBox IPX has no encryption and no client login. Use a trusted LAN or VPN.
+EOF
+}
+
+cmd_status() {
+  echo "=== IPXBox (DOS IPX/SPX LAN tunnel) ==="
+  echo "DOSBox clients use UDP. Real DOS / Windows 9x clients need TAP or pcap bridging."
+  echo
+  load_conf
+  echo "Config: ${CONF}"
+  echo "Binary: ${BIN}"
+  echo "UDP port: ${PORT}"
+  echo "Server IP: $(server_ip)"
+  if [ -n "${BRIDGE}" ]; then
+    echo "Bridge: ${BRIDGE} (framing ${ETHERNET_FRAMING})"
+  else
+    echo "Bridge: off (UDP-only DOSBox tunnel)"
+  fi
+  if [ -n "${DUMP_PACKETS}" ]; then
+    echo "Packet dump: ${DUMP_PACKETS}"
+  else
+    echo "Packet dump: off"
+  fi
+  echo "IPXPKT: ${ENABLE_IPXPKT}"
+  echo
+  echo "=== ${SERVICE}.service ==="
+  if have_cmd systemctl; then
+    systemctl status "${SERVICE}" --no-pager 2>&1 | head -n 20 || true
+  else
+    echo "systemctl not available"
+  fi
+  echo
+  if port_listening "${PORT}"; then
+    echo "UDP ${PORT}: listening"
+  else
+    echo "UDP ${PORT}: not listening"
+  fi
+  echo
+  echo "=== client connect ==="
+  echo "IPXNET CONNECT $(server_ip) ${PORT}"
+  echo
+  print_client
+  echo
+  echo "=== last log lines ==="
+  if have_cmd journalctl; then
+    journalctl --no-pager -o cat -n 15 -u "${SERVICE}" 2>/dev/null || true
+  fi
+}
+
+need_write_conf() {
+  [ -f "${CONF}" ] || die "config missing: ${CONF}"
+  [ -w "${CONF}" ] || die "cannot write ${CONF} (run as root)"
+}
+
+set_conf_key() {
+  local key="$1" value="$2" tmp
+  tmp="$(mktemp)"
+  if grep -qE "^${key}=" "${CONF}"; then
+    sed "s|^${key}=.*|${key}=\"${value}\"|" "${CONF}" > "${tmp}"
+  else
+    cat "${CONF}" > "${tmp}"
+    printf '%s="%s"\n' "${key}" "${value}" >> "${tmp}"
+  fi
+  cat "${tmp}" > "${CONF}"
+  rm -f "${tmp}"
+}
+
+write_dropin() {
+  load_conf
+  validate_conf || die "invalid setting in ${CONF}"
+  local caps="" dest="${DROPIN_DIR}/bridge.conf"
+  if needs_bind_cap; then
+    caps="CAP_NET_BIND_SERVICE"
+  fi
+  if needs_bridge_caps; then
+    if [ -n "${caps}" ]; then
+      caps="${caps} CAP_NET_ADMIN CAP_NET_RAW"
+    else
+      caps="CAP_NET_ADMIN CAP_NET_RAW"
+    fi
+  fi
+  if [ -z "${caps}" ]; then
+    if [ -f "${dest}" ]; then
+      rm -f "${dest}"
+      echo "UPDATED removed ${dest} (UDP-only, no extra capabilities)"
+    else
+      echo "UDP-only unit: no extra capabilities"
+    fi
+    return 0
+  fi
+  mkdir -p "${DROPIN_DIR}"
+  cat > "${dest}.new" <<EOF
+# Generated by ipxbox.sh apply-unit from ${CONF}
+[Service]
+AmbientCapabilities=${caps}
+CapabilityBoundingSet=${caps}
+DeviceAllow=/dev/net/tun rw
+EOF
+  if [ -f "${dest}" ] && cmp -s "${dest}.new" "${dest}"; then
+    rm -f "${dest}.new"
+    echo "capability drop-in already current"
+    return 0
+  fi
+  mv -f "${dest}.new" "${dest}"
+  echo "UPDATED ${dest} (${caps})"
+}
+
+cmd_apply_unit() {
+  write_dropin
+  if [ "${IPXBOX_SKIP_SYSTEMD:-0}" != "1" ] && have_cmd systemctl; then
+    systemctl daemon-reload || true
+  fi
+}
+
+maybe_reload_firewall() {
+  local port="$1"
+  if [ "${IPXBOX_SKIP_FIREWALL:-0}" = "1" ]; then
+    return 0
+  fi
+  have_cmd firewall-cmd || return 0
+  firewall-cmd --state >/dev/null 2>&1 || return 0
+  local zone
+  for zone in retronas-retro retronas-modern; do
+    if firewall-cmd --get-zones 2>/dev/null | grep -qw "${zone}"; then
+      firewall-cmd --zone="${zone}" --add-port="${port}/udp" --permanent >/dev/null || true
+      firewall-cmd --zone="${zone}" --add-port="${port}/udp" >/dev/null || true
+    fi
+  done
+}
+
+cmd_configure() {
+  local key="${REST[0]:-}" val="${REST[1]:-}"
+  [ -n "${key}" ] || die "usage: ipxbox.sh configure port|tap|pcap|dump|framing|ipxpkt VALUE"
+  need_write_conf
+  load_conf
+  case "${key}" in
+    port)
+      valid_port "${val}" || die "port must be 1-65535"
+      set_conf_key PORT "${val}"
+      maybe_reload_firewall "${val}"
+      echo "PORT=${val}"
+      if [ "${val}" -lt 1024 ]; then
+        echo "Port ${val} is privileged; the unit will get CAP_NET_BIND_SERVICE."
+      fi
+      echo "If firewalld is off, open UDP ${val} yourself."
+      ;;
+    tap)
+      if [ "${val}" = "off" ] || [ "${val}" = "0" ] || [ -z "${val}" ]; then
+        set_conf_key BRIDGE ""
+        echo "BRIDGE= (UDP-only)"
+      elif [ "${val}" = "tap" ] || [ "${val}" = "on" ]; then
+        set_conf_key BRIDGE "tap:ipxbox0"
+        echo "BRIDGE=tap:ipxbox0"
+      elif valid_iface "${val}"; then
+        set_conf_key BRIDGE "tap:${val}"
+        echo "BRIDGE=tap:${val}"
+      else
+        die "TAP interface must be a simple name, or off"
+      fi
+      ;;
+    pcap)
+      if [ "${val}" = "off" ] || [ "${val}" = "0" ] || [ -z "${val}" ]; then
+        set_conf_key BRIDGE ""
+        echo "BRIDGE= (UDP-only)"
+      elif valid_iface "${val}"; then
+        set_conf_key BRIDGE "pcap:${val}"
+        echo "BRIDGE=pcap:${val}"
+      else
+        die "pcap interface must be a simple name such as eth0, or off"
+      fi
+      ;;
+    dump|dump_packets|pcap-capture)
+      if [ "${val}" = "off" ] || [ "${val}" = "0" ] || [ -z "${val}" ]; then
+        set_conf_key DUMP_PACKETS ""
+        echo "DUMP_PACKETS= (off)"
+      elif [ "${val}" = "on" ] || [ "${val}" = "1" ]; then
+        set_conf_key DUMP_PACKETS "${DEFAULT_DUMP}"
+        echo "DUMP_PACKETS=${DEFAULT_DUMP}"
+      elif valid_dump "${val}"; then
+        set_conf_key DUMP_PACKETS "${val}"
+        echo "DUMP_PACKETS=${val}"
+      else
+        die "dump must be on, off, or /var/log/ipxbox/NAME.pcap"
+      fi
+      ;;
+    framing|ethernet_framing)
+      valid_framing "${val}" || die "framing must be auto, 802.2, 802.3raw, snap, or eth-ii"
+      set_conf_key ETHERNET_FRAMING "${val}"
+      echo "ETHERNET_FRAMING=${val}"
+      ;;
+    ipxpkt)
+      case "${val}" in
+        on|1) set_conf_key ENABLE_IPXPKT "1"; echo "ENABLE_IPXPKT=1" ;;
+        off|0) set_conf_key ENABLE_IPXPKT "0"; echo "ENABLE_IPXPKT=0" ;;
+        *) die "ipxpkt must be on or off" ;;
+      esac
+      ;;
+    *)
+      die "unknown configure key: ${key}"
+      ;;
+  esac
+  write_dropin
+  if [ "${IPXBOX_SKIP_SYSTEMD:-0}" != "1" ] && have_cmd systemctl; then
+    systemctl daemon-reload || true
+  fi
+  echo "Restart the service to apply: ipxbox-ctl restart"
+}
+
+need_root_systemctl() {
+  have_cmd systemctl || die "systemctl is not available"
+}
+
+cmd_start() {
+  need_root_systemctl
+  systemctl start "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service"
+}
+
+cmd_stop() {
+  need_root_systemctl
+  systemctl stop "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service" || true
+}
+
+cmd_restart() {
+  need_root_systemctl
+  systemctl restart "${SERVICE}.service"
+  systemctl is-active "${SERVICE}.service"
+}
+
+cmd_logs() {
+  have_cmd journalctl || die "journalctl is not available"
+  journalctl --no-pager -n 80 -u "${SERVICE}.service"
+}
+
+usage() {
+  sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${CMD}" in
+  run)       cmd_run ;;
+  status)    cmd_status ;;
+  configure) cmd_configure ;;
+  apply-unit) cmd_apply_unit ;;
+  start)     cmd_start || RC=$? ;;
+  stop)      cmd_stop || RC=$? ;;
+  restart)   cmd_restart || RC=$? ;;
+  logs)      cmd_logs || RC=$? ;;
+  client|dos) print_client ;;
+  help|-h|--help) usage ;;
+  *)         usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}
