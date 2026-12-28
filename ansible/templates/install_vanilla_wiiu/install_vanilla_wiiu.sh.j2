@@ -1,0 +1,53 @@
+#!/bin/bash
+#
+# Build vanilla-pipe from the pinned Vanilla source in {{ vanilla_src }}.
+# Only the pipe is built (no SDL/FFmpeg GUI). Prints BUILT when something was compiled.
+#
+set -eu
+
+SRCDIR="{{ vanilla_src }}"
+PREFIX="{{ vanilla_prefix }}"
+COMMIT="{{ vanilla_commit }}"
+STAMP="${PREFIX}/.built-${COMMIT}"
+
+mkdir -p "${PREFIX}"
+
+if [ -f "${STAMP}" ] && [ -x "${PREFIX}/vanilla-pipe" ]
+then
+  exit 0
+fi
+
+[ -f "${SRCDIR}/CMakeLists.txt" ] || { echo "Vanilla source not found in ${SRCDIR}"; exit 1; }
+
+HEAD="$(git --git-dir="${SRCDIR}/.git" rev-parse HEAD)"
+[ "${HEAD}" = "${COMMIT}" ] || { echo "Vanilla source is ${HEAD}, expected pinned commit ${COMMIT}"; exit 1; }
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+
+cmake -S "${SRCDIR}" -B "${WORK}/build" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DVANILLA_BUILD_GUI=OFF \
+  -DVANILLA_BUILD_PIPE=ON \
+  -DVANILLA_BUILD_TESTS=OFF
+cmake --build "${WORK}/build" --parallel "$(nproc)" --target vanilla-pipe
+
+BIN=""
+for CANDIDATE in \
+  "${WORK}/build/bin/vanilla-pipe" \
+  "${WORK}/build/pipe/linux/vanilla-pipe" \
+  "${WORK}/build/vanilla-pipe"
+do
+  if [ -x "${CANDIDATE}" ]
+  then
+    BIN="${CANDIDATE}"
+    break
+  fi
+done
+[ -n "${BIN}" ] || { echo "vanilla-pipe was not produced by the build"; find "${WORK}/build" -name 'vanilla-pipe*' -print; exit 1; }
+
+rm -f "${PREFIX}"/.built-*
+install -m 0755 "${BIN}" "${PREFIX}/vanilla-pipe"
+install -m 0644 "${SRCDIR}/LICENSE" "${PREFIX}/LICENSE" 2>/dev/null || true
+touch "${STAMP}"
+echo "BUILT vanilla-pipe ${COMMIT}"

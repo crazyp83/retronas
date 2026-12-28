@@ -109,7 +109,7 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 entry = [i for i in items if i.get("id") == "usb_cdrom"]
 assert len(entry) == 1, entry
-assert entry[0]["index"] == "104", entry
+assert entry[0]["index"] == "106", entry
 assert entry[0]["type"] == "dialog" and entry[0]["command"] == "usb_cdrom", entry
 index = [i["index"] for i in items]
 assert len(set(index)) == len(index), "duplicate index"
@@ -150,7 +150,7 @@ assert "failed_when: false" in text
 assert "g_mass_storage" not in text.split("modprobe")[1].split("Enable the USB CD-ROM")[0]
 PY
 }
-check "menu entries, index 104, script actions" t_menu
+check "menu entries, index 106, script actions" t_menu
 check "playbook templates, conf force=no, UDC-safe tasks" t_playbook
 check "defaults mention the ISO folder" 'grep -q "retronas_usb_cdrom_path" "${REPO}/ansible/retronas_vars.yml.default"'
 check "README documents the module" 'grep -q "^## Optional: USB CD-ROM emulator" "${REPO}/README.md" && grep -q "sys/class/udc" "${REPO}/README.md"'
