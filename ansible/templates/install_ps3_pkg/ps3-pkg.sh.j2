@@ -1,0 +1,252 @@
+#!/bin/bash
+#
+# RetroNAS helper for PS3 network package installers (PKGi / FPKGi+ / ezRemote).
+#
+#   ps3-pkg.sh status
+#   ps3-pkg.sh check
+#   ps3-pkg.sh scan
+#   ps3-pkg.sh rebuild
+#   ps3-pkg.sh config
+#   ps3-pkg.sh restart
+#   ps3-pkg.sh guide
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   ps3-pkg.sh status status pause
+#
+DEFAULT_HOST="{{ ps3_pkg_host }}"
+DEFAULT_PORT="{{ ps3_pkg_port }}"
+DEFAULT_DIR="{{ retronas_path }}/roms/sony/playstation3/pkg"
+DEFAULT_SERVER="{{ retronas_root }}/bin/ps3_pkg/ps3-pkg-server.py"
+DEFAULT_SERVICE="retronas-ps3-pkg.service"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+PS3_PKG_HOST="${PS3_PKG_HOST:-${DEFAULT_HOST}}"
+PS3_PKG_PORT="${PS3_PKG_PORT:-${DEFAULT_PORT}}"
+PS3_PKG_DIR="${PS3_PKG_DIR:-${DEFAULT_DIR}}"
+PS3_PKG_SERVER="${PS3_PKG_SERVER:-${DEFAULT_SERVER}}"
+PS3_PKG_SERVICE="${PS3_PKG_SERVICE:-${DEFAULT_SERVICE}}"
+PYTHON="${PYTHON:-python3}"
+
+lan_ip() {
+  local ip=""
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  if [ -z "${ip}" ]; then
+    ip="<retronas-ip>"
+  fi
+  printf '%s' "${ip}"
+}
+
+base_url() {
+  if [ -n "${PS3_PKG_BASE_URL:-}" ]; then
+    printf '%s' "${PS3_PKG_BASE_URL%/}"
+    return
+  fi
+  printf 'http://%s:%s' "$(lan_ip)" "${PS3_PKG_PORT}"
+}
+
+run_server() {
+  [ -f "${PS3_PKG_SERVER}" ] || die "server not installed: ${PS3_PKG_SERVER}"
+  "${PYTHON}" "${PS3_PKG_SERVER}" --pkg-dir "${PS3_PKG_DIR}" --host "${PS3_PKG_HOST}" --port "${PS3_PKG_PORT}" --base-url "$(base_url)" "$@"
+}
+
+count_pkgs() {
+  if [ ! -d "${PS3_PKG_DIR}" ]; then
+    echo 0
+    return
+  fi
+  find "${PS3_PKG_DIR}" -type f -iname '*.pkg' 2>/dev/null | wc -l | awk '{print $1}'
+}
+
+count_raps() {
+  if [ ! -d "${PS3_PKG_DIR}" ]; then
+    echo 0
+    return
+  fi
+  find "${PS3_PKG_DIR}" -type f -iname '*.rap' 2>/dev/null | wc -l | awk '{print $1}'
+}
+
+cmd_status() {
+  echo "=== RetroNAS PS3 PKG (PKGi / FPKGi+ / ezRemote) ==="
+  echo "PKG directory: ${PS3_PKG_DIR}"
+  echo "Packages:      $(count_pkgs) .pkg"
+  echo "RAP files:     $(count_raps) .rap (contents are never printed)"
+  echo "HTTP URL:      $(base_url)/"
+  echo "ezRemote URL:  $(base_url)/"
+  echo "PKGi games:    $(base_url)/pkgi_games.txt"
+  echo "config.txt:    $(base_url)/config.txt"
+  echo
+  if have_cmd systemctl; then
+    systemctl status "${PS3_PKG_SERVICE}" --no-pager || true
+  else
+    echo "systemctl not available"
+  fi
+}
+
+cmd_check() {
+  local rc=0
+  [ -d "${PS3_PKG_DIR}" ] || { echo "MISSING pkg directory: ${PS3_PKG_DIR}"; rc=1; }
+  [ -f "${PS3_PKG_SERVER}" ] || { echo "MISSING server: ${PS3_PKG_SERVER}"; rc=1; }
+  if [ -f "${PS3_PKG_SERVER}" ]; then
+    "${PYTHON}" -m py_compile "${PS3_PKG_SERVER}" || { echo "server does not compile"; rc=1; }
+  fi
+  for sub in games updates dlc themes rap; do
+    [ -d "${PS3_PKG_DIR}/${sub}" ] || { echo "MISSING folder: ${PS3_PKG_DIR}/${sub}"; rc=1; }
+  done
+  if have_cmd systemctl && systemctl list-unit-files "${PS3_PKG_SERVICE}" >/dev/null 2>&1 \
+    && systemctl cat "${PS3_PKG_SERVICE}" >/dev/null 2>&1; then
+    if systemctl is-active --quiet "${PS3_PKG_SERVICE}"; then
+      echo "service ${PS3_PKG_SERVICE} is active"
+    else
+      echo "service ${PS3_PKG_SERVICE} is not active"
+      rc=1
+    fi
+  fi
+  if have_cmd curl; then
+    if curl -fsS --max-time 3 "http://127.0.0.1:${PS3_PKG_PORT}/health" >/dev/null 2>&1 \
+      || curl -fsS --max-time 3 "$(base_url)/health" >/dev/null 2>&1; then
+      echo "HTTP health check ok"
+    else
+      echo "HTTP health endpoint is not reachable on port ${PS3_PKG_PORT} (service may be stopped)"
+    fi
+  fi
+  if [ "${rc}" -eq 0 ]; then
+    echo "check passed"
+  fi
+  return "${rc}"
+}
+
+cmd_scan() {
+  run_server --scan "$@"
+}
+
+cmd_rebuild() {
+  mkdir -p "${PS3_PKG_DIR}"
+  run_server --rebuild "$@"
+}
+
+cmd_config() {
+  local url
+  url="$(base_url)"
+  echo "# Copy to /dev_hdd0/game/NP00PKGI3/USRDIR/config.txt on the PS3"
+  echo "url ${url}/pkgi.txt"
+  echo "url_games ${url}/pkgi_games.txt"
+  echo "url_dlcs ${url}/pkgi_dlcs.txt"
+  echo "url_themes ${url}/pkgi_themes.txt"
+  echo "url_updates ${url}/pkgi_updates.txt"
+  echo "url_avatars ${url}/pkgi_avatars.txt"
+  echo "url_demos ${url}/pkgi_demos.txt"
+  echo
+  echo "# FPKGi+ content sources (PKGi lists work as they are)"
+  echo "# PS3     ${url}/pkgi_games.txt"
+  echo "# DLC     ${url}/pkgi_dlcs.txt"
+  echo "# Themes  ${url}/pkgi_themes.txt"
+  echo
+  echo "# ezRemote Client HTTP URL"
+  echo "${url}/"
+  echo
+  echo "# Optional: existing RetroNAS nginx files vhost (port 80)"
+  echo "# http://$(lan_ip)/roms/sony/playstation3/pkg/"
+}
+
+cmd_restart() {
+  have_cmd systemctl || die "systemctl not available"
+  systemctl restart "${PS3_PKG_SERVICE}"
+  systemctl --no-pager --full status "${PS3_PKG_SERVICE}" || true
+}
+
+cmd_guide() {
+  cat <<EOF
+RetroNAS PS3 package installers
+===============================
+
+This machine hosts YOUR OWN PS3 .pkg (and optional .rap) backups. RetroNAS
+does not include, download, or generate packages, RAP files, or licence keys.
+
+Folders (created by the installer):
+  ${PS3_PKG_DIR}/games
+  ${PS3_PKG_DIR}/updates
+  ${PS3_PKG_DIR}/dlc
+  ${PS3_PKG_DIR}/themes
+  ${PS3_PKG_DIR}/rap
+
+You can also drop .pkg files in the top of the package folder. After adding
+or removing files run:  ps3-pkg.sh rebuild
+
+PKGi PS3
+  1. Install PKGi on a CFW/HEN console.
+  2. Copy the snippet from  ps3-pkg.sh config  to
+     /dev_hdd0/game/NP00PKGI3/USRDIR/config.txt
+  3. Open PKGi and choose Refresh (Triangle).
+
+FPKGi+
+  Point Content sources at the same pkgi_*.txt URLs, or copy those files
+  onto the console. FPKGi+ also reads the GAMES.json lists this server
+  publishes.
+
+ezRemote Client
+  Connect to  $(base_url)/  over HTTP. RAP files next to a PKG, or in
+  rap/, are picked up when you install a package.
+
+HTTP Range requests are supported so large PKGs can resume. Paths that
+escape the package folder are rejected.
+
+nginx: if the RetroNAS nginx "files" vhost is enabled, the same tree is
+also visible at  http://$(lan_ip)/roms/sony/playstation3/pkg/
+The dedicated service on port ${PS3_PKG_PORT} is the one that generates
+live catalogs and guarantees Range support.
+EOF
+}
+
+usage() {
+  sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
+  maybe_pause
+  exit 1
+}
+
+RC=0
+case "${COMMAND}" in
+  status)  cmd_status ;;
+  check)   cmd_check || RC=$? ;;
+  scan)    cmd_scan "$@" ;;
+  rebuild) cmd_rebuild "$@" ;;
+  config)  cmd_config ;;
+  restart) cmd_restart ;;
+  guide)   cmd_guide ;;
+  menu)    cmd_status ;;
+  *)       usage ;;
+esac
+
+maybe_pause
+exit "${RC}"
+{% endraw %}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS PS3 PKG</short>
+  <description>HTTP package server for PS3 PKGi, FPKGi+ and ezRemote. Default TCP {{ retronas_ps3_pkg_port | default(8100) }}.</description>
+  <port protocol="tcp" port="{{ retronas_ps3_pkg_port | default(8100) }}"/>
+</service>

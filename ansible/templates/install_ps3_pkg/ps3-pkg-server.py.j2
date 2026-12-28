@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""RetroNAS HTTP server and catalog builder for PS3 PKGi / FPKGi+ / ezRemote.
+
+Parses user-provided PS3 .pkg headers (Title ID, Content ID, size), matches
+optional .rap files, writes PKGi catalogs, and serves the package tree over
+HTTP with Range support. Uses only the Python 3 standard library.
+
+RetroNAS does not include, download, or generate PKG, RAP, or licence files.
+"""
+
+from __future__ import print_function
+
+import argparse
+import hashlib
+import html
+import http.server
+import json
+import os
+import socketserver
+import struct
+import sys
+import urllib.parse
+
+PKG_MAGIC = b"\x7fPKG"
+PKG_HEADER_LEN = 0x80
+CONTENT_ID_OFF = 0x30
+CONTENT_ID_LEN = 0x24
+RAP_LEN = 16
+
+# PKGi PS3 content types
+TYPE_GAME = 1
+TYPE_DLC = 2
+TYPE_THEME = 3
+TYPE_AVATAR = 4
+TYPE_DEMO = 5
+TYPE_UPDATE = 6
+TYPE_APP = 8
+
+CATEGORIES = (
+    ("games", TYPE_GAME, "pkgi_games.txt"),
+    ("dlc", TYPE_DLC, "pkgi_dlcs.txt"),
+    ("themes", TYPE_THEME, "pkgi_themes.txt"),
+    ("updates", TYPE_UPDATE, "pkgi_updates.txt"),
+    ("avatars", TYPE_AVATAR, "pkgi_avatars.txt"),
+    ("demos", TYPE_DEMO, "pkgi_demos.txt"),
+    ("apps", TYPE_APP, "pkgi_apps.txt"),
+)
+CATEGORY_BY_DIR = {name: (ctype, fname) for name, ctype, fname in CATEGORIES}
+CATEGORY_DIRS = tuple(name for name, _ctype, _fname in CATEGORIES) + ("rap",)
+
+# PKG ContentType (psdevwiki)
+CONTENT_THEME = 0x09
+CONTENT_AVATAR = 0x0D
+CONTENT_GAMEDATA = 0x04
+
+# PKG PackageFlag
+FLAG_PATCH = 0x10  # CumulativePatch bit; Patch packages also use PackageType
+# PackageType metadata identifier
+META_CONTENT_TYPE = 0x02
+META_PACKAGE_TYPE = 0x03
+
+CSV_HEADER = "contentid,type,name,description,rap,url,size,checksum"
+DBFORMAT = ",\n" + CSV_HEADER + "\n"
+
+CATALOG_NAMES = (
+    "pkgi.txt",
+    "pkgi_games.txt",
+    "pkgi_dlcs.txt",
+    "pkgi_themes.txt",
+    "pkgi_updates.txt",
+    "pkgi_avatars.txt",
+    "pkgi_demos.txt",
+    "pkgi_apps.txt",
+    "dbformat.txt",
+    "config.txt",
+    "GAMES.json",
+    "DLC.json",
+    "THEMES.json",
+    "UPDATES.json",
+)
+
+CACHE_NAME = ".retronas-ps3-pkg-cache.json"
+
+
+def _safe_text(value):
+    """PKGi CSV fields cannot contain commas or newlines."""
+    text = (value or "").replace("\r", " ").replace("\n", " ").replace(",", " ")
+    return " ".join(text.split())
+
+
+def parse_pkg_header(filepath):
+    """Return a dict of public header fields, or None if the file is not a PKG."""
+    info = {
+        "content_id": "",
+        "title_id": "",
+        "pkg_type": None,
+        "content_type": None,
+        "package_type": None,
+        "header_size": None,
+        "valid": False,
+    }
+    try:
+        with open(filepath, "rb") as handle:
+            header = handle.read(PKG_HEADER_LEN)
+            if len(header) < PKG_HEADER_LEN or header[0:4] != PKG_MAGIC:
+                return info
+            info["valid"] = True
+            info["pkg_type"] = struct.unpack(">H", header[6:8])[0]
+            meta_off = struct.unpack(">I", header[8:12])[0]
+            meta_count = struct.unpack(">I", header[12:16])[0]
+            raw_cid = header[CONTENT_ID_OFF:CONTENT_ID_OFF + CONTENT_ID_LEN]
+            content_id = raw_cid.split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
+            info["content_id"] = content_id
+            info["title_id"] = title_id_from_content_id(content_id)
+            if meta_off >= PKG_HEADER_LEN and 0 < meta_count < 64:
+                handle.seek(meta_off)
+                blob = handle.read(min(4096, max(0, os.path.getsize(filepath) - meta_off)))
+                _parse_metadata(blob, meta_count, info)
+    except (OSError, struct.error):
+        return info
+    return info
+
+
+def _parse_metadata(blob, count, info):
+    offset = 0
+    for _ in range(count):
+        if offset + 8 > len(blob):
+            return
+        ident, size = struct.unpack(">II", blob[offset:offset + 8])
+        offset += 8
+        if size < 0 or offset + size > len(blob):
+            return
+        data = blob[offset:offset + size]
+        offset += size
+        # metadata entries are padded to 4/8/16 depending on the tool; skip NULs
+        while offset < len(blob) and blob[offset] == 0 and (offset % 4) != 0:
+            offset += 1
+        if ident == META_CONTENT_TYPE and size >= 4:
+            info["content_type"] = struct.unpack(">I", data[:4])[0]
+        elif ident == META_PACKAGE_TYPE and size >= 4:
+            info["package_type"] = struct.unpack(">I", data[:4])[0]
+
+
+def title_id_from_content_id(content_id):
+    """Content IDs look like UP0001-TEST99999_00-LABEL; Title ID is the 9-char field."""
+    if not content_id or "-" not in content_id:
+        return ""
+    rest = content_id.split("-", 1)[1]
+    title = rest.split("_", 1)[0]
+    if len(title) >= 9:
+        return title[:9].upper()
+    return title.upper()
+
+
+def classify_package(relpath, header):
+    """Pick a PKGi category from folder, filename, then PKG metadata."""
+    parts = relpath.replace("\\", "/").split("/")
+    if len(parts) > 1:
+        top = parts[0].lower()
+        if top in CATEGORY_BY_DIR:
+            return top
+        if top in ("dlcs",):
+            return "dlc"
+        if top in ("update", "patches", "patch"):
+            return "updates"
+        if top in ("theme",):
+            return "themes"
+
+    name = os.path.basename(relpath).lower()
+    if "theme" in name:
+        return "themes"
+    if "update" in name or "patch" in name:
+        return "updates"
+    if "dlc" in name or "unlock" in name:
+        return "dlc"
+    if "demo" in name:
+        return "demos"
+    if "avatar" in name:
+        return "avatars"
+
+    content_type = header.get("content_type")
+    package_type = header.get("package_type")
+    if content_type == CONTENT_THEME:
+        return "themes"
+    if content_type == CONTENT_AVATAR:
+        return "avatars"
+    if package_type is not None and (package_type & 0x10):
+        return "updates"
+    if content_type == CONTENT_GAMEDATA and "game" not in name:
+        # GameData is used by both DLC and patches; folder/name already handled.
+        pass
+    return "games"
+
+
+def _inside_root(root_real, candidate):
+    try:
+        return os.path.commonpath([root_real, candidate]) == root_real
+    except ValueError:
+        return False
+
+
+def safe_resolve(root_dir, url_subpath):
+    """Resolve a URL subpath under root_dir, returning None on traversal."""
+    decoded = urllib.parse.unquote(url_subpath).lstrip("/")
+    if not decoded or "\x00" in decoded:
+        return None
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, decoded))
+    if not _inside_root(root_real, candidate):
+        return None
+    if candidate == root_real:
+        return None
+    if not os.path.isfile(candidate):
+        return None
+    return candidate
+
+
+def safe_resolve_dir(root_dir, url_subpath):
+    decoded = urllib.parse.unquote(url_subpath or "").lstrip("/")
+    if "\x00" in decoded:
+        return None
+    root_real = os.path.realpath(root_dir)
+    candidate = os.path.realpath(os.path.join(root_real, decoded) if decoded else root_real)
+    if not _inside_root(root_real, candidate):
+        return None
+    if not os.path.isdir(candidate):
+        return None
+    return candidate
+
+
+def parse_range_header(range_header, file_size):
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            length = int(end_s)
+            if length <= 0:
+                return None
+            start = max(0, file_size - length)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    end = min(end, file_size - 1)
+    return start, end
+
+
+def load_cache(pkg_dir):
+    path = os.path.join(pkg_dir, CACHE_NAME)
+    try:
+        with open(path, "r") as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_cache(pkg_dir, cache):
+    path = os.path.join(pkg_dir, CACHE_NAME)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as handle:
+            json.dump(cache, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def file_sha256(filepath, cache):
+    try:
+        st = os.stat(filepath)
+    except OSError:
+        return ""
+    key = os.path.abspath(filepath)
+    entry = cache.get(key)
+    if (
+        isinstance(entry, dict)
+        and entry.get("size") == st.st_size
+        and entry.get("mtime") == int(st.st_mtime)
+        and entry.get("sha256")
+    ):
+        return entry["sha256"]
+    digest = hashlib.sha256()
+    try:
+        with open(filepath, "rb") as handle:
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+    except OSError:
+        return ""
+    hexdigest = digest.hexdigest().upper()
+    cache[key] = {"size": st.st_size, "mtime": int(st.st_mtime), "sha256": hexdigest}
+    return hexdigest
+
+
+def read_rap_hex(filepath):
+    """Return 32 uppercase hex chars from a 16-byte RAP, or empty string."""
+    try:
+        with open(filepath, "rb") as handle:
+            data = handle.read(RAP_LEN + 1)
+    except OSError:
+        return ""
+    if len(data) != RAP_LEN:
+        return ""
+    return data.hex().upper()
+
+
+def index_rap_files(pkg_dir):
+    """Map lowercase content-id / title-id / stem to RAP paths inside the root."""
+    found = {}
+    root_real = os.path.realpath(pkg_dir)
+    if not os.path.isdir(root_real):
+        return found
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        dirnames.sort()
+        for fname in filenames:
+            if not fname.lower().endswith(".rap"):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            try:
+                if not _inside_root(root_real, os.path.realpath(fullpath)):
+                    continue
+            except OSError:
+                continue
+            stem = os.path.splitext(fname)[0]
+            found[stem.lower()] = fullpath
+            found[fname.lower()] = fullpath
+    return found
+
+
+def match_rap(rap_index, content_id, title_id, pkg_stem):
+    for key in (content_id, title_id, pkg_stem):
+        if not key:
+            continue
+        path = rap_index.get(key.lower()) or rap_index.get((key + ".rap").lower())
+        if path:
+            hexdigest = read_rap_hex(path)
+            if hexdigest:
+                return path, hexdigest
+    return None, ""
+
+
+def scan_packages(pkg_dir, compute_checksum=True):
+    """Scan pkg_dir and return a list of package records (no RAP hex in logs)."""
+    records = []
+    root_real = os.path.realpath(pkg_dir)
+    if not os.path.isdir(root_real):
+        return records
+    rap_index = index_rap_files(root_real)
+    cache = load_cache(root_real) if compute_checksum else {}
+    cache_dirty = False
+
+    for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        dirnames.sort()
+        for fname in sorted(filenames):
+            if not fname.lower().endswith(".pkg"):
+                continue
+            fullpath = os.path.join(dirpath, fname)
+            if not os.path.isfile(fullpath):
+                continue
+            try:
+                real = os.path.realpath(fullpath)
+                if not _inside_root(root_real, real):
+                    continue
+            except OSError:
+                continue
+            relpath = os.path.relpath(fullpath, root_real).replace(os.sep, "/")
+            header = parse_pkg_header(real)
+            try:
+                size = os.path.getsize(real)
+            except OSError:
+                continue
+            stem = os.path.splitext(fname)[0]
+            rap_path, rap_hex = match_rap(
+                rap_index, header.get("content_id") or "", header.get("title_id") or "", stem
+            )
+            checksum = ""
+            if compute_checksum:
+                before = cache.get(os.path.abspath(real), {})
+                checksum = file_sha256(real, cache)
+                after = cache.get(os.path.abspath(real), {})
+                if before != after:
+                    cache_dirty = True
+            category = classify_package(relpath, header)
+            records.append(
+                {
+                    "relpath": relpath,
+                    "filename": fname,
+                    "name": _safe_text(stem),
+                    "size": size,
+                    "content_id": header.get("content_id") or "",
+                    "title_id": header.get("title_id") or "",
+                    "valid_header": bool(header.get("valid")),
+                    "category": category,
+                    "type": CATEGORY_BY_DIR.get(category, (TYPE_GAME, ""))[0],
+                    "rap_matched": bool(rap_hex),
+                    "rap_hex": rap_hex,
+                    "rap_relpath": (
+                        os.path.relpath(rap_path, root_real).replace(os.sep, "/")
+                        if rap_path
+                        else ""
+                    ),
+                    "checksum": checksum,
+                }
+            )
+    if compute_checksum and cache_dirty:
+        save_cache(root_real, cache)
+    records.sort(key=lambda item: (item["category"], item["name"].lower(), item["relpath"]))
+    return records
+
+
+def catalog_line(record, base_url):
+    encoded = urllib.parse.quote(record["relpath"], safe="/")
+    url = "%s/pkg/%s" % (base_url.rstrip("/"), encoded)
+    fields = [
+        record.get("content_id") or "",
+        str(record.get("type") or 0),
+        _safe_text(record.get("name") or record.get("filename") or ""),
+        _safe_text(record.get("title_id") or record.get("category") or ""),
+        record.get("rap_hex") or "",
+        url,
+        str(record.get("size") or 0),
+        record.get("checksum") or "",
+    ]
+    return ",".join(fields)
+
+
+def build_catalogs(records, base_url):
+    by_cat = {name: [] for name, _ctype, _fname in CATEGORIES}
+    mixed = []
+    for record in records:
+        line = catalog_line(record, base_url)
+        mixed.append(line)
+        cat = record["category"] if record["category"] in by_cat else "games"
+        by_cat[cat].append(line)
+
+    files = {
+        "pkgi.txt": CSV_HEADER + "\n" + ("\n".join(mixed) + ("\n" if mixed else "")),
+        "dbformat.txt": DBFORMAT,
+        "config.txt": config_txt(base_url),
+    }
+    json_names = {
+        "games": "GAMES.json",
+        "dlc": "DLC.json",
+        "themes": "THEMES.json",
+        "updates": "UPDATES.json",
+    }
+    for name, _ctype, fname in CATEGORIES:
+        lines = by_cat[name]
+        files[fname] = CSV_HEADER + "\n" + ("\n".join(lines) + ("\n" if lines else ""))
+        if name in json_names:
+            files[json_names[name]] = json.dumps(
+                {"DATA": fpkgi_json_data(records, base_url, name)}, indent=2
+            ) + "\n"
+    return files
+
+
+def fpkgi_json_data(records, base_url, category):
+    data = {}
+    for record in records:
+        if record["category"] != category:
+            continue
+        encoded = urllib.parse.quote(record["relpath"], safe="/")
+        url = "%s/pkg/%s" % (base_url.rstrip("/"), encoded)
+        data[url] = {
+            "title_id": record.get("title_id") or None,
+            "content_id": record.get("content_id") or None,
+            "name": record.get("name"),
+            "size": record.get("size"),
+            "rap": record.get("rap_hex") or None,
+            "region": region_from_content_id(record.get("content_id") or ""),
+        }
+    return data
+
+
+def region_from_content_id(content_id):
+    prefix = (content_id or "")[:2].upper()
+    return {"UP": "USA", "EP": "EUR", "JP": "JAP", "HP": "ASIA", "KP": "ASIA"}.get(prefix)
+
+
+def config_txt(base_url):
+    base = base_url.rstrip("/")
+    lines = [
+        "url %s/pkgi.txt" % base,
+        "url_games %s/pkgi_games.txt" % base,
+        "url_dlcs %s/pkgi_dlcs.txt" % base,
+        "url_themes %s/pkgi_themes.txt" % base,
+        "url_updates %s/pkgi_updates.txt" % base,
+        "url_avatars %s/pkgi_avatars.txt" % base,
+        "url_demos %s/pkgi_demos.txt" % base,
+        "content 0",
+        "sort name",
+        "order asc",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_catalogs(pkg_dir, base_url, compute_checksum=True):
+    records = scan_packages(pkg_dir, compute_checksum=compute_checksum)
+    files = build_catalogs(records, base_url)
+    os.makedirs(pkg_dir, exist_ok=True)
+    for name, body in files.items():
+        dest = os.path.join(pkg_dir, name)
+        tmp = dest + ".tmp"
+        with open(tmp, "w") as handle:
+            handle.write(body)
+        os.replace(tmp, dest)
+    return records, files
+
+
+def detect_base_url(host, port):
+    env = os.environ.get("PS3_PKG_BASE_URL")
+    if env:
+        return env.rstrip("/")
+    advertise = os.environ.get("PS3_PKG_ADVERTISE_HOST")
+    if advertise:
+        return "http://%s:%s" % (advertise, port)
+    if host in ("0.0.0.0", "::", ""):
+        return "http://127.0.0.1:%s" % port
+    return "http://%s:%s" % (host, port)
+
+
+class PS3PkgRequestHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "RetroNAS-PS3PKG/1.0"
+
+    def _base_url(self):
+        host = self.headers.get("Host")
+        if not host:
+            addr, port = self.server.server_address[:2]
+            host = "%s:%s" % (addr, port)
+        return "http://%s" % host
+
+    def _send_bytes(self, body, content_type, status=200, head_only=False, extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        if extra:
+            for key, value in extra:
+                self.send_header(key, value)
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _send_file(self, filepath, content_type, head_only=False):
+        file_size = os.path.getsize(filepath)
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_range_header(range_header, file_size)
+            if parsed is None:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%s" % file_size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = parsed
+            length = end - start + 1
+            self.send_response(206)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", "bytes %s-%s/%s" % (start, end, file_size))
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if not head_only:
+                self._stream_file(filepath, start, length)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if not head_only:
+            self._stream_file(filepath, 0, file_size)
+
+    def _stream_file(self, filepath, offset, length):
+        remaining = length
+        chunk_size = 64 * 1024
+        with open(filepath, "rb") as handle:
+            handle.seek(offset)
+            while remaining > 0:
+                chunk = handle.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except BrokenPipeError:
+                    break
+                remaining -= len(chunk)
+
+    def _listing(self, dirpath, url_path, head_only=False):
+        root_real = os.path.realpath(self.server.pkg_dir)
+        try:
+            names = sorted(os.listdir(dirpath), key=lambda n: n.lower())
+        except OSError:
+            self.send_error(404, "Not found")
+            return
+        rows = ['<a href="../">../</a>']
+        if url_path not in ("", "/"):
+            pass
+        else:
+            rows = []
+        for name in names:
+            if name.startswith("."):
+                continue
+            full = os.path.join(dirpath, name)
+            try:
+                real = os.path.realpath(full)
+                if not _inside_root(root_real, real):
+                    continue
+            except OSError:
+                continue
+            href = urllib.parse.quote(name)
+            label = html.escape(name)
+            if os.path.isdir(full):
+                rows.append('<a href="%s/">%s/</a>' % (href, label))
+            elif os.path.isfile(full):
+                rows.append('<a href="%s">%s</a>' % (href, label))
+        title = html.escape(url_path or "/")
+        body = (
+            "<html><head><title>Index of %s</title></head><body>"
+            "<h1>Index of %s</h1><pre>%s</pre>"
+            "<hr><address>RetroNAS PS3 PKG</address></body></html>\n"
+            % (title, title, "\n".join(rows))
+        )
+        self._send_bytes(body, "text/html; charset=utf-8", head_only=head_only)
+
+    def _handle(self, head_only=False):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        pkg_dir = self.server.pkg_dir
+        base_url = self._base_url()
+
+        if path == "/health":
+            records = scan_packages(pkg_dir, compute_checksum=False)
+            counts = {}
+            for record in records:
+                counts[record["category"]] = counts.get(record["category"], 0) + 1
+            payload = {
+                "status": "ok",
+                "pkg_dir": pkg_dir,
+                "total_packages": len(records),
+                "counts": counts,
+                "rap_matched": sum(1 for r in records if r["rap_matched"]),
+                "config_url": "%s/config.txt" % base_url,
+            }
+            self._send_bytes(
+                json.dumps(payload, indent=2) + "\n",
+                "application/json; charset=utf-8",
+                head_only=head_only,
+            )
+            return
+
+        catalogs = None
+
+        def catalogs_now():
+            records = scan_packages(pkg_dir, compute_checksum=True)
+            return build_catalogs(records, base_url)
+
+        name = path.lstrip("/")
+        if name in CATALOG_NAMES or name.endswith(".json") and "/" not in name:
+            catalogs = catalogs_now()
+            if name in catalogs:
+                ctype = (
+                    "application/json; charset=utf-8"
+                    if name.endswith(".json")
+                    else "text/plain; charset=utf-8"
+                )
+                self._send_bytes(catalogs[name], ctype, head_only=head_only)
+                return
+
+        if path.startswith("/pkg/"):
+            filepath = safe_resolve(pkg_dir, path[len("/pkg/"):])
+            if not filepath or not filepath.lower().endswith(".pkg"):
+                self.send_error(404, "Package not found")
+                return
+            self._send_file(filepath, "application/octet-stream", head_only=head_only)
+            return
+
+        if path.startswith("/rap/"):
+            filepath = safe_resolve(pkg_dir, path[len("/rap/"):])
+            if not filepath or not filepath.lower().endswith(".rap"):
+                # also allow rap/<contentid>.rap looking in the rap/ folder
+                alt = safe_resolve(pkg_dir, "rap/" + path[len("/rap/"):])
+                filepath = alt
+            if not filepath or not filepath.lower().endswith(".rap"):
+                self.send_error(404, "RAP not found")
+                return
+            self._send_file(filepath, "application/octet-stream", head_only=head_only)
+            return
+
+        # Directory listing (ezRemote / browser) and direct relative file URLs.
+        rel = path.lstrip("/")
+        if path.endswith("/") or path in ("", "/"):
+            directory = safe_resolve_dir(pkg_dir, rel)
+            if directory:
+                self._listing(directory, path if path else "/", head_only=head_only)
+                return
+        directory = safe_resolve_dir(pkg_dir, rel)
+        if directory and not path.endswith("/"):
+            self.send_response(301)
+            self.send_header("Location", path + "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        filepath = safe_resolve(pkg_dir, rel)
+        if filepath:
+            lower = filepath.lower()
+            if lower.endswith((".pkg", ".rap", ".txt", ".json", ".png", ".jpg", ".jpeg")):
+                ctype = "application/octet-stream"
+                if lower.endswith(".txt"):
+                    ctype = "text/plain; charset=utf-8"
+                elif lower.endswith(".json"):
+                    ctype = "application/json; charset=utf-8"
+                elif lower.endswith(".png"):
+                    ctype = "image/png"
+                elif lower.endswith((".jpg", ".jpeg")):
+                    ctype = "image/jpeg"
+                self._send_file(filepath, ctype, head_only=head_only)
+                return
+        self.send_error(404, "Not found")
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def cmd_rebuild(args):
+    records, _files = write_catalogs(
+        args.pkg_dir, args.base_url, compute_checksum=not args.no_checksum
+    )
+    matched = sum(1 for r in records if r["rap_matched"])
+    print(
+        "Rebuilt PKGi catalogs for %d package(s), %d with a matching .rap"
+        % (len(records), matched)
+    )
+    return 0
+
+
+def cmd_scan(args):
+    records = scan_packages(args.pkg_dir, compute_checksum=not args.no_checksum)
+    public = []
+    for record in records:
+        item = dict(record)
+        item.pop("rap_hex", None)  # never print licence bytes
+        public.append(item)
+    json.dump({"packages": public, "total": len(public)}, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS PS3 PKG HTTP server")
+    parser.add_argument("--host", default=os.environ.get("PS3_PKG_HOST", "{{ ps3_pkg_host }}"))
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PS3_PKG_PORT", "{{ ps3_pkg_port }}"))
+    )
+    parser.add_argument(
+        "--pkg-dir",
+        default=os.environ.get(
+            "PS3_PKG_DIR", "{{ retronas_path }}/roms/sony/playstation3/pkg"
+        ),
+    )
+    parser.add_argument("--base-url", default="")
+    parser.add_argument("--rebuild", action="store_true", help="Write PKGi catalogs and exit")
+    parser.add_argument("--scan", action="store_true", help="Print a JSON scan (no RAP bytes)")
+    parser.add_argument("--no-checksum", action="store_true")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.base_url:
+        args.base_url = detect_base_url(args.host, args.port)
+
+    if args.rebuild:
+        return cmd_rebuild(args)
+    if args.scan:
+        return cmd_scan(args)
+
+    httpd = ThreadingHTTPServer((args.host, args.port), PS3PkgRequestHandler)
+    httpd.pkg_dir = args.pkg_dir
+    print(
+        "RetroNAS PS3 PKG server listening on http://%s:%s serving %s"
+        % (args.host, args.port, args.pkg_dir),
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

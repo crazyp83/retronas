@@ -30,6 +30,7 @@
       - { name: "retronas-3ds-ciaserver.xml",         sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-vita-pkgj.xml",             sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-switch-nut.xml",            sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-ps3-pkg.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -106,6 +107,11 @@
         rules:
           - { zone: "retro",  service: "retronas-switch-nut" }
           - { zone: "modern", service: "retronas-switch-nut" }
+      - name: "ps3_pkg"
+        path: "/opt/retronas/bin/ps3_pkg/ps3-pkg-server.py"
+        rules:
+          - { zone: "retro",  service: "retronas-ps3-pkg" }
+          - { zone: "modern", service: "retronas-ps3-pkg" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:
