@@ -1,0 +1,13 @@
+[Unit]
+Description=RetroNAS Open PS2 Loader artwork sync
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=oneshot
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=OPL_ART_CONF={{ retronas_root }}/etc/opl-art.conf
+ExecStart={{ retronas_root }}/bin/opl-art fetch
+Nice=10

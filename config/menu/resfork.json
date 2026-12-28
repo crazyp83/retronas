@@ -1,0 +1,100 @@
+{
+    "menu":
+    {
+        "title": "ResFork",
+        "description": "Classic Mac OS resource forks and Type/Creator.||Watches the macintosh incoming folder, unpacks .bin/.hqx/.as drops, and serves a web UI on TCP 8480.||Default backend xattr matches Netatalk 4 and Samba vfs_fruit. appledouble is the fallback.",
+        "id": "resfork",
+        "prompt": "",
+        "type": "menu",
+        "items": [
+            {
+                "index": "01",
+                "title": "Back",
+                "description": "Return to previous menu",
+                "id": "",
+                "prompt": "",
+                "type": "menu",
+                "group": "",
+                "command": "EXIT_OK",
+                "args": ""
+            },
+            {
+                "index": "02",
+                "title": "Install/Update",
+                "description": "Install ResFork 0.2.0, write config, open TCP 8480, start the service",
+                "id": "resfork",
+                "prompt": "",
+                "type": "install",
+                "group": "",
+                "command": "resfork",
+                "args": ""
+            },
+            {
+                "index": "03",
+                "title": "Status",
+                "description": "Binary, config, share paths, service, and web UI",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "status pause"
+            },
+            {
+                "index": "04",
+                "title": "Check",
+                "description": "Binary, config, service active, and GET /healthz HTTP 200",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "check pause"
+            },
+            {
+                "index": "05",
+                "title": "Audit Mac Share",
+                "description": "Read-only resfork audit of the macintosh share",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "audit pause"
+            },
+            {
+                "index": "06",
+                "title": "Fix Type/Creator Dry-Run",
+                "description": "Preview missing Type/Creator repairs without writing",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "fix-tc pause"
+            },
+            {
+                "index": "07",
+                "title": "Restart Service",
+                "description": "Restart resfork.service after a config or share change",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "restart pause"
+            },
+            {
+                "index": "08",
+                "title": "Guide",
+                "description": "Watch folder, backends, web UI, and audit notes",
+                "id": "",
+                "prompt": "",
+                "type": "script",
+                "group": "",
+                "command": "resfork",
+                "args": "guide pause"
+            }
+        ]
+    }
+}

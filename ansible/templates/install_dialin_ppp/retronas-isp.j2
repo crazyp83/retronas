@@ -1,0 +1,417 @@
+#!/bin/bash
+#
+# RetroNAS dial-in PPP helper (pi-isp / DreamPi-style).
+#
+#   retronas-isp status
+#   retronas-isp list-modems
+#   retronas-isp configure [--show] [--suggest QUERY]
+#   retronas-isp test-loopback
+#   retronas-isp lookup "<modem-model-or-console>"
+#   retronas-isp start|stop|logs
+#   retronas-isp apply-net|teardown-net
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-isp status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+DEFAULT_VARS="{{ retronas_root }}/ansible/retronas_vars.yml"
+DEFAULT_CONF="/etc/retronas/dialin-isp.conf"
+DEFAULT_AI_ENV="/etc/retronas/ai-lookup.env"
+DEFAULT_DAEMON="{{ retronas_root }}/bin/retronas-dialin-isp.py"
+DEFAULT_SERVICE="retronas-dialin-isp.service"
+DEFAULT_LOCAL_IP="{{ dialin_local_ip }}"
+DEFAULT_REMOTE_IP="{{ dialin_remote_ip }}"
+DEFAULT_NETMASK="{{ dialin_netmask }}"
+DEFAULT_DNS="{{ dialin_dns }}"
+DEFAULT_NAT="{{ 'false' if dialin_nat in [false, 'false', 'False', 'no', '0', 0] else 'true' }}"
+{% raw %}
+set -u
+
+PAUSE=0
+CMD=""
+EXTRA=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  EXTRA+=("${arg}")
+done
+CMD="${CMD:-status}"
+
+VARS_FILE="${VARS_FILE:-${DEFAULT_VARS}}"
+CONF_FILE="${CONF_FILE:-${DEFAULT_CONF}}"
+AI_ENV="${AI_ENV:-${DEFAULT_AI_ENV}}"
+DAEMON="${DAEMON:-${DEFAULT_DAEMON}}"
+SERVICE="${SERVICE:-${DEFAULT_SERVICE}}"
+SKIP_SYSTEMD="${SKIP_SYSTEMD:-0}"
+SKIP_NAT="${SKIP_NAT:-0}"
+NAT_COMMENT="retronas-dialin-isp"
+PYTHON="${PYTHON:-python3}"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+yaml_value() {
+  local key="$1"
+  local file="$2"
+  [ -f "${file}" ] || return 1
+  "${PYTHON}" - "${key}" "${file}" <<'PY'
+import sys
+key, path = sys.argv[1], sys.argv[2]
+try:
+    import yaml
+    data = yaml.safe_load(open(path)) or {}
+except Exception:
+    data = {}
+    for line in open(path):
+        line = line.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        data[k.strip()] = v.strip().strip('"').strip("'")
+if key not in data or data[key] is None:
+    sys.exit(1)
+val = data[key]
+if isinstance(val, bool):
+    print("true" if val else "false")
+else:
+    print(val)
+PY
+}
+
+conf_value() {
+  local key="$1" fallback="$2"
+  if [ -f "${CONF_FILE}" ]; then
+    local got
+    got="$("${PYTHON}" - "${key}" "${CONF_FILE}" <<'PY'
+import sys
+key, path = sys.argv[1], sys.argv[2]
+for raw in open(path):
+    line = raw.split("#", 1)[0].strip()
+    if not line or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    if k.strip() == key:
+        print(v.strip().strip('"').strip("'"))
+        sys.exit(0)
+sys.exit(1)
+PY
+)" || true
+    if [ -n "${got:-}" ]; then
+      printf '%s\n' "${got}"
+      return
+    fi
+  fi
+  printf '%s\n' "${fallback}"
+}
+
+env_or() {
+  local env_name="$1" yaml_key="$2" fallback="$3"
+  if [ -n "${!env_name:-}" ]; then
+    printf '%s\n' "${!env_name}"
+    return
+  fi
+  local got=""
+  got="$(yaml_value "${yaml_key}" "${VARS_FILE}" 2>/dev/null || true)"
+  if [ -n "${got}" ]; then
+    printf '%s\n' "${got}"
+  else
+    printf '%s\n' "${fallback}"
+  fi
+}
+
+truthy() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+load_settings() {
+  LOCAL_IP="$(conf_value LOCAL_IP "$(env_or DIALIN_LOCAL_IP retronas_dialin_local_ip "${DEFAULT_LOCAL_IP}")")"
+  REMOTE_IP="$(conf_value REMOTE_IP "$(env_or DIALIN_REMOTE_IP retronas_dialin_remote_ip "${DEFAULT_REMOTE_IP}")")"
+  NETMASK="$(conf_value NETMASK "$(env_or DIALIN_NETMASK retronas_dialin_netmask "${DEFAULT_NETMASK}")")"
+  DNS="$(conf_value DNS "$(env_or DIALIN_DNS retronas_dialin_dns "${DEFAULT_DNS}")")"
+  NAT="$(conf_value NAT "$(env_or DIALIN_NAT retronas_dialin_nat "${DEFAULT_NAT}")")"
+  DEVICE="$(conf_value DEVICE "$(env_or DIALIN_DEVICE retronas_dialin_device "/dev/ttyACM0")")"
+  MODE="$(conf_value MODE "$(env_or DIALIN_MODE retronas_dialin_mode "modem")")"
+  BAUD="$(conf_value BAUD "$(env_or DIALIN_BAUD retronas_dialin_baud "57600")")"
+}
+
+ppp_cidr() {
+  "${PYTHON}" - "${LOCAL_IP}" "${NETMASK}" <<'PY'
+import ipaddress, sys
+print(ipaddress.IPv4Network("%s/%s" % (sys.argv[1], sys.argv[2]), strict=False))
+PY
+}
+
+iptables_bin() {
+  if have_cmd iptables; then
+    echo iptables
+  elif have_cmd iptables-nft; then
+    echo iptables-nft
+  fi
+}
+
+apply_nat_rules() {
+  load_settings
+  if [ "${SKIP_NAT}" = "1" ]; then
+    echo "NAT skipped (SKIP_NAT=1)"
+    return 0
+  fi
+  if ! truthy "${NAT}"; then
+    echo "Dial-in PPP NAT is disabled"
+    return 0
+  fi
+  local cidr ipt
+  cidr="$(ppp_cidr)"
+  if have_cmd sysctl; then
+    sysctl -w net.ipv4.ip_forward=1 >/dev/null || true
+  fi
+  ipt="$(iptables_bin)"
+  if [ -z "${ipt}" ]; then
+    echo "WARN: iptables not found; enable IPv4 forwarding and NAT yourself" >&2
+    return 0
+  fi
+  "${ipt}" -t nat -C POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE >/dev/null 2>&1 \
+    || "${ipt}" -t nat -A POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE
+  "${ipt}" -C FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 \
+    || "${ipt}" -A FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT
+  "${ipt}" -C FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 \
+    || "${ipt}" -A FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT
+  if have_cmd firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --zone=retronas-modern --add-masquerade >/dev/null 2>&1 || true
+    firewall-cmd --zone=retronas-retro --add-masquerade >/dev/null 2>&1 || true
+  fi
+  echo "Dial-in PPP NAT applied for ${cidr} (forward + MASQUERADE)"
+}
+
+teardown_nat_rules() {
+  load_settings
+  if [ "${SKIP_NAT}" = "1" ]; then
+    echo "NAT teardown skipped (SKIP_NAT=1)"
+    return 0
+  fi
+  local cidr ipt
+  cidr="$(ppp_cidr)"
+  ipt="$(iptables_bin)"
+  [ -n "${ipt}" ] || return 0
+  "${ipt}" -t nat -D POSTROUTING -s "${cidr}" ! -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j MASQUERADE >/dev/null 2>&1 || true
+  "${ipt}" -D FORWARD -s "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 || true
+  "${ipt}" -D FORWARD -d "${cidr}" -m comment --comment "${NAT_COMMENT}" -j ACCEPT >/dev/null 2>&1 || true
+  echo "Dial-in PPP NAT rules removed for ${cidr}"
+}
+
+svc_state() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "skipped / skipped"
+    return
+  fi
+  if have_cmd systemctl; then
+    printf '%s / %s\n' \
+      "$(systemctl is-active "${SERVICE}" 2>/dev/null || echo unknown)" \
+      "$(systemctl is-enabled "${SERVICE}" 2>/dev/null || echo unknown)"
+  else
+    echo "systemctl not found"
+  fi
+}
+
+cmd_status() {
+  load_settings
+  echo "=== Dial-in PPP (pi-isp) ==="
+  echo "service: $(svc_state)"
+  echo "mode: ${MODE}"
+  echo "device: ${DEVICE}"
+  if [ -e "${DEVICE}" ]; then
+    echo "device present: yes"
+  else
+    echo "device present: no (USB modem unplugged or DEVICE mismatch; daemon waits, no crash loop)"
+  fi
+  echo "baud: ${BAUD}"
+  echo "PPP pool: ${LOCAL_IP} -> ${REMOTE_IP} netmask ${NETMASK} ($(ppp_cidr))"
+  echo "DNS: ${DNS}"
+  echo "NAT: ${NAT}"
+  echo "config: ${CONF_FILE}"
+  echo "ppp options: /etc/ppp/options.retronas-isp"
+  echo
+  echo "=== serial devices ==="
+  if [ -x "${DAEMON}" ] || [ -f "${DAEMON}" ]; then
+    "${PYTHON}" "${DAEMON}" --list-modems || true
+  else
+    ls -1 /dev/ttyACM* /dev/ttyUSB* /dev/serial/by-id/* 2>/dev/null || echo "(none)"
+  fi
+  echo
+  echo "=== ppp interfaces ==="
+  if have_cmd ip; then
+    ip -4 -o addr show 2>/dev/null | awk '/ ppp[0-9]+ / { print }' || true
+  fi
+}
+
+cmd_list_modems() {
+  if [ -f "${DAEMON}" ]; then
+    "${PYTHON}" "${DAEMON}" --list-modems
+    return $?
+  fi
+  ls -1 /dev/ttyACM* /dev/ttyUSB* /dev/serial/by-id/* 2>/dev/null || {
+    echo "No USB serial / modem devices found"
+    return 1
+  }
+}
+
+cmd_configure() {
+  load_settings
+  local suggest=""
+  if [ "${#EXTRA[@]}" -gt 0 ]; then
+    if [ "${EXTRA[0]}" = "--suggest" ]; then
+      suggest="${EXTRA[*]:1}"
+    elif [ "${EXTRA[0]}" = "--show" ]; then
+      :
+    fi
+  fi
+  echo "Dial-in PPP settings"
+  echo "  conf: ${CONF_FILE}"
+  echo "  vars: ${VARS_FILE}"
+  echo "  MODE=${MODE}"
+  echo "  DEVICE=${DEVICE}"
+  echo "  BAUD=${BAUD}"
+  echo "  LOCAL_IP=${LOCAL_IP}"
+  echo "  REMOTE_IP=${REMOTE_IP}"
+  echo "  DNS=${DNS}"
+  echo "  NAT=${NAT}"
+  echo
+  echo "Edit ${CONF_FILE} or ansible/retronas_vars.yml (retronas_dialin_*), then re-run Install."
+  echo "Optional AI lookup: ${AI_ENV}"
+  if [ -n "${suggest}" ]; then
+    echo
+    echo "=== lookup suggestion for ${suggest} ==="
+    cmd_lookup "${suggest}"
+  fi
+}
+
+cmd_lookup() {
+  local query="${1:-}"
+  if [ -z "${query}" ] && [ "${#EXTRA[@]}" -gt 0 ]; then
+    query="${EXTRA[*]}"
+  fi
+  [ -n "${query}" ] || die "usage: retronas-isp lookup \"<modem-model-or-console>\""
+  if [ ! -f "${DAEMON}" ]; then
+    die "daemon missing: ${DAEMON}"
+  fi
+  "${PYTHON}" "${DAEMON}" --ai-env "${AI_ENV}" --lookup "${query}"
+}
+
+cmd_test_loopback() {
+  load_settings
+  local tmp rc
+  tmp="$(mktemp -d)"
+  rc=0
+  "${PYTHON}" - "${DAEMON}" "${tmp}" "${PYTHON}" <<'PY'
+import os, pty, select, subprocess, sys, time
+
+daemon, tmp, python = sys.argv[1:4]
+master, slave = pty.openpty()
+slave_name = os.ttyname(slave)
+os.close(slave)
+
+conf = os.path.join(tmp, "dialin.conf")
+with open(conf, "w") as fh:
+    fh.write("MODE=null-modem\nDEVICE=%s\nBAUD=57600\nWAIT_DEVICE=0\n" % slave_name)
+
+proc = subprocess.Popen(
+    [python, daemon, "--config", conf, "--mode", "null-modem", "--device", slave_name,
+     "--once", "--no-wait", "--null-immediate", "--dry-run-pppd"],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+)
+deadline = time.time() + 8
+out = ""
+err = ""
+while time.time() < deadline:
+    if proc.poll() is not None:
+        break
+    time.sleep(0.05)
+try:
+    out, err = proc.communicate(timeout=2)
+except Exception:
+    proc.kill()
+    out, err = proc.communicate()
+os.close(master)
+sys.stdout.write(out)
+sys.stderr.write(err)
+if proc.returncode == 0 and "HANDOFF" in out:
+    print("test-loopback: null-modem handoff ok")
+    sys.exit(0)
+print("test-loopback: failed (rc=%s)" % proc.returncode)
+sys.exit(1)
+PY
+  rc=$?
+  rm -rf "${tmp}"
+  return "${rc}"
+}
+
+cmd_start() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl start "${SERVICE}"
+}
+
+cmd_stop() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "systemd skipped"
+    return 0
+  fi
+  have_cmd systemctl || die "systemctl not found"
+  systemctl stop "${SERVICE}"
+}
+
+cmd_logs() {
+  if have_cmd journalctl; then
+    journalctl --no-pager -n 80 -u "${SERVICE}"
+  else
+    echo "journalctl not found"
+    return 1
+  fi
+}
+
+case "${CMD}" in
+  status) cmd_status ;;
+  list-modems) cmd_list_modems; rc=$?; maybe_pause; exit "${rc}" ;;
+  configure) cmd_configure ;;
+  test-loopback) cmd_test_loopback; rc=$?; maybe_pause; exit "${rc}" ;;
+  lookup) cmd_lookup; rc=$?; maybe_pause; exit "${rc}" ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  logs) cmd_logs ;;
+  apply-net) apply_nat_rules; exit $? ;;
+  teardown-net) teardown_nat_rules; exit $? ;;
+  *)
+    echo "Usage: $0 status|list-modems|configure|test-loopback|lookup|start|stop|logs|apply-net|teardown-net [pause]"
+    maybe_pause
+    exit 1
+    ;;
+esac
+
+maybe_pause
+exit 0
+{% endraw %}

@@ -129,6 +129,43 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
 
+# Shared AI lookup (SearXNG + LiteLLM)
+update_config_literal "retronas_ai_lookup_enabled"
+update_config_literal "retronas_ai_lookup_mode"
+update_config_literal "retronas_ai_lookup_env"
+update_config_literal "retronas_ai_lookup_dir"
+update_config_literal "retronas_ai_lookup_searxng_url"
+update_config_literal "retronas_ai_lookup_llm_url"
+update_config_literal "retronas_ai_lookup_llm_api_key"
+update_config_literal "retronas_ai_lookup_llm_model"
+update_config_literal "retronas_ai_lookup_upstream_api_key"
+update_config_literal "retronas_ai_lookup_upstream_api_base"
+update_config_literal "retronas_ai_lookup_searxng_port"
+update_config_literal "retronas_ai_lookup_llm_port"
+update_config_literal "retronas_ai_lookup_searxng_image"
+update_config_literal "retronas_ai_lookup_litellm_image"
+
+# GameCube Swiss Network Share & Boot
+update_config_literal "retronas_gamecube_swiss_share"
+update_config_literal "retronas_gamecube_swiss_path"
+update_config_literal "retronas_gamecube_swiss_roms"
+update_config_literal "retronas_gamecube_swiss_guest"
+update_config_literal "retronas_gamecube_swiss_http_enable"
+update_config_literal "retronas_gamecube_swiss_http_host"
+update_config_literal "retronas_gamecube_swiss_http_port"
+update_config_literal "retronas_gamecube_swiss_fsp_enable"
+update_config_literal "retronas_gamecube_swiss_fsp_port"
+
+# ResFork Classic Mac resource forks and Type/Creator
+update_config_literal "retronas_resfork_version"
+update_config_literal "retronas_resfork_port"
+update_config_literal "retronas_resfork_backend"
+update_config_literal "retronas_resfork_build_from_source"
+update_config_literal "retronas_resfork_auto_fix_tc"
+update_config_literal "retronas_resfork_poll_interval"
+update_config_literal "retronas_resfork_path"
+update_config_literal "retronas_resfork_watch"
+
 # DOS XFS 1.91 NFSv2 client helper
 update_config_literal "retronas_dos_xfs_path"
 update_config_literal "retronas_dos_xfs_export"

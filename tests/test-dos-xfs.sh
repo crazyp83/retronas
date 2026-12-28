@@ -247,11 +247,11 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "dos_xfs"]
-assert len(e) == 1 and e[0]["index"] == "124" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "130" and e[0]["type"] == "dialog"
 assert "NOT secure" in menu["description"] or "no passwords" in menu["description"]
 print("menu+playbook ok")
 PY
-check "playbook templates, NFSv2 integration, install index 124" '[ $? -eq 0 ]'
+check "playbook templates, NFSv2 integration, install index 130" '[ $? -eq 0 ]'
 check "docs cover packet driver, 8.3 names, and NFSv2 troubleshooting" \
   'grep -q "packet driver" "${REPO}/doc/dos_xfs.md" && grep -q "8.3" "${REPO}/doc/dos_xfs.md" && grep -q "check-nfsv2" "${REPO}/doc/dos_xfs.md" && grep -q "Switch to NFSv2" "${REPO}/doc/dos_xfs.md" && grep -q "rpcbind" "${REPO}/doc/dos_xfs.md"'
 check "README documents the DOS XFS helper" \

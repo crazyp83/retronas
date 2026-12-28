@@ -1,0 +1,213 @@
+# GameCube Swiss Network Share & Boot (SMB2 / FSP / HTTP).
+#
+# Creates a Swiss-friendly folder at {{ retronas_path }}/gamecube/swiss that
+# links to the RetroNAS GameCube ROM path
+# {{ retronas_path }}/roms/nintendo/gamecube/iso, exports it as the Samba
+# share [gamecube] for Swiss 0.7+ libsmb2 (SMB2/SMB3), and optionally starts
+# a lightweight HTTP index. FSP remains the existing Install > fsp module;
+# this installer reports fspd and can start it when requested.
+#
+# Global RetroNAS Samba keeps min protocol = CORE for older consoles. SMB2
+# clients still negotiate SMB2. This module does not raise the global minimum.
+#
+# RetroNAS does not include GameCube disc images or Swiss itself.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "gamecube_swiss"
+    my_file: "install_gamecube_swiss"
+    module_name: "gamecube_swiss"
+
+    gamecube_swiss_share: "{{ retronas_gamecube_swiss_share | default('gamecube') }}"
+    gamecube_swiss_path: "{{ retronas_gamecube_swiss_path | default(retronas_path + '/gamecube/swiss') }}"
+    gamecube_swiss_roms: "{{ retronas_gamecube_swiss_roms | default(retronas_path + '/roms/nintendo/gamecube/iso') }}"
+    gamecube_swiss_guest: "{{ retronas_gamecube_swiss_guest | default(false) }}"
+    gamecube_swiss_http_enable: "{{ retronas_gamecube_swiss_http_enable | default(true) }}"
+    gamecube_swiss_http_host: "{{ retronas_gamecube_swiss_http_host | default('0.0.0.0') }}"
+    gamecube_swiss_http_port: "{{ retronas_gamecube_swiss_http_port | default(8091) }}"
+    gamecube_swiss_fsp_enable: "{{ retronas_gamecube_swiss_fsp_enable | default(false) }}"
+    gamecube_swiss_fsp_port: "{{ retronas_gamecube_swiss_fsp_port | default(2121) }}"
+    gamecube_swiss_share_conf: "/etc/samba/retronas_gamecube.conf"
+
+    packages:
+      - python3
+      - samba
+      - samba-vfs-modules
+
+    paths:
+      - { name: "gamecube", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "swiss", dest: "{{ retronas_path }}/gamecube", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "homebrew", dest: "{{ gamecube_swiss_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "gamecube_swiss", dest: "{{ retronas_root }}/bin", state: "directory", mode: "0755", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "swiss-share.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "gamecube-swiss.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "gamecube-swiss-http.py", dest: "{{ retronas_root }}/bin/gamecube_swiss", mode: "0755" }
+      - { name: "retronas-gamecube-swiss-http.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ gamecube_swiss_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: retronas-gamecube-swiss-http }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-gamecube-swiss-http }
+      - { zone: modern, service: retronas-gamecube-swiss-http }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve share settings"
+      ansible.builtin.set_fact:
+        gamecube_swiss_share: "{{ retronas_gamecube_swiss_share | default('gamecube') }}"
+        gamecube_swiss_path: "{{ retronas_gamecube_swiss_path | default(retronas_path + '/gamecube/swiss') }}"
+        gamecube_swiss_roms: "{{ retronas_gamecube_swiss_roms | default(retronas_path + '/roms/nintendo/gamecube/iso') }}"
+        gamecube_swiss_guest: "{{ retronas_gamecube_swiss_guest | default(false) | bool }}"
+        gamecube_swiss_http_enable: "{{ retronas_gamecube_swiss_http_enable | default(true) | bool }}"
+        gamecube_swiss_http_host: "{{ retronas_gamecube_swiss_http_host | default('0.0.0.0') }}"
+        gamecube_swiss_http_port: "{{ retronas_gamecube_swiss_http_port | default(8091) }}"
+        gamecube_swiss_fsp_enable: "{{ retronas_gamecube_swiss_fsp_enable | default(false) | bool }}"
+        gamecube_swiss_fsp_port: "{{ retronas_gamecube_swiss_fsp_port | default(2121) }}"
+
+    - name: "{{ my_name }} - Check share name, HTTP port and paths"
+      ansible.builtin.assert:
+        that:
+          - gamecube_swiss_share is match('^[A-Za-z0-9._-]{1,32}$')
+          - gamecube_swiss_http_port | int >= 1
+          - gamecube_swiss_http_port | int <= 65535
+          - gamecube_swiss_path | length > 0
+          - gamecube_swiss_roms | length > 0
+        fail_msg: >-
+          retronas_gamecube_swiss_share must be a short share name,
+          retronas_gamecube_swiss_http_port must be 1-65535, and the share
+          and ROM paths must be set.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.samba
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - ensure GameCube ROM folder exists"
+      ansible.builtin.file:
+        path: "{{ gamecube_swiss_roms }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+
+    - name: "{{ my_name }} - link games to the RetroNAS GameCube ROM path"
+      ansible.builtin.file:
+        src: "{{ gamecube_swiss_roms }}"
+        dest: "{{ gamecube_swiss_path }}/games"
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        state: link
+        force: true
+
+    - name: "{{ my_name }} - install swiss-share helper in bin"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/scripts/swiss-share.sh"
+        dest: "{{ retronas_root }}/bin/swiss-share"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_gamecube.conf.j2"
+        dest: "{{ gamecube_swiss_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ gamecube_swiss_share }}"
+        option: include
+        value: "{{ gamecube_swiss_share_conf }}"
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: gamecube_swiss_smbd_load
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: gamecube_swiss_smbd_active
+      changed_when: false
+      failed_when: false
+      when: (gamecube_swiss_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - (gamecube_swiss_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (gamecube_swiss_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - HTTP index service"
+      ansible.builtin.systemd:
+        name: retronas-gamecube-swiss-http.service
+        state: "{{ 'started' if gamecube_swiss_http_enable else 'stopped' }}"
+        enabled: "{{ gamecube_swiss_http_enable }}"
+        daemon_reload: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+      when: gamecube_swiss_http_enable | bool
+
+    - name: "{{ my_name }} - check whether fspd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value fspd
+      register: gamecube_swiss_fspd_load
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - start existing FSP service when requested"
+      ansible.builtin.systemd:
+        name: fspd.service
+        state: started
+        enabled: true
+      when:
+        - gamecube_swiss_fsp_enable | bool
+        - (gamecube_swiss_fspd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - FSP requested but not installed"
+      ansible.builtin.debug:
+        msg: "FSP was requested (retronas_gamecube_swiss_fsp_enable) but fspd is not installed. Run Install > fsp to build the Swiss FSP server on UDP {{ gamecube_swiss_fsp_port }}."
+      when:
+        - gamecube_swiss_fsp_enable | bool
+        - (gamecube_swiss_fspd_load.stdout | default('') | trim) != 'loaded'
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "GameCube Swiss share is ready at {{ gamecube_swiss_path }}."
+          - "Samba share: {{ gamecube_swiss_share }} (SMB2/SMB3 via Swiss 0.7+ libsmb2)."
+          - "ROM path: {{ gamecube_swiss_roms }}"
+          - "HTTP index: {{ 'TCP ' + (gamecube_swiss_http_port | string) if gamecube_swiss_http_enable else 'disabled' }}"
+          - "Helper: {{ retronas_root }}/bin/swiss-share status|audit|generate-config"
+          - "Copy your own .iso / .gcm / .ciso / .nkit.iso / .dol files. RetroNAS does not include disc images."

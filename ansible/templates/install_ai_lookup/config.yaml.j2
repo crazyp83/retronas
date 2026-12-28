@@ -1,0 +1,12 @@
+# RetroNAS LiteLLM proxy. OpenAI-compatible /v1 on localhost:{{ ai_lookup_llm_port }}.
+model_list:
+  - model_name: {{ ai_lookup_llm_model }}
+    litellm_params:
+      model: openai/{{ ai_lookup_llm_model }}
+      api_key: os.environ/OPENAI_API_KEY
+{% if ai_lookup_upstream_api_base %}
+      api_base: {{ ai_lookup_upstream_api_base }}
+{% endif %}
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

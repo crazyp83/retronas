@@ -32,6 +32,9 @@
       - { name: "retronas-switch-nut.xml",            sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-ps3-pkg.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-landisc.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-gamecube-swiss-http.xml",   sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-ipxbox.xml",                sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-resfork.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -118,6 +121,21 @@
         rules:
           - { zone: "retro",  service: "retronas-landisc" }
           - { zone: "modern", service: "retronas-landisc" }
+      - name: "gamecube_swiss"
+        path: "/etc/systemd/system/retronas-gamecube-swiss-http.service"
+        rules:
+          - { zone: "retro",  service: "retronas-gamecube-swiss-http" }
+          - { zone: "modern", service: "retronas-gamecube-swiss-http" }
+      - name: "ipxbox"
+        path: "/opt/retronas/bin/ipxbox/ipxbox"
+        rules:
+          - { zone: "retro",  service: "retronas-ipxbox" }
+          - { zone: "modern", service: "retronas-ipxbox" }
+      - name: "resfork"
+        path: "/opt/retronas/bin/resfork"
+        rules:
+          - { zone: "retro",  service: "retronas-resfork" }
+          - { zone: "modern", service: "retronas-resfork" }
       - name: "tftpd-hpa"
         path: "/usr/sbin/in.tftpd"
         rules:

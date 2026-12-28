@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "AI Lookup",
+    "description": "Shared SearXNG + LiteLLM lookup for LanDisc and other RetroNAS tools.||Writes /etc/retronas/ai-lookup.env (mode 0640). Other modules call /opt/retronas/bin/retronas-ai-lookup query.||existing uses a LAN endpoint. local-docker runs SearXNG and LiteLLM on localhost and needs Docker.",
+    "id": "ai_lookup",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the helper, env contract, and optional local Docker stack",
+        "id": "ai_lookup",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "ai_lookup",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show mode, URLs, enabled flag, and service state (API key is never printed)",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Configure",
+        "description": "Choose existing LAN endpoints or local-docker and write ai-lookup.env",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "configure --interactive pause"
+      },
+      {
+        "index": "05",
+        "title": "Test",
+        "description": "Verify SearXNG JSON search and LiteLLM /v1/models or /health",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "test pause"
+      },
+      {
+        "index": "06",
+        "title": "Enable",
+        "description": "Set RETRONAS_AI_LOOKUP_ENABLED=1 and start local-docker if needed",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "enable pause"
+      },
+      {
+        "index": "07",
+        "title": "Disable",
+        "description": "Set RETRONAS_AI_LOOKUP_ENABLED=0 so other modules skip online lookup",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "disable pause"
+      },
+      {
+        "index": "08",
+        "title": "Start",
+        "description": "Start the local SearXNG + LiteLLM Docker stack",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "start pause"
+      },
+      {
+        "index": "09",
+        "title": "Stop",
+        "description": "Stop the local SearXNG + LiteLLM Docker stack",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "ai-lookup",
+        "args": "stop pause"
+      }
+    ]
+  }
+}

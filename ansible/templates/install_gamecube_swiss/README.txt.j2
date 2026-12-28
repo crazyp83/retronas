@@ -1,0 +1,19 @@
+RetroNAS GameCube Swiss share
+=============================
+
+Copy GameCube disc images you own into:
+
+  {{ gamecube_swiss_roms }}
+
+That folder is linked here as games/. Homebrew .dol files can go in homebrew/.
+
+Swiss-playable names: .iso .gcm .ciso .nkit.iso .dol
+.rvz is not directly playable by Swiss on hardware. Convert or keep a .iso/.gcm copy.
+
+Samba share: {{ gamecube_swiss_share }}
+HTTP index (when enabled): TCP {{ gamecube_swiss_http_port }}
+FSP (existing RetroNAS FSP module): UDP {{ gamecube_swiss_fsp_port }}
+
+Helper: {{ retronas_root }}/bin/swiss-share status|audit|generate-config
+
+RetroNAS does not include GameCube disc images or Swiss itself.

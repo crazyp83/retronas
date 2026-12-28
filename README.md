@@ -1018,7 +1018,8 @@ get extra boot choices for `ipxe.efi` and `snponly.efi`, because `syslinux.efi` 
 programs. The iPXE menu tries HTTP first (`retronas-pxe-http`, TCP port 8099 by default, override with
 `retronas_pxe_http_port`) and falls back to TFTP. The HTTP server only serves the `pxe` folder, with
 Range requests for large images. With the RetroNAS firewalld zones, installing iPXE opens that TCP port
-in the retro zone.
+in the retro zone. When LanDisc is installed, the same iPXE menu also offers a LanDisc chainload to
+`http://<retronas-ip>:<landisc-http-port>/boot/landisc.ipxe`.
 
 **Floppy images:** drop user-provided `.img` or `.ima` files into `<retronas_path>/pxe/floppies` (also
 inside the Samba share `pxe`) and run *Refresh Floppy Images* or *Rebuild Boot Menu*. Each image becomes
@@ -1463,8 +1464,13 @@ does not install Docker. On Debian you can use `docker.io` and
 `docker-compose-v2`, or the official Docker Engine packages. Then run
 *Install* > *landisc* > *Install* (or `ansible-playbook ansible/install_landisc.yml`).
 
-The installer clones LanDisc into `/opt/retronas/bin/landisc` (override with
-`retronas_landisc_install_path`), creates `<retronas_path>/isos` for images and
+By default the installer pulls the public multi-arch GHCR images
+`ghcr.io/crazyp-industries/landisc:0.2.0` and
+`ghcr.io/crazyp-industries/landisc-afp:0.2.0` (`linux/amd64` and
+`linux/arm64`). Set `retronas_landisc_image_mode: "source"` to clone
+`v0.2.0` into `/opt/retronas/bin/landisc` (override with
+`retronas_landisc_install_path`) and build those images locally.
+The installer creates `<retronas_path>/isos` for images and
 `/var/lib/landisc` for slot views and cache, renders `landisc.yaml` plus a
 RetroNAS Compose file, and starts `retronas-landisc.service`.
 
@@ -1476,6 +1482,8 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 
 | Setting | Default | Why |
 | --- | --- | --- |
+| `retronas_landisc_image_mode` | `ghcr` | Pull public GHCR images; `source` builds from the git tag |
+| `retronas_landisc_image_tag` | `0.2.0` | GHCR tag for both `landisc` and `landisc-afp` |
 | `retronas_landisc_network_mode` | `bridge` | Host mode would bind container ports on the VM |
 | `retronas_landisc_http_port` | `8089` | Avoids EmulatorJS 8088 and Cockpit 9090; use 8080 if it is free |
 | `retronas_landisc_telnet_port` | `2323` | LanDisc Telnet menu |
@@ -1483,6 +1491,8 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 | `retronas_landisc_smb_port` | `4455` | Avoids native Samba on 445 |
 | `retronas_landisc_afp_enabled` | `false` | Optional `--profile afp` sidecar |
 | `retronas_landisc_afp_port` | `5480` | Avoids native Netatalk on 548 |
+| `retronas_landisc_iscsi_enabled` | `true` | iPXE `sanboot` of the install slot needs the CD-ROM LUN |
+| `retronas_landisc_iscsi_port` | `3260` | Remap if the RetroNAS iSCSI Target module also uses 3260 |
 
 LanDisc Samba inside the container always listens on 445/139. Remapping the
 host SMB port only works in bridge mode. Host networking (`network_mode: host`)
@@ -1504,20 +1514,39 @@ defaults:
 * HTML 3.2 UI: `http://<retronas-ip>:8089/` or `/legacy`
 * Modern UI: `http://<retronas-ip>:8089/app/` and `/ui/`
 * Mac views: `http://<retronas-ip>:8089/mac/disc1/`
+* iPXE menu: `http://<retronas-ip>:8089/boot/landisc.ipxe`
+* iPXE load: `http://<retronas-ip>:8089/boot/ipxe-load`
+* Mac NetBoot picker: `http://<retronas-ip>:8089/boot/mac`
 * Telnet: `telnet <retronas-ip> 2323`
 * SMB: `\\<retronas-ip>\disc1` on TCP 4455
 * REST: `http://<retronas-ip>:8089/api/v1/slots`
 
+LanDisc v0.2.0 pins a dedicated `install` slot next to `disc1`–`disc8`.
+Co-located host views live at `/var/lib/landisc/views/{disc1..disc4,install,_LANDISC}`
+and `/var/lib/landisc/views-mac/<slot>`. Point host Samba or Netatalk at those
+links if you want native ports 445/548.
+
+When PXE iPXE is installed, `pxe-rebuild-menu.sh` adds a LanDisc chainload
+to the RetroNAS iPXE menu if `/etc/retronas/landisc/pxe.env` or
+`compose.yml` is present. PXE keeps working when LanDisc is not installed.
+
+If `/etc/retronas/ai-lookup.env` exists, Compose (`env_file` with
+`required: false`) and systemd (`EnvironmentFile=-/etc/retronas/ai-lookup.env`)
+pass `RETRONAS_AI_LOOKUP_ENABLED`, `RETRONAS_SEARXNG_URL`, `RETRONAS_LLM_URL`,
+`RETRONAS_LLM_API_KEY`, and `RETRONAS_LLM_MODEL` into LanDisc. A missing file
+does not stop the service.
+
 DOS clients can swap discs through the `_LANDISC` share (`COMMAND.TXT`) or
 `LANDISC.BAT`. Windows 9x can use the HTML 3.2 UI. Classic Mac OS can use
-HTTP, or AFP after you enable the sidecar. Modern macOS can use the UI, SMB,
-or `/mac/<slot>/`.
+HTTP, `/boot/mac`, or AFP after you enable the sidecar. Modern macOS can use
+the UI, SMB, or `/mac/<slot>/`.
 
 Helper commands (`<retronas_root>/scripts/landisc.sh`): `status`, `check`,
 `slots`, `logs`, `update`, `restart`, `guide`. Add `pause` when calling from
 a terminal if you want the menu-style wait.
 
-Tests: `scripts/maint/tests/test-landisc.sh`.
+Tests: `scripts/maint/tests/test-landisc.sh` and the PXE scripts
+`test-pxe-menu.sh` / `test-pxe-extras.sh`.
 
 ## Optional: BeigeBoot Share & Discovery
 
@@ -1623,5 +1652,185 @@ retronas_beigeboot_guest: true
 Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
+
+## Optional: Dial-in PPP (pi-isp / DreamPi-style)
+
+The *Install* menu entry *dialin-ppp* (index 124) lets a Dreamcast, Sega Saturn,
+PlayStation 2, MS-DOS / Windows 9x PC, or Classic Mac dial into RetroNAS and
+get PPP IPv4, DNS, and NAT. Use a USB analog/voice modem (Conexant, USRobotics,
+and similar) plus a DreamPi-style line voltage inducer for Dreamcast, or a
+null-modem serial cable for machines that speak PPP without a modem.
+
+This module is independent of *dreampi*. DreamPi still targets Dreamcast online
+play with Kazade's stack. Dial-in PPP is a general PPP server.
+
+The installer writes `/etc/ppp/options.retronas-isp` and merges a marked block
+into `/etc/ppp/pap-secrets` without dropping existing accounts. Default pool:
+`192.168.152.1` (RetroNAS) and `192.168.152.2` (client). NAT uses the same
+comment-tagged iptables pattern as MacIP (`retronas-dialin-isp`) so other
+forwarding rules stay in place.
+
+If the USB modem is unplugged, the installer warns and still enables
+`retronas-dialin-isp.service`. The daemon logs that the device is missing and
+waits. It does not crash-loop.
+
+Helper: `/opt/retronas/bin/retronas-isp` (`status`, `list-modems`, `configure`,
+`test-loopback`, `lookup`, `start`, `stop`, `logs`). Optional AI lookup reads
+`/etc/retronas/ai-lookup.env` when `RETRONAS_AI_LOOKUP_ENABLED=1`.
+
+Full notes: [doc/dialin_ppp.md](doc/dialin_ppp.md). Tests: `scripts/test-dialin-ppp.sh`.
+
+
+## Optional: PS2 OPL Artwork & Config Manager
+
+The *Install* menu entry *ps2-opl-art* (index 125) scans Open PS2 Loader game
+images on the RetroNAS PS2 share and manages artwork plus `CFG/`, `CHT/`,
+`VMC/` and `THM/`.
+
+The helper `<retronas_root>/bin/opl-art` reads Game IDs from ISO9660
+`SYSTEM.CNF`, then the filename or `ul.cfg`. `scan` lists missing
+`<GAMEID>_COV.jpg` and the other OPL art types. `fetch` downloads from a
+configurable archive or local mirror. `import` resizes your own images to OPL
+sizes. `audit` and `clean` report orphan art, create missing folders and fix
+`retronas:retronas` permissions.
+
+Optional AI lookup (`scan --ai-lookup` or `lookup`) uses
+`/etc/retronas/ai-lookup.env` when `RETRONAS_AI_LOOKUP_ENABLED=1`, and stays
+quiet when that file is missing or disabled.
+
+`retronas-opl-art.timer` is installed disabled. Details: `doc/ps2_opl_art.md`.
+Tests: `scripts/test-ps2-opl-art.sh`.
+
+## Optional: Shared AI Lookup (SearXNG + LiteLLM)
+
+The *Install* menu entry *ai-lookup* (index `126`) installs a shared online
+lookup service for LanDisc, PS2 OPL Artwork, GameCube Swiss, Dial-in PPP,
+and other RetroNAS tools. Consumers read `/etc/retronas/ai-lookup.env`
+(mode `0640`, group `retronas`) or call:
+
+```
+/opt/retronas/bin/retronas-ai-lookup query "<prompt>" [--search "<searxng query>"] [--json]
+```
+
+The helper returns non-zero with a clear message when lookup is disabled or
+unconfigured. Full contract: [doc/ai_lookup.md](doc/ai_lookup.md).
+
+Two modes:
+
+| Mode | What it does |
+| --- | --- |
+| `existing` | Point the env file at a LAN SearXNG and/or OpenAI-compatible / LiteLLM endpoint. Docker is not required. |
+| `local-docker` | Run SearXNG on `127.0.0.1:8888` (JSON format enabled) and LiteLLM on `127.0.0.1:4000` with `retronas-ai-lookup.service`. Needs Docker Engine and `docker compose`. |
+
+Default env values:
+
+```
+RETRONAS_AI_LOOKUP_ENABLED=1
+RETRONAS_SEARXNG_URL=http://127.0.0.1:8888
+RETRONAS_LLM_URL=http://127.0.0.1:4000/v1
+RETRONAS_LLM_API_KEY=
+RETRONAS_LLM_MODEL=gpt-4o-mini
+```
+
+Leave API keys empty in git. Put a real key in the env file or pass it to
+`retronas-ai-lookup configure`. Local Docker secrets are generated once
+under `/opt/retronas/etc/ai-lookup/secrets.env` (mode `0600`).
+
+Helper: *Status*, *Configure*, *Test*, *Enable*, *Disable*, *Start*, *Stop*.
+`test` checks SearXNG JSON search and LiteLLM `/v1/models` or `/health`.
+
+Ansible defaults: `retronas_ai_lookup_*` in `ansible/retronas_vars.yml`.
+
+Tests: `scripts/test-ai-lookup.sh`.
+
+## Optional: GameCube Swiss Network Share & Boot
+
+The *Install* menu entry *gamecube-swiss* (index `127`) prepares a
+Swiss-friendly Samba share so a GameCube running Swiss can load disc images
+and homebrew over the Broadband Adapter, ETH2GC, or Wii Ethernet.
+
+RetroNAS stores GameCube images in `roms/nintendo/gamecube/iso`. The
+installer links that folder as `gamecube/swiss/games`, matching the existing
+FSP layout, and exports `[gamecube]`. Swiss 0.7+ uses libsmb2 (SMB2/SMB3).
+Global Samba keeps `min protocol = CORE` for older consoles; SMB2 clients
+still negotiate SMB2.
+
+An optional Python HTTP index listens on TCP `8091`. FSP game boot remains
+*Install > fsp* (UDP `2121`). `.rvz` is not directly playable by Swiss on
+hardware.
+
+Helper: `/opt/retronas/bin/swiss-share status|audit|generate-config`.
+
+Full notes: `doc/gamecube_swiss.md`. Tests: `scripts/test-gamecube-swiss.sh`.
+
+
+## Optional: IPXBox (DOS IPX/SPX LAN tunnel)
+
+The *Install* menu entry *ipxbox* (index 128) builds
+[ipxbox](https://github.com/fragglet/ipxbox) from a pinned source commit
+(`217f386de1e451ad5a5cce608e142686e3fd81df`) and runs it as
+`retronas-ipxbox.service` under the unprivileged `ipxbox` user. DOSBox clients
+join over UDP (default port **10000**). Real MS-DOS and Windows 9x machines
+can join the same IPX network when TAP or libpcap bridging is enabled.
+
+On DOSBox:
+
+    config -set ipx true
+    IPXNET CONNECT 192.168.1.10 10000
+
+Settings live in `/etc/retronas/ipxbox.conf`. Status and client notes:
+`/opt/retronas/bin/ipxbox-ctl status`. Change the port, TAP interface, pcap
+bridge, or packet dump with `ipxbox-ctl configure`. UDP-only mode needs no
+extra capabilities. TAP / pcap add a systemd drop-in with `CAP_NET_ADMIN`
+and `CAP_NET_RAW`.
+
+The real upstream flags are `--port`, `--bridge=tap[:NAME]`,
+`--bridge=pcap:IFACE`, and `--dump_packets`. There is no `--tap`, `--pcap`,
+or `--qix` flag. DOSBox IPX has no encryption: use a trusted LAN or VPN.
+UDP 10000 is opened in the retro and modern firewalld zones.
+
+More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
+
+## Optional: ResFork (Classic Mac resource forks)
+
+The *Install* menu entry *resfork* (index 129) installs
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.2.0. ResFork reads
+and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
+codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
+a share, and serves a web UI.
+
+On amd64 and arm64 the installer downloads the static Linux tarball from the
+v0.2.0 release and checks its SHA-256. Other architectures, or
+`retronas_resfork_build_from_source: true`, build the pinned commit
+`9d6157b70f0a6a9b541c1af665274e7722319adb` with Go. The binary is installed at
+`/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
+
+`resfork.service` runs as the RetroNAS user and listens on TCP **8480**
+(`retronas_resfork_port`). The unit starts only after `GET /healthz` returns
+HTTP 200. Config is `/etc/retronas/resfork/config.yaml`:
+
+```
+listen: 0.0.0.0:8480
+watch: <retronas_path>/macintosh/incoming
+root: <retronas_path>/macintosh
+backend: xattr
+auto_fix_tc: true
+poll_interval: 5s
+```
+
+The default backend `xattr` stores Finder info in `user.org.netatalk.Metadata`
+and the resource fork in `user.org.netatalk.ResourceFork`. That matches
+Netatalk 4 `ea = sys` and Samba `vfs_fruit` (`fruit:metadata = netatalk`).
+If the macintosh folder cannot store user extended attributes, the installer
+falls back to `appledouble`. Drop files into
+`<retronas_path>/macintosh/incoming`. Open `http://<retronas-ip>:8480/` on the
+LAN. TCP 8480 is opened in the retro and modern firewalld zones when those
+zones are active.
+
+Helper: `/opt/retronas/scripts/resfork.sh` with `status`, `check`, `audit`,
+`fix-tc` (dry-run unless `--apply`), `restart`, and `guide`.
+*Install > resfork* has the same actions.
+
+Tests: `scripts/maint/tests/test-resfork.sh`.
 
 

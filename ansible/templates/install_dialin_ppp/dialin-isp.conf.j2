@@ -1,0 +1,22 @@
+# RetroNAS dial-in PPP (pi-isp). Written once; later installer runs keep edits.
+# MODE: modem (USB analog modem, DreamPi-style) or null-modem (serial cable).
+MODE={{ dialin_mode }}
+DEVICE={{ dialin_device }}
+BAUD={{ dialin_baud }}
+LOCAL_IP={{ dialin_local_ip }}
+REMOTE_IP={{ dialin_remote_ip }}
+NETMASK={{ dialin_netmask }}
+MTU={{ dialin_mtu }}
+MRU={{ dialin_mru }}
+DNS={{ dialin_dns }}
+# Optional Dreamcast / DreamPi DNS override. Empty = use DNS.
+DREAMCAST_DNS={{ dialin_dreamcast_dns }}
+AT_INIT={{ dialin_at_init }}
+PAP_USER={{ dialin_pap_user }}
+PAP_SECRET={{ dialin_pap_secret }}
+NAT={{ 0 if dialin_nat in [false, 'false', 'False', 'no', '0', 0] else 1 }}
+ENABLE_DNSMASQ={{ 1 if dialin_dnsmasq in [true, 'true', 'True', 'yes', '1', 1] else 0 }}
+ANSWER_ON_OFFHOOK=1
+WAIT_DEVICE=1
+PPP_OPTIONS=/etc/ppp/options.retronas-isp
+PPPD=/usr/sbin/pppd
