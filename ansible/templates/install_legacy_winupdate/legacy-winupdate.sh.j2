@@ -1,0 +1,87 @@
+#!/bin/bash
+#
+# RetroNAS menu helper for the Legacy Windows Update Mirror.
+#   legacy-winupdate.sh status|list|client-info|rebuild-index|verify-checksums|guide
+#   legacy-winupdate.sh path <os>
+#   legacy-winupdate.sh sync [--os OS] [--dry-run]
+# Add "pause" to wait for Enter.
+#
+CLI="${WIN_UPDATES_CLI:-{{ retronas_root }}/bin/retronas-win-updates}"
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  case "${arg}" in
+    pause) PAUSE=1 ;;
+    *) ARGS+=("${arg}") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+COMMAND="${1:-status}"
+[ $# -gt 0 ] && shift
+if [ "${1:-}" = "${COMMAND}" ]; then
+  shift
+fi
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r _ || true
+    echo
+  fi
+}
+
+guide() {
+  cat <<'EOF'
+RetroNAS Legacy Windows Update Mirror
+=====================================
+HTTP/1.0 landing page: http://<retronas-ip>:8115/
+Samba share:           \\<retronas-ip>\win-updates
+FTP:                   ftp://<retronas-ip>/windows/updates/
+
+Copy licensed installers into the per-OS folders, then:
+  retronas-win-updates rebuild-index
+
+Storage defaults to link (proxy online files, no local copy).
+  retronas-win-updates storage
+  retronas-win-updates prune
+  retronas-win-updates sync --os winxp --mirror
+  retronas-win-updates pin IE8XP
+
+Windows 2000-8.1:
+  1. Install ROOTSUPD / root certs
+  2. Install Legacy Update
+  3. Import /clients/retronas-wu.reg
+  4. Reboot and run Windows Update
+
+Windows 95/98/ME/NT 4.0:
+  1. Append /clients/hosts to the Windows HOSTS file
+  2. Optional PAC /clients/retronas-wu.pac via WebOne :8080
+  3. Start Menu -> Windows Update (IE 4/5/6)
+  4. Or run rnupdate.bat
+
+MS-DOS / Windows 3.x:
+  Run RNUPDATE.BAT with mTCP HTGET, or from the mapped share.
+EOF
+}
+
+case "${COMMAND}" in
+  guide) guide ;;
+  sync) "${CLI}" sync "$@" ;;
+  path) "${CLI}" path "$@" ;;
+  import) "${CLI}" import "$@" ;;
+  status|list|client-info|rebuild-index|verify-checksums|storage|prune)
+    "${CLI}" "${COMMAND}" "$@"
+    ;;
+  pin|evict)
+    "${CLI}" "${COMMAND}" "$@"
+    ;;
+  *)
+    echo "Usage: $0 status|list|client-info|rebuild-index|verify-checksums|path|sync|storage|prune|pin|evict|guide [pause]"
+    maybe_pause
+    exit 1
+    ;;
+esac
+RC=$?
+maybe_pause
+exit ${RC}

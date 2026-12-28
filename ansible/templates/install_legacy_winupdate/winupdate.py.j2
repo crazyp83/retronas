@@ -1,0 +1,1555 @@
+#!/usr/bin/env python3
+# RetroNAS Legacy Windows Update Mirror
+# HTTP/1.0 cache, manifests, client files, and CLI helpers.
+# RetroNAS does not include Microsoft binaries. Cache only files you are
+# licensed to keep.
+from __future__ import print_function
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+try:
+    from urllib.parse import unquote, urlparse
+    from urllib.request import urlopen, Request
+except ImportError:
+    from urlparse import urlparse
+    from urllib import unquote, urlopen
+    from urllib2 import Request
+
+DEFAULT_ROOT = "{{ win_updates_path }}"
+DEFAULT_HOST = "{{ win_updates_host }}"
+DEFAULT_PORT = {{ win_updates_port }}
+DEFAULT_SOURCES = "{{ win_updates_sources }}"
+DEFAULT_CONF = "{{ win_updates_conf }}"
+ADVERTISE = "{{ win_updates_advertise }}"
+
+OS_DIRS = [
+    "dos", "win3x", "win95", "win98", "winme", "winnt4",
+    "win2000", "winxp", "winvista", "win7", "win81",
+    "wsusoffline", "legacyupdate", "wur", "certs", "clients",
+]
+
+OS_ALIASES = {
+    "dos": "dos", "msdos": "dos", "freedos": "dos",
+    "win3x": "win3x", "win31": "win3x", "win311": "win3x", "wfw": "win3x",
+    "win95": "win95", "95": "win95",
+    "win98": "win98", "98": "win98", "win98se": "win98", "98se": "win98",
+    "winme": "winme", "me": "winme",
+    "winnt4": "winnt4", "nt4": "winnt4", "nt": "winnt4",
+    "win2000": "win2000", "2000": "win2000", "win2k": "win2000",
+    "winxp": "winxp", "xp": "winxp",
+    "winvista": "winvista", "vista": "winvista",
+    "win7": "win7", "7": "win7",
+    "win81": "win81", "81": "win81", "win8": "win81", "8.1": "win81",
+    "wsusoffline": "wsusoffline", "wsus": "wsusoffline",
+    "legacyupdate": "legacyupdate", "legacy": "legacyupdate",
+    "wur": "wur", "windowsupdaterestored": "wur",
+    "certs": "certs", "rootsupd": "certs",
+}
+
+PATH_OS = [
+    "dos", "win3x", "win95", "win98", "winme", "winnt4",
+    "win2000", "winxp", "winvista", "win7", "win81",
+]
+
+# Ordered upgrade steps. names are preferred 8.3 / short filenames.
+PATHS = {
+    "dos": [
+        ("DOS622SU", "MS-DOS 6.22 Step-Up / updates", ["DOS622SU.EXE", "STEPUP.EXE", "62SETUP.EXE"]),
+        ("DOSY2K", "MS-DOS Y2K patches", ["DOSY2K.EXE", "Y2KDOS.EXE"]),
+        ("HIMEMX", "HIMEMX extended memory manager", ["HIMEMX.EXE", "HIMEMX.ZIP"]),
+        ("JEMM", "JEMM / JEMMEX memory manager", ["JEMMEX.EXE", "JEMM.ZIP"]),
+        ("PKTDRV", "Packet drivers", ["PKTDRV.ZIP", "PACKET.ZIP"]),
+        ("MTCP", "mTCP TCP/IP suite (HTGET/FTP)", ["MTCP.ZIP", "MTCPCFG.ZIP"]),
+        ("ETHERDFS", "EtherDFS client", ["ETHERDFS.ZIP", "ETHDFS.EXE"]),
+        ("CTMOUSE", "CuteMouse driver", ["CTMOUSE.EXE", "CUTEMOUS.ZIP"]),
+    ],
+    "win3x": [
+        ("W311UPD", "Windows 3.1 to 3.11 update", ["W311UPD.EXE", "WW0981.EXE"]),
+        ("TCP32B", "TCP/IP-32b for WfW 3.11", ["TCP32B.EXE", "WFWTCP.EXE"]),
+        ("WIN32S", "Win32s 1.30c", ["WIN32S.EXE", "PW1118.EXE"]),
+        ("VFW11E", "Video for Windows 1.1e", ["VFW11E.EXE", "VFW.EXE"]),
+        ("W3XY2K", "Windows 3.x Y2K File Manager fix", ["W3XY2K.EXE", "WFWY2K.EXE"]),
+    ],
+    "win95": [
+        ("W95SP1", "Windows 95 Service Pack 1 / OSR updates", ["W95SP1.EXE", "SETUP.EXE"]),
+        ("W95Y2K", "Windows 95 Y2K update", ["W95Y2K.EXE"]),
+        ("IE6W95", "Internet Explorer 5.5/6 for Windows 95", ["IE6W95.EXE", "IE55W95.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("WUR31", "Windows Update Restored v3.1 helper", ["WUR31.EXE", "WURESET.EXE"]),
+    ],
+    "win98": [
+        ("W98SESP", "Windows 98 SE / unofficial service pack files", ["W98SESP.EXE"]),
+        ("W98Y2K", "Windows 98 Y2K update", ["W98Y2K.EXE"]),
+        ("IE6W98", "Internet Explorer 6 for Windows 98", ["IE6W98.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("WUR31", "Windows Update Restored v3.1 or v4 helper", ["WUR31.EXE", "WURV4.EXE"]),
+    ],
+    "winme": [
+        ("WMEY2K", "Windows ME updates / Y2K follow-ups", ["WMEY2K.EXE"]),
+        ("IE6WME", "Internet Explorer 6 for Windows ME", ["IE6WME.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("WUR31", "Windows Update Restored v3.1 or v4 helper", ["WUR31.EXE", "WURV4.EXE"]),
+    ],
+    "winnt4": [
+        ("NT4SP6A", "Windows NT 4.0 Service Pack 6a", ["NT4SP6A.EXE", "SP6I386.EXE"]),
+        ("IE6NT4", "Internet Explorer 6 for NT 4.0", ["IE6NT4.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("WUR31", "Windows Update Restored v3.1 helper", ["WUR31.EXE"]),
+    ],
+    "win2000": [
+        ("W2KSP4", "Windows 2000 Service Pack 4", ["W2KSP4.EXE", "W2KSP4_EN.EXE"]),
+        ("W2KUR1", "Windows 2000 Update Rollup 1", ["W2KUR1.EXE"]),
+        ("IE6W2K", "Internet Explorer 6 for Windows 2000", ["IE6W2K.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "winxp": [
+        ("XPSP3", "Windows XP Service Pack 3", ["XPSP3.EXE", "WindowsXP-KB936929-SP3-x86-ENU.exe"]),
+        ("IE8XP", "Internet Explorer 8 for Windows XP", ["IE8-XP.EXE", "IE8XP.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "winvista": [
+        ("VISTASP2", "Windows Vista Service Pack 2", ["VISTASP2.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "win7": [
+        ("WIN7SP1", "Windows 7 Service Pack 1", ["WIN7SP1.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "win81": [
+        ("WIN81U1", "Windows 8.1 Update / servicing stack", ["WIN81U1.EXE", "WINBLUE.MSU"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+}
+
+SHARED_SEARCH = {
+    "ROOTSUPD": ["certs", "win95", "win98", "winme", "winnt4", "win2000", "winxp", "winvista", "win7", "win81"],
+    "LEGACYUPD": ["legacyupdate", "win2000", "winxp", "winvista", "win7", "win81"],
+    "WSUSOFF": ["wsusoffline"],
+    "WUR31": ["wur", "win95", "win98", "winme", "winnt4"],
+}
+
+STORAGE_MODES = ("link", "cache", "mirror")
+STATE_NAME = ".win-updates-storage.json"
+
+
+def load_conf_file():
+    path = os.environ.get("WIN_UPDATES_CONF", DEFAULT_CONF)
+    values = {}
+    if not path or not os.path.isfile(path):
+        return values
+    try:
+        with open(path, "r") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                values[key.strip()] = val.strip().strip('"').strip("'")
+    except OSError:
+        return values
+    return values
+
+
+def conf_get(key, default=""):
+    if key in os.environ and str(os.environ.get(key, "")).strip() != "":
+        return os.environ.get(key)
+    values = load_conf_file()
+    if key in values and str(values.get(key, "")).strip() != "":
+        return values.get(key)
+    return default
+
+
+def storage_mode(os_name=None):
+    if os_name:
+        per = conf_get("WIN_UPDATES_STORAGE_%s" % str(os_name).upper(), "")
+        if per:
+            mode = str(per).strip().lower()
+            if mode in STORAGE_MODES:
+                return mode
+    mode = str(conf_get("WIN_UPDATES_STORAGE", "link")).strip().lower()
+    return mode if mode in STORAGE_MODES else "link"
+
+
+def max_cache_bytes():
+    raw_bytes = conf_get("WIN_UPDATES_MAX_CACHE_BYTES", "")
+    if raw_bytes:
+        try:
+            return max(0, int(float(raw_bytes)))
+        except ValueError:
+            pass
+    raw = conf_get("WIN_UPDATES_MAX_CACHE_MB", "2048")
+    try:
+        return max(0, int(float(raw) * 1024 * 1024))
+    except ValueError:
+        return 2048 * 1024 * 1024
+
+
+def state_path(root):
+    return os.path.join(root, STATE_NAME)
+
+
+def load_state(root):
+    path = state_path(root)
+    data = {"pins": [], "online": {}, "lru": {}}
+    if os.path.isfile(path):
+        try:
+            with open(path, "r") as handle:
+                loaded = json.load(handle)
+            if isinstance(loaded, dict):
+                data["pins"] = list(loaded.get("pins") or [])
+                data["online"] = dict(loaded.get("online") or {})
+                data["lru"] = dict(loaded.get("lru") or {})
+        except (OSError, ValueError):
+            pass
+    return data
+
+
+def save_state(root, data):
+    path = state_path(root)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as handle:
+        json.dump(data, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.replace(tmp, path)
+
+
+def refresh_online_catalog(root, sources_path=None):
+    sources_path = sources_path or conf_get("WIN_UPDATES_SOURCES", DEFAULT_SOURCES)
+    state = load_state(root)
+    online = dict(state.get("online") or {})
+    if sources_path and os.path.isfile(sources_path):
+        try:
+            items = load_sources(sources_path)
+        except Exception:
+            items = []
+        for item in items:
+            item_id = str(item.get("id") or "").strip()
+            url = str(item.get("url") or "").strip()
+            if not item_id or not url:
+                continue
+            os_name = canon_os(item.get("os", "")) or item.get("os", "")
+            filename = item.get("filename") or os.path.basename(item.get("dest") or "") or (item_id + ".BIN")
+            dest = item.get("dest") or ("%s/%s" % (os_name, filename))
+            online[item_id] = {
+                "url": url,
+                "os": os_name,
+                "filename": filename,
+                "dest": dest,
+                "sha256": item.get("sha256") or "",
+                "title": item.get("title") or item_id,
+            }
+    state["online"] = online
+    save_state(root, state)
+    return online
+
+
+def lookup_online(root, item_id=None, os_name=None, filename=None):
+    state = load_state(root)
+    online = state.get("online") or {}
+    if item_id and item_id in online:
+        return item_id, online[item_id]
+    if item_id:
+        for key, meta in online.items():
+            if key.lower() == str(item_id).lower():
+                return key, meta
+    if os_name and filename:
+        want_os = canon_os(os_name) or os_name
+        want_name = filename.lower()
+        for key, meta in online.items():
+            if (meta.get("os") == want_os or not want_os) and str(meta.get("filename", "")).lower() == want_name:
+                return key, meta
+            dest = str(meta.get("dest") or "")
+            if dest.lower() == ("%s/%s" % (want_os, filename)).lower():
+                return key, meta
+    return None, None
+
+
+def is_pinned(root, item_id, relpath=""):
+    pins = set(load_state(root).get("pins") or [])
+    return item_id in pins or relpath in pins
+
+
+def local_badge(root, item_id, relpath):
+    if not relpath:
+        return "[LOCAL]"
+    state = load_state(root)
+    lru = state.get("lru") or {}
+    if relpath in lru and not is_pinned(root, item_id, relpath):
+        return "[CACHED]"
+    return "[LOCAL]"
+
+
+def cache_files(root):
+    files = []
+    skip_prefixes = ("clients/", "api/", "index.html", "catalog.json", "SHA256SUMS", "README.txt", STATE_NAME)
+    for full in list_files(root):
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        if rel.startswith(".") or rel == STATE_NAME or rel.startswith(skip_prefixes) or rel in skip_prefixes:
+            continue
+        files.append((full, rel, os.path.getsize(full), os.path.getatime(full)))
+    return files
+
+
+def cache_usage_bytes(root):
+    return sum(item[2] for item in cache_files(root))
+
+
+def lru_usage_bytes(root):
+    total = 0
+    for rel in (load_state(root).get("lru") or {}):
+        full = os.path.join(root, rel)
+        if os.path.isfile(full):
+            total += os.path.getsize(full)
+    return total
+
+
+def touch_lru(root, relpath, pinned=False):
+    state = load_state(root)
+    full = os.path.join(root, relpath)
+    if not os.path.isfile(full):
+        return
+    now = time.time()
+    try:
+        os.utime(full, (now, os.path.getmtime(full)))
+    except OSError:
+        pass
+    entry = dict((state.get("lru") or {}).get(relpath) or {})
+    entry["atime"] = now
+    entry["bytes"] = os.path.getsize(full)
+    entry["pinned"] = bool(pinned or is_pinned(root, "", relpath))
+    state.setdefault("lru", {})[relpath] = entry
+    save_state(root, state)
+
+
+def enforce_quota(root, max_bytes=None):
+    limit = max_cache_bytes() if max_bytes is None else int(max_bytes)
+    evicted = []
+    if limit <= 0:
+        return evicted
+    state = load_state(root)
+    pins = set(state.get("pins") or [])
+    while lru_usage_bytes(root) > limit:
+        candidates = []
+        lru = state.get("lru") or {}
+        for full, rel, size, atime in cache_files(root):
+            if rel in pins or os.path.basename(rel) in pins:
+                continue
+            if is_pinned(root, "", rel):
+                continue
+            stamp = (lru.get(rel) or {}).get("atime", atime)
+            # Only auto-evict files that entered through the on-demand cache.
+            if rel in lru and not (lru.get(rel) or {}).get("pinned"):
+                candidates.append((stamp, rel, full, size))
+        if not candidates:
+            break
+        candidates.sort()
+        _stamp, rel, full, _size = candidates[0]
+        try:
+            os.remove(full)
+        except OSError:
+            break
+        evicted.append(rel)
+        state.get("lru", {}).pop(rel, None)
+        save_state(root, state)
+    return evicted
+
+
+def prune_cache(root, max_bytes=None):
+    return enforce_quota(root, max_bytes=max_bytes)
+
+
+def fetch_url_bytes(url):
+    parsed = urlparse(url)
+    if parsed.scheme == "file":
+        src = unquote(parsed.path)
+        with open(src, "rb") as handle:
+            return handle.read()
+    curl = shutil.which("curl") if hasattr(shutil, "which") else None
+    if not curl and os.path.isfile("/usr/bin/curl"):
+        curl = "/usr/bin/curl"
+    if curl:
+        out = subprocess.check_output([curl, "-L", "--fail", "--silent", "--show-error", url])
+        return out
+    req = Request(url)
+    with urlopen(req) as resp:
+        return resp.read()
+
+
+def proxy_fetch(root, item_id=None, os_name=None, filename=None, save=None):
+    key, meta = lookup_online(root, item_id=item_id, os_name=os_name, filename=filename)
+    if not meta:
+        return None
+    url = meta.get("url") or ""
+    if not url:
+        return None
+    data = fetch_url_bytes(url)
+    mode = storage_mode(meta.get("os"))
+    do_save = save if save is not None else (mode == "cache")
+    dest_rel = meta.get("dest") or ""
+    if do_save and dest_rel:
+        dest = os.path.join(root, dest_rel)
+        os.makedirs(os.path.dirname(dest) or root, exist_ok=True)
+        with open(dest, "wb") as handle:
+            handle.write(data)
+        touch_lru(root, dest_rel, pinned=False)
+        if mode == "cache":
+            enforce_quota(root)
+    return {
+        "id": key,
+        "data": data,
+        "filename": meta.get("filename") or filename or "download.bin",
+        "dest": dest_rel,
+        "url": url,
+        "saved": bool(do_save and dest_rel),
+    }
+
+
+def pin_item(root, item_id, sources_path=None):
+    refresh_online_catalog(root, sources_path)
+    state = load_state(root)
+    pins = list(state.get("pins") or [])
+    if item_id not in pins:
+        pins.append(item_id)
+    state["pins"] = pins
+    save_state(root, state)
+    key, meta = lookup_online(root, item_id=item_id)
+    dest_rel = ""
+    if meta:
+        dest_rel = meta.get("dest") or ""
+        dest = os.path.join(root, dest_rel) if dest_rel else ""
+        if dest_rel and not os.path.isfile(dest):
+            proxy_fetch(root, item_id=item_id, save=True)
+        if dest_rel:
+            touch_lru(root, dest_rel, pinned=True)
+            if dest_rel not in pins:
+                pins.append(dest_rel)
+                state = load_state(root)
+                state["pins"] = pins
+                save_state(root, state)
+    return dest_rel or item_id
+
+
+def evict_item(root, item_id):
+    state = load_state(root)
+    pins = [p for p in (state.get("pins") or []) if p != item_id]
+    key, meta = lookup_online(root, item_id=item_id)
+    removed = []
+    targets = []
+    if meta and meta.get("dest"):
+        targets.append(meta["dest"])
+        pins = [p for p in pins if p != meta["dest"]]
+    for full, rel, _size, _atime in cache_files(root):
+        if rel == item_id or os.path.basename(rel) == item_id or rel.endswith("/" + item_id):
+            targets.append(rel)
+    for rel in targets:
+        full = os.path.join(root, rel)
+        if os.path.isfile(full):
+            os.remove(full)
+            removed.append(rel)
+        state.get("lru", {}).pop(rel, None)
+    state["pins"] = pins
+    save_state(root, state)
+    return removed
+
+
+def storage_report(root):
+    used = cache_usage_bytes(root)
+    limit = max_cache_bytes()
+    state = load_state(root)
+    lines = [
+        "storage mode: %s" % storage_mode(),
+        "max_cache_mb: %s" % conf_get("WIN_UPDATES_MAX_CACHE_MB", "2048"),
+        "used_bytes: %d" % used,
+        "cache_bytes: %d" % lru_usage_bytes(root),
+        "limit_bytes: %d" % limit,
+        "pins: %s" % (", ".join(state.get("pins") or []) or "(none)"),
+        "online links: %d" % len(state.get("online") or {}),
+        "lru entries: %d" % len(state.get("lru") or {}),
+    ]
+    for os_name in PATH_OS:
+        lines.append("  %s mode: %s" % (os_name, storage_mode(os_name)))
+    return lines
+
+
+
+def canon_os(name):
+    if not name:
+        return None
+    return OS_ALIASES.get(str(name).strip().lower())
+
+
+def lan_ip():
+    if ADVERTISE:
+        return ADVERTISE
+    env = os.environ.get("WIN_UPDATES_ADVERTISE", "").strip()
+    if env:
+        return env
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        return socket.gethostbyname(socket.gethostname())
+    except Exception:
+        return "127.0.0.1"
+
+
+def base_url(port=None):
+    port = int(port or os.environ.get("WIN_UPDATES_PORT") or DEFAULT_PORT)
+    return "http://%s:%s" % (lan_ip(), port)
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def safe_join(root, rel):
+    rel = unquote(rel or "").replace("\\", "/").lstrip("/")
+    if not rel or "\x00" in rel or rel.startswith("../") or "/../" in ("/" + rel + "/"):
+        if rel in ("",):
+            return os.path.realpath(root)
+        if ".." in rel.split("/"):
+            return None
+    root_real = os.path.realpath(root)
+    candidate = os.path.realpath(os.path.join(root_real, rel))
+    try:
+        if os.path.commonpath([root_real, candidate]) != root_real:
+            return None
+    except ValueError:
+        return None
+    return candidate
+
+
+def list_files(folder):
+    found = []
+    if not os.path.isdir(folder):
+        return found
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            if name.startswith("."):
+                continue
+            full = os.path.join(dirpath, name)
+            if os.path.isfile(full):
+                found.append(full)
+    found.sort()
+    return found
+
+
+def find_named(root, os_name, names, step_id=None):
+    search_dirs = []
+    if os_name:
+        search_dirs.append(os.path.join(root, os_name))
+    if step_id and step_id in SHARED_SEARCH:
+        for extra in SHARED_SEARCH[step_id]:
+            search_dirs.append(os.path.join(root, extra))
+    seen = set()
+    for folder in search_dirs:
+        if folder in seen or not os.path.isdir(folder):
+            continue
+        seen.add(folder)
+        lower_map = {}
+        for dirpath, dirnames, filenames in os.walk(folder):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for fname in filenames:
+                lower_map[fname.lower()] = os.path.join(dirpath, fname)
+        for name in names:
+            hit = lower_map.get(name.lower())
+            if hit:
+                rel = os.path.relpath(hit, root).replace(os.sep, "/")
+                return hit, rel, os.path.basename(hit)
+    return None, None, None
+
+
+def step_status(root, os_name):
+    rows = []
+    for index, (step_id, title, names) in enumerate(PATHS.get(os_name, []), 1):
+        full, rel, filename = find_named(root, os_name, names, step_id)
+        cached = bool(full)
+        size = os.path.getsize(full) if cached else 0
+        digest = sha256_file(full) if cached else ""
+        online_id, online = lookup_online(root, item_id=step_id, os_name=os_name, filename=names[0])
+        if cached:
+            badge = local_badge(root, step_id, rel)
+            href = rel
+        elif online:
+            badge = "[ONLINE LINK]"
+            href = "proxy/%s" % (online_id or step_id)
+            filename = online.get("filename") or names[0]
+        else:
+            badge = "[MISSING]"
+            href = ""
+        rows.append({
+            "step": index,
+            "id": step_id,
+            "title": title,
+            "names": names,
+            "cached": cached,
+            "path": rel or "",
+            "href": href,
+            "filename": filename or names[0],
+            "bytes": size,
+            "sha256": digest,
+            "badge": badge,
+            "online": bool(online),
+        })
+    return rows
+
+
+def extra_cached_files(root, os_name, known_paths):
+    extras = []
+    folder = os.path.join(root, os_name)
+    for full in list_files(folder):
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        if rel in known_paths:
+            continue
+        extras.append({
+            "step": 0,
+            "id": "FILE",
+            "title": os.path.basename(full),
+            "cached": True,
+            "path": rel,
+            "href": rel,
+            "filename": os.path.basename(full),
+            "bytes": os.path.getsize(full),
+            "sha256": sha256_file(full),
+            "badge": local_badge(root, os.path.basename(full), rel),
+        })
+    return extras
+
+
+def extra_online_items(root, os_name, known_ids, known_paths):
+    extras = []
+    online = load_state(root).get("online") or {}
+    for item_id, meta in sorted(online.items()):
+        if (meta.get("os") or "") != os_name:
+            continue
+        if item_id in known_ids:
+            continue
+        dest = meta.get("dest") or ""
+        if dest and dest in known_paths:
+            continue
+        if dest and os.path.isfile(os.path.join(root, dest)):
+            continue
+        extras.append({
+            "step": 0,
+            "id": item_id,
+            "title": meta.get("title") or item_id,
+            "cached": False,
+            "path": "",
+            "href": "proxy/%s" % item_id,
+            "filename": meta.get("filename") or item_id,
+            "bytes": 0,
+            "sha256": meta.get("sha256") or "",
+            "badge": "[ONLINE LINK]",
+        })
+    return extras
+
+
+def manifest_text(root, os_name):
+    os_name = canon_os(os_name) or os_name
+    lines = ["# RetroNAS win-updates manifest", "# STEP|ID|FILENAME|BYTES|SHA256|TITLE"]
+    rows = step_status(root, os_name)
+    known = set()
+    step_no = 0
+    for row in rows:
+        if not row["cached"]:
+            continue
+        step_no += 1
+        known.add(row["path"])
+        title = row["title"].replace("|", "/")
+        lines.append("%d|%s|%s|%d|%s|%s" % (
+            step_no, row["id"], row["filename"], row["bytes"], row["sha256"], title
+        ))
+    for extra in extra_cached_files(root, os_name, known):
+        step_no += 1
+        title = extra["title"].replace("|", "/")
+        lines.append("%d|%s|%s|%d|%s|%s" % (
+            step_no, extra["id"], extra["filename"], extra["bytes"], extra["sha256"], title
+        ))
+    return "\r\n".join(lines) + "\r\n"
+
+
+def html_escape(text):
+    return (str(text)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
+def page_wrap(title, body):
+    return (
+        "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\r\n"
+        "<HTML>\r\n<HEAD>\r\n"
+        "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=iso-8859-1\">\r\n"
+        "<TITLE>%s</TITLE>\r\n"
+        "</HEAD>\r\n"
+        "<BODY BGCOLOR=\"#FFFFFF\" TEXT=\"#000000\" LINK=\"#0000EE\" VLINK=\"#551A8B\">\r\n"
+        "<H1>%s</H1>\r\n"
+        "%s\r\n"
+        "<HR>\r\n"
+        "<P><A HREF=\"/\">Home</A> | <A HREF=\"/paths\">Upgrade paths</A> | "
+        "<A HREF=\"/clients/retronas-wu.reg\">WU .reg</A> | "
+        "<A HREF=\"/clients/hosts\">hosts</A> | "
+        "<A HREF=\"/clients/RNUPDATE.BAT\">RNUPDATE.BAT</A></P>\r\n"
+        "<P>RetroNAS Legacy Windows Update Mirror. HTTP/1.0, no TLS. "
+        "Cache only files you are licensed to keep.</P>\r\n"
+        "</BODY>\r\n</HTML>\r\n"
+    ) % (html_escape(title), html_escape(title), body)
+
+
+def landing_page(root, port):
+    url = base_url(port)
+    parts = []
+    parts.append("<P>LAN cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0, "
+                 "2000, XP, Vista, 7 and 8.1. Open this page in IE 3/4/5/6 or "
+                 "download files with mTCP <TT>HTGET</TT>.</P>")
+    parts.append("<P>HTTP: <TT>%s/</TT><BR>Samba: <TT>\\\\%s\\win-updates</TT><BR>"
+                 "FTP: <TT>ftp://%s/windows/updates/</TT></P>" % (
+                     html_escape(url), html_escape(lan_ip()), html_escape(lan_ip())))
+    parts.append("<H2>Per-OS folders</H2><TABLE BORDER=1 CELLPADDING=4>")
+    parts.append("<TR><TH>OS</TH><TH>Folder</TH><TH>Cached files</TH><TH>Path</TH></TR>")
+    for os_name in PATH_OS + ["wsusoffline", "legacyupdate", "wur", "certs"]:
+        folder = os.path.join(root, os_name)
+        count = len(list_files(folder))
+        parts.append(
+            "<TR><TD>%s</TD><TD><A HREF=\"/%s/\">%s/</A></TD><TD>%d</TD>"
+            "<TD><A HREF=\"/paths/%s\">upgrade path</A></TD></TR>" % (
+                html_escape(os_name), os_name, os_name, count, os_name
+            )
+        )
+    parts.append("</TABLE>")
+    parts.append("<H2>Built-in Windows Update clients</H2>")
+    parts.append("<UL>")
+    parts.append("<LI>Windows 2000 / XP / Vista / 7 / 8.1: download "
+                 "<A HREF=\"/clients/retronas-wu.reg\">retronas-wu.reg</A>, "
+                 "install root certs, then install "
+                 "<A HREF=\"/legacyupdate/\">Legacy Update</A> so Automatic Updates "
+                 "can query this HTTP server without TLS failures.</LI>")
+    parts.append("<LI>Windows 95 / 98 / ME / NT 4.0: merge "
+                 "<A HREF=\"/clients/hosts\">the hosts snippet</A> so "
+                 "<TT>windowsupdate.microsoft.com</TT>, "
+                 "<TT>v4.windowsupdate.microsoft.com</TT> and "
+                 "<TT>download.windowsupdate.com</TT> resolve to RetroNAS. "
+                 "Optional PAC: <A HREF=\"/clients/retronas-wu.pac\">retronas-wu.pac</A> "
+                 "(Retro Web Proxy Hub / WebOne on TCP 8080).</LI>")
+    parts.append("<LI>MS-DOS and Windows 3.x: run "
+                 "<A HREF=\"/clients/RNUPDATE.BAT\">RNUPDATE.BAT</A> with mTCP HTGET "
+                 "or a mapped share.</LI>")
+    parts.append("<LI>Windows 95 and later auto-updater: "
+                 "<A HREF=\"/clients/rnupdate.bat\">rnupdate.bat</A> + "
+                 "<A HREF=\"/clients/rnupdate.vbs\">rnupdate.vbs</A>.</LI>")
+    parts.append("</UL>")
+    parts.append("<H2>One-click cached downloads</H2>")
+    for os_name in PATH_OS:
+        parts.append("<H3>%s</H3><UL>" % html_escape(os_name))
+        rows = step_status(root, os_name)
+        known_ids = set(row["id"] for row in rows)
+        known_paths = set(row["path"] for row in rows if row.get("path"))
+        rows = rows + extra_cached_files(root, os_name, known_paths) + extra_online_items(root, os_name, known_ids, known_paths)
+        any_listed = False
+        for row in rows:
+            if row.get("badge") == "[MISSING]":
+                continue
+            any_listed = True
+            href = row.get("href") or row.get("path") or ""
+            parts.append("<LI>%s <A HREF=\"/%s\">%s</A> - %s</LI>" % (
+                html_escape(row.get("badge") or "[LOCAL]"), html_escape(href), html_escape(row["filename"]), html_escape(row["title"])
+            ))
+        if not any_listed:
+            parts.append("<LI>No local or online files yet. Drop licensed installers into <TT>%s/</TT> or add a URL to the sources manifest.</LI>" % os_name)
+        parts.append("<LI><A HREF=\"/api/manifest/%s.txt\">manifest %s.txt</A></LI>" % (os_name, os_name))
+        parts.append("</UL>")
+    parts.append("<H2>Client setup notes</H2>")
+    parts.append("<P>Windows 9x Start Menu - Windows Update uses IE 4/5/6. "
+                 "After the hosts file points Microsoft Update names at RetroNAS, "
+                 "the built-in tool reaches this HTTP/1.0 server or Windows Update Restored.</P>")
+    parts.append("<P>Windows 2000-8.1 Automatic Updates reads "
+                 "<TT>HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate</TT> "
+                 "(<TT>WUServer</TT>, <TT>WUStatusServer</TT>) and "
+                 "<TT>AU\\UseWUServer=1</TT> from the .reg file. "
+                 "Legacy Update bootstrap installs a modern TLS stack and root certs "
+                 "so the built-in client can keep working.</P>")
+    return page_wrap("RetroNAS Legacy Windows Update Mirror", "\n".join(parts))
+
+
+def paths_index_page(root):
+    parts = ["<P>Ordered upgrade paths. [LOCAL] is hosted on RetroNAS. "
+             "[CACHED] is an on-demand copy. [ONLINE LINK] is fetched through "
+             "this HTTP/1.0 server without keeping the file. [MISSING] means "
+             "copy a licensed file into the OS folder or add a source URL.</P><UL>"]
+    for os_name in PATH_OS:
+        parts.append("<LI><A HREF=\"/paths/%s\">%s</A></LI>" % (os_name, os_name))
+    parts.append("</UL>")
+    return page_wrap("Upgrade Path Planner", "\n".join(parts))
+
+
+def paths_os_page(root, os_name):
+    os_name = canon_os(os_name)
+    if os_name not in PATHS:
+        return None
+    parts = ["<P>Install in this order. DOS and Windows 3.x clients should keep 8.3 filenames.</P>"]
+    parts.append("<TABLE BORDER=1 CELLPADDING=4>")
+    parts.append("<TR><TH>Step</TH><TH>ID</TH><TH>Title</TH><TH>Status</TH><TH>File</TH></TR>")
+    rows = step_status(root, os_name)
+    known_ids = set(row["id"] for row in rows)
+    known_paths = set(row["path"] for row in rows if row.get("path"))
+    rows = rows + extra_cached_files(root, os_name, known_paths) + extra_online_items(root, os_name, known_ids, known_paths)
+    for row in rows:
+        badge = row.get("badge") or "[MISSING]"
+        if row.get("href"):
+            link = "<A HREF=\"/%s\">%s</A>" % (html_escape(row["href"]), html_escape(row["filename"]))
+        else:
+            names = row.get("names") or [row.get("filename") or ""]
+            link = html_escape(names[0])
+        parts.append("<TR><TD>%d</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD><TD>%s</TD></TR>" % (
+            row["step"], html_escape(row["id"]), html_escape(row["title"]), html_escape(badge), link
+        ))
+    parts.append("</TABLE>")
+    parts.append("<P>Manifest: <A HREF=\"/api/manifest/%s.txt\">/api/manifest/%s.txt</A></P>" % (os_name, os_name))
+    return page_wrap("Upgrade path: %s" % os_name, "\n".join(parts))
+
+
+def dir_listing(root, rel):
+    folder = safe_join(root, rel)
+    if not folder or not os.path.isdir(folder):
+        return None
+    parts = ["<UL>"]
+    if rel.strip("/"):
+        parts.append("<LI><A HREF=\"../\">..</A></LI>")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        names = []
+    for name in names:
+        if name.startswith("."):
+            continue
+        full = os.path.join(folder, name)
+        href = name + ("/" if os.path.isdir(full) else "")
+        parts.append("<LI><A HREF=\"%s\">%s</A></LI>" % (html_escape(href), html_escape(name)))
+    parts.append("</UL>")
+    title = "/" + rel.strip("/")
+    return page_wrap("Index of %s" % title, "\n".join(parts))
+
+
+def reg_file(port):
+    url = base_url(port)
+    return (
+        "Windows Registry Editor Version 5.00\r\n"
+        "\r\n"
+        "; RetroNAS local Windows Update / WSUS-style HTTP endpoint.\r\n"
+        "; Import on Windows 2000, XP, Vista, 7 or 8.1, then reboot.\r\n"
+        "; Install root certificates and Legacy Update first so the built-in\r\n"
+        "; Automatic Updates client does not fail on modern TLS.\r\n"
+        "\r\n"
+        "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate]\r\n"
+        "\"WUServer\"=\"%s\"\r\n"
+        "\"WUStatusServer\"=\"%s\"\r\n"
+        "\r\n"
+        "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU]\r\n"
+        "\"UseWUServer\"=dword:00000001\r\n"
+        "\"NoAutoUpdate\"=dword:00000000\r\n"
+        "\"AUOptions\"=dword:00000003\r\n"
+    ) % (url, url)
+
+
+def hosts_snippet(port):
+    ip = lan_ip()
+    return (
+        "# RetroNAS Windows Update hosts snippet\r\n"
+        "# Copy these lines into:\r\n"
+        "#   Windows 95/98/ME: C:\\WINDOWS\\HOSTS\r\n"
+        "#   Windows NT 4.0:   C:\\WINNT\\SYSTEM32\\DRIVERS\\ETC\\HOSTS\r\n"
+        "# Then Start Menu -> Windows Update in IE 4/5/6.\r\n"
+        "# Optional PAC: %s/clients/retronas-wu.pac\r\n"
+        "# Retro Web Proxy Hub / WebOne: PROXY %s:8080\r\n"
+        "%s windowsupdate.microsoft.com\r\n"
+        "%s v4.windowsupdate.microsoft.com\r\n"
+        "%s download.windowsupdate.com\r\n"
+        "%s windowsupdate.com\r\n"
+        "%s www.windowsupdate.com\r\n"
+    ) % (base_url(port), ip, ip, ip, ip, ip, ip)
+
+
+def pac_file(port):
+    ip = lan_ip()
+    return (
+        "function FindProxyForURL(url, host) {\r\n"
+        "  host = host.toLowerCase();\r\n"
+        "  if (host == \"windowsupdate.microsoft.com\" ||\r\n"
+        "      host == \"v4.windowsupdate.microsoft.com\" ||\r\n"
+        "      host == \"download.windowsupdate.com\" ||\r\n"
+        "      host == \"windowsupdate.com\" ||\r\n"
+        "      host == \"www.windowsupdate.com\") {\r\n"
+        "    return \"PROXY %s:%s\";\r\n"
+        "  }\r\n"
+        "  return \"PROXY %s:8080; DIRECT\";\r\n"
+        "}\r\n"
+    ) % (ip, int(port), ip)
+
+
+def dos_steps_bat(root, os_name, port):
+    url = base_url(port)
+    lines = [
+        "@ECHO OFF",
+        "REM Generated RetroNAS %s download steps" % os_name,
+        "IF NOT EXIST C:\\RNUPDATE\\NUL MD C:\\RNUPDATE",
+    ]
+    for row in step_status(root, os_name):
+        if not row["cached"]:
+            continue
+        fname = row["filename"]
+        short = fname if len(fname) <= 12 else row["id"][:8] + ".EXE"
+        lines.append("IF EXIST C:\\RNUPDATE\\%s GOTO SKIP%s" % (short, row["id"][:6]))
+        lines.append("ECHO Fetching %s" % fname)
+        lines.append("HTGET %s/%s C:\\RNUPDATE\\%s" % (url, row["path"], short))
+        lines.append("ECHO %s>>C:\\RNUPDATE.LOG" % row["id"])
+        lines.append(":SKIP%s" % row["id"][:6])
+    lines.append("ECHO Done.")
+    return "\r\n".join(lines) + "\r\n"
+
+
+def rnupdate_bat_dos(port):
+    url = base_url(port)
+    return (
+        "@ECHO OFF\r\n"
+        "REM RetroNAS auto-updater for MS-DOS and Windows 3.x\r\n"
+        "REM Needs mTCP HTGET in PATH, or run from a mapped share.\r\n"
+        "SET RNBASE=%s\r\n"
+        "SET RNOS=dos\r\n"
+        "IF EXIST C:\\WINDOWS\\WIN.COM SET RNOS=win3x\r\n"
+        "IF NOT EXIST C:\\RNUPDATE\\NUL MD C:\\RNUPDATE\r\n"
+        "ECHO RetroNAS RNUPDATE for %%RNOS%%\r\n"
+        "HTGET %%RNBASE%%/api/manifest/%%RNOS%%.txt C:\\RNUPDATE\\MANIFEST.TXT\r\n"
+        "IF ERRORLEVEL 1 GOTO SHARE\r\n"
+        "HTGET %%RNBASE%%/clients/%%RNOS%%-steps.bat C:\\RNUPDATE\\STEPS.BAT\r\n"
+        "IF EXIST C:\\RNUPDATE\\STEPS.BAT CALL C:\\RNUPDATE\\STEPS.BAT\r\n"
+        "GOTO END\r\n"
+        ":SHARE\r\n"
+        "ECHO HTGET failed. If the share is mapped as R:, copy files from R:\\%%RNOS%%\r\n"
+        "IF EXIST R:\\CLIENTS\\%%RNOS%%-STEPS.BAT CALL R:\\CLIENTS\\%%RNOS%%-STEPS.BAT\r\n"
+        ":END\r\n"
+        "ECHO Receipts are in C:\\RNUPDATE.LOG\r\n"
+    ) % url
+
+
+def rnupdate_bat_win(port):
+    url = base_url(port)
+    return (
+        "@echo off\r\n"
+        "REM RetroNAS auto-updater for Windows 95 / 98 / ME / NT 4 / 2000+\r\n"
+        "set RNBASE=%s\r\n"
+        "set RNAUTO=\r\n"
+        "if /I \"%%1\"==\"/AUTO\" set RNAUTO=/AUTO\r\n"
+        "if exist \"%%~dp0rnupdate.vbs\" (\r\n"
+        "  cscript //nologo \"%%~dp0rnupdate.vbs\" %%RNAUTO%%\r\n"
+        ") else (\r\n"
+        "  cscript //nologo rnupdate.vbs %%RNAUTO%%\r\n"
+        ")\r\n"
+    ) % url
+
+
+def rnupdate_vbs(port):
+    url = base_url(port)
+    return r'''Option Explicit
+Dim baseUrl, autoMode, osName, windir, logPath, fso, sh
+baseUrl = "__RN_BASE_URL__"
+autoMode = False
+If WScript.Arguments.Count > 0 Then
+  If UCase(WScript.Arguments(0)) = "/AUTO" Then autoMode = True
+End If
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set sh = CreateObject("WScript.Shell")
+windir = sh.ExpandEnvironmentStrings("%WINDIR%")
+If windir = "" Or windir = "%WINDIR%" Then windir = "C:\WINDOWS"
+logPath = windir & "\rnupdate.log"
+osName = DetectOS()
+WScript.Echo "RetroNAS rnupdate for " & osName
+Dim manifest, lines, i, parts
+manifest = HttpGet(baseUrl & "/api/manifest/" & osName & ".txt")
+If manifest = "" Then
+  WScript.Echo "Could not download manifest"
+  WScript.Quit 1
+End If
+lines = Split(Replace(manifest, vbCr, ""), vbLf)
+For i = 0 To UBound(lines)
+  If Left(lines(i), 1) <> "#" And InStr(lines(i), "|") > 0 Then
+    parts = Split(lines(i), "|")
+    If UBound(parts) >= 5 Then
+      ProcessStep parts(1), parts(2), parts(5)
+    End If
+  End If
+Next
+WScript.Echo "Done. Receipts: " & logPath
+
+Function DetectOS()
+  Dim ver
+  ver = sh.RegRead("HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\CurrentVersion")
+  If Err.Number = 0 Then
+    If Left(ver, 3) = "4.0" Then DetectOS = "winnt4": Exit Function
+    If Left(ver, 3) = "5.0" Then DetectOS = "win2000": Exit Function
+    If Left(ver, 3) = "5.1" Then DetectOS = "winxp": Exit Function
+    If Left(ver, 3) = "5.2" Then DetectOS = "winxp": Exit Function
+    If Left(ver, 3) = "6.0" Then DetectOS = "winvista": Exit Function
+    If Left(ver, 3) = "6.1" Then DetectOS = "win7": Exit Function
+    If Left(ver, 3) = "6.2" Then DetectOS = "win81": Exit Function
+    If Left(ver, 3) = "6.3" Then DetectOS = "win81": Exit Function
+  End If
+  Err.Clear
+  ver = sh.RegRead("HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\VersionNumber")
+  If InStr(ver, "4.00.950") > 0 Then DetectOS = "win95": Exit Function
+  If InStr(ver, "4.10") > 0 Then DetectOS = "win98": Exit Function
+  If InStr(ver, "4.90") > 0 Then DetectOS = "winme": Exit Function
+  DetectOS = "win98"
+End Function
+
+Sub ProcessStep(stepId, filename, title)
+  If AlreadyHave(stepId) Then
+    WScript.Echo "SKIP " & stepId
+    Exit Sub
+  End If
+  Dim dest, url
+  dest = windir & "\Temp\rn-" & filename
+  If Not fso.FolderExists(windir & "\Temp") Then fso.CreateFolder windir & "\Temp"
+  url = baseUrl & "/" & DetectOS() & "/" & filename
+  If Not HttpSave(url, dest) Then
+    url = baseUrl & "/legacyupdate/" & filename
+    If Not HttpSave(url, dest) Then
+      url = baseUrl & "/certs/" & filename
+      If Not HttpSave(url, dest) Then
+        url = baseUrl & "/wsusoffline/" & filename
+        If Not HttpSave(url, dest) Then
+          WScript.Echo "MISSING " & filename
+          Exit Sub
+        End If
+      End If
+    End If
+  End If
+  WScript.Echo "RUN " & title
+  If autoMode Then
+    sh.Run """" & dest & """ /quiet", 1, True
+  Else
+    sh.Run """" & dest & """", 1, True
+  End If
+  AppendLog stepId
+End Sub
+
+Function AlreadyHave(stepId)
+  Dim ts, line
+  AlreadyHave = False
+  If Not fso.FileExists(logPath) Then Exit Function
+  Set ts = fso.OpenTextFile(logPath, 1)
+  Do While Not ts.AtEndOfStream
+    line = Trim(ts.ReadLine)
+    If UCase(line) = UCase(stepId) Then AlreadyHave = True
+  Loop
+  ts.Close
+End Function
+
+Sub AppendLog(stepId)
+  Dim ts
+  Set ts = fso.OpenTextFile(logPath, 8, True)
+  ts.WriteLine stepId
+  ts.Close
+End Sub
+
+Function HttpGet(url)
+  Dim http
+  HttpGet = ""
+  On Error Resume Next
+  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+  If Err.Number <> 0 Then
+    Err.Clear
+    Set http = CreateObject("MSXML2.XMLHTTP")
+  End If
+  If Err.Number <> 0 Then
+    Err.Clear
+    Set http = CreateObject("Microsoft.XMLHTTP")
+  End If
+  If Err.Number <> 0 Then Exit Function
+  http.Open "GET", url, False
+  http.Send
+  If http.Status = 200 Then HttpGet = http.ResponseText
+End Function
+
+Function HttpSave(url, dest)
+  Dim http, stream
+  HttpSave = False
+  On Error Resume Next
+  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+  If Err.Number <> 0 Then
+    Err.Clear
+    Set http = CreateObject("MSXML2.XMLHTTP")
+  End If
+  If Err.Number <> 0 Then
+    Err.Clear
+    Set http = CreateObject("Microsoft.XMLHTTP")
+  End If
+  If Err.Number <> 0 Then Exit Function
+  http.Open "GET", url, False
+  http.Send
+  If http.Status <> 200 Then Exit Function
+  Set stream = CreateObject("ADODB.Stream")
+  stream.Type = 1
+  stream.Open
+  stream.Write http.ResponseBody
+  stream.SaveToFile dest, 2
+  stream.Close
+  HttpSave = fso.FileExists(dest)
+End Function
+'''.replace("__RN_BASE_URL__", url)
+
+
+def wsus_soap(action, port):
+    url = base_url(port)
+    action = (action or "").lower()
+    if "getconfig" in action or action == "":
+        body = (
+            "<GetConfigResponse xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\">"
+            "<GetConfigResult>"
+            "<LastChange>2026-01-01T00:00:00Z</LastChange>"
+            "<IsRegistrationRequired>false</IsRegistrationRequired>"
+            "<AuthInfo><AuthPlugInInfo>"
+            "<PlugInID>RetroNAS</PlugInID>"
+            "<ServiceUrl>%s/SimpleAuthWebService/SimpleAuth.asmx</ServiceUrl>"
+            "<Parameter />"
+            "</AuthPlugInInfo></AuthInfo>"
+            "<Properties>"
+            "<ConfigurationProperty><Name>MaxExtendedUpdatesPerRequest</Name><Value>50</Value></ConfigurationProperty>"
+            "</Properties>"
+            "</GetConfigResult></GetConfigResponse>"
+        ) % url
+    elif "getcookie" in action:
+        body = (
+            "<GetCookieResponse xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\">"
+            "<GetCookieResult><Expiration>2030-01-01T00:00:00Z</Expiration>"
+            "<EncryptedData>UkVUUk9OQVM=</EncryptedData></GetCookieResult>"
+            "</GetCookieResponse>"
+        )
+    elif "syncupdates" in action or "getextendedupdateinfo" in action:
+        body = (
+            "<SyncUpdatesResponse xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\">"
+            "<SyncUpdatesResult><NewUpdates /><OutOfScopeRevisionIDs />"
+            "<Truncated>false</Truncated></SyncUpdatesResult></SyncUpdatesResponse>"
+        )
+    elif "getauthorizationcookie" in action:
+        body = (
+            "<GetAuthorizationCookieResponse xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/SimpleAuthWebService\">"
+            "<GetAuthorizationCookieResult><PlugInId>RetroNAS</PlugInId>"
+            "<CookieData>UkVUUk9OQVM=</CookieData></GetAuthorizationCookieResult>"
+            "</GetAuthorizationCookieResponse>"
+        )
+    else:
+        body = "<RetroNASWinUpdate>ok</RetroNASWinUpdate>"
+    return (
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+        "<soap:Body>%s</soap:Body></soap:Envelope>"
+    ) % body
+
+
+def write_generated(root, port, sources_path=None):
+    refresh_online_catalog(root, sources_path)
+    clients = os.path.join(root, "clients")
+    os.makedirs(clients, exist_ok=True)
+    files = {
+        "retronas-wu.reg": reg_file(port),
+        "hosts": hosts_snippet(port),
+        "retronas-wu.pac": pac_file(port),
+        "RNUPDATE.BAT": rnupdate_bat_dos(port),
+        "rnupdate.bat": rnupdate_bat_win(port),
+        "rnupdate.vbs": rnupdate_vbs(port),
+        "dos-steps.bat": dos_steps_bat(root, "dos", port),
+        "win3x-steps.bat": dos_steps_bat(root, "win3x", port),
+        "bootstrap.html": page_wrap(
+            "Legacy Update bootstrap",
+            "<P>1. Download and install <A HREF=\"/certs/ROOTSUPD.EXE\">ROOTSUPD.EXE</A>.</P>"
+            "<P>2. Download and run <A HREF=\"/legacyupdate/\">Legacy Update</A>.</P>"
+            "<P>3. Import <A HREF=\"/clients/retronas-wu.reg\">retronas-wu.reg</A>.</P>"
+            "<P>4. Reboot, then run Windows Update / Automatic Updates.</P>"
+            "<P>Legacy Update installs a TLS stack the original Microsoft servers now require. "
+            "This RetroNAS endpoint stays on plain HTTP/1.0 for LAN clients.</P>"
+        ),
+    }
+    for name, content in files.items():
+        path = os.path.join(clients, name)
+        with open(path, "w") as handle:
+            handle.write(content)
+    api = os.path.join(root, "api", "manifest")
+    os.makedirs(api, exist_ok=True)
+    for os_name in PATH_OS:
+        with open(os.path.join(api, os_name + ".txt"), "w") as handle:
+            handle.write(manifest_text(root, os_name))
+    with open(os.path.join(root, "index.html"), "w") as handle:
+        handle.write(landing_page(root, port))
+    catalog = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "os": {}}
+    for os_name in PATH_OS:
+        catalog["os"][os_name] = step_status(root, os_name)
+    with open(os.path.join(root, "catalog.json"), "w") as handle:
+        json.dump(catalog, handle, indent=2)
+        handle.write("\n")
+    sums = []
+    for full in list_files(root):
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        if rel in ("SHA256SUMS",):
+            continue
+        sums.append("%s  %s" % (sha256_file(full), rel))
+    with open(os.path.join(root, "SHA256SUMS"), "w") as handle:
+        handle.write("\n".join(sums) + ("\n" if sums else ""))
+    return True
+
+
+def verify_checksums(root):
+    sums_path = os.path.join(root, "SHA256SUMS")
+    if not os.path.isfile(sums_path):
+        return False, ["SHA256SUMS missing"]
+    errors = []
+    checked = 0
+    with open(sums_path, "r") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            digest, rel = line.split(None, 1)
+            full = os.path.join(root, rel)
+            if not os.path.isfile(full):
+                errors.append("missing %s" % rel)
+                continue
+            actual = sha256_file(full)
+            checked += 1
+            if actual != digest:
+                errors.append("mismatch %s" % rel)
+    return (not errors), ["checked %d files" % checked] + errors
+
+
+def import_tree(root, os_name, src):
+    os_name = canon_os(os_name)
+    if not os_name:
+        raise SystemExit("unknown OS")
+    if not os.path.isdir(src):
+        raise SystemExit("import source is not a directory: %s" % src)
+    dest = os.path.join(root, os_name)
+    os.makedirs(dest, exist_ok=True)
+    copied = 0
+    for full in list_files(src):
+        rel = os.path.relpath(full, src)
+        target = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(full, target)
+        copied += 1
+    return copied
+
+
+def load_sources(path):
+    with open(path, "r") as handle:
+        data = json.load(handle)
+    if isinstance(data, dict) and "items" in data:
+        items = data["items"]
+    elif isinstance(data, list):
+        items = data
+    else:
+        raise SystemExit("manifest must be a JSON object with items[]")
+    if not isinstance(items, list):
+        raise SystemExit("items must be a list")
+    return items
+
+
+def ai_lookup(query):
+    exe = shutil.which("retronas-ai-lookup") if hasattr(shutil, "which") else None
+    if not exe:
+        for candidate in ("/opt/retronas/bin/retronas-ai-lookup", "/usr/local/bin/retronas-ai-lookup"):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                exe = candidate
+                break
+    if not exe:
+        return None
+    try:
+        out = subprocess.check_output([exe, query], stderr=subprocess.STDOUT)
+        text = out.decode("utf-8", "replace").strip()
+        return text.splitlines()[0] if text else None
+    except Exception:
+        return None
+
+
+def download_url(url, dest, dry_run=False):
+    if dry_run:
+        return True, "dry-run"
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    curl = shutil.which("curl") if hasattr(shutil, "which") else None
+    if not curl and os.path.isfile("/usr/bin/curl"):
+        curl = "/usr/bin/curl"
+    if curl:
+        cmd = [curl, "-L", "--fail", "-C", "-", "-o", dest, url]
+        rc = subprocess.call(cmd)
+        return rc == 0, "curl rc=%s" % rc
+    parsed = urlparse(url)
+    if parsed.scheme == "file":
+        src = unquote(parsed.path)
+        shutil.copy2(src, dest)
+        return True, "file copy"
+    req = Request(url)
+    with urlopen(req) as resp, open(dest, "wb") as out:
+        shutil.copyfileobj(resp, out)
+    return True, "urllib"
+
+
+def sync_updates(root, sources_path, os_filter="all", dry_run=False, port=None, max_mb=None, mirror=False):
+    items = load_sources(sources_path)
+    refresh_online_catalog(root, sources_path)
+    wanted = None if os_filter in (None, "", "all") else canon_os(os_filter)
+    report = []
+    mode = storage_mode(wanted) if wanted else storage_mode()
+    # Explicit sync is the opt-in way to host files locally, even when the
+    # default storage mode is link. --link-only records online URLs only.
+    do_download = True
+    if conf_get("WIN_UPDATES_SYNC_LINK_ONLY", "") in ("1", "true", "yes") and not mirror:
+        do_download = False
+    budget = None
+    written = 0
+    if max_mb is not None:
+        try:
+            budget = int(float(max_mb) * 1024 * 1024)
+        except ValueError:
+            budget = None
+    for item in items:
+        item_os = canon_os(item.get("os", "")) or item.get("os", "")
+        if wanted and item_os != wanted and item.get("os") != os_filter:
+            if not (wanted == "winvista" and item.get("os") in ("vista", "winvista")):
+                continue
+        dest_rel = item.get("dest") or ("%s/%s" % (item_os, item.get("filename", "download.bin")))
+        dest = os.path.join(root, dest_rel)
+        url = (item.get("url") or "").strip()
+        if not url:
+            looked = ai_lookup("%s %s" % (item.get("os", ""), item.get("title", item.get("filename", ""))))
+            if looked and looked.startswith(("http://", "https://", "file://")):
+                url = looked
+        action = "skip-no-url"
+        ok = True
+        if url:
+            action = "download" if do_download else "link"
+            if dry_run:
+                report.append("DRY-RUN %s %s -> %s (%s)" % (action, url, dest_rel, item.get("id", "")))
+                continue
+            if not do_download:
+                report.append("OK link %s %s" % (dest_rel, url))
+                continue
+            if budget is not None and written >= budget:
+                report.append("SKIP quota %s %s" % (dest_rel, url))
+                continue
+            ok, action = download_url(url, dest, dry_run=False)
+            if ok:
+                written += os.path.getsize(dest) if os.path.isfile(dest) else 0
+                # On-demand cache files are LRU-evictable. Explicit sync / mirror
+                # keeps the file as a local hosted copy.
+                if mode == "cache" and not mirror:
+                    touch_lru(root, dest_rel, pinned=False)
+            expect = (item.get("sha256") or "").strip().lower()
+            if ok and expect:
+                actual = sha256_file(dest)
+                if actual != expect:
+                    ok = False
+                    action = "sha256-mismatch"
+        status = "OK" if ok else "FAIL"
+        report.append("%s %s %s %s" % (status, action, dest_rel, url or "-"))
+        if not ok and not dry_run:
+            raise SystemExit("sync failed for %s" % dest_rel)
+    if not dry_run:
+        if storage_mode() == "cache":
+            enforce_quota(root)
+        write_generated(root, port or DEFAULT_PORT, sources_path)
+    return report
+
+
+def cmd_status(root, port):
+    print("RetroNAS Legacy Windows Update Mirror")
+    print("root: %s" % root)
+    print("url:  %s/" % base_url(port))
+    print("samba: \\\\%s\\win-updates" % lan_ip())
+    print("ftp: ftp://%s/windows/updates/" % lan_ip())
+    for name in OS_DIRS:
+        folder = os.path.join(root, name)
+        print("  %-12s %s files" % (name, len(list_files(folder))))
+
+
+def cmd_list(root):
+    for name in OS_DIRS:
+        folder = os.path.join(root, name)
+        print("[%s]" % name)
+        files = list_files(folder)
+        if not files:
+            print("  (empty)")
+        for full in files:
+            print("  %s" % os.path.relpath(full, root))
+
+
+def cmd_path(root, os_name):
+    os_name = canon_os(os_name)
+    if os_name not in PATHS:
+        raise SystemExit("unknown OS for path planner")
+    print("Upgrade path for %s" % os_name)
+    for row in step_status(root, os_name):
+        badge = row.get("badge") or ("[LOCAL]" if row["cached"] else "[MISSING]")
+        extra = row.get("href") or row["path"] or row["names"][0]
+        print("%d. %s %s %s %s" % (row["step"], badge, row["id"], row["title"], extra))
+
+
+def cmd_client_info(port):
+    url = base_url(port)
+    print("HTTP landing page: %s/" % url)
+    print("Upgrade paths:     %s/paths" % url)
+    print("WU .reg:           %s/clients/retronas-wu.reg" % url)
+    print("hosts snippet:     %s/clients/hosts" % url)
+    print("PAC:               %s/clients/retronas-wu.pac" % url)
+    print("DOS updater:       %s/clients/RNUPDATE.BAT" % url)
+    print("Windows updater:   %s/clients/rnupdate.bat" % url)
+    print("Manifest example:  %s/api/manifest/winxp.txt" % url)
+    print("Samba:             \\\\%s\\win-updates" % lan_ip())
+    print("FTP:               ftp://%s/windows/updates/" % lan_ip())
+    print("Point Windows 2000-8.1 WUServer at %s after Legacy Update + root certs." % url)
+    print("Point Windows 9x/NT4 hosts at %s for windowsupdate.microsoft.com." % lan_ip())
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS Legacy Windows Update Mirror")
+    parser.add_argument("--root", default=os.environ.get("WIN_UPDATES_ROOT", DEFAULT_ROOT))
+    parser.add_argument("--host", default=os.environ.get("WIN_UPDATES_HOST", DEFAULT_HOST))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("WIN_UPDATES_PORT", DEFAULT_PORT)))
+    parser.add_argument("--sources", default=os.environ.get("WIN_UPDATES_SOURCES", DEFAULT_SOURCES))
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("serve")
+    sub.add_parser("status")
+    sub.add_parser("list")
+    p_imp = sub.add_parser("import")
+    p_imp.add_argument("os_name")
+    p_imp.add_argument("directory")
+    sub.add_parser("rebuild-index")
+    sub.add_parser("verify-checksums")
+    sub.add_parser("client-info")
+    p_path = sub.add_parser("path")
+    p_path.add_argument("os_name")
+    p_sync = sub.add_parser("sync")
+    p_sync.add_argument("--os", default="all")
+    p_sync.add_argument("--dry-run", action="store_true")
+    p_sync.add_argument("--max-mb", dest="max_mb", default=None)
+    p_sync.add_argument("--mirror", action="store_true")
+    p_sync.add_argument("--link-only", action="store_true")
+    sub.add_parser("storage")
+    p_prune = sub.add_parser("prune")
+    p_prune.add_argument("--max-mb", dest="max_mb", default=None)
+    p_pin = sub.add_parser("pin")
+    p_pin.add_argument("item_id")
+    p_evict = sub.add_parser("evict")
+    p_evict.add_argument("item_id")
+    return parser
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    cmd = args.cmd or "status"
+    root = args.root
+    if cmd == "serve":
+        from winupdate_server import serve
+        serve(root, args.host, args.port)
+        return 0
+    if cmd == "status":
+        cmd_status(root, args.port)
+        return 0
+    if cmd == "list":
+        cmd_list(root)
+        return 0
+    if cmd == "import":
+        copied = import_tree(root, args.os_name, args.directory)
+        write_generated(root, args.port, args.sources)
+        print("imported %d files into %s" % (copied, canon_os(args.os_name)))
+        return 0
+    if cmd == "rebuild-index":
+        write_generated(root, args.port, args.sources)
+        print("rebuilt index, manifests, and client files")
+        return 0
+    if cmd == "verify-checksums":
+        ok, lines = verify_checksums(root)
+        for line in lines:
+            print(line)
+        return 0 if ok else 1
+    if cmd == "client-info":
+        cmd_client_info(args.port)
+        return 0
+    if cmd == "path":
+        cmd_path(root, args.os_name)
+        return 0
+    if cmd == "sync":
+        if getattr(args, "link_only", False):
+            os.environ["WIN_UPDATES_SYNC_LINK_ONLY"] = "1"
+        report = sync_updates(
+            root, args.sources, args.os, args.dry_run, args.port,
+            max_mb=getattr(args, "max_mb", None),
+            mirror=getattr(args, "mirror", False),
+        )
+        for line in report:
+            print(line)
+        return 0
+    if cmd == "storage":
+        refresh_online_catalog(root, args.sources)
+        for line in storage_report(root):
+            print(line)
+        return 0
+    if cmd == "prune":
+        max_bytes = None
+        if getattr(args, "max_mb", None) not in (None, ""):
+            max_bytes = int(float(args.max_mb) * 1024 * 1024)
+        evicted = prune_cache(root, max_bytes=max_bytes)
+        print("pruned %d files" % len(evicted))
+        for rel in evicted:
+            print("  evicted %s" % rel)
+        print("used_bytes: %d" % cache_usage_bytes(root))
+        return 0
+    if cmd == "pin":
+        dest = pin_item(root, args.item_id, args.sources)
+        write_generated(root, args.port, args.sources)
+        print("pinned %s (%s)" % (args.item_id, dest))
+        return 0
+    if cmd == "evict":
+        removed = evict_item(root, args.item_id)
+        write_generated(root, args.port, args.sources)
+        print("evicted %s" % (", ".join(removed) or args.item_id))
+        return 0
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

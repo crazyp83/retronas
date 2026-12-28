@@ -165,3 +165,13 @@ update_config_literal "retronas_resfork_auto_fix_tc"
 update_config_literal "retronas_resfork_poll_interval"
 update_config_literal "retronas_resfork_path"
 update_config_literal "retronas_resfork_watch"
+
+# Legacy Windows Update Mirror
+update_config_literal "retronas_win_updates_host"
+update_config_literal "retronas_win_updates_port"
+update_config_literal "retronas_win_updates_path"
+update_config_literal "retronas_win_updates_advertise"
+update_config_literal "retronas_win_updates_guest"
+update_config_literal "retronas_win_updates_sources"
+update_config_literal "retronas_win_updates_storage"
+update_config_literal "retronas_win_updates_max_cache_mb"

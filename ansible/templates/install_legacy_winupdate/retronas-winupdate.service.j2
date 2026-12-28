@@ -1,0 +1,26 @@
+[Unit]
+Description=RetroNAS Legacy Windows Update Mirror (HTTP/1.0)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=WIN_UPDATES_ROOT={{ win_updates_path }}
+Environment=WIN_UPDATES_PORT={{ win_updates_port }}
+Environment=WIN_UPDATES_HOST={{ win_updates_host }}
+Environment=WIN_UPDATES_ADVERTISE={{ win_updates_advertise }}
+Environment=WIN_UPDATES_CONF={{ win_updates_conf }}
+Environment=WIN_UPDATES_SOURCES={{ win_updates_sources }}
+Environment=WIN_UPDATES_STORAGE={{ win_updates_storage }}
+Environment=WIN_UPDATES_MAX_CACHE_MB={{ win_updates_max_cache_mb }}
+ExecStartPre=/usr/bin/python3 {{ retronas_root }}/bin/winupdate/winupdate.py --root {{ win_updates_path }} --port {{ win_updates_port }} rebuild-index
+ExecStart=/usr/bin/python3 {{ retronas_root }}/bin/winupdate/winupdate_server.py {{ win_updates_path }} {{ win_updates_host }} {{ win_updates_port }}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

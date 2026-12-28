@@ -1,0 +1,13 @@
+# RetroNAS Legacy Windows Update Mirror helper settings
+WIN_UPDATES_ROOT="{{ win_updates_path }}"
+WIN_UPDATES_HOST="{{ win_updates_host }}"
+WIN_UPDATES_PORT="{{ win_updates_port }}"
+WIN_UPDATES_ADVERTISE="{{ win_updates_advertise }}"
+WIN_UPDATES_SOURCES="{{ win_updates_sources }}"
+WIN_UPDATES_CONF="{{ win_updates_conf }}"
+# Storage: link (default, no local bloat), cache (LRU), or mirror (keep files).
+WIN_UPDATES_STORAGE="{{ win_updates_storage }}"
+WIN_UPDATES_MAX_CACHE_MB="{{ win_updates_max_cache_mb }}"
+# Optional per-OS overrides, for example:
+# WIN_UPDATES_STORAGE_WINXP="mirror"
+# WIN_UPDATES_STORAGE_DOS="cache"

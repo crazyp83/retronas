@@ -383,3 +383,14 @@ retronas_resfork_auto_fix_tc: true
 retronas_resfork_poll_interval: "5s"
 retronas_resfork_path: ""                     # empty = {{ retronas_path }}/macintosh
 retronas_resfork_watch: ""                    # empty = <resfork path>/incoming
+
+# Legacy Windows Update Mirror (optional), see doc/legacy_winupdate.md
+# Local HTTP/1.0 patch cache for DOS, Windows 3.x, 95-8.1. Default TCP 8115.
+retronas_win_updates_host: "0.0.0.0"
+retronas_win_updates_port: 8115
+retronas_win_updates_path: "/data/retronas/windows/updates"
+retronas_win_updates_advertise: ""
+retronas_win_updates_guest: true
+retronas_win_updates_sources: "/etc/retronas/win-updates-sources.json"
+retronas_win_updates_storage: "link"          # link | cache | mirror
+retronas_win_updates_max_cache_mb: 2048
