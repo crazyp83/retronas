@@ -1,0 +1,55 @@
+{
+  "menu": {
+    "title": "BeigeBoot Share & Discovery",
+    "description": "Standardized DOS / Windows 98 share layout, SHA-256 media manifest, and companion-service discovery.||Copy your own install media and floppy images into the folders. RetroNAS does not download or include OS images.||Install Samba first if you want the beigeboot CIFS share.",
+    "id": "beigeboot",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the BeigeBoot folders, Samba share, helper, and JSON indexes",
+        "id": "beigeboot",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "beigeboot",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Refresh Manifest & Discovery",
+        "description": "Rebuild manifest.json and services.json",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "beigeboot-tools",
+        "args": "refresh pause"
+      },
+      {
+        "index": "04",
+        "title": "Status",
+        "description": "Show folders, indexes, and companion services",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "beigeboot-tools",
+        "args": "status pause"
+      }
+    ]
+  }
+}

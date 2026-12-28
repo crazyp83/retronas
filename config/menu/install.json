@@ -1272,6 +1272,17 @@
         "group": "",
         "command": "smb_afp_interop",
         "args": ""
+      },
+      {
+        "index": "117",
+        "title": "beigeboot",
+        "description": "BeigeBoot Share & Discovery for DOS and Windows 98 (CIFS, SHA-256 manifest, services.json)",
+        "id": "beigeboot",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "beigeboot",
+        "args": ""
       }
     ]
   }

@@ -1168,3 +1168,109 @@ stops the old unit if it is still present.
 
 Tests: `scripts/maint/tests/test-netmount.sh`.
 
+## Optional: BeigeBoot Share & Discovery
+
+The *Install* menu entry *beigeboot* (index `117` on this branch) creates a
+standardized folder layout for DOS and Windows 98 media, exports it as the
+Samba share `[beigeboot]`, and writes two JSON indexes that a boot floppy or
+companion tool can read.
+
+RetroNAS does **not** download or include OS images, install media, or games.
+Copy your own files into the share.
+
+### Folder layout
+
+Under `{{ retronas_path }}/beigeboot` (default `/data/retronas/beigeboot`),
+owned by `retronas:retronas`:
+
+| Folder | Contents |
+| --- | --- |
+| `installers/dos` | DOS install media you own (`.iso`, `.bin`/`.cue`, `.img`, `.ima`) |
+| `installers/win98` | Windows 98 / 98 SE install media you own |
+| `floppies` | Boot and utility floppy images (`.img`, `.ima`, `.vfd`, `.flp`) |
+| `games/dos` | DOS games |
+| `games/win98` | Windows 98 games |
+| `saves` | Save games and configs |
+| `templates` | Blank images, answer files, reusable templates |
+
+`README.txt` in the share repeats this layout.
+
+### Samba share
+
+When Samba is installed, `/etc/samba/retronas_beigeboot.conf` is included from
+`smb.conf` as `[beigeboot]`. Global RetroNAS Samba already allows SMB1
+(`min protocol = CORE`, LANMAN / NTLM) for DOS and Windows 98; modern clients
+negotiate SMB2/3. The share is guest-friendly by default
+(`retronas_beigeboot_guest: true`) and still maps writes to the RetroNAS user.
+Set `retronas_beigeboot_guest: false` to require the RetroNAS login.
+`smbd` is reloaded only when it is present and running.
+
+Connect from Windows 98 with `\\retrosmb\beigeboot` or `\\<server-ip>\beigeboot`.
+
+### manifest.json
+
+`/opt/retronas/scripts/beigeboot-tools.sh manifest` scans `installers/`
+(`.iso`, `.bin`, `.cue`, `.img`, `.ima`) and `floppies/` (`.img`, `.ima`,
+`.vfd`, `.flp`) and writes `manifest.json` (mode `0644`) atomically:
+
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-28T00:00:00Z",
+  "root": "beigeboot",
+  "files": [
+    {
+      "path": "installers/win98/win98se.iso",
+      "category": "installer",
+      "os": "win98",
+      "size": 650000000,
+      "mtime": 1735344000,
+      "sha256": "..."
+    }
+  ]
+}
+```
+
+Re-runs reuse a cached `sha256` when `size` and `mtime` are unchanged, so
+gigabyte ISOs are not hashed again. `--force` re-hashes every file.
+
+### services.json
+
+`beigeboot-tools.sh discovery` writes `services.json` (mode `0644`) with
+companion RetroNAS services:
+
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-28T00:00:00Z",
+  "hostname": "...",
+  "share": "beigeboot",
+  "services": {
+    "smb": { "installed": true, "enabled": true, "active": true, "ports": [445, 139] }
+  }
+}
+```
+
+Reported services: `smb` (TCP 445 / 139), `landisc` (HTTP 8080 / Telnet 2323 /
+iSCSI 3260, or ports from `/etc/retronas/landisc.conf`), `pxe_http` (port from
+`/etc/retronas/pxe.conf`, else the iPXE HTTP unit, else 8081), `floppy_manager`,
+`mtcp_netdrive` (UDP 2002), `etherdfs`, `munt` (UDP 1999), `webone` (TCP 8080),
+`waybackproxy` (TCP 8888). Each entry has `installed`, `enabled`, `active`,
+and `ports`.
+
+`beigeboot-tools.sh refresh` runs both `manifest` and `discovery`. The
+installer runs `refresh` so both JSON files exist immediately.
+`beigeboot-tools.sh status` prints the folders, indexes, and service summary.
+
+Optional settings in `ansible/retronas_vars.yml`:
+
+```
+retronas_beigeboot_path: "/data/retronas/beigeboot"
+retronas_beigeboot_guest: true
+```
+
+Helper settings also live in `/etc/retronas/beigeboot.conf`.
+
+Tests: `scripts/maint/tests/test-beigeboot.sh`.
+
+

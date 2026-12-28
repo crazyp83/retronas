@@ -1,0 +1,145 @@
+# BeigeBoot Share & Discovery for DOS and Windows 98.
+#
+# Creates a standardized folder layout under {{ retronas_path }}/beigeboot,
+# exports it as the Samba share [beigeboot] (SMB1 for DOS/Win98 and SMB2/3
+# for modern clients), and installs beigeboot-tools.sh which writes:
+#   manifest.json   SHA-256 index of installer and floppy images
+#   services.json   companion RetroNAS services, ports, and run state
+#
+# RetroNAS does not download or include OS images. Copy your own media
+# into the folders described in README.txt.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "beigeboot"
+    my_file: "install_beigeboot"
+    module_name: "beigeboot"
+
+    beigeboot_path: "{{ retronas_beigeboot_path | default(retronas_path + '/beigeboot') }}"
+    beigeboot_guest: "{{ retronas_beigeboot_guest | default(true) }}"
+    beigeboot_share_conf: "/etc/samba/retronas_beigeboot.conf"
+
+    packages:
+      - python3
+      - coreutils
+
+    paths:
+      - { name: "beigeboot", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "installers", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "dos", dest: "{{ beigeboot_path }}/installers", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "win98", dest: "{{ beigeboot_path }}/installers", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "floppies", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "games", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "dos", dest: "{{ beigeboot_path }}/games", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "win98", dest: "{{ beigeboot_path }}/games", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "saves", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "templates", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "beigeboot-tools.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "beigeboot.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "README.txt", dest: "{{ beigeboot_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve share path and guest setting"
+      ansible.builtin.set_fact:
+        beigeboot_path: "{{ retronas_beigeboot_path | default(retronas_path + '/beigeboot') }}"
+        beigeboot_guest: "{{ retronas_beigeboot_guest | default(true) | bool }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: beigeboot_smb
+
+    - name: "{{ my_name }} - samba share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_beigeboot.conf.j2"
+        dest: "{{ beigeboot_share_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: beigeboot_smb.stat.exists
+
+    - name: "{{ my_name }} - samba share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: beigeboot
+        option: include
+        value: "{{ beigeboot_share_conf }}"
+      when: beigeboot_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: beigeboot_smbd_load
+      changed_when: false
+      failed_when: false
+      when: beigeboot_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: beigeboot_smbd_active
+      changed_when: false
+      failed_when: false
+      when:
+        - beigeboot_smb.stat.exists
+        - (beigeboot_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - beigeboot_smb.stat.exists
+        - (beigeboot_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (beigeboot_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed. Install Samba (Install > samba) to export the beigeboot share. The folder layout is still created at {{ beigeboot_path }}."
+      when: not beigeboot_smb.stat.exists
+
+    - name: "{{ my_name }} - write manifest.json and services.json"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/beigeboot-tools.sh refresh"
+      register: beigeboot_refresh
+      when: not ansible_check_mode
+
+    - name: "{{ my_name }} - refresh result"
+      ansible.builtin.debug:
+        msg: "{{ beigeboot_refresh.stdout_lines | default([]) }}"
+      when:
+        - not ansible_check_mode
+        - beigeboot_refresh is not skipped
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "BeigeBoot share layout is ready at {{ beigeboot_path }}."
+          - "Samba share: beigeboot (\\\\retrosmb\\beigeboot) when Samba is installed."
+          - "Helper: {{ retronas_root }}/scripts/beigeboot-tools.sh manifest|discovery|refresh|status"
+          - "Copy your own DOS / Windows 98 media into the folders. RetroNAS does not download OS images."
