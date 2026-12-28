@@ -1598,4 +1598,24 @@ Helper settings also live in `/etc/retronas/beigeboot.conf`.
 
 Tests: `scripts/maint/tests/test-beigeboot.sh`.
 
+## Optional: GameCube Swiss Network Share & Boot
+
+The *Install* menu entry *gamecube-swiss* (index `124`) prepares a
+Swiss-friendly Samba share so a GameCube running Swiss can load disc images
+and homebrew over the Broadband Adapter, ETH2GC, or Wii Ethernet.
+
+RetroNAS stores GameCube images in `roms/nintendo/gamecube/iso`. The
+installer links that folder as `gamecube/swiss/games`, matching the existing
+FSP layout, and exports `[gamecube]`. Swiss 0.7+ uses libsmb2 (SMB2/SMB3).
+Global Samba keeps `min protocol = CORE` for older consoles; SMB2 clients
+still negotiate SMB2.
+
+An optional Python HTTP index listens on TCP `8091`. FSP game boot remains
+*Install > fsp* (UDP `2121`). `.rvz` is not directly playable by Swiss on
+hardware.
+
+Helper: `/opt/retronas/bin/swiss-share status|audit|generate-config`.
+
+Full notes: `doc/gamecube_swiss.md`. Tests: `scripts/test-gamecube-swiss.sh`.
+
 

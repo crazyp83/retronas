@@ -128,3 +128,14 @@ update_config_literal "retronas_smb_afp_allow_ea_convert"
 # BeigeBoot Share & Discovery
 update_config_literal "retronas_beigeboot_path"
 update_config_literal "retronas_beigeboot_guest"
+
+# GameCube Swiss Network Share & Boot
+update_config_literal "retronas_gamecube_swiss_share"
+update_config_literal "retronas_gamecube_swiss_path"
+update_config_literal "retronas_gamecube_swiss_roms"
+update_config_literal "retronas_gamecube_swiss_guest"
+update_config_literal "retronas_gamecube_swiss_http_enable"
+update_config_literal "retronas_gamecube_swiss_http_host"
+update_config_literal "retronas_gamecube_swiss_http_port"
+update_config_literal "retronas_gamecube_swiss_fsp_enable"
+update_config_literal "retronas_gamecube_swiss_fsp_port"

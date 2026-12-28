@@ -288,3 +288,16 @@ retronas_macip_interface: ""              # empty = default-route interface
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.
 retronas_beigeboot_path: "/data/retronas/beigeboot"
 retronas_beigeboot_guest: true              # true = guest-friendly DOS/Win98 share
+
+# GameCube Swiss Network Share & Boot (optional), see doc/gamecube_swiss.md
+# Samba share [gamecube] for Swiss 0.7+ libsmb2 (SMB2/SMB3). ROM path is the
+# RetroNAS GameCube ISO folder. HTTP index defaults to TCP 8091.
+retronas_gamecube_swiss_share: "gamecube"
+retronas_gamecube_swiss_path: "/data/retronas/gamecube/swiss"
+retronas_gamecube_swiss_roms: "/data/retronas/roms/nintendo/gamecube/iso"
+retronas_gamecube_swiss_guest: false
+retronas_gamecube_swiss_http_enable: true
+retronas_gamecube_swiss_http_host: "0.0.0.0"
+retronas_gamecube_swiss_http_port: 8091
+retronas_gamecube_swiss_fsp_enable: false
+retronas_gamecube_swiss_fsp_port: 2121

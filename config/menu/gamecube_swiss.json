@@ -1,0 +1,99 @@
+{
+  "menu": {
+    "title": "GameCube Swiss Network Share",
+    "description": "SMB2 / FSP / HTTP share so Swiss on a GameCube Broadband Adapter, ETH2GC, or Wii Ethernet can load disc images and homebrew.||Copy your own .iso, .gcm, .ciso, .nkit.iso and .dol files into roms/nintendo/gamecube/iso. RetroNAS does not include disc images.||.rvz is not directly playable by Swiss on hardware.",
+    "id": "gamecube_swiss",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the GameCube Swiss folders, Samba share, HTTP index, and swiss-share helper",
+        "id": "gamecube_swiss",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "gamecube_swiss",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show share paths, Samba SMB2 config, HTTP/FSP state, and image count",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "swiss-share",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Audit",
+        "description": "Scan GameCube images, warn on .rvz, and check multi-disc names",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "swiss-share",
+        "args": "audit pause"
+      },
+      {
+        "index": "05",
+        "title": "Generate Config",
+        "description": "Print swiss.ini / SMB2 connection parameters for the SD card",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "swiss-share",
+        "args": "generate-config pause"
+      },
+      {
+        "index": "20",
+        "title": "Start HTTP",
+        "description": "Start the GameCube Swiss HTTP index",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-gamecube-swiss-http",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "HTTP Status",
+        "description": "Query the GameCube Swiss HTTP index service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-gamecube-swiss-http",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop HTTP",
+        "description": "Stop the GameCube Swiss HTTP index",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-gamecube-swiss-http",
+        "args": ""
+      }
+    ]
+  }
+}
