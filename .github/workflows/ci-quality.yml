@@ -161,7 +161,26 @@ jobs:
       - name: Install Ansible collections
         # ansible-core does not ship community.general. Playbooks use
         # ansible.builtin.ini_file, which resolves through that collection.
-        run: ansible-galaxy collection install community.general ansible.posix
+        run: |
+          set -euo pipefail
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy install failed; retrying once"
+          sleep 10
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy unavailable; building collections from GitHub"
+          tmp=$(mktemp -d)
+          git clone --depth 1 https://github.com/ansible-collections/community.general.git "$tmp/community.general"
+          git clone --depth 1 https://github.com/ansible-collections/ansible.posix.git "$tmp/ansible.posix"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/community.general"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/ansible.posix"
+          ansible-galaxy collection install --no-deps "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
+          ansible-galaxy collection list
       - name: Offline Japanese disk bridge tests
         run: tests/test-jp-disk-bridge.sh
 
