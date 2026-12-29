@@ -1,0 +1,169 @@
+# Cross-console save vault for RetroNAS.
+#
+# Versioned history for memory cards, Dreamcast VMUs, flashcart saves, and
+# emulator saves stored under {{ retronas_path }}/saves/vault.
+# Snapshots use restic when available, otherwise borgbackup, otherwise a
+# local copy archive. systemd path units snapshot on change; a timer is the
+# fallback.
+#
+# Helper: {{ retronas_root }}/bin/retronas-save-vault
+# Converters: PS1 MemcardRex-compatible cards and singles, PS2 psu/max/cbs
+# (mymc / mymcplusplus when installed), DexDrive GME, N64 mpk/eep, VMU
+# vmi/vms/dci, plus niche wrappers.
+#
+# Optional AI title lookup is off by default. When enabled it calls
+# /opt/retronas/bin/retronas-ai-lookup and reads /etc/retronas/ai-lookup.env.
+#
+# RetroNAS does not download game saves.
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "save_vault"
+    my_file: "install_save_vault"
+    module_name: "save_vault"
+
+    save_vault_path: "{{ retronas_save_vault_path | default(retronas_path + '/saves/vault') }}"
+    save_vault_backend: "{{ retronas_save_vault_backend | default('auto') }}"
+    save_vault_ai_identify: "{{ retronas_save_vault_ai_identify | default(false) }}"
+    save_vault_timer: "{{ retronas_save_vault_timer | default('15min') }}"
+    save_vault_watch: "{{ retronas_save_vault_watch | default(true) }}"
+
+    packages:
+      - python3
+      - openssl
+      - tar
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "saves", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-save-convert.py", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-save-convert", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-save-vault.py", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-save-vault", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "save-vault.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "save-vault.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "README.txt", dest: "{{ save_vault_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "retronas-save-vault.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-save-vault.path", dest: "/etc/systemd/system" }
+      - { name: "retronas-save-vault.timer", dest: "/etc/systemd/system" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve vault path"
+      ansible.builtin.set_fact:
+        save_vault_path: "{{ retronas_save_vault_path | default(retronas_path + '/saves/vault') }}"
+        save_vault_backend: "{{ retronas_save_vault_backend | default('auto') }}"
+        save_vault_ai_identify: "{{ retronas_save_vault_ai_identify | default(false) }}"
+        save_vault_timer: "{{ retronas_save_vault_timer | default('15min') }}"
+        save_vault_watch: "{{ retronas_save_vault_watch | default(true) }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - optional snapshot backends"
+      ansible.builtin.package:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - restic
+        - borgbackup
+      failed_when: false
+
+    - name: "{{ my_name }} - vault folders"
+      ansible.builtin.file:
+        path: "{{ save_vault_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - incoming
+        - library
+        - library/ps1
+        - library/ps2
+        - library/n64
+        - library/dreamcast
+        - library/gamecube
+        - library/saturn
+        - library/flashcart
+        - library/emulator
+        - library/other
+        - repo
+        - snapshots
+        - restore
+
+    - name: "{{ my_name }} - See whether a vault secret already exists"
+      ansible.builtin.stat:
+        path: /etc/retronas/save-vault.secret
+      register: save_vault_secret_stat
+
+    - name: "{{ my_name }} - Generate a local restic/borg secret once"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        openssl rand -hex 32 > /etc/retronas/save-vault.secret
+        chmod 0600 /etc/retronas/save-vault.secret
+      args:
+        executable: /bin/bash
+      when:
+        - not save_vault_secret_stat.stat.exists
+        - not ansible_check_mode
+
+    - name: "{{ my_name }} - Initialise the vault backend"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-save-vault init"
+      become: true
+      become_user: "{{ retronas_user }}"
+      when: not ansible_check_mode
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - Reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable path watch and timer"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - retronas-save-vault.path
+        - retronas-save-vault.timer
+      failed_when: false
+      when: save_vault_watch | bool
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Save vault is ready at {{ save_vault_path }}."
+          - "Helper: {{ retronas_root }}/bin/retronas-save-vault status|ingest|snapshot|browse|restore|convert"
+          - "Converters: {{ retronas_root }}/bin/retronas-save-convert"
+          - "AI identify default: {{ save_vault_ai_identify }} (off unless enabled)"
+          - "Docs: doc/save_vault.md"
+          - "RetroNAS does not download game saves."

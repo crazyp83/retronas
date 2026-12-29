@@ -1,0 +1,143 @@
+{
+  "menu": {
+    "title": "Save Vault",
+    "description": "Cross-console save vault with versioned history for memory cards, Dreamcast VMUs, flashcart saves, and emulator saves.||Snapshots use restic or borgbackup, with a copy fallback. Converters cover PS1, PS2, N64, DexDrive, and VMU formats.||AI title lookup is off by default. RetroNAS does not download game saves.",
+    "id": "save_vault",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create the vault folders, converters, snapshot units, and retronas-save-vault helper",
+        "id": "save_vault",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "save_vault",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show vault path, snapshot backend, and optional AI identify flag",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Ingest",
+        "description": "Copy files from incoming/ into the console library folders",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "ingest pause"
+      },
+      {
+        "index": "05",
+        "title": "Snapshot",
+        "description": "Take a restic, borg, or copy snapshot of the vault",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "snapshot pause"
+      },
+      {
+        "index": "06",
+        "title": "List snapshots",
+        "description": "List versioned vault snapshots",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "list pause"
+      },
+      {
+        "index": "07",
+        "title": "Browse",
+        "description": "Browse the current library and the latest snapshot",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "browse pause"
+      },
+      {
+        "index": "08",
+        "title": "Formats",
+        "description": "List supported card, VMU, flashcart, and emulator save formats",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "save-vault",
+        "args": "formats pause"
+      },
+      {
+        "index": "09",
+        "title": "Watch status",
+        "description": "Query the save vault path unit",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-save-vault.path",
+        "args": ""
+      },
+      {
+        "index": "10",
+        "title": "Start watch",
+        "description": "Start snapshots on change",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-save-vault.path",
+        "args": ""
+      },
+      {
+        "index": "11",
+        "title": "Stop watch",
+        "description": "Stop snapshots on change",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-save-vault.path",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the save vault documentation",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "save_vault.md",
+        "args": ""
+      }
+    ]
+  }
+}

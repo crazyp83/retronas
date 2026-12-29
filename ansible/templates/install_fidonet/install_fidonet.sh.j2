@@ -1,0 +1,117 @@
+#!/bin/bash
+#
+# Build Husky hpt (tosser) from the pinned 2026-11-27 source release.
+# Debian 13 ships binkd, but it does not ship hpt. Official Husky Debian
+# packages on SourceForge stopped in the woody/sarge era.
+#
+# Prints INSTALLED when hpt is in place.
+#
+set -eu
+
+PREFIX="{{ fidonet_prefix }}"
+SRCROOT="{{ fidonet_src }}"
+VERSION="{{ fidonet_hpt_version }}"
+SHA256="{{ fidonet_hpt_sha256 }}"
+TARBALL_URL="{{ fidonet_hpt_tarball }}"
+CFGDIR="{{ fidonet_confdir }}"
+STAMP="${PREFIX}/.built-${VERSION}"
+BUILD_USER="{{ retronas_user }}"
+
+mkdir -p "${PREFIX}/bin" "${SRCROOT}" "${CFGDIR}"
+
+have_bin() {
+  [ -x "${PREFIX}/bin/hpt" ]
+}
+
+if have_bin && [ -f "${STAMP}" ]; then
+  echo "INSTALLED already"
+  exit 0
+fi
+
+fetch_source() {
+  local dest="${SRCROOT}/husky-all-1.9-source-${VERSION}.zip"
+  if [ -f "${dest}" ] && echo "${SHA256}  ${dest}" | sha256sum -c - >/dev/null 2>&1; then
+    echo "${dest}"
+    return 0
+  fi
+  curl -fsSL -o "${dest}.part" "${TARBALL_URL}"
+  echo "${SHA256}  ${dest}.part" | sha256sum -c -
+  mv -f "${dest}.part" "${dest}"
+  echo "${dest}"
+}
+
+if ! command -v unzip >/dev/null 2>&1; then
+  echo "unzip is required to unpack the Husky source" >&2
+  exit 1
+fi
+
+TARBALL="$(fetch_source)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+unzip -q "${TARBALL}" -d "${WORK}"
+
+# The all-in-one zip keeps huskybse as a subdirectory. The Husky makefiles
+# expect Makefile and huskymak.cfg at the tree root.
+if [ ! -f "${WORK}/Makefile" ] && [ -f "${WORK}/huskybse/Makefile" ]; then
+  cp -a "${WORK}/huskybse/." "${WORK}/"
+fi
+[ -f "${WORK}/Makefile" ] || {
+  echo "Husky source tree is missing the huskybse Makefile" >&2
+  exit 1
+}
+
+python3 - "${WORK}/huskymak.cfg" "${PREFIX}" "${CFGDIR}" <<'PY'
+from pathlib import Path
+import re
+import sys
+path, prefix, cfgdir = sys.argv[1:4]
+text = Path(path).read_text(encoding="utf-8")
+repls = {
+    r"^PREFIX=.*$": f"PREFIX={prefix}",
+    r"^PROGRAMS=.*$": "PROGRAMS=hpt",
+    r"^PERL=.*$": "PERL=0",
+    r"^CFGDIR=.*$": f"CFGDIR={cfgdir}",
+    r"^HTML=.*$": "HTML=0",
+    r"^TXT=.*$": "TXT=0",
+    r"^DYNLIBS=.*$": "DYNLIBS=0",
+}
+for pat, val in repls.items():
+    text = re.sub(pat, val, text, flags=re.M)
+text = re.sub(r"^INFODIR=", "#INFODIR=", text, flags=re.M)
+text = re.sub(r"^HTMLDIR=", "#HTMLDIR=", text, flags=re.M)
+text = re.sub(r"^DOCDIR=", "#DOCDIR=", text, flags=re.M)
+Path(path).write_text(text, encoding="utf-8")
+PY
+
+# Husky refuses to run `make` / `make depend` as root.
+if [ "$(id -u)" -eq 0 ]; then
+  if ! id "${BUILD_USER}" >/dev/null 2>&1; then
+    echo "build user ${BUILD_USER} is missing" >&2
+    exit 1
+  fi
+  chown -R "${BUILD_USER}:${BUILD_USER}" "${WORK}"
+  runuser -u "${BUILD_USER}" -- make -C "${WORK}" depend
+  runuser -u "${BUILD_USER}" -- make -C "${WORK}" -j"$(nproc)"
+else
+  make -C "${WORK}" depend
+  make -C "${WORK}" -j"$(nproc)"
+fi
+
+[ -x "${WORK}/hpt/Build/hpt" ] || {
+  echo "hpt build did not produce a binary" >&2
+  exit 1
+}
+
+install -m 0755 "${WORK}/hpt/Build/hpt" "${PREFIX}/bin/hpt"
+for extra in hptlink hpttree pktinfo txt2pkt; do
+  if [ -x "${WORK}/hpt/Build/${extra}" ]; then
+    install -m 0755 "${WORK}/hpt/Build/${extra}" "${PREFIX}/bin/${extra}"
+  fi
+done
+if [ -x "${WORK}/fidoconf/Build/tparser" ]; then
+  install -m 0755 "${WORK}/fidoconf/Build/tparser" "${PREFIX}/bin/tparser"
+fi
+
+echo "source" > "${PREFIX}/.install-method"
+touch "${STAMP}"
+echo "INSTALLED source"

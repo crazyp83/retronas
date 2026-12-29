@@ -72,8 +72,8 @@ missing = [n for n in need if not os.path.exists(\"${TPL}/\" + n + \".j2\")]
 assert not missing, missing
 assert os.path.exists(\"${REPO}/ansible/templates/install_firewalld-zones/services/retronas-dreamcast-bba-http.xml.j2\")
 "'
-check "install.json has index 166 dreamcast-bba" \
-  'grep -q "\"index\": \"166\"" "${REPO}/config/menu/install.json" && grep -q "dreamcast-bba" "${REPO}/config/menu/install.json"'
+check "install.json has index 170 dreamcast-bba" \
+  'grep -q "\"index\": \"170\"" "${REPO}/config/menu/install.json" && grep -q "dreamcast-bba" "${REPO}/config/menu/install.json"'
 check "docs cite revival DNS and hardware" \
   'grep -q "46.101.91.123" "${REPO}/doc/dreamcast_bba.md" && grep -q "138.197.20.130" "${REPO}/doc/dreamcast_bba.md" && grep -q "HIT-0400" "${REPO}/doc/dreamcast_bba.md" && grep -q "HIT-0300" "${REPO}/doc/dreamcast_bba.md" && grep -q "PlanetWeb" "${REPO}/doc/dreamcast_bba.md" && grep -q "dcload-ip" "${REPO}/doc/dreamcast_bba.md" && grep -q "retronas-retro" "${REPO}/doc/dreamcast_bba.md"'
 check "playbook opens DNS in the retro zone only" \

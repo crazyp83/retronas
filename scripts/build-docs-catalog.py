@@ -39,6 +39,7 @@ CATEGORY_BY_ID = {
     "retroarch-cifs": "FPGA & Frontends",
     "retrodeck-cifs": "FPGA & Frontends",
     "romm_cifs": "ROM Management",
+    "save_vault": "Consoles",
     "romimport": "ROM Management",
     "skyscraper": "ROM Management",
     "sabretools": "ROM Management",
@@ -100,6 +101,7 @@ CATEGORY_BY_ID = {
     "drivewire": "Classic Computers",
     "econet_aun": "Classic Computers",
     "amiga_net": "Classic Computers",
+    "jp_disk_bridge": "Classic Computers",
     "affstools": "Classic Computers",
     "amitools": "Classic Computers",
     "pi1541": "Classic Computers",
@@ -155,10 +157,13 @@ CATEGORY_BY_ID = {
     "aol_p3ol": "Network Services",
     "open-oscar-server": "Network Services",
     "mysticbbs": "Network Services",
+    "fidonet": "Network Services",
     "pygopherd": "Network Services",
     "web_exploits": "Network Services",
     "ai_lookup": "Network Services",
     "firewalld": "Network Services",
+    "cockpit": "Network Services",
+    "retronas_api": "Network Services",
 }
 
 KEYWORD_RULES = (

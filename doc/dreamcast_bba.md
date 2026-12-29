@@ -1,6 +1,6 @@
 # Dreamcast Broadband Adapter (BBA) / LAN adapter helper
 
-The *Install* menu entry *dreamcast-bba* (index `166`) prepares RetroNAS for a
+The *Install* menu entry *dreamcast-bba* (index `170`) prepares RetroNAS for a
 Dreamcast with a **Broadband Adapter** (HIT-0400 / HIT-0401) or the Japanese
 **LAN Adapter** (HIT-0300). It is independent of *dreampi* and *dialin-ppp*,
 which stay dial-up.

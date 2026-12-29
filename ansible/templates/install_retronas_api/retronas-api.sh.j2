@@ -1,0 +1,45 @@
+#!/bin/bash
+#
+# RetroNAS API menu wrapper.
+# Add "pause" anywhere in the arguments to wait for Enter.
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-api.sh status status pause
+#
+DEFAULT_PY="{{ api_venv }}/bin/python"
+DEFAULT_CLI="{{ retronas_root }}/scripts/api/retronas_api_cli.py"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+
+if [ "${#ARGS[@]}" -ge 2 ] && [ "${ARGS[0]}" = "${ARGS[1]}" ]; then
+  ARGS=("${ARGS[0]}" "${ARGS[@]:2}")
+fi
+
+PY="${RETRONAS_API_PYTHON:-$DEFAULT_PY}"
+CLI="${RETRONAS_API_CLI:-$DEFAULT_CLI}"
+if [ ! -x "${PY}" ]; then
+  PY="$(command -v python3)"
+fi
+
+if [ "${#ARGS[@]}" -eq 0 ]; then
+  ARGS=(status)
+fi
+
+"${PY}" "${CLI}" "${ARGS[@]}"
+rc=$?
+
+if [ "${PAUSE}" -eq 1 ] && [ -z "${RETRONAS_NONINTERACTIVE:-}" ]; then
+  printf 'Press enter to continue'
+  read -r _
+fi
+exit "${rc}"
+{% endraw %}

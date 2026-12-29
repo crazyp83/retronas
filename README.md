@@ -26,10 +26,13 @@ companion tool links.
 * **MiSTer Cloud Saves** — USB/SD/CIFS save sync with backup history
   (`mister-autosync`)
 * **ROM Manager & RomM Bridge** — DAT/igir ROM import plus the RomM CIFS layout
+* **Cross-console save vault** — versioned history for memory cards, VMUs, flashcart and emulator saves (`save-vault`)
 * **LanDisc** and **ResFork** — companion CraZyP tools for network CD-ROM images
   and Classic Mac resource forks
 * **Classic computer servers** — C64, Amiga, MSX, Acorn, Tandy CoCo, Unix
   workstation, and Sega arcade NetBoot modules
+* **FidoNet / fsxNet node** — binkd BinkP mailer, Husky hpt tosser, GoldED+
+  share, optional dial-up (`fidonet`, TCP 24554)
 * **160+ Install menu modules** on the `testing` branch
 
 ### Comparison
@@ -45,6 +48,7 @@ companion tool links.
 | DAT ROM import and RomM folder bridge | ROM import / RomM CIFS | Yes, with igir DAT mode and RomM layout |
 | LanDisc network CD-ROM and ResFork Mac forks | No | Yes, companion installers |
 | C64 / Amiga / MSX / Acorn / CoCo / workstation / arcade NetBoot | Partial / community extras | Dedicated modules on `testing` |
+| FidoNet / fsxNet mailer and tosser | No | Yes (`fidonet`, binkd + Husky hpt, TCP 24554) |
 | Searchable public module catalog | Wiki | [GitHub Pages catalog](https://crazyp83.github.io/retronas/) |
 
 ### Quick Start (`testing`)
@@ -83,6 +87,16 @@ Refresh only the plugin with
 Details: [doc/cockpit-admin.md](doc/cockpit-admin.md) and
 [the Cockpit docs page](https://crazyp83.github.io/retronas/cockpit.html).
 Cockpit remains on the existing firewalld rules, including `retronas-mgmt`.
+
+### Mobile apps and the RetroNAS API (port 8743)
+
+Install the optional **retronas-api** module for native iOS and Android
+apps. The service wraps the same helper as the Cockpit plugin and listens
+on HTTPS 8743. Pair a phone from **Cockpit → RetroNAS → Mobile**.
+firewalld opens the port in `retronas-modern` and `retronas-mgmt` only.
+
+Details: [doc/retronas-api.md](doc/retronas-api.md) and
+[doc/mobile-app-spec.md](doc/mobile-app-spec.md).
 
 Companion repositories:
 
@@ -2796,9 +2810,82 @@ secrets go in `/etc/retronas/romm-standalone.env` (mode 0600).
 Full notes: `doc/romm_standalone.md`. Tests: `scripts/test-romm-standalone.sh`.
 
 
+## Optional: Japanese disk bridge (PC-98, X68000, FM Towns)
+
+The *Install* menu entry *jp-disk-bridge* (index `166`) stores and converts
+disk images for NEC PC-98, Sharp X68000, and Fujitsu FM Towns. Folders are
+created under `{{ retronas_path }}`: `pc98/`, `x68000/`, and `fmtowns/`.
+
+The helper `/opt/retronas/bin/retronas-jp-disk` inspects and converts
+`.hdm` `.fdi` `.d88` `.nfd` `.hdi` `.nhd` `.xdf` `.dim` `.hdf` `.hds` and
+FM Towns `.cue` / `.bin` / `.iso` images, including niche PC-98 sizes.
+It reuses dosfstools / mtools, loop-mounts FAT / Human68k payloads for
+SMB browsing, exports FlashFloppy / Gotek raw images, and can write HxC
+`.hfe` when Greaseweazle or hxcfe is available. Shift-JIS names use
+`iconv` / CP932; Samba can set `dos charset = CP932`. Optional AI title
+lookup is off by default.
+
+Copy your own images. RetroNAS does not include copyrighted OS or games.
+
+Full notes: `doc/jp_disk_bridge.md`. Tests: `tests/test-jp-disk-bridge.sh`.
+
+
+## Optional: FidoNet / fsxNet node
+
+The *Install* menu entry *fidonet* (index `168`) runs a FidoNet Technology
+Network node or point. **binkd** is the BinkP mailer (Debian 13 package).
+**Husky hpt** is the tosser, built from the pinned 2026-11-27 source because
+Debian 13 does not ship hpt. JAM netmail and echomail areas are exported on
+`<retronas_path>/fidonet` for GoldED+ and other DOS, Amiga, and Mac readers.
+
+Install it from *Install* > *fidonet* > *Install* (or run
+`ansible-playbook ansible/install_fidonet.yml`). Then run the non-interactive
+wizard:
+
+```
+/opt/retronas/bin/retronas-fidonet setup \
+  --address 21:1/123 --uplink 21:1/100 \
+  --uplink-host net1.fsxnet.nz --domain fsxnet \
+  --password-file /root/ftn.pass
+```
+
+The session password is stored in `/etc/retronas/fidonet/session.password`
+(mode 0600) and is never written to `retronas_vars.yml`. BinkP TCP `24554`
+opens on the firewalld **modern** zone. The **retro** zone is optional.
+Dial-up nodes can use *dialin-ppp* and then BinkP, or enable the optional
+ifcico modem path on a dedicated serial port. A VM with no serial adapter
+still installs.
+
+Full notes, fsxNet / FidoNet onboarding sources, and GoldED+ tips:
+[doc/fidonet.md](doc/fidonet.md). Tests: `tests/test-fidonet.sh`.
+
+
+## Optional: Cross-console save vault
+
+The *Install* menu entry *save-vault* (index `169`) keeps versioned history
+for memory cards, Dreamcast VMUs, flashcart saves, and emulator saves under
+`<retronas_path>/saves/vault`. Snapshots use restic or borgbackup, with a
+copy fallback. systemd path units snapshot on change; a timer is the
+fallback.
+
+Converters cover PS1 MemcardRex-compatible cards and singles (`.mcr` `.mcd`
+`.gme` `.vmp` and others), DexDrive images, PS2 `.psu` `.max` `.cbs`
+(mymc / mymcplusplus when installed), N64 `.mpk` `.eep`, and Dreamcast
+`.vmi` `.vms` `.dci`. Niche wrappers are detected rather than ignored.
+
+Helper: `/opt/retronas/bin/retronas-save-vault` (`--json` for Cockpit).
+Optional AI title lookup is off by default and uses
+`/opt/retronas/bin/retronas-ai-lookup` when enabled.
+
+RetroNAS does **not** download game saves.
+
+Full notes: `doc/save_vault.md`.
+Tests: `tests/test-save-vault.sh` and `tests/test_save_vault.py`.
+
+
 ## Optional: Dreamcast Broadband Adapter / LAN adapter helper
 
-The *Install* menu entry *dreamcast-bba* (index 166) prepares RetroNAS for a
+The *Install* menu entry *dreamcast-bba* (index 170) prepares RetroNAS for a
 Dreamcast with a Broadband Adapter (HIT-0400 / HIT-0401) or the Japanese LAN
 Adapter (HIT-0300). It is independent of *dreampi* and *dialin-ppp*.
 
@@ -2815,6 +2902,7 @@ The helper `/opt/retronas/bin/retronas-dreamcast-bba` is non-interactive:
 TFTP, or CIFS.
 
 Full notes: [doc/dreamcast_bba.md](doc/dreamcast_bba.md). Tests: `scripts/test-dreamcast-bba.sh`.
+
 
 
 

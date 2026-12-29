@@ -1,0 +1,560 @@
+#!/usr/bin/env python3
+"""RetroNAS FidoNet helper: node/point setup, config render, poll, toss.
+
+Session passwords live only in a 0600 file. This program never prints them
+and never writes them into git-tracked paths.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+RN_ROOT = Path(os.environ.get("FIDONET_RN_ROOT", "{{ retronas_root }}"))
+SHARE_DEFAULT = os.environ.get("FIDONET_SHARE", "{{ fidonet_path }}")
+CONFDIR = Path(os.environ.get("FIDONET_CONFDIR", "/etc/retronas/fidonet"))
+CONF_FILE = CONFDIR / "fidonet.conf"
+PASSWORD_FILE = CONFDIR / "session.password"
+BINKD_CFG = CONFDIR / "binkd.cfg"
+HPT_CFG = CONFDIR / "config"
+IFMAIL_CFG = CONFDIR / "ifmail.config"
+HPT_BIN = Path(os.environ.get("FIDONET_HPT", str(RN_ROOT / "bin" / "hpt")))
+BINKD_BIN = Path(os.environ.get("FIDONET_BINKD", "/usr/sbin/binkd"))
+SKIP_SYSTEMD = os.environ.get("FIDONET_SKIP_SYSTEMD", "") == "1"
+
+ADDR_RE = re.compile(r"^(\d+):(\d+)/(\d+)(?:\.(\d+))?$")
+
+DEFAULTS = {
+    "ADDRESS": "{{ fidonet_address }}",
+    "DOMAIN": "{{ fidonet_domain }}",
+    "SYSNAME": "{{ fidonet_sysname }}",
+    "SYSOP": "{{ fidonet_sysop }}",
+    "LOCATION": "{{ fidonet_location }}",
+    "UPLINK": "{{ fidonet_uplink }}",
+    "UPLINK_HOST": "{{ fidonet_uplink_host }}",
+    "UPLINK_PORT": "{{ fidonet_uplink_port }}",
+    "PORT": "{{ fidonet_port }}",
+    "SHARE": SHARE_DEFAULT,
+    "DIALUP": "{{ '1' if fidonet_dialup_enable else '0' }}",
+    "MODEM": "{{ '1' if fidonet_modem_enable else '0' }}",
+    "SERIAL_DEVICE": "{{ fidonet_serial_device }}",
+    "SERIAL_BAUD": "{{ fidonet_serial_baud }}",
+    "BBS_LINK": "{{ fidonet_bbs_link }}",
+    "RETRO_ZONE": "{{ '1' if fidonet_retro_zone else '0' }}",
+    "POLL_MINUTES": "{{ fidonet_poll_minutes }}",
+}
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(msg, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def load_conf() -> dict[str, str]:
+    data = dict(DEFAULTS)
+    if CONF_FILE.is_file():
+        for raw in CONF_FILE.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            data[key.strip()] = value.strip().strip('"')
+    data["SHARE"] = os.environ.get("FIDONET_SHARE", data.get("SHARE") or SHARE_DEFAULT)
+    return data
+
+
+def write_conf(data: dict[str, str]) -> None:
+    CONFDIR.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# RetroNAS FidoNet node settings. Session password is NOT stored here.",
+        "# Password file: session.password (mode 0600).",
+        "",
+    ]
+    for key in DEFAULTS:
+        lines.append(f"{key}={data.get(key, DEFAULTS[key])}")
+    CONF_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.chmod(CONF_FILE, 0o644)
+
+
+def read_password() -> str:
+    if not PASSWORD_FILE.is_file():
+        return ""
+    text = PASSWORD_FILE.read_text(encoding="utf-8").splitlines()
+    return text[0].strip() if text else ""
+
+
+def write_password(secret: str) -> None:
+    CONFDIR.mkdir(parents=True, exist_ok=True)
+    PASSWORD_FILE.write_text(secret.rstrip("\n") + "\n", encoding="utf-8")
+    os.chmod(PASSWORD_FILE, 0o600)
+
+
+def password_mode_ok() -> bool:
+    if not PASSWORD_FILE.is_file():
+        return True
+    return stat.S_IMODE(PASSWORD_FILE.stat().st_mode) == 0o600
+
+
+def parse_address(addr: str) -> tuple[int, int, int, int | None]:
+    match = ADDR_RE.match(addr.strip())
+    if not match:
+        die(f"invalid FTN address {addr!r}; use zone:net/node or zone:net/node.point")
+    zone, net, node, point = match.groups()
+    return int(zone), int(net), int(node), int(point) if point is not None else None
+
+
+def share_paths(share: str) -> dict[str, Path]:
+    root = Path(share)
+    return {
+        "root": root,
+        "inbound": root / "inbound",
+        "outbound": root / "outbound",
+        "temp": root / "temp",
+        "netmail": root / "netmail",
+        "echomail": root / "echomail",
+        "golded": root / "golded",
+        "bbs": root / "bbs-drop",
+        "nodelist": root / "nodelist",
+        "log": root / "log",
+        "dupe": root / "dupebase",
+    }
+
+
+def ensure_share(share: str) -> dict[str, Path]:
+    paths = share_paths(share)
+    for path in paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    for area in ("NETMAIL", "RETRONAS", "LOCAL", "BAD", "DUPE"):
+        (paths["echomail"] / area).mkdir(parents=True, exist_ok=True)
+    (paths["bbs"] / "netmail").mkdir(parents=True, exist_ok=True)
+    (paths["bbs"] / "echomail").mkdir(parents=True, exist_ok=True)
+    return paths
+
+
+def render_binkd(data: dict[str, str], password: str) -> str:
+    zone, _, _, _ = parse_address(data["ADDRESS"])
+    paths = share_paths(data["SHARE"])
+    domain = data["DOMAIN"]
+    dns = ""
+    if domain == "fidonet":
+        dns = " binkp.net"
+    elif domain == "fsxnet":
+        dns = " fsxnet.nz"
+    lines = [
+        "# RetroNAS binkd configuration. Contains the session password.",
+        "# Mode 0600. Do not copy this file into git.",
+        f"log {paths['log']}/binkd.log",
+        "loglevel 4",
+        f"domain {domain} {paths['outbound']} {zone}{dns}",
+        f"address {data['ADDRESS']}@{domain}",
+        f'sysname "{data["SYSNAME"]}"',
+        f'location "{data["LOCATION"]}"',
+        f'sysop "{data["SYSOP"]}"',
+        "nodeinfo 115200,TCP,BINKP",
+        f"iport {data['PORT']}",
+        f"inbound {paths['inbound']}",
+        f"inbound-nonsecure {paths['inbound']}",
+        f"temp-inbound {paths['temp']}",
+        "send-if-pwd",
+        "prescan",
+        "kill-dup-partial-files",
+        "kill-old-partial-files 86400",
+    ]
+    if data.get("DIALUP") == "1":
+        lines.append("# Dial-up/PPP clients reach this listener after they get an IP.")
+        lines.append("# Default dial-in PPP pool local address is 192.168.152.1.")
+    uplink = data.get("UPLINK", "").strip()
+    host = data.get("UPLINK_HOST", "").strip()
+    if uplink and host:
+        parse_address(uplink)
+        port = data.get("UPLINK_PORT") or data.get("PORT") or "24554"
+        secret = password if password else "-"
+        lines.append(f"node {uplink}@{domain} -md {host}:{port} {secret}")
+    return "\n".join(lines) + "\n"
+
+
+def render_hpt(data: dict[str, str], password: str) -> str:
+    paths = share_paths(data["SHARE"])
+    lines = [
+        "# RetroNAS Husky hpt / fidoconfig.",
+        f"name {data['SYSNAME']}",
+        f"sysop {data['SYSOP']}",
+        f"location {data['LOCATION']}",
+        f"address {data['ADDRESS']}",
+        f"inbound {paths['inbound']}",
+        f"protinbound {paths['inbound']}",
+        f"outbound {paths['outbound']}",
+        f"tempinbound {paths['temp']}",
+        f"tempoutbound {paths['temp']}",
+        f"logfiledir {paths['log']}",
+        f"dupehistorydir {paths['dupe']}",
+        f"nodelistdir {paths['nodelist']}",
+        f"msgbasedir {paths['echomail']}",
+        f"echotosslog {paths['log']}/toss.log",
+        "disablepid yes",
+        "pack zip zip -9 -j -q $a $f",
+        'unpack "unzip -j -Loqq $a $f -d $p" 0 504b0304',
+        "robotsarea NETMAIL",
+        "linkdefaults begin",
+        "allowemptypktpwd secure",
+        "packer zip",
+        "echomailflavour direct",
+        "linkdefaults end",
+        f"netmailarea NETMAIL {paths['netmail']} -b jam",
+        f"badarea BAD {paths['echomail']}/BAD -b jam",
+        f"dupearea DUPE {paths['echomail']}/DUPE -b jam",
+        f"localarea LOCAL {paths['echomail']}/LOCAL -b jam",
+        f"echoarea RETRONAS {paths['echomail']}/RETRONAS -b jam",
+    ]
+    uplink = data.get("UPLINK", "").strip()
+    if uplink:
+        parse_address(uplink)
+        lines.extend(
+            [
+                f"link {uplink}",
+                f"aka {uplink}",
+                f"ouraka {data['ADDRESS']}",
+            ]
+        )
+        if password:
+            lines.append(f"password {password}")
+            lines.append(f"sessionpwd {password}")
+        lines.append(f"route direct {uplink} *")
+        lines.append(f"echoarea RETRONAS {paths['echomail']}/RETRONAS -b jam -a {uplink}")
+    return "\n".join(lines) + "\n"
+
+
+def render_ifmail(data: dict[str, str], password: str) -> str:
+    paths = share_paths(data["SHARE"])
+    lines = [
+        "# RetroNAS ifcico modem/serial FTN mailer (optional).",
+        f"address {data['ADDRESS']}",
+        f"password {password if password else '-'}",
+        f"inbound {paths['inbound']}",
+        f"outbound {paths['outbound']}",
+        f"protinbound {paths['inbound']}",
+        f"packets {paths['temp']}",
+        f"nodelist {paths['nodelist']}",
+        f"device {data['SERIAL_DEVICE']}",
+        f"speed {data['SERIAL_BAUD']}",
+        "modemport " + data["SERIAL_DEVICE"],
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_golded(data: dict[str, str]) -> str:
+    paths = share_paths(data["SHARE"])
+    return "\n".join(
+        [
+            "; RetroNAS GoldED+ area file for DOS / Amiga / Mac readers",
+            f"; Share: {paths['root']}",
+            f"USERNAME {data['SYSOP']}",
+            f"ADDRESS {data['ADDRESS']}",
+            "AREAPATH " + str(paths["echomail"]),
+            f"AREA NETMAIL {paths['netmail']} NET JAM",
+            f"AREA LOCAL {paths['echomail']}/LOCAL LOCAL JAM",
+            f"AREA RETRONAS {paths['echomail']}/RETRONAS ECHO JAM",
+            "",
+        ]
+    )
+
+
+def write_secret_file(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+def cmd_render(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    parse_address(data["ADDRESS"])
+    paths = ensure_share(data["SHARE"])
+    password = read_password()
+    CONFDIR.mkdir(parents=True, exist_ok=True)
+    write_secret_file(BINKD_CFG, render_binkd(data, password))
+    write_secret_file(HPT_CFG, render_hpt(data, password))
+    if data.get("MODEM") == "1":
+        write_secret_file(IFMAIL_CFG, render_ifmail(data, password))
+    golded = paths["golded"] / "golded.cfg"
+    golded.write_text(render_golded(data), encoding="utf-8")
+    readme = paths["root"] / "README.txt"
+    if not readme.exists():
+        readme.write_text(
+            "RetroNAS FidoNet share. Point GoldED+ at golded/golded.cfg.\n"
+            "JAM areas: netmail/ and echomail/.\n",
+            encoding="utf-8",
+        )
+    print(f"rendered {BINKD_CFG} and {HPT_CFG}")
+    print(f"share {paths['root']}")
+    return 0
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    data = load_conf()
+    if args.address:
+        parse_address(args.address)
+        data["ADDRESS"] = args.address
+    if args.uplink:
+        parse_address(args.uplink)
+        data["UPLINK"] = args.uplink
+    if args.uplink_host:
+        data["UPLINK_HOST"] = args.uplink_host
+    if args.uplink_port:
+        data["UPLINK_PORT"] = str(args.uplink_port)
+    if args.domain:
+        data["DOMAIN"] = args.domain
+    if args.sysop:
+        data["SYSOP"] = args.sysop
+    if args.sysname:
+        data["SYSNAME"] = args.sysname
+    if args.location:
+        data["LOCATION"] = args.location
+    if args.port:
+        data["PORT"] = str(args.port)
+    if args.dialup:
+        data["DIALUP"] = "1"
+    if args.modem:
+        data["MODEM"] = "1"
+    if args.serial:
+        data["SERIAL_DEVICE"] = args.serial
+    if args.baud:
+        data["SERIAL_BAUD"] = str(args.baud)
+    if args.bbs_link:
+        data["BBS_LINK"] = args.bbs_link
+    if args.retro_zone:
+        data["RETRO_ZONE"] = "1"
+    secret = ""
+    if args.password_file:
+        secret = Path(args.password_file).read_text(encoding="utf-8").splitlines()[0].strip()
+    elif args.password_stdin:
+        secret = sys.stdin.readline().rstrip("\n")
+    if secret:
+        write_password(secret)
+    elif not PASSWORD_FILE.exists():
+        write_password("")
+    write_conf(data)
+    cmd_render(args)
+    if data.get("BBS_LINK"):
+        cmd_bbs_link(argparse.Namespace(enable=data["BBS_LINK"], disable=False))
+    print(f"node {data['ADDRESS']}@{data['DOMAIN']}")
+    if data.get("UPLINK"):
+        print(f"uplink {data['UPLINK']} {data.get('UPLINK_HOST', '')}")
+    print(f"password file {PASSWORD_FILE} mode 0600")
+    return 0
+
+
+def run_cmd(argv: list[str]) -> int:
+    try:
+        proc = subprocess.run(argv, check=False)
+    except FileNotFoundError:
+        print(f"missing binary: {argv[0]}", file=sys.stderr)
+        return 1
+    return proc.returncode
+
+
+def cmd_toss(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    ensure_share(data["SHARE"])
+    if not HPT_BIN.is_file():
+        print("hpt is not installed yet")
+        return 0
+    rc = run_cmd([str(HPT_BIN), "-c", str(HPT_CFG), "toss"])
+    run_cmd([str(HPT_BIN), "-c", str(HPT_CFG), "scan"])
+    run_cmd([str(HPT_BIN), "-c", str(HPT_CFG), "pack"])
+    run_cmd([str(HPT_BIN), "-c", str(HPT_CFG), "link"])
+    export_bbs_drop(data)
+    return rc
+
+
+def export_bbs_drop(data: dict[str, str]) -> None:
+    paths = share_paths(data["SHARE"])
+    drop = paths["bbs"]
+    drop.mkdir(parents=True, exist_ok=True)
+    note = drop / "README.txt"
+    note.write_text(
+        "Optional FTN-to-BBS drop. Tossed JAM areas live in ../netmail and\n"
+        "../echomail. Point Mystic, RetroBridgeBBS notes, or another BBS at\n"
+        "this share. RetroNAS does not rewrite an existing BBS config.\n",
+        encoding="utf-8",
+    )
+
+
+def cmd_poll(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    cmd_toss(_args)
+    uplink = data.get("UPLINK", "").strip()
+    if not uplink:
+        print("no uplink configured; skip poll")
+        return 0
+    if not BINKD_CFG.is_file():
+        cmd_render(_args)
+    binkd = str(BINKD_BIN if BINKD_BIN.exists() else "binkd")
+    return run_cmd([binkd, "-p", "-P", f"{uplink}@{data['DOMAIN']}", str(BINKD_CFG)])
+
+
+def cmd_status(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    print(f"address: {data['ADDRESS']}@{data['DOMAIN']}")
+    print(f"sysop: {data['SYSOP']}")
+    print(f"uplink: {data.get('UPLINK') or '(none)'} {data.get('UPLINK_HOST') or ''}".rstrip())
+    print(f"binkp port: {data['PORT']}")
+    print(f"share: {data['SHARE']}")
+    print(f"dialup: {'on' if data.get('DIALUP') == '1' else 'off'}")
+    print(f"modem: {'on' if data.get('MODEM') == '1' else 'off'} {data.get('SERIAL_DEVICE')}")
+    print(f"bbs link: {data.get('BBS_LINK') or 'off'}")
+    print(f"retro zone: {'on' if data.get('RETRO_ZONE') == '1' else 'off'}")
+    print(f"password file: {PASSWORD_FILE} ({'present' if PASSWORD_FILE.is_file() else 'missing'})")
+    print(f"password mode 0600: {'yes' if password_mode_ok() else 'NO'}")
+    print(f"hpt: {HPT_BIN if HPT_BIN.is_file() else 'not installed'}")
+    serial = Path(data.get("SERIAL_DEVICE") or "")
+    if data.get("MODEM") == "1":
+        print(f"serial present: {'yes' if serial.exists() else 'no (VM-safe)'}")
+    if not SKIP_SYSTEMD:
+        for unit in ("retronas-binkd.service", "retronas-fidonet-poll.timer"):
+            subprocess.run(["systemctl", "is-active", unit], check=False)
+    return 0
+
+
+def cmd_bbs_link(args: argparse.Namespace) -> int:
+    data = load_conf()
+    paths = ensure_share(data["SHARE"])
+    if args.disable:
+        data["BBS_LINK"] = ""
+        write_conf(data)
+        print("bbs link disabled")
+        return 0
+    target = args.enable or data.get("BBS_LINK") or "generic"
+    data["BBS_LINK"] = target
+    write_conf(data)
+    export_bbs_drop(data)
+    notes = [
+        f"FTN-to-BBS link: {target}",
+        f"JAM netmail: {paths['netmail']}",
+        f"JAM echomail: {paths['echomail']}",
+        f"Drop folder: {paths['bbs']}",
+    ]
+    mystic = Path("/opt/mysticbbs")
+    if target in ("mysticbbs", "mystic", "generic") and mystic.is_dir():
+        notes.append("Mystic BBS is installed. Import the JAM areas from the share.")
+        (mystic / "retronas-fidonet.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
+    rbbs = Path("/etc/retronas/retrobridgebbs.conf")
+    if target in ("retrobridgebbs", "generic") and rbbs.is_file():
+        notes.append("RetroBridgeBBS is installed. It is a file downloader, not an FTN tosser.")
+        notes.append("Copy packets or area exports into its drop folder only if you want file pickup.")
+    CONFDIR.mkdir(parents=True, exist_ok=True)
+    telnet_note = CONFDIR / "bbs-link.txt"
+    telnet_note.write_text("\n".join(notes) + "\n", encoding="utf-8")
+    print("\n".join(notes))
+    return 0
+
+
+def cmd_list_serial(_args: argparse.Namespace) -> int:
+    print("FidoNet serial / modem candidates")
+    found = False
+    for pattern in ("/dev/ttyUSB*", "/dev/ttyACM*", "/dev/ttyS*", "/dev/serial0"):
+        for path in sorted(Path("/dev").glob(Path(pattern).name)):
+            print(f"  present {path}")
+            found = True
+    if not found:
+        print("  none attached (install continues on a VM)")
+    return 0
+
+
+def cmd_client_info(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    print("GoldED+ (DOS / OS/2 / Linux): open golded/golded.cfg on the fidonet share.")
+    print("Amiga: GoldED or Spot/FFD read JAM areas from netmail/ and echomail/.")
+    print("Classic Mac: Copernicus, Alice, or GoldED Mac; mount the share over AFP/SMB.")
+    print(f"BinkP listener: TCP {data['PORT']} (firewalld modern zone).")
+    print("Dial-up: install dialin-ppp, connect PPP, then BinkP to 192.168.152.1.")
+    print("Classic modem FTN: enable MODEM and ifcico on a dedicated serial port.")
+    print("Do not share that serial port with dialin-ppp, tcpser, or serial mouse.")
+    return 0
+
+
+def cmd_onboard(_args: argparse.Namespace) -> int:
+    print("fsxNet: https://fsxnet.nz/  join notes https://fsxnet.nz/fsxnet/join")
+    print("fsxNet infopack: https://github.com/fsxnet/infopack")
+    print("FidoNet join: https://www.fidonet.org/joinfido.html")
+    print("FidoNet Policy 4: https://www.fidonet.org/policy4.txt")
+    print("Nodelist snapshot: http://shibboleths.org/fidonet-latest.txt")
+    print("binkd: https://github.com/pgul/binkd  Debian package binkd")
+    print("Husky hpt: https://github.com/huskyproject/hpt")
+    print("Apply as a point first if you do not yet have a node number.")
+    return 0
+
+
+def cmd_check_config(_args: argparse.Namespace) -> int:
+    data = load_conf()
+    parse_address(data["ADDRESS"])
+    if data.get("UPLINK"):
+        parse_address(data["UPLINK"])
+    if not password_mode_ok():
+        die("session.password must be mode 0600")
+    if BINKD_CFG.is_file() and stat.S_IMODE(BINKD_CFG.stat().st_mode) != 0o600:
+        die("binkd.cfg must be mode 0600")
+    print("config ok")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="retronas-fidonet")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    setup = sub.add_parser("setup", help="non-interactive node/point wizard")
+    setup.add_argument("--address")
+    setup.add_argument("--uplink")
+    setup.add_argument("--uplink-host")
+    setup.add_argument("--uplink-port", type=int)
+    setup.add_argument("--domain")
+    setup.add_argument("--sysop")
+    setup.add_argument("--sysname")
+    setup.add_argument("--location")
+    setup.add_argument("--port", type=int)
+    setup.add_argument("--password-file")
+    setup.add_argument("--password-stdin", action="store_true")
+    setup.add_argument("--dialup", action="store_true")
+    setup.add_argument("--modem", action="store_true")
+    setup.add_argument("--serial")
+    setup.add_argument("--baud", type=int)
+    setup.add_argument("--bbs-link")
+    setup.add_argument("--retro-zone", action="store_true")
+    setup.set_defaults(func=cmd_setup)
+
+    for name, func in (
+        ("render", cmd_render),
+        ("status", cmd_status),
+        ("poll", cmd_poll),
+        ("toss", cmd_toss),
+        ("scan", cmd_toss),
+        ("list-serial", cmd_list_serial),
+        ("client-info", cmd_client_info),
+        ("onboard", cmd_onboard),
+        ("check-config", cmd_check_config),
+    ):
+        item = sub.add_parser(name)
+        item.set_defaults(func=func)
+
+    bbs = sub.add_parser("bbs-link")
+    bbs.add_argument("--enable", default="")
+    bbs.add_argument("--disable", action="store_true")
+    bbs.set_defaults(func=cmd_bbs_link)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    raw = [a for a in raw if a != "pause"]
+    # RetroNAS script_runner repeats the first argument.
+    if len(raw) >= 2 and raw[0] == raw[1]:
+        raw = raw[1:]
+    parser = build_parser()
+    args = parser.parse_args(raw)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

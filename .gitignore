@@ -17,6 +17,7 @@ scripts/*.sh
 !scripts/test-rom-manager.sh
 !scripts/test-romm-standalone.sh
 !scripts/test-dreamcast-bba.sh
+!scripts/test-save-vault.sh
 !scripts/test-docs-site.sh
 src
 log
