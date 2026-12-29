@@ -828,3 +828,9 @@ retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/rom
 retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
 retronas_romm_standalone_enable: false
 
+# Optional RetroNAS HTTP+WebSocket API for native mobile apps.
+# HTTPS default TCP 8743. Opened in retronas-modern and retronas-mgmt only.
+retronas_api_host: "0.0.0.0"
+retronas_api_port: 8743
+retronas_api_advertise_host: ""
+

@@ -143,6 +143,27 @@ jobs:
           bash -n scripts/static/romimport-clean.sh
           bash -n scripts/static/romimport-dat-menu.sh
 
+  retronas-api:
+    name: retronas-api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install API test dependencies
+        run: python3 -m pip install --disable-pip-version-check -r scripts/api/requirements.txt
+      - name: API unit tests and OpenAPI validation
+        run: python3 -m unittest tests.test_retronas_api
+      - name: Helper still serves Cockpit after API commands
+        run: python3 -m unittest tests.test_cockpit_plugin
+      - name: Shell syntax for plugin helpers
+        run: |
+          bash -n dialog/d_input.sh
+          bash -n scripts/static/git-switch-branch.sh
+          bash -n scripts/static/romimport-clean.sh
+          bash -n scripts/static/romimport-dat-menu.sh
+
   jp-disk-bridge:
     name: jp-disk-bridge
     runs-on: ubuntu-latest

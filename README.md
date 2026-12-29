@@ -84,6 +84,16 @@ Details: [doc/cockpit-admin.md](doc/cockpit-admin.md) and
 [the Cockpit docs page](https://crazyp83.github.io/retronas/cockpit.html).
 Cockpit remains on the existing firewalld rules, including `retronas-mgmt`.
 
+### Mobile apps and the RetroNAS API (port 8743)
+
+Install the optional **retronas-api** module for native iOS and Android
+apps. The service wraps the same helper as the Cockpit plugin and listens
+on HTTPS 8743. Pair a phone from **Cockpit → RetroNAS → Mobile**.
+firewalld opens the port in `retronas-modern` and `retronas-mgmt` only.
+
+Details: [doc/retronas-api.md](doc/retronas-api.md) and
+[doc/mobile-app-spec.md](doc/mobile-app-spec.md).
+
 Companion repositories:
 
 * [LanDisc](https://github.com/CraZyP-industries/landisc) — multi-slot network CD-ROM / ISO server

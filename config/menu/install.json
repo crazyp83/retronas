@@ -1822,6 +1822,17 @@
         "group": "",
         "command": "jp_disk_bridge",
         "args": ""
+      },
+      {
+        "index": "167",
+        "title": "retronas-api",
+        "description": "Authenticated HTTPS API for native iOS and Android apps (TCP 8743)",
+        "id": "retronas_api",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retronas_api",
+        "args": ""
       }
     ]
   }

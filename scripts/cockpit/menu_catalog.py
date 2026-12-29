@@ -39,6 +39,7 @@ NAV_PAGES = (
     ("updates", "Updates"),
     ("logs", "Logs"),
     ("menus", "Menus"),
+    ("mobile", "Mobile"),
 )
 
 # Form / modal helpers that need field values from the Cockpit UI.
