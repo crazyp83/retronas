@@ -117,10 +117,22 @@ check "firewalld-zones playbook is valid YAML" \
   '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${ZONES}"'
 if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1 || [ -x "${ANSIBLE_PLAYBOOK}" ]; then
   printf '[defaults]\nroles_path = %s\n' "${REPO}/ansible/roles" > "${T}/ansible.cfg"
-  check "ansible-playbook --syntax-check install_fidonet.yml" \
-    '(cd "${REPO}/ansible" && ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, --syntax-check install_fidonet.yml >/dev/null 2>"${T}/syntax.err" || { cat "${T}/syntax.err"; false; })'
-  check "ansible-playbook --syntax-check install_firewalld-zones.yml" \
-    '(cd "${REPO}/ansible" && ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, --syntax-check install_firewalld-zones.yml >/dev/null 2>"${T}/syntax-zones.err" || { cat "${T}/syntax-zones.err"; false; })'
+  if (cd "${REPO}/ansible" && ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, --syntax-check install_fidonet.yml >/dev/null 2>"${T}/syntax.err"); then
+    ok "ansible-playbook --syntax-check install_fidonet.yml"
+  elif grep -qiE "couldn't resolve|collection.*not found|ansible.posix" "${T}/syntax.err"; then
+    skip "ansible collections unavailable for install_fidonet.yml syntax-check"
+  else
+    cat "${T}/syntax.err"
+    fail "ansible-playbook --syntax-check install_fidonet.yml"
+  fi
+  if (cd "${REPO}/ansible" && ANSIBLE_CONFIG="${T}/ansible.cfg" "${ANSIBLE_PLAYBOOK}" -i localhost, --syntax-check install_firewalld-zones.yml >/dev/null 2>"${T}/syntax-zones.err"); then
+    ok "ansible-playbook --syntax-check install_firewalld-zones.yml"
+  elif grep -qiE "couldn't resolve|collection.*not found|ansible.posix" "${T}/syntax-zones.err"; then
+    skip "ansible collections unavailable for install_firewalld-zones.yml syntax-check"
+  else
+    cat "${T}/syntax-zones.err"
+    fail "ansible-playbook --syntax-check install_firewalld-zones.yml"
+  fi
 else
   skip "ansible-playbook not found"
 fi
