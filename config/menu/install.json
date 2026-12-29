@@ -1811,6 +1811,17 @@
         "group": "",
         "command": "romm_standalone",
         "args": ""
+      },
+      {
+        "index": "166",
+        "title": "fidonet",
+        "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+        "id": "fidonet",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "fidonet",
+        "args": ""
       }
     ]
   }

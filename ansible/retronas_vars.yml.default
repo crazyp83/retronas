@@ -820,3 +820,24 @@ retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/rom
 retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
 retronas_romm_standalone_enable: false
 
+# FidoNet / fsxNet node (optional), see doc/fidonet.md
+# Session passwords stay in /etc/retronas/fidonet/session.password (mode 0600).
+# Never put the password in this file.
+retronas_fidonet_path: "/data/retronas/fidonet"
+retronas_fidonet_address: "2:2/0.0"          # placeholder until the setup wizard runs
+retronas_fidonet_domain: "fidonet"           # fidonet or fsxnet
+retronas_fidonet_sysname: "RetroNAS"
+retronas_fidonet_sysop: "Sysop"
+retronas_fidonet_location: "LAN"
+retronas_fidonet_uplink: ""
+retronas_fidonet_uplink_host: ""
+retronas_fidonet_uplink_port: 24554
+retronas_fidonet_port: 24554
+retronas_fidonet_poll_minutes: 30
+retronas_fidonet_retro_zone: false          # BinkP on retro zone is optional
+retronas_fidonet_dialup_enable: false       # BinkP after dialin-ppp
+retronas_fidonet_modem_enable: false        # classic ifcico on a dedicated serial port
+retronas_fidonet_serial_device: "/dev/ttyUSB0"
+retronas_fidonet_serial_baud: 57600
+retronas_fidonet_bbs_link: ""               # mysticbbs, retrobridgebbs, or generic
+

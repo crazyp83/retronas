@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll the FidoNet / fsxNet uplink on a timer
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ fidonet_poll_minutes }}min
+Persistent=true
+Unit=retronas-fidonet-poll.service
+
+[Install]
+WantedBy=timers.target

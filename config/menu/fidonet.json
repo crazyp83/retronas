@@ -1,0 +1,154 @@
+{
+  "menu": {
+    "title": "FidoNet",
+    "description": "FidoNet / fsxNet node with binkd mailer and Husky hpt tosser.||BinkP on TCP 24554. Optional dial-up via dialin-ppp or a dedicated modem.||JAM areas exported for GoldED+ on DOS, Amiga, and Mac. Session password stays in a 0600 file.",
+    "id": "fidonet",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install binkd, build Husky hpt, write the share, open BinkP on the modern zone",
+        "id": "fidonet",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "fidonet",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show address, uplink, BinkP port, share, and password-file mode",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Poll",
+        "description": "Toss inbound mail, scan outbound, and poll the uplink now",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "poll pause"
+      },
+      {
+        "index": "05",
+        "title": "Toss",
+        "description": "Run hpt toss, scan, pack, and link",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "toss pause"
+      },
+      {
+        "index": "06",
+        "title": "Onboard",
+        "description": "fsxNet and FidoNet join notes with source URLs",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "onboard pause"
+      },
+      {
+        "index": "07",
+        "title": "Client Info",
+        "description": "GoldED+ and classic reader notes for DOS, Amiga, and Mac",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "client-info pause"
+      },
+      {
+        "index": "08",
+        "title": "List Serial",
+        "description": "List serial / modem devices for the optional classic FTN path",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "list-serial pause"
+      },
+      {
+        "index": "09",
+        "title": "BBS Link",
+        "description": "Export JAM areas for Mystic, RetroBridgeBBS, or another BBS",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-fidonet",
+        "args": "bbs-link pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start retronas-binkd service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-binkd",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status",
+        "description": "Query retronas-binkd service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-binkd",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop retronas-binkd service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-binkd",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart retronas-binkd service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-binkd",
+        "args": ""
+      }
+    ]
+  }
+}

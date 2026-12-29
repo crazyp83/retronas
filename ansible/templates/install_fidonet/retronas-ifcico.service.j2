@@ -1,0 +1,18 @@
+[Unit]
+Description=RetroNAS FidoNet ifcico modem/serial mailer
+Documentation=file://{{ retronas_root }}/doc/fidonet.md
+After=network-online.target
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=simple
+User={{ retronas_user }}
+Group={{ retronas_group }}
+SupplementaryGroups=dialout
+ExecStart=/usr/lib/ifmail/ifcico -I {{ fidonet_confdir }}/ifmail.config -l {{ fidonet_serial_device }}
+Restart=on-failure
+RestartSec=10
+# Missing serial hardware must not take down binkd or the poll timer.
+
+[Install]
+WantedBy=multi-user.target

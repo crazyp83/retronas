@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 164,
+  "count": 165,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1822,6 +1822,17 @@
       "command": "romm_standalone",
       "category": "ROM Management",
       "keywords": "romm_standalone romm-standalone optional standalone romm docker stack for non-nas users (ghcr.io/rommapp/romm, mariadb, valkey) rom management"
+    },
+    {
+      "index": "166",
+      "id": "fidonet",
+      "title": "fidonet",
+      "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+      "type": "dialog",
+      "group": "",
+      "command": "fidonet",
+      "category": "Network Services",
+      "keywords": "fidonet fidonet fidonet / fsxnet node with binkd mailer, husky hpt tosser, and golded+ share network services"
     }
   ]
 }
