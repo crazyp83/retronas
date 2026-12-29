@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 165,
+  "count": 166,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1825,6 +1825,17 @@
     },
     {
       "index": "166",
+      "id": "jp_disk_bridge",
+      "title": "jp-disk-bridge",
+      "description": "PC-98, X68000 and FM Towns disk images, conversion, Gotek/HxC export, Shift-JIS shares",
+      "type": "dialog",
+      "group": "",
+      "command": "jp_disk_bridge",
+      "category": "Classic Computers",
+      "keywords": "jp_disk_bridge jp-disk-bridge pc-98, x68000 and fm towns disk images, conversion, gotek/hxc export, shift-jis shares classic computers"
+    },
+    {
+      "index": "167",
       "id": "retronas_api",
       "title": "retronas-api",
       "description": "Authenticated HTTPS API for native iOS and Android apps (TCP 8743)",

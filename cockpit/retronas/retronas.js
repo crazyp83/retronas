@@ -323,11 +323,17 @@
     });
   }
 
+  function configShown(value) {
+    if (value == null) return "";
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+  }
+
   function renderConfig(cfg, ai) {
     var values = cfg.values || {};
     var keys = Object.keys(values).sort();
     var fields = keys.map(function (key) {
-      var shown = values[key] == null ? "" : String(values[key]);
+      var shown = configShown(values[key]);
       var secret = shown === "********";
       return "<label>" + escapeHtml(key) +
         "<input name=\"" + escapeHtml(key) + "\" type=\"" + (secret ? "password" : "text") +
@@ -355,7 +361,7 @@
       ev.preventDefault();
       var chain = Promise.resolve();
       Array.prototype.forEach.call(ev.target.elements, function (el) {
-        if (!el.name || el.value === String(values[el.name] == null ? "" : values[el.name])) return;
+        if (!el.name || el.value === configShown(values[el.name])) return;
         chain = chain.then(function () { return spawn(["config-set", el.name, el.value]); });
       });
       chain.then(loadConfig).catch(function (err) { window.alert(err.message); });

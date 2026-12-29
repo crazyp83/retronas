@@ -1,0 +1,187 @@
+{
+  "menu": {
+    "title": "Japanese Disk Bridge",
+    "description": "PC-98, Sharp X68000 and FM Towns disk-image bridge.||Folders: pc98, x68000, fmtowns. Convert and inspect .hdm .fdi .d88 .nfd .hdi .nhd .xdf .dim .hdf .hds and Towns CD images.||Loop-mount FAT / Human68k images, export Gotek / HxC, and handle Shift-JIS names. Copy your own images.",
+    "id": "jp_disk_bridge",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Create PC-98, X68000 and FM Towns folders, Samba shares, and the disk helper",
+        "id": "jp_disk_bridge",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "jp_disk_bridge",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show platform folders, tools, and charset settings",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List Images",
+        "description": "List stored PC-98, X68000 and FM Towns images",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Inspect Image",
+        "description": "Show format, geometry, and FAT / Human68k directory of an image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "inspect pause"
+      },
+      {
+        "index": "06",
+        "title": "Convert Image",
+        "description": "Convert a stored image to another Japanese disk format",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "convert pause"
+      },
+      {
+        "index": "07",
+        "title": "Create Blank Floppy",
+        "description": "Create a blank 1232K Japanese 2HD FAT12 image",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "create pause"
+      },
+      {
+        "index": "08",
+        "title": "Extract Files",
+        "description": "Extract FAT / Human68k files and decode Shift-JIS names",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "extract pause"
+      },
+      {
+        "index": "09",
+        "title": "Mount Image",
+        "description": "Loop-mount a FAT floppy or HDD image for SMB / NFS browsing",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "mount pause"
+      },
+      {
+        "index": "10",
+        "title": "Unmount Image",
+        "description": "Unmount loop-mounted Japanese disk images",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "umount pause"
+      },
+      {
+        "index": "11",
+        "title": "Gotek Export",
+        "description": "Export raw FlashFloppy / Gotek images with Japanese 2HD IMG.CFG",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "gotek-export pause"
+      },
+      {
+        "index": "12",
+        "title": "HFE Export",
+        "description": "Convert an image to HxC .hfe with hxcfe or Greaseweazle",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "hfe-export pause"
+      },
+      {
+        "index": "13",
+        "title": "Identify Title",
+        "description": "Guess platform and volume label; pass --ai only when you want online lookup",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "identify pause"
+      },
+      {
+        "index": "14",
+        "title": "Samba Charset",
+        "description": "Show Shift-JIS / CP932 Samba and NFS filename notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "samba-charset pause"
+      },
+      {
+        "index": "15",
+        "title": "Tools",
+        "description": "Show packaged and optional conversion tools",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "tools pause"
+      },
+      {
+        "index": "16",
+        "title": "Client Info",
+        "description": "PC-98, X68000, FM Towns, Gotek, serial and network notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-jp-disk",
+        "args": "client-info pause"
+      }
+    ]
+  }
+}

@@ -100,6 +100,7 @@ CATEGORY_BY_ID = {
     "drivewire": "Classic Computers",
     "econet_aun": "Classic Computers",
     "amiga_net": "Classic Computers",
+    "jp_disk_bridge": "Classic Computers",
     "affstools": "Classic Computers",
     "amitools": "Classic Computers",
     "pi1541": "Classic Computers",

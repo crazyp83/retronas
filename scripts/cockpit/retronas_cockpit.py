@@ -31,7 +31,7 @@ from menu_catalog import build_catalog  # noqa: E402
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,80}$")
 SAFE_UNIT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+*?-]{0,120}$")
 SAFE_KEY = re.compile(r"^retronas_[A-Za-z0-9_]+$")
-SECRET_KEY = re.compile(r"(pass|secret|token|psk|wep|key)", re.I)
+SECRET_KEY = re.compile(r"(pass|secret|token|psk|wep|(^|_)key($|_))", re.I)
 MASK = "********"
 
 SERVICE_ACTIONS = {
@@ -177,17 +177,42 @@ def split_yaml_comment(raw: str) -> tuple[str, str]:
     return stripped[:hash_at].strip(), stripped[hash_at:]
 
 
-def coerce_yaml_value(text: str) -> Any:
+def yaml_was_quoted(raw: str) -> bool:
+    return raw.lstrip()[:1] in {'"', "'"}
+
+
+def coerce_yaml_value(text: str, quoted: bool = False) -> Any:
+    if quoted:
+        return text
     if text.lower() in {"true", "false"}:
         return text.lower() == "true"
     if re.fullmatch(r"-?\d+", text or ""):
         return int(text)
     if re.fullmatch(r"-?\d+\.\d+", text or ""):
         return float(text)
+    if (text.startswith("[") and text.endswith("]")) or (text.startswith("{") and text.endswith("}")):
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
     return text
 
 
-def render_yaml_value(value: str) -> str:
+def render_yaml_value(value: str, original: str | None = None) -> str:
+    if original is not None and yaml_was_quoted(original):
+        quote = original.lstrip()[0]
+        escaped = value.replace("\\", "\\\\").replace(quote, f"\\{quote}")
+        return f"{quote}{escaped}{quote}"
+    if original is not None:
+        old, _comment = split_yaml_comment(original)
+        if old.startswith("[") or old.startswith("{"):
+            return value if value.startswith("[") or value.startswith("{") else json.dumps(value)
+        if old.lower() in {"true", "false"} and value.lower() in {"true", "false"}:
+            return value.lower()
+        if (re.fullmatch(r"-?\d+", old or "") or re.fullmatch(r"-?\d+\.\d+", old or "")) and (
+            re.fullmatch(r"-?\d+", value) or re.fullmatch(r"-?\d+\.\d+", value)
+        ):
+            return value
     if value.lower() in {"true", "false"}:
         return value.lower()
     if re.fullmatch(r"-?\d+", value) or re.fullmatch(r"-?\d+\.\d+", value):
@@ -211,7 +236,7 @@ def parse_yaml_map(path: Path) -> dict[str, Any]:
         if not key.startswith("retronas_"):
             continue
         scalar, _comment = split_yaml_comment(value)
-        values[key] = coerce_yaml_value(scalar)
+        values[key] = coerce_yaml_value(scalar, quoted=yaml_was_quoted(value))
     return values
 
 
@@ -225,12 +250,12 @@ def write_yaml_key(path: Path, key: str, value: str) -> None:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     out = []
     written = False
-    rendered_value = render_yaml_value(value)
     for line in lines:
         if line.startswith(f"{key}:"):
             if not written:
-                _old, comment = split_yaml_comment(line.split(":", 1)[1])
-                rendered = f"{key}: {rendered_value}"
+                original = line.split(":", 1)[1]
+                _old, comment = split_yaml_comment(original)
+                rendered = f"{key}: {render_yaml_value(value, original)}"
                 if comment:
                     rendered = f"{rendered}  {comment}"
                 out.append(rendered)
@@ -238,7 +263,7 @@ def write_yaml_key(path: Path, key: str, value: str) -> None:
             continue
         out.append(line)
     if not written:
-        out.append(f"{key}: {rendered_value}")
+        out.append(f"{key}: {render_yaml_value(value)}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
@@ -394,20 +419,34 @@ def resolve_playbook(paths: Paths, requested: str) -> str:
     raise AssertionError
 
 
+def _systemctl_unit_names(args: list[str]) -> list[str]:
+    proc = run(args, timeout=15)
+    found: list[str] = []
+    for line in (proc.stdout or "").splitlines():
+        name = line.split()[0] if line.split() else ""
+        if not name or name in {"UNIT", "UNIT FILE"}:
+            continue
+        if name not in found:
+            found.append(name)
+    return found
+
+
 def expand_units(unit: str) -> list[str]:
     if "*" not in unit and "?" not in unit:
         return [unit]
     if not shutil.which("systemctl"):
         return [unit]
-    proc = run(
-        ["systemctl", "list-units", "--all", "--no-legend", "--plain", unit],
-        timeout=15,
+    found: list[str] = []
+    queries = (
+        ["systemctl", "list-units", "--all", "--no-legend", "--plain",
+         "--type=service,timer,path,socket", unit],
+        ["systemctl", "list-unit-files", "--no-legend", "--plain",
+         "--type=service,timer,path,socket", unit],
     )
-    found = []
-    for line in (proc.stdout or "").splitlines():
-        name = line.split()[0] if line.split() else ""
-        if name and name not in found:
-            found.append(name)
+    for query in queries:
+        for name in _systemctl_unit_names(query):
+            if name not in found:
+                found.append(name)
     return found or [unit]
 
 
