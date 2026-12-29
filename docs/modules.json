@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 164,
+  "count": 165,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1822,6 +1822,17 @@
       "command": "romm_standalone",
       "category": "ROM Management",
       "keywords": "romm_standalone romm-standalone optional standalone romm docker stack for non-nas users (ghcr.io/rommapp/romm, mariadb, valkey) rom management"
+    },
+    {
+      "index": "166",
+      "id": "jp_disk_bridge",
+      "title": "jp-disk-bridge",
+      "description": "PC-98, X68000 and FM Towns disk images, conversion, Gotek/HxC export, Shift-JIS shares",
+      "type": "dialog",
+      "group": "",
+      "command": "jp_disk_bridge",
+      "category": "Classic Computers",
+      "keywords": "jp_disk_bridge jp-disk-bridge pc-98, x68000 and fm towns disk images, conversion, gotek/hxc export, shift-jis shares classic computers"
     }
   ]
 }

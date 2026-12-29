@@ -143,6 +143,47 @@ jobs:
           bash -n scripts/static/romimport-clean.sh
           bash -n scripts/static/romimport-dat-menu.sh
 
+  jp-disk-bridge:
+    name: jp-disk-bridge
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            python3-jinja2 python3-yaml ansible-core mtools dosfstools \
+            shellcheck libdsk-utils bchunk genisoimage
+          python3 -m pip install --disable-pip-version-check ansible-core
+      - name: Install Ansible collections
+        # ansible-core does not ship community.general. Playbooks use
+        # ansible.builtin.ini_file, which resolves through that collection.
+        run: |
+          set -euo pipefail
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy install failed; retrying once"
+          sleep 10
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy unavailable; building collections from GitHub"
+          tmp=$(mktemp -d)
+          git clone --depth 1 https://github.com/ansible-collections/community.general.git "$tmp/community.general"
+          git clone --depth 1 https://github.com/ansible-collections/ansible.posix.git "$tmp/ansible.posix"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/community.general"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/ansible.posix"
+          ansible-galaxy collection install --no-deps "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
+          ansible-galaxy collection list
+      - name: Offline Japanese disk bridge tests
+        run: tests/test-jp-disk-bridge.sh
+
   secret-scan:
     name: secret-scan
     runs-on: ubuntu-latest

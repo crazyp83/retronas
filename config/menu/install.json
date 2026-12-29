@@ -1811,6 +1811,17 @@
         "group": "",
         "command": "romm_standalone",
         "args": ""
+      },
+      {
+        "index": "166",
+        "title": "jp-disk-bridge",
+        "description": "PC-98, X68000 and FM Towns disk images, conversion, Gotek/HxC export, Shift-JIS shares",
+        "id": "jp_disk_bridge",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "jp_disk_bridge",
+        "args": ""
       }
     ]
   }

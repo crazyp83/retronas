@@ -1,0 +1,1748 @@
+#!/usr/bin/python3
+#
+# RetroNAS Japanese retro computer disk bridge.
+# PC-98, Sharp X68000, and FM Towns floppy / HDD / CD images.
+#
+#   retronas-jp-disk status
+#   retronas-jp-disk list [pc98|x68000|fmtowns]
+#   retronas-jp-disk inspect FILE [--json]
+#   retronas-jp-disk convert FILE --to FORMAT [--out PATH]
+#   retronas-jp-disk create PLATFORM [--out PATH] [--label NAME]
+#   retronas-jp-disk extract FILE DEST
+#   retronas-jp-disk mount FILE [MOUNTPOINT]
+#   retronas-jp-disk umount [MOUNTPOINT]
+#   retronas-jp-disk gotek-export [PLATFORM]
+#   retronas-jp-disk hfe-export FILE [--out PATH]
+#   retronas-jp-disk charset --from cp932 --to utf-8 TEXT
+#   retronas-jp-disk samba-charset [show|apply]
+#   retronas-jp-disk serial-send FILE [--device DEV]
+#   retronas-jp-disk serial-recv DEST [--device DEV]
+#   retronas-jp-disk net-send HOST FILE [--port N]
+#   retronas-jp-disk net-recv DEST [--port N] [--once]
+#   retronas-jp-disk identify FILE [--ai] [--json]
+#   retronas-jp-disk tools
+#   retronas-jp-disk client-info
+#
+# Add "pause" anywhere to wait for Enter (RetroNAS menu).
+# script_runner.sh repeats the first argument, so the menu may invoke
+#   retronas-jp-disk status status pause
+#
+from __future__ import print_function
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+
+CONF = os.environ.get("JP_DISK_CONF", "/etc/retronas/jp-disk-bridge.conf")
+AI_BIN = os.environ.get("JP_DISK_AI_BIN", "{{ retronas_root }}/bin/retronas-ai-lookup")
+
+DEFAULTS = {
+    "RN_PATH": "{{ retronas_path }}",
+    "RN_USER": "{{ retronas_user }}",
+    "RN_GROUP": "{{ retronas_group }}",
+    "RN_ROOT": "{{ retronas_root }}",
+    "PC98_PATH": "{{ jp_disk_pc98_path }}",
+    "X68K_PATH": "{{ jp_disk_x68k_path }}",
+    "FMTOWNS_PATH": "{{ jp_disk_fmtowns_path }}",
+    "MOUNT_ROOT": "{{ jp_disk_mount_root }}",
+    "NET_PORT": "{{ jp_disk_net_port | default(9876) }}",
+    "SERIAL_DEVICE": "{{ jp_disk_serial_device | default('') }}",
+    "SERIAL_BAUD": "{{ jp_disk_serial_baud | default(9600) }}",
+    "AI_LOOKUP": "{{ '1' if jp_disk_ai_lookup | default(false) else '0' }}",
+    "SAMBA_CP932": "{{ '1' if jp_disk_samba_cp932 | default(true) else '0' }}",
+}
+
+# Japanese 2HD: 77 cylinders, 2 heads, 8 x 1024-byte sectors, 360 rpm.
+JP2HD_SIZE = 1261568
+JP2HD_GEOM = {"cylinders": 77, "heads": 2, "sectors": 8, "bps": 1024}
+
+RAW_EXTS = {
+    ".hdm": "pc98",
+    ".xdf": "x68000",
+    ".img": "",
+    ".ima": "",
+    ".2hd": "",
+    ".dup": "",
+    ".hd5": "pc98",
+    ".hd4": "pc98",
+    ".dd6": "pc98",
+    ".dd9": "pc98",
+    ".hdb": "pc98",
+    ".ddb": "pc98",
+}
+D88_EXTS = {".d88", ".d68", ".d77", ".d98", ".88d", ".98d"}
+FDI_EXTS = {".fdi"}
+HDI_EXTS = {".hdi"}
+NFD_EXTS = {".nfd"}
+NHD_EXTS = {".nhd"}
+DIM_EXTS = {".dim"}
+DCP_EXTS = {".dcp", ".dcu"}
+HDD_RAW_EXTS = {".hdf", ".hds"}
+CD_EXTS = {".cue", ".bin", ".iso", ".chd", ".mds", ".mdf", ".ccd", ".sub"}
+
+SIZE_GEOM = {
+    1261568: dict(JP2HD_GEOM, name="jp-2hd-1232k"),
+    1228800: {"cylinders": 80, "heads": 2, "sectors": 15, "bps": 512, "name": "2hc-1200k"},
+    1474560: {"cylinders": 80, "heads": 2, "sectors": 18, "bps": 512, "name": "2hd-1440k"},
+    737280: {"cylinders": 80, "heads": 2, "sectors": 9, "bps": 512, "name": "2dd-720k"},
+    655360: {"cylinders": 80, "heads": 2, "sectors": 8, "bps": 512, "name": "2dd-640k"},
+    327680: {"cylinders": 80, "heads": 1, "sectors": 8, "bps": 512, "name": "1dd-320k"},
+    184320: {"cylinders": 40, "heads": 1, "sectors": 9, "bps": 512, "name": "1d-180k"},
+}
+
+CONVERT_TARGETS = (
+    "hdm", "xdf", "raw", "img", "bin", "fdi", "hdi", "d88", "nfd", "nhd",
+    "dim", "iso", "hfe",
+)
+
+
+class DiskError(Exception):
+    pass
+
+
+def load_config():
+    values = dict(DEFAULTS)
+    path = CONF
+    if os.path.isfile(path):
+        with open(path, "r") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                values[key.strip()] = val.strip().strip('"').strip("'")
+    for key in list(values):
+        env = os.environ.get("JP_DISK_" + key)
+        if env is not None:
+            values[key] = env
+    if os.environ.get("JP_DISK_PATH"):
+        root = os.environ["JP_DISK_PATH"]
+        values["PC98_PATH"] = os.path.join(root, "pc98")
+        values["X68K_PATH"] = os.path.join(root, "x68000")
+        values["FMTOWNS_PATH"] = os.path.join(root, "fmtowns")
+    return values
+
+
+def platform_paths(cfg):
+    return {
+        "pc98": cfg["PC98_PATH"],
+        "x68000": cfg["X68K_PATH"],
+        "fmtowns": cfg["FMTOWNS_PATH"],
+    }
+
+
+def which(name):
+    return shutil.which(name)
+
+
+def run_cmd(argv, check=True):
+    proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if check and proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise DiskError("%s failed: %s" % (argv[0], err or ("exit %s" % proc.returncode)))
+    return proc
+
+
+def decode_sjis(data):
+    if isinstance(data, str):
+        return data
+    data = data.split(b"\x00", 1)[0]
+    for enc in ("cp932", "shift_jis", "latin-1"):
+        try:
+            return data.decode(enc).rstrip(" \u3000")
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin-1", "replace").rstrip()
+
+
+def encode_sjis(text):
+    return text.encode("cp932")
+
+
+def u16(buf, off):
+    return struct.unpack_from("<H", buf, off)[0]
+
+
+def u32(buf, off):
+    return struct.unpack_from("<I", buf, off)[0]
+
+
+def be16(buf, off):
+    return struct.unpack_from(">H", buf, off)[0]
+
+
+def geom_for_size(size):
+    info = SIZE_GEOM.get(size)
+    if info:
+        return dict(info)
+    if size > 0 and size % 1024 == 0:
+        sectors_total = size // 1024
+        if sectors_total % 16 == 0:
+            tracks = sectors_total // 16
+            if tracks % 2 == 0:
+                return {
+                    "cylinders": tracks // 2,
+                    "heads": 2,
+                    "sectors": 8,
+                    "bps": 1024,
+                    "name": "raw-1024",
+                }
+    if size > 0 and size % 512 == 0:
+        return {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 512, "name": "raw-512"}
+    return {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 0, "name": "unknown"}
+
+
+def guess_platform(fmt, geom, ext, payload):
+    if ext in (".xdf", ".dim", ".hdf", ".hds"):
+        return "x68000"
+    if ext in (".hdm", ".fdi", ".nfd", ".hdi", ".nhd", ".hd5", ".hd4", ".dd6", ".dd9"):
+        return "pc98"
+    if ext in (".cue", ".iso", ".chd", ".mds", ".ccd"):
+        return "fmtowns"
+    oem = b""
+    if payload and len(payload) >= 11:
+        oem = payload[3:11]
+    if b"HUMAN" in oem.upper() or b"SHARP" in oem.upper():
+        return "x68000"
+    if b"TOWNS" in oem.upper() or b"FUJITSU" in oem.upper():
+        return "fmtowns"
+    if geom.get("bps") == 1024 and geom.get("sectors") == 8:
+        return "pc98"
+    if fmt in ("cue", "iso", "chd", "mds", "ccd"):
+        return "fmtowns"
+    return ""
+
+
+class Image(object):
+    def __init__(self, path, fmt, payload, geom, extra=None):
+        self.path = path
+        self.fmt = fmt
+        self.payload = payload
+        self.geom = geom or {}
+        self.extra = extra or {}
+
+    @property
+    def ext(self):
+        return os.path.splitext(self.path)[1].lower()
+
+    def as_dict(self):
+        fat = inspect_fat(self.payload, self.geom)
+        platform = guess_platform(self.fmt, self.geom, self.ext, self.payload)
+        return {
+            "path": self.path,
+            "format": self.fmt,
+            "platform": platform,
+            "size": len(self.payload),
+            "file_size": os.path.getsize(self.path) if os.path.isfile(self.path) else 0,
+            "geometry": self.geom,
+            "extra": self.extra,
+            "fat": fat,
+        }
+
+
+def read_file(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def write_file(path, data):
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
+def parse_raw(path, data, fmt="raw"):
+    geom = geom_for_size(len(data))
+    extra = {"header_size": 0}
+    if path.lower().endswith(".hdb") or path.lower().endswith(".ddb"):
+        extra["note"] = "N88-BASIC mixed density; payload kept as stored"
+        extra["mixed_density"] = True
+    return Image(path, fmt, data, geom, extra)
+
+
+def parse_fdi_hdi(path, data):
+    if len(data) < 32:
+        raise DiskError("FDI/HDI header is truncated")
+    header_size = u32(data, 8)
+    data_size = u32(data, 12)
+    bps = u32(data, 16)
+    spt = u32(data, 20)
+    heads = u32(data, 24)
+    cyls = u32(data, 28)
+    if header_size < 32 or header_size > len(data):
+        raise DiskError("FDI/HDI header size %s is invalid" % header_size)
+    payload = data[header_size:header_size + data_size] if data_size else data[header_size:]
+    if data_size and len(payload) < data_size:
+        payload = data[header_size:]
+    geom = {
+        "cylinders": cyls,
+        "heads": heads,
+        "sectors": spt,
+        "bps": bps,
+        "name": "anex86",
+    }
+    extra = {
+        "header_size": header_size,
+        "fddtype": u32(data, 4),
+        "data_size": data_size,
+        "comment": decode_sjis(data[32:header_size]) if header_size > 32 else "",
+    }
+    fmt = "hdi" if path.lower().endswith(".hdi") or heads > 2 else "fdi"
+    return Image(path, fmt, payload, geom, extra)
+
+
+def d88_header_size(data):
+    if len(data) < 0x20 + 4:
+        raise DiskError("D88 header is truncated")
+    first = 0
+    for i in range(164):
+        off = 0x20 + i * 4
+        if off + 4 > len(data):
+            break
+        val = u32(data, off)
+        if val:
+            first = val
+            break
+    if first in (672, 688):
+        return first
+    if first == 0:
+        return 688 if len(data) >= 688 else 672
+    return 688
+
+
+def parse_d88(path, data):
+    disks = []
+    offset = 0
+    while offset + 0x2B0 <= len(data) or (offset + 672 <= len(data) and not disks):
+        chunk = data[offset:]
+        if len(chunk) < 672:
+            break
+        hdr_size = d88_header_size(chunk)
+        if len(chunk) < hdr_size:
+            break
+        disk_size = u32(chunk, 0x1C)
+        if disk_size < hdr_size or offset + disk_size > len(data) + 16:
+            disk_size = len(chunk)
+        disk = chunk[:disk_size]
+        tracks = []
+        max_c = 0
+        max_h = 0
+        max_r = 0
+        bps = 0
+        payload_parts = []
+        table_entries = 164 if hdr_size >= 688 else 160
+        for i in range(table_entries):
+            toff = 0x20 + i * 4
+            if toff + 4 > len(disk):
+                break
+            tpos = u32(disk, toff)
+            if not tpos or tpos >= len(disk):
+                continue
+            pos = tpos
+            sectors = []
+            while pos + 16 <= len(disk):
+                c, h, r, n = disk[pos], disk[pos + 1], disk[pos + 2], disk[pos + 3]
+                nsec = u16(disk, pos + 4)
+                actual = u16(disk, pos + 14)
+                if actual == 0:
+                    actual = 128 << n if n <= 6 else 0
+                start = pos + 16
+                end = start + actual
+                if end > len(disk):
+                    break
+                sector = {
+                    "c": c, "h": h, "r": r, "n": n,
+                    "density": disk[pos + 6],
+                    "deleted": disk[pos + 7],
+                    "status": disk[pos + 8],
+                    "data": disk[start:end],
+                }
+                sectors.append(sector)
+                max_c = max(max_c, c)
+                max_h = max(max_h, h)
+                max_r = max(max_r, r)
+                if actual:
+                    bps = actual
+                pos = end
+                if nsec and len(sectors) >= nsec:
+                    break
+            tracks.append(sectors)
+            for sector in sorted(sectors, key=lambda s: s["r"]):
+                payload_parts.append(sector["data"])
+        payload = b"".join(payload_parts)
+        geom = {
+            "cylinders": max_c + 1 if tracks else 0,
+            "heads": max_h + 1 if tracks else 0,
+            "sectors": max_r if tracks else 0,
+            "bps": bps,
+            "name": "d88",
+        }
+        extra = {
+            "header_size": hdr_size,
+            "name": decode_sjis(disk[0:16]),
+            "write_protect": disk[0x1A] != 0,
+            "media": disk[0x1B],
+            "disk_size": disk_size,
+            "tracks": len([t for t in tracks if t]),
+        }
+        disks.append((payload, geom, extra))
+        offset += disk_size
+        if offset >= len(data):
+            break
+        if disk_size <= 0:
+            break
+    if not disks:
+        raise DiskError("no D88 disk found in %s" % path)
+    payload, geom, extra = disks[0]
+    extra["disk_count"] = len(disks)
+    extra["disks"] = [
+        {"size": len(item[0]), "name": item[2].get("name", "")} for item in disks
+    ]
+    return Image(path, "d88", payload, geom, extra)
+
+
+def parse_nfd_r0(path, data):
+    if len(data) < 288:
+        raise DiskError("NFD r0 header is truncated")
+    header_size = u32(data, 272)
+    heads = data[277]
+    if header_size < 288 or header_size > len(data):
+        header_size = 68112 if len(data) >= 68112 else len(data)
+    payload_parts = []
+    max_c = 0
+    max_h = 0
+    max_r = 0
+    bps = 0
+    pos = header_size
+    # 163 tracks x 26 sector IDs, 16 bytes each, starting at offset 288
+    table = 288
+    for track in range(163):
+        for slot in range(26):
+            off = table + (track * 26 + slot) * 16
+            if off + 16 > len(data):
+                break
+            c = data[off]
+            if c == 0xFF:
+                continue
+            h, r, n = data[off + 1], data[off + 2], data[off + 3]
+            size = 128 << n if n <= 7 else 0
+            if size <= 0 or pos + size > len(data):
+                continue
+            payload_parts.append(data[pos:pos + size])
+            pos += size
+            max_c = max(max_c, c)
+            max_h = max(max_h, h)
+            max_r = max(max_r, r)
+            bps = size
+    geom = {
+        "cylinders": max_c + 1,
+        "heads": heads or (max_h + 1),
+        "sectors": max_r,
+        "bps": bps,
+        "name": "nfd-r0",
+    }
+    extra = {
+        "header_size": header_size,
+        "revision": "R0",
+        "comment": decode_sjis(data[16:272]),
+        "write_protect": data[276] != 0,
+    }
+    return Image(path, "nfd", b"".join(payload_parts), geom, extra)
+
+
+def parse_nfd_r1(path, data):
+    if len(data) < 0x2C0:
+        raise DiskError("NFD r1 header is truncated")
+    header_size = u32(data, 272)
+    heads = data[277]
+    payload_parts = []
+    max_c = 0
+    max_h = 0
+    max_r = 0
+    bps = 0
+    data_pos = header_size if 32 < header_size <= len(data) else 0x2C0
+    # Track pointer table at 288, 164 DWORDs
+    for i in range(164):
+        ptr = u32(data, 288 + i * 4)
+        if not ptr or ptr + 16 > len(data):
+            continue
+        nsec = u16(data, ptr)
+        ndiag = u16(data, ptr + 2)
+        sec_off = ptr + 16
+        for _ in range(nsec):
+            if sec_off + 16 > len(data):
+                break
+            c, h, r, n = data[sec_off], data[sec_off + 1], data[sec_off + 2], data[sec_off + 3]
+            retry = data[sec_off + 10]
+            size = 128 << n if n <= 7 else 0
+            copies = 1 + (retry if retry else 0)
+            if size and data_pos + size <= len(data):
+                payload_parts.append((c, h, r, data[data_pos:data_pos + size]))
+                data_pos += size * copies
+                max_c = max(max_c, c)
+                max_h = max(max_h, h)
+                max_r = max(max_r, r)
+                bps = size
+            sec_off += 16
+        sec_off += ndiag * 16
+    payload_parts.sort(key=lambda item: (item[0], item[1], item[2]))
+    payload = b"".join(item[3] for item in payload_parts)
+    geom = {
+        "cylinders": max_c + 1,
+        "heads": heads or (max_h + 1),
+        "sectors": max_r,
+        "bps": bps,
+        "name": "nfd-r1",
+    }
+    extra = {
+        "header_size": header_size,
+        "revision": "R1",
+        "comment": decode_sjis(data[16:272]),
+        "write_protect": data[276] != 0,
+    }
+    return Image(path, "nfd", payload, geom, extra)
+
+
+def parse_nfd(path, data):
+    if data.startswith(b"T98FDDIMAGE.R1"):
+        return parse_nfd_r1(path, data)
+    if data.startswith(b"T98FDDIMAGE.R0"):
+        return parse_nfd_r0(path, data)
+    raise DiskError("not an NFD image")
+
+
+def parse_nhd(path, data):
+    if not data.startswith(b"T98HDDIMAGE.R0"):
+        raise DiskError("not an NHD image")
+    if len(data) < 512:
+        raise DiskError("NHD header is truncated")
+    header_size = u32(data, 0x110) or 512
+    cyls = u32(data, 0x114)
+    heads = u16(data, 0x118)
+    spt = u16(data, 0x11C) or u16(data, 0x11A)
+    bps = u16(data, 0x11E) or 512
+    payload = data[header_size:]
+    geom = {"cylinders": cyls, "heads": heads, "sectors": spt, "bps": bps, "name": "nhd"}
+    extra = {
+        "header_size": header_size,
+        "comment": decode_sjis(data[0x10:0x110]),
+    }
+    return Image(path, "nhd", payload, geom, extra)
+
+
+def parse_dim(path, data, fmt="dim"):
+    if len(data) < 256:
+        raise DiskError("DIM/DCP header is truncated")
+    payload = data[256:]
+    geom = geom_for_size(len(payload))
+    extra = {
+        "header_size": 256,
+        "media": data[0],
+        "comment": decode_sjis(data[0xAB:0xB8]) if fmt == "dim" else "",
+    }
+    return Image(path, fmt, payload, geom, extra)
+
+
+def parse_hdd_raw(path, data, fmt):
+    geom = {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 512, "name": fmt}
+    extra = {"header_size": 0, "partitions": inspect_x68k_partitions(data)}
+    return Image(path, fmt, data, geom, extra)
+
+
+def parse_cue(path):
+    text = open(path, "r", encoding="utf-8", errors="replace").read()
+    files = []
+    tracks = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        upper = stripped.upper()
+        if upper.startswith("FILE "):
+            parts = stripped.split('"')
+            name = parts[1] if len(parts) >= 2 else stripped.split()[1]
+            files.append(name)
+        elif upper.startswith("TRACK "):
+            tracks.append(stripped)
+    extra = {"cue_files": files, "tracks": tracks, "header_size": 0}
+    payload = b""
+    base = os.path.dirname(path)
+    for name in files:
+        candidate = name if os.path.isabs(name) else os.path.join(base, name)
+        if os.path.isfile(candidate):
+            payload = read_file(candidate)
+            extra["bin_path"] = candidate
+            extra["bin_size"] = len(payload)
+            break
+    geom = {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 2352, "name": "cue"}
+    return Image(path, "cue", payload, geom, extra)
+
+
+def detect_and_parse(path):
+    if not os.path.isfile(path):
+        raise DiskError("file not found: %s" % path)
+    ext = os.path.splitext(path)[1].lower()
+    data = read_file(path)
+    if ext in D88_EXTS or (len(data) >= 0x20 and data[0x1B] in (0x00, 0x10, 0x20, 0x30, 0x40) and u32(data, 0x1C) in (len(data),) and ext not in FDI_EXTS | HDI_EXTS):
+        if ext in D88_EXTS:
+            return parse_d88(path, data)
+    if data.startswith(b"T98FDDIMAGE.R0") or data.startswith(b"T98FDDIMAGE.R1") or ext in NFD_EXTS:
+        return parse_nfd(path, data)
+    if data.startswith(b"T98HDDIMAGE.R0") or ext in NHD_EXTS:
+        return parse_nhd(path, data)
+    if ext in FDI_EXTS | HDI_EXTS:
+        return parse_fdi_hdi(path, data)
+    if ext in DIM_EXTS:
+        return parse_dim(path, data, "dim")
+    if ext in DCP_EXTS:
+        return parse_dim(path, data, ext[1:])
+    if ext in HDD_RAW_EXTS:
+        return parse_hdd_raw(path, data, ext[1:])
+    if ext == ".cue":
+        return parse_cue(path)
+    if ext in (".iso",):
+        geom = {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 2048, "name": "iso"}
+        extra = {"header_size": 0, "iso9660": b"CD001" in data[0x8000:0x8006] or b"CD001" in data[:0x9000]}
+        return Image(path, "iso", data, geom, extra)
+    if ext in (".chd", ".mds", ".mdf", ".ccd", ".sub"):
+        geom = {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 0, "name": ext[1:]}
+        return Image(path, ext[1:], data, geom, {"header_size": 0, "note": "container inspected by size only"})
+    if ext == ".bin" and len(data) > JP2HD_SIZE * 2:
+        geom = {"cylinders": 0, "heads": 0, "sectors": 0, "bps": 2352, "name": "cd-bin"}
+        return Image(path, "bin-cd", data, geom, {"header_size": 0})
+    if ext in RAW_EXTS or ext in (".bin", ".raw"):
+        fmt = ext[1:] if ext else "raw"
+        return parse_raw(path, data, fmt)
+    # Magic fallbacks
+    if len(data) >= 32 and u32(data, 8) in range(32, 8193) and u32(data, 16) in (128, 256, 512, 1024, 2048):
+        try:
+            return parse_fdi_hdi(path, data)
+        except DiskError:
+            pass
+    if len(data) > 688:
+        try:
+            return parse_d88(path, data)
+        except DiskError:
+            pass
+    return parse_raw(path, data, "raw")
+
+
+def write_fdi(image, header_size=4096, fddtype=None):
+    payload = image.payload
+    geom = image.geom or geom_for_size(len(payload))
+    bps = geom.get("bps") or 1024
+    spt = geom.get("sectors") or 8
+    heads = geom.get("heads") or 2
+    cyls = geom.get("cylinders") or 77
+    if fddtype is None:
+        if bps == 1024 and spt == 8:
+            fddtype = 0x90
+        elif bps == 512 and spt == 18:
+            fddtype = 0x30
+        else:
+            fddtype = 0x10
+    header = struct.pack(
+        "<IIIIIIII",
+        0,
+        fddtype,
+        header_size,
+        len(payload),
+        bps,
+        spt,
+        heads,
+        cyls,
+    )
+    header = header + b"\x00" * (header_size - 32)
+    return header + payload
+
+
+def write_hdi(image):
+    payload = image.payload
+    geom = image.geom or {}
+    bps = geom.get("bps") or 512
+    spt = geom.get("sectors") or 33
+    heads = geom.get("heads") or 8
+    cyls = geom.get("cylinders") or max(1, len(payload) // max(1, bps * spt * heads))
+    mb = max(1, len(payload) // (1024 * 1024))
+    return write_fdi(
+        Image(image.path, "hdi", payload, {
+            "cylinders": cyls, "heads": heads, "sectors": spt, "bps": bps,
+        }),
+        header_size=4096,
+        fddtype=mb,
+    )
+
+
+def write_d88(image):
+    payload = image.payload
+    geom = image.geom or geom_for_size(len(payload))
+    bps = geom.get("bps") or 1024
+    spt = geom.get("sectors") or 8
+    heads = geom.get("heads") or 2
+    cyls = geom.get("cylinders") or 77
+    n = 0
+    size = bps
+    while (128 << n) < size and n < 7:
+        n += 1
+    media = 0x20 if bps >= 1024 or (bps == 512 and spt >= 15) else 0x10
+    offset = 0
+    sector_blob = []
+    header_size = 688
+    for c in range(cyls):
+        for h in range(heads):
+            track = bytearray()
+            for r in range(1, spt + 1):
+                start = offset
+                chunk = payload[start:start + bps]
+                if len(chunk) < bps:
+                    chunk = chunk + b"\x00" * (bps - len(chunk))
+                hdr = bytearray(16)
+                hdr[0] = c
+                hdr[1] = h
+                hdr[2] = r
+                hdr[3] = n
+                struct.pack_into("<H", hdr, 4, spt)
+                hdr[6] = 0
+                hdr[7] = 0
+                hdr[8] = 0
+                struct.pack_into("<H", hdr, 14, bps)
+                track.extend(hdr)
+                track.extend(chunk)
+                offset += bps
+            sector_blob.append(bytes(track))
+    pos = header_size
+    table = []
+    for blob in sector_blob:
+        table.append(pos)
+        pos += len(blob)
+    while len(table) < 164:
+        table.append(0)
+    name = b"RETRONAS DISK".ljust(16, b"\x00")[:16]
+    header = bytearray(header_size)
+    header[0:16] = name
+    header[0x1A] = 0
+    header[0x1B] = media
+    disk_size = header_size + sum(len(b) for b in sector_blob)
+    struct.pack_into("<I", header, 0x1C, disk_size)
+    for i, val in enumerate(table[:164]):
+        struct.pack_into("<I", header, 0x20 + i * 4, val)
+    return bytes(header) + b"".join(sector_blob)
+
+
+def write_nfd_r0(image):
+    payload = image.payload
+    geom = image.geom or geom_for_size(len(payload))
+    bps = geom.get("bps") or 1024
+    spt = geom.get("sectors") or 8
+    heads = geom.get("heads") or 2
+    cyls = geom.get("cylinders") or 77
+    n = 0
+    while (128 << n) < bps and n < 7:
+        n += 1
+    header_size = 68112
+    header = bytearray(header_size)
+    header[0:15] = b"T98FDDIMAGE.R0\x00"
+    comment = b"RetroNAS jp-disk-bridge"
+    header[16:16 + len(comment)] = comment
+    struct.pack_into("<I", header, 272, header_size)
+    header[276] = 0
+    header[277] = heads
+    pda = 0x90 if bps == 1024 else 0x30
+    data_parts = []
+    offset = 0
+    track_index = 0
+    for c in range(min(cyls, 81)):
+        for h in range(heads):
+            if track_index >= 163:
+                break
+            for slot in range(26):
+                off = 288 + (track_index * 26 + slot) * 16
+                if slot < spt:
+                    header[off] = c
+                    header[off + 1] = h
+                    header[off + 2] = slot + 1
+                    header[off + 3] = n
+                    header[off + 4] = 1  # MFM
+                    header[off + 10] = pda
+                    chunk = payload[offset:offset + bps]
+                    if len(chunk) < bps:
+                        chunk = chunk + b"\x00" * (bps - len(chunk))
+                    data_parts.append(chunk)
+                    offset += bps
+                else:
+                    header[off] = 0xFF
+            track_index += 1
+    for track in range(track_index, 163):
+        for slot in range(26):
+            off = 288 + (track * 26 + slot) * 16
+            header[off] = 0xFF
+    return bytes(header) + b"".join(data_parts)
+
+
+def write_nhd(image):
+    payload = image.payload
+    geom = image.geom or {}
+    bps = geom.get("bps") or 512
+    spt = geom.get("sectors") or 33
+    heads = geom.get("heads") or 8
+    cyls = geom.get("cylinders") or max(1, len(payload) // max(1, bps * max(spt, 1) * max(heads, 1)))
+    header = bytearray(512)
+    header[0:15] = b"T98HDDIMAGE.R0\x00"
+    comment = b"RetroNAS jp-disk-bridge"
+    header[0x10:0x10 + len(comment)] = comment
+    struct.pack_into("<I", header, 0x110, 512)
+    struct.pack_into("<I", header, 0x114, cyls)
+    struct.pack_into("<H", header, 0x118, heads)
+    struct.pack_into("<H", header, 0x11A, spt)
+    struct.pack_into("<H", header, 0x11C, spt)
+    struct.pack_into("<H", header, 0x11E, bps)
+    return bytes(header) + payload
+
+
+def write_dim(image):
+    header = bytearray(256)
+    geom = image.geom or {}
+    if geom.get("bps") == 512 and geom.get("sectors") == 18:
+        header[0] = 0x03
+    elif geom.get("bps") == 512 and geom.get("sectors") == 15:
+        header[0] = 0x02
+    else:
+        header[0] = 0x00
+    for i in range(1, 0xA1):
+        header[i] = 0x01
+    header[0xAB:0xB8] = b"DIFC HEADER  "
+    return bytes(header) + image.payload
+
+
+def cue_bin_to_iso(image):
+    data = image.payload
+    extra = image.extra
+    if image.fmt == "iso":
+        return data
+    bin_path = extra.get("bin_path")
+    if image.fmt == "cue" and bin_path and which("bchunk"):
+        out_base = tempfile.mkdtemp(prefix="jpdisk-iso-")
+        try:
+            run_cmd(["bchunk", "-w", bin_path, image.path, os.path.join(out_base, "disc")])
+            iso = os.path.join(out_base, "disc.iso")
+            if os.path.isfile(iso):
+                return read_file(iso)
+            # bchunk names tracks disc01.iso
+            for name in sorted(os.listdir(out_base)):
+                if name.endswith(".iso"):
+                    return read_file(os.path.join(out_base, name))
+        finally:
+            shutil.rmtree(out_base, ignore_errors=True)
+    if not data:
+        raise DiskError("no CD payload to convert")
+    sector = 2352 if len(data) % 2352 == 0 else (2048 if len(data) % 2048 == 0 else 0)
+    if sector == 2048:
+        return data
+    if sector != 2352:
+        raise DiskError("BIN size %s is not a 2048 or 2352-byte sector image" % len(data))
+    out = bytearray()
+    for off in range(0, len(data), 2352):
+        block = data[off:off + 2352]
+        # MODE1: sync(12) + header(4) + user(2048) + edc/ecc
+        if block[15:16] == b"\x02":
+            out.extend(block[24:24 + 2048])
+        else:
+            out.extend(block[16:16 + 2048])
+    return bytes(out)
+
+
+def convert_image(image, target):
+    target = target.lower().lstrip(".")
+    if target in ("hdm", "xdf", "raw", "img", "bin"):
+        if image.fmt in ("cue", "bin-cd", "iso") and target == "bin":
+            return image.payload
+        if image.extra.get("mixed_density"):
+            raise DiskError("mixed-density N88-BASIC images cannot be flattened to a uniform raw image")
+        return image.payload
+    if target == "fdi":
+        return write_fdi(image)
+    if target == "hdi":
+        return write_hdi(image)
+    if target == "d88":
+        return write_d88(image)
+    if target == "nfd":
+        return write_nfd_r0(image)
+    if target == "nhd":
+        return write_nhd(image)
+    if target == "dim":
+        return write_dim(image)
+    if target == "iso":
+        return cue_bin_to_iso(image)
+    if target == "hfe":
+        raise DiskError("HFE export uses hfe-export so HxC / Greaseweazle can write the file")
+    raise DiskError("unsupported target format: %s" % target)
+
+
+def fat_bpb(payload):
+    if len(payload) < 64:
+        return None
+    # Human68k SCSI HDD: BRA.S + big-endian BPB at 0x12
+    if payload[0] == 0x60 and (b"SHARP" in payload[2:18] or b"X68" in payload[2:18]):
+        bps = be16(payload, 0x12)
+        spc = payload[0x14]
+        reserved = payload[0x15]
+        fats = payload[0x16]
+        root_ents = be16(payload, 0x17)
+        total = be16(payload, 0x19)
+        media = payload[0x1B]
+        spf = payload[0x1C]
+        if bps in (256, 512, 1024, 2048) and fats:
+            return {
+                "bps": bps, "spc": spc or 1, "reserved": reserved or 1,
+                "fats": fats, "root_ents": root_ents, "total": total,
+                "media": media, "spf": spf, "human68k": True, "endian": "be",
+                "oem": decode_sjis(payload[2:18]),
+            }
+    bps = u16(payload, 11)
+    if bps not in (128, 256, 512, 1024, 2048, 4096):
+        return None
+    spc = payload[13]
+    reserved = u16(payload, 14)
+    fats = payload[16]
+    root_ents = u16(payload, 17)
+    total = u16(payload, 19) or u32(payload, 32)
+    media = payload[21]
+    spf = u16(payload, 22)
+    if not fats or not spc or not reserved:
+        return None
+    oem = decode_sjis(payload[3:11])
+    human = b"HUMAN" in payload[3:11].upper() or b"X68" in payload[3:11].upper()
+    return {
+        "bps": bps, "spc": spc, "reserved": reserved, "fats": fats,
+        "root_ents": root_ents, "total": total, "media": media, "spf": spf,
+        "human68k": human, "endian": "le", "oem": oem,
+    }
+
+
+def fat12_get(fat, cluster):
+    i = cluster + (cluster // 2)
+    if i + 1 >= len(fat):
+        return 0xFFF
+    val = fat[i] | (fat[i + 1] << 8)
+    if cluster & 1:
+        return val >> 4
+    return val & 0x0FFF
+
+
+def fat16_get(fat, cluster, big_endian=False):
+    off = cluster * 2
+    if off + 1 >= len(fat):
+        return 0xFFFF
+    if big_endian:
+        return (fat[off] << 8) | fat[off + 1]
+    return fat[off] | (fat[off + 1] << 8)
+
+
+def decode_dir_name(entry, human68k=False):
+    raw_name = entry[0:8]
+    raw_ext = entry[8:11]
+    extra = entry[12:22] if human68k else b""
+    if raw_name[0:1] == b"\x05":
+        raw_name = b"\xE5" + raw_name[1:]
+    name = decode_sjis(raw_name)
+    if human68k:
+        extra_txt = decode_sjis(extra).rstrip()
+        if extra_txt:
+            name = (name + extra_txt).rstrip()
+    ext = decode_sjis(raw_ext)
+    if ext:
+        return "%s.%s" % (name.rstrip(), ext.rstrip())
+    return name.rstrip()
+
+
+def inspect_fat(payload, geom=None):
+    bpb = fat_bpb(payload)
+    if not bpb:
+        return None
+    bps = bpb["bps"]
+    reserved = bpb["reserved"]
+    fats = bpb["fats"]
+    spf = bpb["spf"]
+    root_ents = bpb["root_ents"]
+    root_off = (reserved + fats * spf) * bps
+    root_size = root_ents * 32
+    root = payload[root_off:root_off + root_size]
+    clusters = 0
+    if bpb["total"] and bpb["spc"]:
+        data_sectors = bpb["total"] - reserved - fats * spf - ((root_ents * 32 + bps - 1) // bps)
+        clusters = data_sectors // bpb["spc"]
+    fat_type = 12 if clusters < 4085 else 16
+    files = []
+    label = ""
+    for i in range(0, len(root), 32):
+        entry = root[i:i + 32]
+        if len(entry) < 32 or entry[0] == 0x00:
+            break
+        if entry[0] == 0xE5:
+            continue
+        attr = entry[11]
+        if attr == 0x0F:
+            continue
+        name = decode_dir_name(entry, human68k=bpb["human68k"])
+        if attr & 0x08:
+            label = name
+            continue
+        size = u32(entry, 28)
+        cluster = u16(entry, 26)
+        files.append({
+            "name": name,
+            "size": size,
+            "cluster": cluster,
+            "directory": bool(attr & 0x10),
+            "attr": attr,
+        })
+    return {
+        "oem": bpb["oem"],
+        "bps": bps,
+        "fat_type": fat_type,
+        "label": label,
+        "human68k": bpb["human68k"],
+        "files": files,
+        "file_count": len(files),
+    }
+
+
+def inspect_x68k_partitions(data):
+    parts = []
+    # SASI HDF often starts with a partition table; SCSI HDS may start with X68SCSI1
+    if data.startswith(b"X68SCSI1"):
+        parts.append({"type": "scsi-header", "offset": 0})
+    bpb = fat_bpb(data)
+    if bpb:
+        parts.append({"type": "fat", "offset": 0, "oem": bpb.get("oem")})
+    # Look for Human68k BPB at common HDD offsets
+    for off in (0x400, 0x800, 0x1000, 0x2000, 1024 * 4):
+        if off + 64 <= len(data):
+            nested = fat_bpb(data[off:])
+            if nested:
+                parts.append({"type": "fat", "offset": off, "oem": nested.get("oem")})
+    return parts
+
+
+def extract_fat_files(payload, dest):
+    info = inspect_fat(payload)
+    if not info:
+        raise DiskError("no FAT filesystem found in the raw payload")
+    bpb = fat_bpb(payload)
+    os.makedirs(dest, exist_ok=True)
+    bps = bpb["bps"]
+    reserved = bpb["reserved"]
+    fats = bpb["fats"]
+    spf = bpb["spf"]
+    root_ents = bpb["root_ents"]
+    spc = bpb["spc"]
+    fat_off = reserved * bps
+    fat = payload[fat_off:fat_off + spf * bps]
+    root_off = (reserved + fats * spf) * bps
+    data_off = root_off + root_ents * 32
+    clusters = 0
+    if bpb["total"] and spc:
+        data_sectors = bpb["total"] - reserved - fats * spf - ((root_ents * 32 + bps - 1) // bps)
+        clusters = data_sectors // spc
+    fat16 = clusters >= 4085
+    written = []
+
+    def cluster_bytes(cluster):
+        start = data_off + (cluster - 2) * spc * bps
+        return payload[start:start + spc * bps]
+
+    def read_chain(start, size):
+        out = bytearray()
+        cluster = start
+        seen = set()
+        limit = 0xFF8 if not fat16 else 0xFFF8
+        while cluster >= 2 and cluster < limit and cluster not in seen:
+            seen.add(cluster)
+            out.extend(cluster_bytes(cluster))
+            if fat16:
+                cluster = fat16_get(fat, cluster, big_endian=bpb.get("endian") == "be" and bpb.get("human68k"))
+            else:
+                cluster = fat12_get(fat, cluster)
+            if len(out) >= size > 0:
+                break
+        return bytes(out[:size] if size else out)
+
+    def walk(dir_bytes, dest_dir, is_root=False):
+        for i in range(0, len(dir_bytes), 32):
+            entry = dir_bytes[i:i + 32]
+            if len(entry) < 32 or entry[0] == 0x00:
+                break
+            if entry[0] == 0xE5 or entry[11] == 0x0F or (entry[11] & 0x08):
+                continue
+            name = decode_dir_name(entry, human68k=bpb["human68k"])
+            safe = name.replace("/", "_").replace("\\", "_")
+            if safe in (".", ".."):
+                continue
+            target = os.path.join(dest_dir, safe)
+            cluster = u16(entry, 26)
+            size = u32(entry, 28)
+            if entry[11] & 0x10:
+                os.makedirs(target, exist_ok=True)
+                if cluster >= 2:
+                    walk(read_chain(cluster, spc * bps * 32), target)
+            else:
+                write_file(target, read_chain(cluster, size) if cluster >= 2 else b"")
+                written.append(target)
+
+    walk(payload[root_off:root_off + root_ents * 32], dest, True)
+    return written
+
+
+def raw_sidecar(image, workdir):
+    raw_path = os.path.join(workdir, "payload.img")
+    write_file(raw_path, image.payload)
+    return raw_path
+
+
+def cmd_status(cfg, _args):
+    print("Japanese retro disk bridge")
+    for name, path in platform_paths(cfg).items():
+        count = 0
+        if os.path.isdir(path):
+            for _root, _dirs, files in os.walk(path):
+                count += len(files)
+        print("  %-8s %s  (%d files)" % (name, path, count))
+    print("Mount root: %s" % cfg["MOUNT_ROOT"])
+    print("AI lookup default: %s" % ("on" if cfg.get("AI_LOOKUP") == "1" else "off"))
+    print("Samba CP932 requested: %s" % ("yes" if cfg.get("SAMBA_CP932") == "1" else "no"))
+    print("Tools:")
+    for line in tool_report():
+        print("  %s" % line)
+    return 0
+
+
+def iter_images(root):
+    if not os.path.isdir(root):
+        return
+    for dirpath, _dirs, files in os.walk(root):
+        for name in sorted(files):
+            ext = os.path.splitext(name)[1].lower()
+            if ext in RAW_EXTS or ext in D88_EXTS or ext in FDI_EXTS | HDI_EXTS | NFD_EXTS | NHD_EXTS | DIM_EXTS | DCP_EXTS | HDD_RAW_EXTS | CD_EXTS | {".hfe", ".raw"}:
+                yield os.path.join(dirpath, name)
+
+
+def cmd_list(cfg, args):
+    wanted = args[0] if args else ""
+    paths = platform_paths(cfg)
+    if wanted:
+        if wanted not in paths:
+            raise DiskError("platform must be pc98, x68000, or fmtowns")
+        paths = {wanted: paths[wanted]}
+    for name, path in paths.items():
+        print("[%s] %s" % (name, path))
+        found = False
+        for image in iter_images(path) or []:
+            found = True
+            print("  %s" % os.path.relpath(image, path))
+        if not found:
+            print("  (empty)")
+    return 0
+
+
+def first_image(cfg):
+    for _name, path in platform_paths(cfg).items():
+        for image in iter_images(path) or []:
+            return image
+    return ""
+
+
+def need_file(cfg, args, action):
+    files = [a for a in args if not a.startswith("--")]
+    if files:
+        return files[0]
+    if sys.stdin.isatty():
+        try:
+            typed = input("Disk image path: ").strip()
+        except EOFError:
+            typed = ""
+        if typed:
+            return typed
+    found = first_image(cfg)
+    if found:
+        return found
+    raise DiskError("%s needs a disk image path" % action)
+
+
+def cmd_inspect(cfg, args):
+    json_out = "--json" in args
+    image = detect_and_parse(need_file(cfg, args, "inspect"))
+    info = image.as_dict()
+    if json_out:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
+    print("File:      %s" % info["path"])
+    print("Format:    %s" % info["format"])
+    print("Platform:  %s" % (info["platform"] or "unknown"))
+    print("Payload:   %s bytes" % info["size"])
+    geom = info["geometry"]
+    print("Geometry:  C=%s H=%s S=%s BPS=%s (%s)" % (
+        geom.get("cylinders"), geom.get("heads"), geom.get("sectors"),
+        geom.get("bps"), geom.get("name"),
+    ))
+    extra = info["extra"]
+    if extra.get("name"):
+        print("Name:      %s" % extra["name"])
+    if extra.get("comment"):
+        print("Comment:   %s" % extra["comment"])
+    if extra.get("disk_count", 1) > 1:
+        print("Disks:     %s (first disk shown)" % extra["disk_count"])
+    if extra.get("note"):
+        print("Note:      %s" % extra["note"])
+    if extra.get("cue_files"):
+        print("CUE files: %s" % ", ".join(extra["cue_files"]))
+        print("Tracks:    %s" % len(extra.get("tracks") or []))
+    fat = info["fat"]
+    if fat:
+        print("FAT:       type %s  OEM=%s  label=%s  files=%s" % (
+            fat["fat_type"], fat["oem"], fat["label"] or "-", fat["file_count"],
+        ))
+        for item in fat["files"][:50]:
+            kind = "dir " if item["directory"] else "file"
+            print("  %s %8s  %s" % (kind, item["size"], item["name"]))
+        if fat["file_count"] > 50:
+            print("  ... %s more" % (fat["file_count"] - 50))
+    else:
+        print("FAT:       not detected")
+    return 0
+
+
+def default_out_path(src, target):
+    base, _ext = os.path.splitext(src)
+    return base + "." + target.lstrip(".")
+
+
+def cmd_convert(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk convert")
+    parser.add_argument("file", nargs="?")
+    parser.add_argument("--to", required=False)
+    parser.add_argument("--out")
+    ns = parser.parse_args(args)
+    if not ns.file:
+        ns.file = need_file(cfg, [], "convert")
+    if not ns.to:
+        if sys.stdin.isatty():
+            ns.to = input("Target format [hdm]: ").strip() or "hdm"
+        else:
+            raise DiskError("convert needs --to FORMAT")
+    target = ns.to.lower().lstrip(".")
+    if target not in CONVERT_TARGETS:
+        raise DiskError("target must be one of: %s" % ", ".join(CONVERT_TARGETS))
+    image = detect_and_parse(ns.file)
+    out = ns.out or default_out_path(ns.file, target)
+    if target == "hfe":
+        return cmd_hfe_export(cfg, [ns.file, "--out", out])
+    data = convert_image(image, target)
+    write_file(out, data)
+    print("Wrote %s (%s bytes, from %s)" % (out, len(data), image.fmt))
+    return 0
+
+
+def cmd_create(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk create")
+    parser.add_argument("platform", nargs="?", default="pc98", choices=("pc98", "x68000", "fmtowns"))
+    parser.add_argument("--out")
+    parser.add_argument("--label", default="RETRONAS")
+    ns = parser.parse_args(args)
+    roots = platform_paths(cfg)
+    ext = {"pc98": "hdm", "x68000": "xdf", "fmtowns": "hdm"}[ns.platform]
+    out = ns.out or os.path.join(roots[ns.platform], "floppy", "blank.%s" % ext)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    if os.path.exists(out):
+        raise DiskError("refusing to overwrite %s" % out)
+    mkfs = which("mkfs.fat")
+    if not mkfs:
+        raise DiskError("mkfs.fat is not installed (dosfstools)")
+    # 1232 KiB Japanese 2HD, 1024-byte sectors, FAT12
+    with open(out, "wb") as handle:
+        handle.write(b"\x00" * JP2HD_SIZE)
+    label = ns.label[:11]
+    run_cmd([mkfs, "-S", "1024", "-s", "1", "-f", "2", "-r", "192", "-n", label, out])
+    print("Created %s (%s, Japanese 2HD 1232K)" % (out, ns.platform))
+    return 0
+
+
+def cmd_extract(cfg, args):
+    src = args[0] if args else need_file(cfg, [], "extract")
+    dest = args[1] if len(args) > 1 else os.path.join(os.path.dirname(src), "..", "files")
+    dest = os.path.abspath(dest)
+    image = detect_and_parse(src)
+    written = extract_fat_files(image.payload, dest)
+    print("Extracted %s files to %s" % (len(written), dest))
+    for path in written:
+        print("  %s" % path)
+    return 0
+
+
+def cmd_mount(cfg, args):
+    src = args[0] if args else need_file(cfg, [], "mount")
+    image = detect_and_parse(src)
+    if image.fmt in ("cue", "bin-cd", "iso", "chd", "mds", "ccd"):
+        raise DiskError("CD images are not loop-mounted by this helper; convert CUE/BIN to ISO first")
+    mount_root = cfg["MOUNT_ROOT"]
+    mountpoint = args[1] if len(args) > 1 else os.path.join(mount_root, image.fmt)
+    os.makedirs(mountpoint, exist_ok=True)
+    work = os.path.join(mount_root, ".raw")
+    os.makedirs(work, exist_ok=True)
+    raw = raw_sidecar(image, work)
+    uid = os.environ.get("JP_DISK_UID")
+    gid = os.environ.get("JP_DISK_GID")
+    opts = ["loop", "codepage=932", "iocharset=utf8", "umask=0002"]
+    if uid:
+        opts.append("uid=%s" % uid)
+    if gid:
+        opts.append("gid=%s" % gid)
+    mount = which("mount")
+    if not mount:
+        raise DiskError("mount is not installed")
+    proc = run_cmd([mount, "-t", "vfat", "-o", ",".join(opts), raw, mountpoint], check=False)
+    if proc.returncode != 0:
+        # Human68k / 1024-byte FAT sometimes needs msdos or explicit loop offset 0
+        proc = run_cmd([mount, "-o", ",".join(opts), raw, mountpoint], check=False)
+    if proc.returncode != 0:
+        raise DiskError("loop-mount failed: %s" % ((proc.stderr or proc.stdout or "").strip()))
+    print("Mounted %s at %s (Shift-JIS/CP932 via codepage=932)" % (src, mountpoint))
+    print("SMB/NFS can browse the mountpoint. Unmount with: retronas-jp-disk umount %s" % mountpoint)
+    return 0
+
+
+def cmd_umount(cfg, args):
+    mountpoint = args[0] if args else cfg["MOUNT_ROOT"]
+    umount = which("umount")
+    if not umount:
+        raise DiskError("umount is not installed")
+    if os.path.isdir(mountpoint) and not args:
+        # unmount children first
+        mounted = []
+        try:
+            with open("/proc/mounts", "r") as handle:
+                for line in handle:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].startswith(mountpoint):
+                        mounted.append(parts[1])
+        except OSError:
+            mounted = [mountpoint]
+        rc = 0
+        for path in sorted(mounted, reverse=True):
+            proc = run_cmd([umount, path], check=False)
+            if proc.returncode != 0:
+                rc = 1
+                print("Failed to unmount %s: %s" % (path, (proc.stderr or "").strip()))
+            else:
+                print("Unmounted %s" % path)
+        return rc
+    run_cmd([umount, mountpoint])
+    print("Unmounted %s" % mountpoint)
+    return 0
+
+
+def cmd_gotek_export(cfg, args):
+    platform = args[0] if args else ""
+    paths = platform_paths(cfg)
+    if platform:
+        if platform not in paths:
+            raise DiskError("platform must be pc98, x68000, or fmtowns")
+        paths = {platform: paths[platform]}
+    exported = 0
+    for name, root in paths.items():
+        src_dir = os.path.join(root, "floppy")
+        dst_dir = os.path.join(root, "gotek")
+        os.makedirs(dst_dir, exist_ok=True)
+        ff = os.path.join(cfg["RN_ROOT"], "etc", "jp-disk-FF.CFG")
+        imgcfg = os.path.join(cfg["RN_ROOT"], "etc", "jp-disk-IMG.CFG")
+        if os.path.isfile(ff):
+            shutil.copy2(ff, os.path.join(dst_dir, "FF.CFG"))
+        if os.path.isfile(imgcfg):
+            shutil.copy2(imgcfg, os.path.join(dst_dir, "IMG.CFG"))
+        for image_path in iter_images(src_dir) or []:
+            try:
+                image = detect_and_parse(image_path)
+            except DiskError as exc:
+                print("skip %s: %s" % (image_path, exc))
+                continue
+            if image.fmt in ("cue", "iso", "bin-cd", "hdi", "nhd", "hdf", "hds"):
+                continue
+            raw_name = os.path.splitext(os.path.basename(image_path))[0] + ".img"
+            write_file(os.path.join(dst_dir, raw_name), image.payload)
+            exported += 1
+            print("exported %s -> %s" % (image_path, os.path.join(dst_dir, raw_name)))
+        print("Gotek folder for %s: %s" % (name, dst_dir))
+    print("Exported %s raw images. Copy the gotek folder to a FAT32 USB stick." % exported)
+    print("FlashFloppy reads .hfe as well; run hfe-export when HxC or Greaseweazle is installed.")
+    return 0
+
+
+def cmd_hfe_export(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk hfe-export")
+    parser.add_argument("file", nargs="?")
+    parser.add_argument("--out")
+    ns = parser.parse_args(args)
+    if not ns.file:
+        ns.file = need_file(cfg, [], "hfe-export")
+    image = detect_and_parse(ns.file)
+    out = ns.out or default_out_path(ns.file, "hfe")
+    work = tempfile.mkdtemp(prefix="jpdisk-hfe-")
+    try:
+        raw = os.path.join(work, "disk.img")
+        write_file(raw, image.payload)
+        hxcfe = which("hxcfe")
+        gw = which("gw") or which("greaseweazle")
+        if hxcfe:
+            run_cmd([hxcfe, "-finput:%s" % raw, "-conv:HXC_HFE", "-foutput:%s" % out])
+        elif gw:
+            fmt = "pc98.1232" if (image.geom.get("bps") == 1024) else "ibm.1440"
+            proc = run_cmd([gw, "convert", raw, out, "--format", fmt], check=False)
+            if proc.returncode != 0:
+                run_cmd([gw, "convert", ns.file, out])
+        else:
+            raise DiskError(
+                "neither hxcfe nor greaseweazle (gw) is installed. "
+                "Install greaseweazle or build hxcfe, or export raw .img for FlashFloppy."
+            )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not os.path.isfile(out):
+        raise DiskError("HFE export did not produce %s" % out)
+    print("Wrote %s" % out)
+    return 0
+
+
+def cmd_charset(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk charset")
+    parser.add_argument("--from", dest="src", default="cp932")
+    parser.add_argument("--to", dest="dst", default="utf-8")
+    parser.add_argument("text", nargs="+")
+    ns = parser.parse_args(args)
+    raw = " ".join(ns.text)
+    if ns.src.lower() in ("utf-8", "utf8") and ns.dst.lower() in ("cp932", "shift_jis", "sjis"):
+        sys.stdout.buffer.write(encode_sjis(raw) + b"\n")
+        return 0
+    if ns.src.lower() in ("cp932", "shift_jis", "sjis"):
+        # text is already unicode from argv; round-trip through cp932 for validation
+        print(raw.encode(ns.dst, "replace").decode(ns.dst, "replace") if ns.dst.lower() not in ("utf-8", "utf8") else raw)
+        return 0
+    converted = raw.encode(ns.src, "replace").decode(ns.dst, "replace")
+    print(converted)
+    return 0
+
+
+def cmd_samba_charset(cfg, args):
+    action = args[0] if args else "show"
+    snippet = "/etc/samba/retronas_jp_disk_charset.conf"
+    print("Samba dos charset snippet: %s" % snippet)
+    if os.path.isfile(snippet):
+        print(open(snippet, "r").read().rstrip())
+    print("NFS stores names as UTF-8. Convert Shift-JIS names with:")
+    print("  retronas-jp-disk charset --from cp932 --to utf-8 NAME")
+    print("Loop mounts use codepage=932,iocharset=utf8.")
+    if action == "apply":
+        smb = "/etc/samba/smb.conf"
+        if not os.path.isfile(smb):
+            raise DiskError("Samba is not installed")
+        text = open(smb, "r").read()
+        include = "include = %s" % snippet
+        if include not in text and "dos charset = CP932" not in text:
+            raise DiskError("re-run the installer with retronas_jp_disk_samba_cp932: true to apply CP932")
+        print("CP932 charset is present in Samba configuration.")
+    return 0
+
+
+def serial_device(cfg, override=""):
+    if override:
+        return override
+    if cfg.get("SERIAL_DEVICE"):
+        return cfg["SERIAL_DEVICE"]
+    for pattern in ("/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyS0"):
+        if os.path.exists(pattern):
+            return pattern
+    return ""
+
+
+def cmd_serial_send(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk serial-send")
+    parser.add_argument("file")
+    parser.add_argument("--device", default="")
+    ns = parser.parse_args(args)
+    dev = serial_device(cfg, ns.device)
+    if not dev:
+        raise DiskError("no serial device found; set SERIAL_DEVICE or pass --device")
+    sx = which("sx")
+    if not sx:
+        raise DiskError("sx from lrzsz is not installed")
+    baud = cfg.get("SERIAL_BAUD") or "9600"
+    stty = which("stty")
+    if stty:
+        run_cmd([stty, "-F", dev, baud, "cs8", "-cstopb", "-parenb"], check=False)
+    with open(ns.file, "rb") as handle:
+        proc = subprocess.run([sx, ns.file], stdin=handle, stdout=open(dev, "wb"), stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        raise DiskError("XMODEM send failed: %s" % (proc.stderr.decode("utf-8", "replace").strip()))
+    print("Sent %s over %s" % (ns.file, dev))
+    return 0
+
+
+def cmd_serial_recv(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk serial-recv")
+    parser.add_argument("dest")
+    parser.add_argument("--device", default="")
+    ns = parser.parse_args(args)
+    dev = serial_device(cfg, ns.device)
+    if not dev:
+        raise DiskError("no serial device found; set SERIAL_DEVICE or pass --device")
+    rx = which("rx")
+    if not rx:
+        raise DiskError("rx from lrzsz is not installed")
+    os.makedirs(ns.dest, exist_ok=True)
+    cwd = os.getcwd()
+    try:
+        os.chdir(ns.dest)
+        with open(dev, "rb") as handle:
+            proc = subprocess.run([rx], stdin=handle, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    finally:
+        os.chdir(cwd)
+    if proc.returncode != 0:
+        raise DiskError("XMODEM receive failed: %s" % (proc.stderr.decode("utf-8", "replace").strip()))
+    print("Received files into %s" % ns.dest)
+    return 0
+
+
+def cmd_net_send(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk net-send")
+    parser.add_argument("host")
+    parser.add_argument("file")
+    parser.add_argument("--port", type=int, default=int(cfg.get("NET_PORT") or 9876))
+    ns = parser.parse_args(args)
+    data = read_file(ns.file)
+    name = os.path.basename(ns.file).encode("utf-8")
+    header = b"JPDSK1 " + name + b" " + str(len(data)).encode("ascii") + b"\n"
+    sock = socket.create_connection((ns.host, ns.port), timeout=30)
+    try:
+        sock.sendall(header + data)
+    finally:
+        sock.close()
+    print("Sent %s to %s:%s" % (ns.file, ns.host, ns.port))
+    return 0
+
+
+def cmd_net_recv(cfg, args):
+    parser = argparse.ArgumentParser(prog="retronas-jp-disk net-recv")
+    parser.add_argument("dest")
+    parser.add_argument("--port", type=int, default=int(cfg.get("NET_PORT") or 9876))
+    parser.add_argument("--once", action="store_true")
+    ns = parser.parse_args(args)
+    os.makedirs(ns.dest, exist_ok=True)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", ns.port))
+    srv.listen(1)
+    print("Listening on TCP %s for JPDSK1 transfers" % ns.port)
+    try:
+        while True:
+            conn, addr = srv.accept()
+            with conn:
+                buf = b""
+                while b"\n" not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+                line, rest = buf.split(b"\n", 1) if b"\n" in buf else (buf, b"")
+                parts = line.decode("utf-8", "replace").split()
+                if len(parts) != 3 or parts[0] != "JPDSK1":
+                    print("ignored connection from %s" % (addr,))
+                    continue
+                name = os.path.basename(parts[1])
+                size = int(parts[2])
+                data = rest
+                while len(data) < size:
+                    chunk = conn.recv(min(65536, size - len(data)))
+                    if not chunk:
+                        break
+                    data += chunk
+                out = os.path.join(ns.dest, name)
+                write_file(out, data[:size])
+                print("Received %s from %s" % (out, addr[0]))
+            if ns.once:
+                break
+    finally:
+        srv.close()
+    return 0
+
+
+def cmd_identify(cfg, args):
+    use_ai = "--ai" in args
+    json_out = "--json" in args
+    image = detect_and_parse(need_file(cfg, args, "identify"))
+    info = image.as_dict()
+    fat = info.get("fat") or {}
+    guess = {
+        "path": info["path"],
+        "format": info["format"],
+        "platform": info["platform"],
+        "label": fat.get("label") or info["extra"].get("name") or "",
+        "files": [f["name"] for f in (fat.get("files") or [])[:20]],
+        "ai": None,
+        "lookup_used": False,
+    }
+    enabled = use_ai or cfg.get("AI_LOOKUP") == "1"
+    if use_ai:
+        enabled = True
+    if enabled and os.path.isfile(AI_BIN) and os.access(AI_BIN, os.X_OK):
+        prompt = "Identify this Japanese retro computer disk image. Platform guess: %s. Volume label: %s. Files: %s. Reply with a short title." % (
+            guess["platform"], guess["label"], ", ".join(guess["files"]),
+        )
+        proc = run_cmd([AI_BIN, "query", prompt, "--json"], check=False)
+        guess["lookup_used"] = proc.returncode == 0
+        if proc.returncode == 0:
+            try:
+                guess["ai"] = json.loads(proc.stdout)
+            except ValueError:
+                guess["ai"] = {"ok": True, "answer": proc.stdout.strip()}
+        else:
+            guess["ai"] = {"ok": False, "error": (proc.stderr or proc.stdout or "lookup disabled").strip()}
+    elif use_ai:
+        guess["ai"] = {"ok": False, "error": "retronas-ai-lookup is not installed"}
+    if json_out:
+        print(json.dumps(guess, ensure_ascii=False, indent=2))
+        return 0
+    print("Format:   %s" % guess["format"])
+    print("Platform: %s" % (guess["platform"] or "unknown"))
+    print("Label:    %s" % (guess["label"] or "-"))
+    if guess["files"]:
+        print("Files:    %s" % ", ".join(guess["files"]))
+    if guess["ai"]:
+        answer = guess["ai"].get("answer") or guess["ai"].get("error")
+        print("AI:       %s" % answer)
+    elif not enabled:
+        print("AI:       off (pass --ai to use retronas-ai-lookup)")
+    return 0
+
+
+def tool_report():
+    packaged = [
+        ("mkfs.fat", "dosfstools"),
+        ("mcopy", "mtools"),
+        ("mdir", "mtools"),
+        ("mount", "mount"),
+        ("iconv", "libc-bin"),
+        ("bchunk", "bchunk"),
+        ("genisoimage", "genisoimage"),
+        ("dsktrans", "libdsk-utils"),
+        ("sx", "lrzsz"),
+        ("rx", "lrzsz"),
+        ("gw", "greaseweazle"),
+        ("hxcfe", "hxcfe (built or upstream binary)"),
+    ]
+    lines = []
+    for cmd, pkg in packaged:
+        path = which(cmd)
+        lines.append("%-12s %-28s %s" % (cmd, pkg, path or "missing"))
+    return lines
+
+
+def cmd_tools(cfg, _args):
+    print("Packaged Debian tools and optional converters:")
+    for line in tool_report():
+        print("  %s" % line)
+    print("Built-in Python parsers: HDM XDF IMG FDI HDI D88 NFD R0/R1 NHD DIM DCP/DCU HDF HDS CUE/BIN ISO")
+    print("Niche: HD5 HD4 DD6 DD9 HDB DDB D68 D77 D98 MDS/MDF CCD")
+    return 0
+
+
+def cmd_client_info(cfg, _args):
+    print("PC-98: 2HD 1232K (.hdm .fdi .d88 .nfd), HDD (.hdi .nhd). NEC MS-DOS / Windows.")
+    print("X68000: .xdf .dim floppies, .hdf SASI, .hds SCSI. Human68k 18.3 Shift-JIS names.")
+    print("FM Towns: .d88/.bin/.hdm floppies, .cue/.bin/.iso CD images. Towns OS.")
+    print("Gotek / FlashFloppy: copy pc98/gotek, x68000/gotek or fmtowns/gotek to a FAT32 stick.")
+    print("HxC: retronas-jp-disk hfe-export IMAGE")
+    print("Samba shares: pc98, x68000, fmtowns. Japanese names need dos charset = CP932.")
+    print("Serial: XMODEM via lrzsz (sx/rx). Network: TCP %s JPDSK1." % cfg.get("NET_PORT"))
+    print("RetroNAS does not include copyrighted OS or game images.")
+    return 0
+
+
+def parse_cli(argv):
+    pause = False
+    cleaned = []
+    for arg in argv:
+        if arg == "pause":
+            pause = True
+        else:
+            cleaned.append(arg)
+    if cleaned and len(cleaned) >= 2 and cleaned[0] == cleaned[1]:
+        cleaned = [cleaned[0]] + cleaned[2:]
+    command = cleaned[0] if cleaned else "status"
+    rest = cleaned[1:]
+    return command, rest, pause
+
+
+def maybe_pause(pause):
+    if pause:
+        try:
+            input("Press Enter to continue...")
+        except EOFError:
+            pass
+
+
+def usage():
+    print("Usage: retronas-jp-disk status|list|inspect|convert|create|extract|mount|umount|")
+    print("       gotek-export|hfe-export|charset|samba-charset|serial-send|serial-recv|")
+    print("       net-send|net-recv|identify|tools|client-info [pause]")
+    return 1
+
+
+def main(argv=None):
+    command, rest, pause = parse_cli(sys.argv[1:] if argv is None else argv)
+    cfg = load_config()
+    commands = {
+        "status": cmd_status,
+        "list": cmd_list,
+        "inspect": cmd_inspect,
+        "convert": cmd_convert,
+        "create": cmd_create,
+        "extract": cmd_extract,
+        "mount": cmd_mount,
+        "umount": cmd_umount,
+        "gotek-export": cmd_gotek_export,
+        "hfe-export": cmd_hfe_export,
+        "charset": cmd_charset,
+        "samba-charset": cmd_samba_charset,
+        "serial-send": cmd_serial_send,
+        "serial-recv": cmd_serial_recv,
+        "net-send": cmd_net_send,
+        "net-recv": cmd_net_recv,
+        "identify": cmd_identify,
+        "tools": cmd_tools,
+        "client-info": cmd_client_info,
+        "help": lambda _c, _a: usage(),
+    }
+    handler = commands.get(command)
+    if handler is None:
+        rc = usage()
+        maybe_pause(pause)
+        return rc
+    try:
+        rc = handler(cfg, rest)
+    except DiskError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        rc = 1
+    except SystemExit as exc:
+        rc = int(exc.code) if isinstance(exc.code, int) else 1
+    if rc is None:
+        rc = 0
+    maybe_pause(pause)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
