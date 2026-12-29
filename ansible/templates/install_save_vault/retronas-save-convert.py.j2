@@ -1,0 +1,1145 @@
+#!/usr/bin/env python3
+"""RetroNAS cross-console save converters.
+
+Offline helpers for memory-card and single-save wrappers.
+No copyrighted game data is required: tests build tiny synthetic images.
+This module is imported by retronas-save-vault and by the offline tests.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import zlib
+from typing import Any
+
+PS1_CARD_SIZE = 131072
+PS1_FRAME = 128
+PS1_BLOCK = 8192
+GME_HEADER = 3904
+VGS_HEADER = 64
+VMP_HEADER = 128
+MCX_SIZE = 0x200A0
+N64_MPK = 32768
+N64_EEP_SMALL = 512
+N64_EEP_LARGE = 2048
+N64_SRA = 32768
+N64_FLA = 131072
+DC_VMU = 131072
+DC_BLOCK = 512
+VMI_SIZE = 108
+
+# MemcardRex / public interoperability keys used by community save tools.
+PS1_SAVE_KEY = bytes.fromhex("AB5ABC9FC1F49DE6A051DBAEFA518859")
+PS1_SAVE_IV = bytes.fromhex("B30FFEEDB7DC5EB7133DA60D1B6B2CDC")
+PS1_MCX_KEY = bytes.fromhex("81D9CCE971A9499B04ADDC48307F0792")
+PS1_MCX_IV = bytes.fromhex("13C2E7694BEC696D52CF00092AC1F272")
+
+PS2_DIRENT_LEN = 512
+PS2_DIRENT_FMT = "<HHL8sLL8sL28x448s"
+PS2_TOD_FMT = "<xBBBBBH"
+PS2_DF_FILE = 0x0010
+PS2_DF_DIR = 0x0020
+PS2_DF_EXISTS = 0x8000
+PS2_DF_0400 = 0x0400
+PS2_DF_RWX = 0x0007
+PS2_MODE_DIR = PS2_DF_RWX | PS2_DF_DIR | PS2_DF_0400 | PS2_DF_EXISTS
+PS2_MODE_FILE = PS2_DF_RWX | PS2_DF_FILE | PS2_DF_0400 | PS2_DF_EXISTS
+PS2_MAX_MAGIC = b"Ps2PowerSave"
+PS2_CBS_MAGIC = b"CFU\0"
+PS2_SPS_MAGIC = b"\x0d\0\0\0SharkPortSave"
+PS2_CBS_RC4S = [
+    0x5F, 0x1F, 0x85, 0x6F, 0x31, 0xAA, 0x3B, 0x18,
+    0x21, 0xB9, 0xCE, 0x1C, 0x07, 0x4C, 0x9C, 0xB4,
+    0x81, 0xB8, 0xEF, 0x98, 0x59, 0xAE, 0xF9, 0x26,
+    0xE3, 0x80, 0xA3, 0x29, 0x2D, 0x73, 0x51, 0x62,
+    0x7C, 0x64, 0x46, 0xF4, 0x34, 0x1A, 0xF6, 0xE1,
+    0xBA, 0x3A, 0x0D, 0x82, 0x79, 0x0A, 0x5C, 0x16,
+    0x71, 0x49, 0x8E, 0xAC, 0x8C, 0x9F, 0x35, 0x19,
+    0x45, 0x94, 0x3F, 0x56, 0x0C, 0x91, 0x00, 0x0B,
+    0xD7, 0xB0, 0xDD, 0x39, 0x66, 0xA1, 0x76, 0x52,
+    0x13, 0x57, 0xF3, 0xBB, 0x4E, 0xE5, 0xDC, 0xF0,
+    0x65, 0x84, 0xB2, 0xD6, 0xDF, 0x15, 0x3C, 0x63,
+    0x1D, 0x89, 0x14, 0xBD, 0xD2, 0x36, 0xFE, 0xB1,
+    0xCA, 0x8B, 0xA4, 0xC6, 0x9E, 0x67, 0x47, 0x37,
+    0x42, 0x6D, 0x6A, 0x03, 0x92, 0x70, 0x05, 0x7D,
+    0x96, 0x2F, 0x40, 0x90, 0xC4, 0xF1, 0x3E, 0x3D,
+    0x01, 0xF7, 0x68, 0x1E, 0xC3, 0xFC, 0x72, 0xB5,
+    0x54, 0xCF, 0xE7, 0x41, 0xE4, 0x4D, 0x83, 0x55,
+    0x12, 0x22, 0x09, 0x78, 0xFA, 0xDE, 0xA7, 0x06,
+    0x08, 0x23, 0xBF, 0x0F, 0xCC, 0xC1, 0x97, 0x61,
+    0xC5, 0x4A, 0xE6, 0xA0, 0x11, 0xC2, 0xEA, 0x74,
+    0x02, 0x87, 0xD5, 0xD1, 0x9D, 0xB7, 0x7E, 0x38,
+    0x60, 0x53, 0x95, 0x8D, 0x25, 0x77, 0x10, 0x5E,
+    0x9B, 0x7F, 0xD8, 0x6E, 0xDA, 0xA2, 0x2E, 0x20,
+    0x4F, 0xCD, 0x8F, 0xCB, 0xBE, 0x5A, 0xE0, 0xED,
+    0x2C, 0x9A, 0xD4, 0xE2, 0xAF, 0xD0, 0xA9, 0xE8,
+    0xAD, 0x7A, 0xBC, 0xA8, 0xF2, 0xEE, 0xEB, 0xF5,
+    0xA6, 0x99, 0x28, 0x24, 0x6C, 0x2B, 0x75, 0x5D,
+    0xF8, 0xD3, 0x86, 0x17, 0xFB, 0xC0, 0x7B, 0xB3,
+    0x58, 0xDB, 0xC7, 0x4B, 0xFF, 0x04, 0x50, 0xE9,
+    0x88, 0x69, 0xC9, 0x2A, 0xAB, 0xFD, 0x5B, 0x1B,
+    0x8A, 0xD9, 0xEC, 0x27, 0x44, 0x0E, 0x33, 0xC8,
+    0x6B, 0x93, 0x32, 0x48, 0xB6, 0x30, 0x43, 0xA5,
+]
+
+PS1_RAW_EXTS = {
+    ".mcr", ".mcd", ".mc", ".srm", ".sav", ".bin", ".ddf", ".ps", ".psm",
+    ".mci", ".mem", ".vm1", ".vmc", ".mcxraw",
+}
+PS1_CARD_FORMATS = ("raw", "gme", "vgs", "vmp", "mcx")
+PS1_SINGLE_FORMATS = ("mcs", "rawsave", "psx", "psv", "mcb", "pda", "mcxsingle")
+
+FORMAT_CATALOG = [
+    {"id": "ps1-raw", "console": "ps1", "exts": sorted(PS1_RAW_EXTS),
+     "notes": "128 KiB raw card used by ePSXe, DuckStation, RetroArch, MiSTer"},
+    {"id": "ps1-gme", "console": "ps1", "exts": [".gme"],
+     "notes": "DexDrive 3904-byte header plus raw card"},
+    {"id": "ps1-vgs", "console": "ps1", "exts": [".vgs", ".mem"],
+     "notes": "Connectix Virtual Game Station 64-byte header"},
+    {"id": "ps1-vmp", "console": "ps1", "exts": [".vmp"],
+     "notes": "PSP/PS3 virtual card, 128-byte signed header"},
+    {"id": "ps1-mcx", "console": "ps1", "exts": [".mcx"],
+     "notes": "PocketStation / PS Vita AES-wrapped card"},
+    {"id": "ps1-mcs", "console": "ps1", "exts": [".mcs"],
+     "notes": "Single-save MCS starting with Q"},
+    {"id": "ps1-psx", "console": "ps1", "exts": [".psx", ".ps1"],
+     "notes": "Single-save starting with SC"},
+    {"id": "ps1-psv", "console": "ps1", "exts": [".psv"],
+     "notes": "PS3 signed single save"},
+    {"id": "ps1-mcb", "console": "ps1", "exts": [".mcb", ".pda"],
+     "notes": "Action Replay / WinPSM single save"},
+    {"id": "ps2-card", "console": "ps2", "exts": [".ps2", ".mc2", ".bin", ".vm2"],
+     "notes": "Raw PS2 card; import/export via mymc or mymcplusplus when present"},
+    {"id": "ps2-psu", "console": "ps2", "exts": [".psu"],
+     "notes": "EMS / uLaunchELF save container"},
+    {"id": "ps2-max", "console": "ps2", "exts": [".max"],
+     "notes": "Action Replay MAX; uncompressed MAX is written when lzari is absent"},
+    {"id": "ps2-cbs", "console": "ps2", "exts": [".cbs"],
+     "notes": "CodeBreaker save"},
+    {"id": "ps2-sps", "console": "ps2", "exts": [".sps", ".xps"],
+     "notes": "SharkPort / X-Port save"},
+    {"id": "ps2-psv", "console": "ps2", "exts": [".psv"],
+     "notes": "PS3 signed PS2 save"},
+    {"id": "n64-mpk", "console": "n64", "exts": [".mpk"],
+     "notes": "Controller Pak 32 KiB"},
+    {"id": "n64-eep", "console": "n64", "exts": [".eep"],
+     "notes": "EEPROM 512 or 2048 bytes"},
+    {"id": "n64-sra", "console": "n64", "exts": [".sra"],
+     "notes": "SRAM 32 KiB"},
+    {"id": "n64-fla", "console": "n64", "exts": [".fla"],
+     "notes": "Flash RAM 128 KiB"},
+    {"id": "n64-srm", "console": "n64", "exts": [".srm"],
+     "notes": "RetroArch combined or per-type SRAM"},
+    {"id": "dc-vmu", "console": "dreamcast", "exts": [".vmu", ".bin", ".dcm"],
+     "notes": "128 KiB VMU or Nexus DCM bank dump"},
+    {"id": "dc-vms", "console": "dreamcast", "exts": [".vms"],
+     "notes": "Single VMU file dump"},
+    {"id": "dc-vmi", "console": "dreamcast", "exts": [".vmi"],
+     "notes": "108-byte VMI metadata paired with a VMS"},
+    {"id": "dc-dci", "console": "dreamcast", "exts": [".dci"],
+     "notes": "Nexus DCI: 32-byte directory entry plus byte-swapped blocks"},
+    {"id": "gc-gci", "console": "gamecube", "exts": [".gci"],
+     "notes": "GameCube single save with 64-byte header"},
+    {"id": "gc-raw", "console": "gamecube", "exts": [".raw", ".gcp"],
+     "notes": "GameCube memory card image"},
+    {"id": "saturn-bkr", "console": "saturn", "exts": [".bkr", ".bcr", ".srm"],
+     "notes": "Saturn backup RAM"},
+    {"id": "flashcart", "console": "flashcart", "exts": [".sav", ".srm", ".eep", ".fla"],
+     "notes": "EverDrive / FXPAK / EZ-Flash battery saves stored as-is"},
+    {"id": "emulator", "console": "emulator", "exts": [".sav", ".srm", ".dsv", ".ss0"],
+     "notes": "Emulator battery saves and savestates stored as-is"},
+]
+
+
+class ConvertError(Exception):
+    """Raised when a save cannot be parsed or converted."""
+
+
+def xor_checksum(frame: bytes) -> int:
+    value = 0
+    for byte in frame[:127]:
+        value ^= byte
+    return value
+
+
+def ps1_fix_checksums(card: bytes) -> bytes:
+    data = bytearray(card)
+    if len(data) != PS1_CARD_SIZE:
+        raise ConvertError("PS1 card must be 131072 bytes")
+    for index in range(16):
+        start = index * PS1_FRAME
+        frame = data[start:start + PS1_FRAME]
+        data[start + 127] = xor_checksum(frame)
+    # Directory frames 1-15 live in block 0; remaining frames stay as stored.
+    for index in range(16, 64):
+        start = index * PS1_FRAME
+        frame = data[start:start + PS1_FRAME]
+        data[start + 127] = xor_checksum(frame)
+    return bytes(data)
+
+
+def make_ps1_card(save_name: str = "TESTSAVE0001", payload: bytes = b"RNTEST") -> bytes:
+    """Build a tiny synthetic PS1 card with one allocated save."""
+    card = bytearray(PS1_CARD_SIZE)
+    card[0:2] = b"MC"
+    card[127] = xor_checksum(card[0:128])
+    name = save_name.encode("ascii", "replace")[:20]
+    frame = bytearray(PS1_FRAME)
+    frame[0] = 0x51
+    size = PS1_BLOCK
+    frame[4:7] = size.to_bytes(3, "little")
+    frame[8:10] = b"\xff\xff"
+    frame[10:10 + len(name)] = name
+    frame[127] = xor_checksum(frame)
+    card[128:256] = frame
+    for index in range(2, 16):
+        empty = bytearray(PS1_FRAME)
+        empty[0] = 0xA0
+        empty[8:10] = b"\xff\xff"
+        empty[127] = xor_checksum(empty)
+        card[index * PS1_FRAME:(index + 1) * PS1_FRAME] = empty
+    block = bytearray(PS1_BLOCK)
+    block[0:2] = b"SC"
+    block[2:2 + min(len(payload), PS1_BLOCK - 2)] = payload[:PS1_BLOCK - 2]
+    card[PS1_BLOCK:PS1_BLOCK * 2] = block
+    return bytes(card)
+
+
+def list_ps1_saves(card: bytes) -> list[dict[str, Any]]:
+    if len(card) < PS1_CARD_SIZE or card[0:2] != b"MC":
+        return []
+    saves = []
+    for slot in range(15):
+        frame = card[(slot + 1) * PS1_FRAME:(slot + 2) * PS1_FRAME]
+        state = frame[0]
+        if state not in (0x51, 0x52, 0x53):
+            continue
+        name = frame[10:30].split(b"\x00", 1)[0].decode("ascii", "replace").strip()
+        size = int.from_bytes(frame[4:7], "little")
+        saves.append({"slot": slot + 1, "name": name, "size": size, "state": state})
+    return saves
+
+
+def _openssl_aes(data: bytes, key: bytes, iv: bytes | None, decrypt: bool, ecb: bool) -> bytes:
+    if not data:
+        return b""
+    cmd = ["openssl", "enc", "-aes-128-ecb" if ecb else "-aes-128-cbc", "-nopad",
+           "-K", key.hex()]
+    if not ecb:
+        if iv is None:
+            raise ConvertError("AES-CBC needs an IV")
+        cmd.extend(["-iv", iv.hex()])
+    if decrypt:
+        cmd.insert(2, "-d")
+    try:
+        proc = subprocess.run(cmd, input=data, capture_output=True, check=False)
+    except FileNotFoundError as exc:
+        raise ConvertError("openssl is required for VMP/MCX/PSV signing") from exc
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        raise ConvertError("openssl AES failed: " + err)
+    return proc.stdout
+
+
+def _xor_bytes(left: bytes, right: bytes) -> bytes:
+    return bytes(a ^ b for a, b in zip(left, right))
+
+
+def ps1_hmac(data: bytes, salt_seed: bytes) -> bytes:
+    """MemcardRex-compatible HMAC used by VMP cards and PSV saves."""
+    buffer = bytearray(0x14)
+    salt = bytearray(0x40)
+    temp = bytearray(0x14)
+    buffer[:0x14] = salt_seed[:0x14]
+    decrypted = _openssl_aes(bytes(buffer[:0x10]), PS1_SAVE_KEY, None, True, True)
+    buffer[:0x10] = decrypted[:0x10]
+    salt[:0x10] = buffer[:0x10]
+    buffer[:0x10] = salt_seed[:0x10]
+    encrypted = _openssl_aes(bytes(buffer[:0x10]), PS1_SAVE_KEY, None, False, True)
+    buffer[:0x14] = encrypted[:0x14]
+    salt[0x10:0x20] = buffer[:0x10]
+    salt[:] = bytearray(_xor_bytes(bytes(salt), (PS1_SAVE_IV * 4)[:0x40]))
+    buffer[:] = b"\xff" * 0x14
+    buffer[:4] = salt_seed[0x10:0x14]
+    temp[:] = salt[0x10:0x24]
+    temp[:] = bytearray(_xor_bytes(bytes(temp), bytes(buffer)))
+    salt[0x10:0x20] = temp[:0x10]
+    temp[:] = salt[:0x14]
+    salt[:] = b"\x00" * 0x40
+    salt[:0x14] = temp
+    salt[:] = bytearray(b ^ 0x36 for b in salt)
+    hash1 = bytes(salt) + data
+    buffer[:0x14] = hashlib.sha1(hash1, usedforsecurity=False).digest()
+    salt[:] = bytearray(b ^ 0x6A for b in salt)
+    hash2 = bytes(salt) + bytes(buffer[:0x14])
+    return hashlib.sha1(hash2, usedforsecurity=False).digest()
+
+
+def wrap_gme(card: bytes) -> bytes:
+    header = bytearray(GME_HEADER)
+    header[0:11] = b"123-456-STD"
+    header[18] = 0x01
+    header[20] = 0x01
+    header[21] = 0x4D
+    for slot in range(15):
+        frame = card[(slot + 1) * PS1_FRAME:(slot + 2) * PS1_FRAME]
+        header[22 + slot] = frame[0]
+        header[38 + slot] = frame[8]
+        comment = ("RetroNAS slot %d" % (slot + 1)).encode("ascii")
+        header[64 + slot * 256:64 + slot * 256 + len(comment)] = comment
+    return bytes(header) + card
+
+
+def wrap_vgs(card: bytes) -> bytes:
+    header = bytearray(VGS_HEADER)
+    header[0:4] = b"VgsM"
+    header[4] = 0x01
+    header[8] = 0x01
+    header[12] = 0x01
+    return bytes(header) + card
+
+
+def wrap_vmp(card: bytes) -> bytes:
+    blob = bytearray(VMP_HEADER + PS1_CARD_SIZE)
+    blob[1:4] = b"PMV"
+    blob[4] = 0x80
+    blob[VMP_HEADER:] = card
+    salt = hashlib.sha1(blob, usedforsecurity=False).digest()
+    blob[0x0C:0x20] = salt
+    blob[0x20:0x34] = ps1_hmac(bytes(blob), salt)
+    return bytes(blob)
+
+
+def wrap_mcx(card: bytes) -> bytes:
+    blob = bytearray(MCX_SIZE)
+    blob[0x80:0x80 + PS1_CARD_SIZE] = card
+    digest = hashlib.sha256(blob[:0x20080]).digest()
+    blob[0x20080:0x200A0] = digest
+    return _openssl_aes(bytes(blob), PS1_MCX_KEY, PS1_MCX_IV, False, False)
+
+
+def unwrap_mcx(data: bytes) -> bytes:
+    if len(data) < MCX_SIZE:
+        raise ConvertError("MCX card is truncated")
+    plain = _openssl_aes(data[:MCX_SIZE], PS1_MCX_KEY, PS1_MCX_IV, True, False)
+    if plain[0x80:0x82] != b"MC":
+        raise ConvertError("MCX decrypt did not yield a PS1 card")
+    return plain[0x80:0x80 + PS1_CARD_SIZE]
+
+
+def detect_ps1_card(data: bytes) -> str | None:
+    if data.startswith(b"123-456-STD") and len(data) >= GME_HEADER + PS1_CARD_SIZE:
+        return "gme"
+    if data.startswith(b"VgsM") and len(data) >= VGS_HEADER + PS1_CARD_SIZE:
+        return "vgs"
+    if len(data) >= VMP_HEADER + PS1_CARD_SIZE and data[1:4] == b"PMV":
+        return "vmp"
+    if len(data) == MCX_SIZE:
+        try:
+            unwrap_mcx(data)
+            return "mcx"
+        except ConvertError:
+            pass
+    if len(data) >= PS1_CARD_SIZE and data[0:2] == b"MC":
+        return "raw"
+    return None
+
+
+def unwrap_ps1_card(data: bytes, fmt: str | None = None) -> bytes:
+    kind = fmt or detect_ps1_card(data)
+    if kind == "gme":
+        return data[GME_HEADER:GME_HEADER + PS1_CARD_SIZE]
+    if kind == "vgs":
+        return data[VGS_HEADER:VGS_HEADER + PS1_CARD_SIZE]
+    if kind == "vmp":
+        return data[VMP_HEADER:VMP_HEADER + PS1_CARD_SIZE]
+    if kind == "mcx":
+        return unwrap_mcx(data)
+    if kind == "raw":
+        return data[:PS1_CARD_SIZE]
+    raise ConvertError("not a recognised PS1 memory card")
+
+
+def wrap_ps1_card(card: bytes, fmt: str) -> bytes:
+    raw = card[:PS1_CARD_SIZE]
+    if len(raw) != PS1_CARD_SIZE:
+        raise ConvertError("PS1 card must be 131072 bytes")
+    if fmt in ("raw", "mcr", "mcd"):
+        return raw
+    if fmt == "gme":
+        return wrap_gme(raw)
+    if fmt == "vgs":
+        return wrap_vgs(raw)
+    if fmt == "vmp":
+        return wrap_vmp(raw)
+    if fmt == "mcx":
+        return wrap_mcx(raw)
+    raise ConvertError("unsupported PS1 card format: " + fmt)
+
+
+def make_mcs(save_name: str = "TESTSAVE0001", payload: bytes = b"SC" + b"RNTEST") -> bytes:
+    body = payload if payload.startswith(b"SC") else b"SC" + payload
+    blocks = max(1, (len(body) + PS1_BLOCK - 1) // PS1_BLOCK)
+    header = bytearray(PS1_FRAME)
+    header[0] = 0x51
+    header[1] = 0x11
+    header[2:4] = blocks.to_bytes(2, "little")
+    header[4:8] = (blocks * PS1_BLOCK).to_bytes(4, "little")
+    name = save_name.encode("ascii", "replace")[:20]
+    header[10:10 + len(name)] = name
+    data = bytearray(blocks * PS1_BLOCK)
+    data[:len(body)] = body
+    return bytes(header) + bytes(data)
+
+
+def mcs_to_rawsave(mcs: bytes) -> bytes:
+    if not mcs or mcs[0] != 0x51:
+        raise ConvertError("not an MCS save")
+    return mcs[PS1_FRAME:]
+
+
+def rawsave_to_mcs(raw: bytes, save_name: str = "TESTSAVE0001") -> bytes:
+    return make_mcs(save_name, raw)
+
+
+def wrap_psv_ps1(mcs: bytes) -> bytes:
+    if not mcs or mcs[0] != 0x51:
+        raise ConvertError("PSV export needs an MCS save")
+    blob = bytearray(len(mcs) + 4)
+    blob[1:4] = b"VSP"
+    blob[0x38] = 0x14
+    blob[0x3C] = 1
+    blob[0x44] = 0x84
+    blob[0x49] = 2
+    blob[0x60] = 3
+    blob[0x61] = 0x90
+    blob[0x64:0x84] = mcs[0x0A:0x2A]
+    payload_len = len(mcs) - PS1_FRAME
+    blob[0x40:0x44] = payload_len.to_bytes(4, "little")
+    blob[0x5C:0x60] = payload_len.to_bytes(4, "little")
+    blob[0x84:0x84 + payload_len] = mcs[PS1_FRAME:]
+    salt = hashlib.sha1(blob, usedforsecurity=False).digest()
+    blob[0x08:0x1C] = salt
+    blob[0x1C:0x30] = ps1_hmac(bytes(blob), salt)
+    return bytes(blob)
+
+
+def unwrap_psv_ps1(data: bytes) -> bytes:
+    if len(data) < 0x84 or data[1:4] != b"VSP":
+        raise ConvertError("not a PS1 PSV save")
+    payload_len = int.from_bytes(data[0x40:0x44], "little")
+    mcs = bytearray(PS1_FRAME + payload_len)
+    mcs[0] = 0x51
+    mcs[0x0A:0x2A] = data[0x64:0x84]
+    mcs[PS1_FRAME:] = data[0x84:0x84 + payload_len]
+    return bytes(mcs)
+
+
+def detect_ps1_single(data: bytes) -> str | None:
+    if data[:1] == b"Q" and len(data) > PS1_FRAME:
+        return "mcs"
+    if data[1:4] == b"VSP" and len(data) > 0x84:
+        return "psv"
+    if data[:2] in (b"SC", b"sc"):
+        return "psx"
+    if len(data) > 0x38 and data[0x36:0x38] == b"SC":
+        return "mcb"
+    return None
+
+
+def convert_ps1_single(data: bytes, src: str, dst: str, save_name: str = "TESTSAVE0001") -> bytes:
+    if src == "mcs":
+        mcs = data
+    elif src in ("psx", "rawsave", "ps1"):
+        mcs = rawsave_to_mcs(data, save_name)
+    elif src == "psv":
+        mcs = unwrap_psv_ps1(data)
+    elif src in ("mcb", "pda"):
+        if len(data) < 54:
+            raise ConvertError("Action Replay save is truncated")
+        raw = data[54:]
+        name = data[:20].split(b"\x00", 1)[0].decode("ascii", "replace") or save_name
+        mcs = rawsave_to_mcs(raw, name)
+    else:
+        raise ConvertError("unsupported PS1 single-save source: " + src)
+    if dst == "mcs":
+        return mcs
+    if dst in ("psx", "rawsave", "ps1"):
+        return mcs_to_rawsave(mcs)
+    if dst == "psv":
+        return wrap_psv_ps1(mcs)
+    if dst in ("mcb", "pda"):
+        raw = mcs_to_rawsave(mcs)
+        header = bytearray(54)
+        header[0:20] = mcs[10:30]
+        header[0x36:0x38] = b"SC"
+        return bytes(header) + raw
+    raise ConvertError("unsupported PS1 single-save destination: " + dst)
+
+
+def _tod_now() -> tuple[int, int, int, int, int, int]:
+    import time
+    stamp = time.gmtime()
+    return (stamp.tm_sec, stamp.tm_min, stamp.tm_hour, stamp.tm_mday, stamp.tm_mon, stamp.tm_year)
+
+
+def pack_ps2_dirent(mode: int, length: int, name: str, tod: tuple[int, ...] | None = None) -> bytes:
+    stamp = tod or _tod_now()
+    packed_tod = struct.pack(PS2_TOD_FMT, *stamp)
+    raw_name = name.encode("ascii", "replace")[:448]
+    return struct.pack(PS2_DIRENT_FMT, mode, 0, length, packed_tod, 0, 0, packed_tod, 0, raw_name)
+
+
+def unpack_ps2_dirent(data: bytes) -> dict[str, Any]:
+    mode, _unused, length, created, cluster, parent, modified, attr, name = struct.unpack(
+        PS2_DIRENT_FMT, data[:PS2_DIRENT_LEN]
+    )
+    text = name.split(b"\x00", 1)[0].decode("ascii", "replace")
+    return {
+        "mode": mode,
+        "length": length,
+        "created": created,
+        "cluster": cluster,
+        "parent": parent,
+        "modified": modified,
+        "attr": attr,
+        "name": text,
+    }
+
+
+def _pad_1024(data: bytes) -> bytes:
+    extra = (1024 - (len(data) % 1024)) % 1024
+    return data + (b"\x00" * extra)
+
+
+def write_psu(dirname: str, files: list[tuple[str, bytes]]) -> bytes:
+    entries = [(".", b"", True), ("..", b"", True)]
+    for name, payload in files:
+        entries.append((name, payload, False))
+    out = bytearray()
+    out += pack_ps2_dirent(PS2_MODE_DIR, len(entries), dirname)
+    for name, payload, is_dir in entries:
+        if is_dir:
+            out += pack_ps2_dirent(PS2_MODE_DIR, 0, name)
+        else:
+            out += pack_ps2_dirent(PS2_MODE_FILE, len(payload), name)
+            out += _pad_1024(payload)
+    return bytes(out)
+
+
+def read_psu(data: bytes) -> dict[str, Any]:
+    if len(data) < PS2_DIRENT_LEN * 3:
+        raise ConvertError("PSU is truncated")
+    directory = unpack_ps2_dirent(data[0:PS2_DIRENT_LEN])
+    dot = unpack_ps2_dirent(data[PS2_DIRENT_LEN:PS2_DIRENT_LEN * 2])
+    dotdot = unpack_ps2_dirent(data[PS2_DIRENT_LEN * 2:PS2_DIRENT_LEN * 3])
+    if not (directory["mode"] & PS2_DF_DIR) or dot["name"] != "." or dotdot["name"] != "..":
+        raise ConvertError("not an EMS .psu save")
+    count = directory["length"] - 2
+    offset = PS2_DIRENT_LEN * 3
+    files = []
+    for _ in range(count):
+        if offset + PS2_DIRENT_LEN > len(data):
+            raise ConvertError("PSU file table is truncated")
+        entry = unpack_ps2_dirent(data[offset:offset + PS2_DIRENT_LEN])
+        offset += PS2_DIRENT_LEN
+        size = entry["length"]
+        payload = data[offset:offset + size]
+        if len(payload) != size:
+            raise ConvertError("PSU payload is truncated")
+        pad = (1024 - (size % 1024)) % 1024
+        offset += size + pad
+        files.append({"name": entry["name"], "data": payload})
+    return {"dirname": directory["name"], "files": files}
+
+
+def detect_psu(data: bytes) -> bool:
+    if len(data) < PS2_DIRENT_LEN * 3:
+        return False
+    try:
+        directory = unpack_ps2_dirent(data[0:PS2_DIRENT_LEN])
+        dot = unpack_ps2_dirent(data[PS2_DIRENT_LEN:PS2_DIRENT_LEN * 2])
+        dotdot = unpack_ps2_dirent(data[PS2_DIRENT_LEN * 2:PS2_DIRENT_LEN * 3])
+    except struct.error:
+        return False
+    return bool(directory["mode"] & PS2_DF_DIR) and dot["name"] == "." and dotdot["name"] == ".."
+
+
+def _max_body(files: list[tuple[str, bytes]]) -> bytes:
+    body = bytearray()
+    for name, payload in files:
+        body += struct.pack("<L32s", len(payload), name.encode("ascii", "replace")[:32])
+        body += payload
+        while (len(body) + 8) % 16:
+            body += b"\x00"
+        # mymc pads so that offset+8 is 16-aligned after the file; keep the same rule.
+    return bytes(body)
+
+
+def write_max(dirname: str, files: list[tuple[str, bytes]], iconsysname: str = "") -> bytes:
+    """Write an uncompressed MAX container (clen == length), readable by mymc."""
+    body = _max_body(files)
+    header = struct.pack(
+        "<12sL32s32sLLL",
+        PS2_MAX_MAGIC,
+        0,
+        dirname.encode("ascii", "replace")[:32],
+        iconsysname.encode("ascii", "replace")[:32],
+        len(body),
+        len(files),
+        len(body),
+    )
+    crc = zlib.crc32(header)
+    crc = zlib.crc32(body, crc) & 0xFFFFFFFF
+    header = struct.pack(
+        "<12sL32s32sLLL",
+        PS2_MAX_MAGIC,
+        crc,
+        dirname.encode("ascii", "replace")[:32],
+        iconsysname.encode("ascii", "replace")[:32],
+        len(body),
+        len(files),
+        len(body),
+    )
+    return header + body
+
+
+def read_max(data: bytes) -> dict[str, Any]:
+    if len(data) < 0x5C or data[:12] != PS2_MAX_MAGIC:
+        raise ConvertError("not a MAX Drive save")
+    _magic, _crc, dirname, iconsys, clen, dirlen, length = struct.unpack("<12sL32s32sLLL", data[:0x5C])
+    payload = data[0x5C:]
+    if clen != length:
+        payload = _lzari_decode(payload[: max(clen - 4, 0)], length)
+    files = []
+    offset = 0
+    for _ in range(dirlen):
+        if offset + 36 > len(payload):
+            raise ConvertError("MAX body is truncated")
+        size, name = struct.unpack("<L32s", payload[offset:offset + 36])
+        offset += 36
+        chunk = payload[offset:offset + size]
+        if len(chunk) != size:
+            raise ConvertError("MAX file payload is truncated")
+        files.append({"name": name.split(b"\x00", 1)[0].decode("ascii", "replace"), "data": chunk})
+        offset += size
+        offset = ((offset + 8 + 15) // 16) * 16 - 8
+    return {
+        "dirname": dirname.split(b"\x00", 1)[0].decode("ascii", "replace"),
+        "iconsysname": iconsys.split(b"\x00", 1)[0].decode("ascii", "replace"),
+        "files": files,
+    }
+
+
+def _lzari_decode(data: bytes, out_len: int) -> bytes:
+    try:
+        import lzari  # type: ignore
+    except ImportError as exc:
+        raise ConvertError(
+            "compressed MAX saves need the lzari module or mymc/mymcplusplus"
+        ) from exc
+    return lzari.decode(data, out_len, "")
+
+
+def _rc4_crypt(state: list[int], data: bytes) -> bytes:
+    sbox = list(state)
+    out = bytearray(data)
+    j = 0
+    for index in range(len(out)):
+        i = (index + 1) % 256
+        j = (j + sbox[i]) % 256
+        sbox[i], sbox[j] = sbox[j], sbox[i]
+        out[index] ^= sbox[(sbox[i] + sbox[j]) % 256]
+    return bytes(out)
+
+
+def write_cbs(dirname: str, files: list[tuple[str, bytes]], title: str = "") -> bytes:
+    body = bytearray()
+    tod = struct.pack(PS2_TOD_FMT, *_tod_now())
+    for name, payload in files:
+        header = struct.pack(
+            "<8s8sLHHLL32s",
+            tod,
+            tod,
+            len(payload),
+            PS2_MODE_FILE,
+            0,
+            0,
+            0,
+            name.encode("ascii", "replace")[:32],
+        )
+        body += header + payload
+    compressed = zlib.compress(bytes(body))
+    encrypted = _rc4_crypt(PS2_CBS_RC4S, compressed)
+    title_bytes = title.encode("ascii", "replace")
+    hlen = 124 + max(0, len(title_bytes) + 1 - 32)
+    if hlen < 124:
+        hlen = 124
+    header_rest_len = hlen - 12
+    dirname_b = dirname.encode("ascii", "replace")[:32]
+    rest = struct.pack(
+        "<LL32s8s8sLLLLLL",
+        len(body),
+        len(encrypted),
+        dirname_b,
+        tod,
+        tod,
+        0,
+        0,
+        PS2_MODE_DIR,
+        0,
+        0,
+        0,
+    )
+    title_field = title_bytes + b"\x00" * (header_rest_len - len(rest))
+    header = PS2_CBS_MAGIC + struct.pack("<LL", len(body), hlen) + rest + title_field[: header_rest_len - len(rest)]
+    if len(header) != hlen:
+        header = header[:hlen].ljust(hlen, b"\x00")
+    return header + encrypted
+
+
+def read_cbs(data: bytes) -> dict[str, Any]:
+    if len(data) < 12 or data[:4] != PS2_CBS_MAGIC:
+        raise ConvertError("not a CodeBreaker save")
+    dlen_field, hlen = struct.unpack("<LL", data[4:12])
+    if hlen < 124 or len(data) < hlen:
+        raise ConvertError("CBS header is truncated")
+    rest = data[12:hlen]
+    dlen, flen, dirname, _created, _modified, _d44, _d48, _mode, _d50, _d54, _d58 = struct.unpack(
+        "<LL32s8s8sLLLLLL", rest[:80]
+    )
+    body = data[hlen:hlen + flen]
+    if len(body) != flen:
+        body = data[hlen:]
+    plain = zlib.decompress(_rc4_crypt(PS2_CBS_RC4S, body))
+    files = []
+    offset = 0
+    while offset + 64 <= len(plain):
+        header = struct.unpack("<8s8sLHHLL32s", plain[offset:offset + 64])
+        size = header[2]
+        offset += 64
+        chunk = plain[offset:offset + size]
+        if len(chunk) != size:
+            raise ConvertError("CBS file payload is truncated")
+        files.append({
+            "name": header[7].split(b"\x00", 1)[0].decode("ascii", "replace"),
+            "data": chunk,
+        })
+        offset += size
+    return {
+        "dirname": dirname.split(b"\x00", 1)[0].decode("ascii", "replace"),
+        "files": files,
+        "declared_length": dlen_field or dlen,
+    }
+
+
+def psu_to_files(data: bytes) -> tuple[str, list[tuple[str, bytes]]]:
+    parsed = read_psu(data)
+    return parsed["dirname"], [(item["name"], item["data"]) for item in parsed["files"]]
+
+
+def convert_ps2_save(data: bytes, src: str, dst: str) -> bytes:
+    if src == "psu":
+        dirname, files = psu_to_files(data)
+    elif src == "max":
+        parsed = read_max(data)
+        dirname, files = parsed["dirname"], [(item["name"], item["data"]) for item in parsed["files"]]
+    elif src == "cbs":
+        parsed = read_cbs(data)
+        dirname, files = parsed["dirname"], [(item["name"], item["data"]) for item in parsed["files"]]
+    else:
+        raise ConvertError("unsupported PS2 save source: " + src)
+    if dst == "psu":
+        return write_psu(dirname, files)
+    if dst == "max":
+        return write_max(dirname, files)
+    if dst == "cbs":
+        return write_cbs(dirname, files)
+    raise ConvertError("unsupported PS2 save destination: " + dst)
+
+
+def find_mymc() -> str | None:
+    for name in ("mymcplusplus", "mymc"):
+        path = _which(name)
+        if path:
+            return path
+    return None
+
+
+def _which(name: str) -> str | None:
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def mymc_export(card: str, dirname: str, dest: str, fmt: str = "psu") -> None:
+    tool = find_mymc()
+    if not tool:
+        raise ConvertError("mymc or mymcplusplus is required to export from a PS2 card image")
+    cmd = [tool, "-i", card, "export", "-o", dest]
+    if fmt == "max":
+        cmd.append("-m")
+    cmd.append(dirname)
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise ConvertError(proc.stderr.decode("utf-8", "replace") or "mymc export failed")
+
+
+def mymc_import(card: str, savefile: str) -> None:
+    tool = find_mymc()
+    if not tool:
+        raise ConvertError("mymc or mymcplusplus is required to import into a PS2 card image")
+    proc = subprocess.run([tool, "-i", card, "import", savefile], capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise ConvertError(proc.stderr.decode("utf-8", "replace") or "mymc import failed")
+
+
+def byteswap16(data: bytes) -> bytes:
+    buf = bytearray(data)
+    for index in range(0, len(buf) - 1, 2):
+        buf[index], buf[index + 1] = buf[index + 1], buf[index]
+    return bytes(buf)
+
+
+def make_vms(description: str = "RETRO NAS TEST", payload: bytes = b"VMUTEST") -> bytes:
+    header = bytearray(0x80)
+    desc = description.encode("ascii", "replace")[:16].ljust(16, b" ")
+    header[0:16] = desc
+    header[16:48] = description.encode("ascii", "replace")[:32].ljust(32, b" ")
+    header[48:64] = b"RETRO NAS VAULT\x00"
+    header[0x40:0x42] = (1).to_bytes(2, "little")
+    header[0x48:0x4C] = len(payload).to_bytes(4, "little")
+    icon = bytes(512)
+    body = bytes(header) + icon + payload
+    crc = dc_crc(body[:0x46] + b"\x00\x00" + body[0x48:])
+    body = bytearray(body)
+    body[0x46:0x48] = crc.to_bytes(2, "little")
+    return bytes(body)
+
+
+def dc_crc(buf: bytes) -> int:
+    n = 0
+    for byte in buf:
+        n ^= byte << 8
+        for _ in range(8):
+            if n & 0x8000:
+                n = ((n << 1) ^ 4129) & 0xFFFF
+            else:
+                n = (n << 1) & 0xFFFF
+    return n
+
+
+def make_vmi(vms: bytes, resource: str = "TESTSAVE", filename: str = "TESTSAVE") -> bytes:
+    blob = bytearray(VMI_SIZE)
+    resource_b = resource.encode("ascii", "replace")[:8].ljust(8, b"\x00")
+    checksum = bytes(a & b for a, b in zip(resource_b[:4], b"SEGA"))
+    blob[0:4] = checksum
+    blob[4:36] = b"RetroNAS synthetic VMU save".ljust(32, b"\x00")
+    blob[36:68] = b"RetroNAS".ljust(32, b"\x00")
+    blob[0x44:0x46] = (2026).to_bytes(2, "little")
+    blob[0x46] = 12
+    blob[0x47] = 29
+    blob[0x50:0x58] = resource_b
+    blob[0x58:0x64] = filename.encode("ascii", "replace")[:12].ljust(12, b"\x00")
+    blob[0x68:0x6C] = len(vms).to_bytes(4, "little")
+    return bytes(blob)
+
+
+def make_dci(vms: bytes, filename: str = "TESTSAVE") -> bytes:
+    blocks = max(1, (len(vms) + DC_BLOCK - 1) // DC_BLOCK)
+    padded = vms + b"\x00" * (blocks * DC_BLOCK - len(vms))
+    entry = bytearray(32)
+    entry[0] = 0x33
+    entry[1] = 0x00
+    entry[2:4] = (0).to_bytes(2, "little")
+    entry[4:16] = filename.encode("ascii", "replace")[:12].ljust(12, b"\x00")
+    entry[0x18:0x1A] = blocks.to_bytes(2, "little")
+    return bytes(entry) + byteswap16(padded)
+
+
+def dci_to_vms(data: bytes) -> bytes:
+    if len(data) < 32:
+        raise ConvertError("DCI is truncated")
+    blocks = int.from_bytes(data[0x18:0x1A], "little") or 1
+    payload = byteswap16(data[32:32 + blocks * DC_BLOCK])
+    return payload.rstrip(b"\x00") or payload
+
+
+def make_vmu(vms: bytes, filename: str = "TESTSAVE") -> bytes:
+    card = bytearray(DC_VMU)
+    # Root block at 255.
+    root = 255 * DC_BLOCK
+    card[root:root + 16] = b"\x55" * 16
+    card[root + 0x46:root + 0x48] = (254).to_bytes(2, "little")  # FAT
+    card[root + 0x4A:root + 0x4C] = (253).to_bytes(2, "little")  # directory
+    blocks = max(1, (len(vms) + DC_BLOCK - 1) // DC_BLOCK)
+    padded = vms + b"\x00" * (blocks * DC_BLOCK - len(vms))
+    card[0:len(padded)] = padded
+    entry = bytearray(32)
+    entry[0] = 0x33
+    entry[4:16] = filename.encode("ascii", "replace")[:12].ljust(12, b"\x00")
+    entry[0x18:0x1A] = blocks.to_bytes(2, "little")
+    card[253 * DC_BLOCK:253 * DC_BLOCK + 32] = entry
+    return bytes(card)
+
+
+def list_vmu_files(card: bytes) -> list[dict[str, Any]]:
+    if len(card) < DC_VMU:
+        return []
+    files = []
+    directory = card[241 * DC_BLOCK:254 * DC_BLOCK]
+    for index in range(0, len(directory), 32):
+        entry = directory[index:index + 32]
+        if entry[0] not in (0x33, 0xCC):
+            continue
+        name = entry[4:16].split(b"\x00", 1)[0].decode("ascii", "replace")
+        files.append({
+            "name": name,
+            "type": "game" if entry[0] == 0xCC else "data",
+            "blocks": int.from_bytes(entry[0x18:0x1A], "little"),
+        })
+    return files
+
+
+def make_n64_mpk(note: str = "TESTNOTE") -> bytes:
+    pak = bytearray(N64_MPK)
+    pak[0:4] = b"\x81\x01\x02\x03"
+    label = note.encode("ascii", "replace")[:16]
+    pak[0x100:0x100 + len(label)] = label
+    return bytes(pak)
+
+
+def make_n64_eep(size: int = N64_EEP_SMALL) -> bytes:
+    if size not in (N64_EEP_SMALL, N64_EEP_LARGE):
+        raise ConvertError("EEPROM size must be 512 or 2048")
+    data = bytearray(size)
+    data[0:8] = b"RN64EEP\x00"
+    return bytes(data)
+
+
+def detect_n64(data: bytes, ext: str) -> str | None:
+    ext = ext.lower()
+    if ext == ".mpk" or len(data) == N64_MPK and ext in (".mpk", ".n64"):
+        return "mpk"
+    if ext == ".eep" or len(data) in (N64_EEP_SMALL, N64_EEP_LARGE) and ext == ".eep":
+        return "eep"
+    if ext == ".sra" or (len(data) == N64_SRA and ext == ".sra"):
+        return "sra"
+    if ext == ".fla" or (len(data) == N64_FLA and ext == ".fla"):
+        return "fla"
+    if ext == ".srm":
+        return "srm"
+    if len(data) == N64_MPK + 64:
+        return "mpk-dexdrive"
+    return None
+
+
+def convert_n64(data: bytes, src: str, dst: str) -> bytes:
+    raw = data[64:] if src == "mpk-dexdrive" else data
+    if dst in ("mpk", "sra", "srm", "eep", "fla", "raw"):
+        if dst == "mpk" and len(raw) not in (N64_MPK, N64_SRA):
+            # Keep the payload; callers asked for a container rename/normalise.
+            if src == "mpk-dexdrive":
+                return raw[:N64_MPK] if len(raw) >= N64_MPK else raw
+        return raw
+    if dst == "mpk-dexdrive":
+        header = bytearray(64)
+        header[0:8] = b"123-456-"
+        return bytes(header) + raw
+    raise ConvertError("unsupported N64 destination: " + dst)
+
+
+def _read_bytes(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def detect_format(path: str, data: bytes | None = None) -> dict[str, Any]:
+    blob = data if data is not None else _read_bytes(path)
+    ext = os.path.splitext(path)[1].lower()
+    info: dict[str, Any] = {"path": path, "size": len(blob), "ext": ext, "format": "unknown",
+                            "console": "other", "kind": "unknown"}
+    ps1 = detect_ps1_card(blob)
+    if ps1:
+        info.update({"format": "ps1-" + ps1, "console": "ps1", "kind": "card",
+                     "saves": list_ps1_saves(unwrap_ps1_card(blob, ps1))})
+        return info
+    single = detect_ps1_single(blob)
+    if single and ext in (".mcs", ".psx", ".ps1", ".psv", ".mcb", ".pda", ".mcx"):
+        info.update({"format": "ps1-" + single, "console": "ps1", "kind": "single"})
+        return info
+    if blob.startswith(PS2_MAX_MAGIC):
+        info.update({"format": "ps2-max", "console": "ps2", "kind": "save"})
+        return info
+    if blob.startswith(PS2_CBS_MAGIC):
+        info.update({"format": "ps2-cbs", "console": "ps2", "kind": "save"})
+        return info
+    if blob.startswith(PS2_SPS_MAGIC) or ext in (".sps", ".xps"):
+        info.update({"format": "ps2-sps", "console": "ps2", "kind": "save"})
+        return info
+    if detect_psu(blob) or ext == ".psu":
+        info.update({"format": "ps2-psu", "console": "ps2", "kind": "save"})
+        return info
+    if ext in (".ps2", ".mc2", ".vm2") or (len(blob) in (8650752, 8388608, 17301504) ):
+        info.update({"format": "ps2-card", "console": "ps2", "kind": "card"})
+        return info
+    if ext == ".gme" or blob.startswith(b"123-456-STD"):
+        info.update({"format": "ps1-gme", "console": "ps1", "kind": "card"})
+        return info
+    n64 = detect_n64(blob, ext)
+    if n64:
+        info.update({"format": "n64-" + n64, "console": "n64", "kind": "save"})
+        return info
+    if ext == ".dci" or (len(blob) > 32 and blob[0] in (0x33, 0xCC) and ext == ".dci"):
+        info.update({"format": "dc-dci", "console": "dreamcast", "kind": "single"})
+        return info
+    if ext == ".vmi" or len(blob) == VMI_SIZE and ext == ".vmi":
+        info.update({"format": "dc-vmi", "console": "dreamcast", "kind": "meta"})
+        return info
+    if ext == ".vms":
+        info.update({"format": "dc-vms", "console": "dreamcast", "kind": "single"})
+        return info
+    if ext in (".vmu", ".dcm") or len(blob) == DC_VMU and blob[255 * DC_BLOCK:255 * DC_BLOCK + 4] == b"\x55\x55\x55\x55":
+        info.update({"format": "dc-vmu", "console": "dreamcast", "kind": "card",
+                     "saves": list_vmu_files(blob if len(blob) >= DC_VMU else b"")})
+        return info
+    if ext == ".gci":
+        info.update({"format": "gc-gci", "console": "gamecube", "kind": "single"})
+        return info
+    if ext in (".gcp",) or (ext == ".raw" and len(blob) in (524288, 1048576, 2097152, 4194304, 8388608, 16777216)):
+        info.update({"format": "gc-raw", "console": "gamecube", "kind": "card"})
+        return info
+    if ext in (".bkr", ".bcr") or blob.startswith(b"BackUpRam Format"):
+        info.update({"format": "saturn-bkr", "console": "saturn", "kind": "card"})
+        return info
+    if ext in (".sav", ".srm", ".dsv", ".eep", ".fla"):
+        info.update({"format": "emulator", "console": "emulator", "kind": "save"})
+        return info
+    return info
+
+
+def convert_file(src_path: str, dst_path: str, src_fmt: str | None = None, dst_fmt: str | None = None) -> dict[str, Any]:
+    data = _read_bytes(src_path)
+    detected = detect_format(src_path, data)
+    src = (src_fmt or detected["format"]).lower()
+    dst_ext = os.path.splitext(dst_path)[1].lower()
+    dst = (dst_fmt or dst_ext.lstrip(".") or "").lower()
+    out: bytes
+    ps1_card_src = src.startswith("ps1-") and detected.get("kind") == "card"
+    if ps1_card_src or src in PS1_CARD_FORMATS or src in ("mcr", "mcd", "gme", "vgs", "vmp"):
+        card_src = src.split("-", 1)[-1] if src.startswith("ps1-") else src
+        if card_src in ("mcr", "mcd", "mc", "srm", "sav", "bin"):
+            card_src = "raw"
+        raw = unwrap_ps1_card(data, None if card_src in ("raw", "card") else card_src)
+        card_dst = dst
+        if card_dst in ("mcr", "mcd", "mc", "srm", "sav", "bin", "raw", "vm1", "vmc"):
+            card_dst = "raw"
+        out = wrap_ps1_card(raw, card_dst)
+    elif src.startswith("ps1-") or src in PS1_SINGLE_FORMATS:
+        single_src = src.split("-", 1)[-1] if src.startswith("ps1-") else src
+        single_dst = dst if dst not in ("",) else "mcs"
+        if single_dst.startswith("ps1-"):
+            single_dst = single_dst.split("-", 1)[-1]
+        out = convert_ps1_single(data, single_src, single_dst)
+    elif src.startswith("ps2-") or src in ("psu", "max", "cbs"):
+        save_src = src.split("-", 1)[-1] if src.startswith("ps2-") else src
+        save_dst = dst.split("-", 1)[-1] if dst.startswith("ps2-") else dst
+        out = convert_ps2_save(data, save_src, save_dst)
+    elif src.startswith("n64-") or src in ("mpk", "eep", "sra", "fla", "srm"):
+        n64_src = src.split("-", 1)[-1] if src.startswith("n64-") else src
+        n64_dst = dst.split("-", 1)[-1] if dst.startswith("n64-") else (dst or n64_src)
+        out = convert_n64(data, n64_src, n64_dst)
+    elif src in ("dc-dci", "dci") and dst in ("vms", "dc-vms"):
+        out = dci_to_vms(data)
+    elif src in ("dc-vms", "vms") and dst in ("dci", "dc-dci"):
+        out = make_dci(data)
+    elif src in ("dc-vms", "vms") and dst in ("vmi", "dc-vmi"):
+        out = make_vmi(data)
+    elif src in ("dc-vms", "vms") and dst in ("vmu", "dc-vmu"):
+        out = make_vmu(data)
+    else:
+        raise ConvertError("don't know how to convert %s to %s" % (src, dst or dst_path))
+    os.makedirs(os.path.dirname(os.path.abspath(dst_path)) or ".", exist_ok=True)
+    with open(dst_path, "wb") as handle:
+        handle.write(out)
+    return {"src": src_path, "dst": dst_path, "from": src, "to": dst, "bytes": len(out)}
+
+
+def local_identify(path: str) -> dict[str, Any]:
+    data = _read_bytes(path)
+    info = detect_format(path, data)
+    titles = []
+    for save in info.get("saves") or []:
+        name = save.get("name") or ""
+        if name:
+            titles.append(name)
+    if info.get("console") == "ps2" and info.get("kind") == "save":
+        try:
+            if info["format"] == "ps2-psu":
+                titles.append(read_psu(data)["dirname"])
+            elif info["format"] == "ps2-max":
+                titles.append(read_max(data)["dirname"])
+            elif info["format"] == "ps2-cbs":
+                titles.append(read_cbs(data)["dirname"])
+        except ConvertError:
+            pass
+    product = ""
+    for title in titles:
+        for prefix in ("BASLUS-", "BESLES-", "BISLPS-", "BASLUS", "SLUS-", "SLES-", "SLPS-"):
+            if prefix in title:
+                product = title
+                break
+    info["titles"] = titles
+    info["product"] = product
+    info["source"] = "local"
+    return info
+
+
+def formats_json() -> str:
+    return json.dumps(FORMAT_CATALOG, indent=2)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        sys.stdout.write(
+            "retronas-save-convert detect|convert|formats|identify ...\n"
+        )
+        return 0
+    cmd = args[0]
+    if cmd == "formats":
+        sys.stdout.write(formats_json() + "\n")
+        return 0
+    if cmd == "detect" and len(args) >= 2:
+        sys.stdout.write(json.dumps(detect_format(args[1]), indent=2) + "\n")
+        return 0
+    if cmd == "identify" and len(args) >= 2:
+        sys.stdout.write(json.dumps(local_identify(args[1]), indent=2) + "\n")
+        return 0
+    if cmd == "convert" and len(args) >= 3:
+        src_fmt = None
+        dst_fmt = None
+        rest = args[3:]
+        if "--from" in rest:
+            src_fmt = rest[rest.index("--from") + 1]
+        if "--to" in rest:
+            dst_fmt = rest[rest.index("--to") + 1]
+        result = convert_file(args[1], args[2], src_fmt, dst_fmt)
+        sys.stdout.write(json.dumps(result) + "\n")
+        return 0
+    sys.stderr.write("usage: retronas-save-convert detect FILE | convert SRC DST | formats | identify FILE\n")
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except ConvertError as exc:
+        sys.stderr.write("ERROR: %s\n" % exc)
+        raise SystemExit(1) from None

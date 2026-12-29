@@ -1,0 +1,12 @@
+## Watch the save vault library and incoming folders
+[Unit]
+Description=Watch RetroNAS save vault for changes
+
+[Path]
+PathChanged={{ save_vault_path }}/incoming
+PathChanged={{ save_vault_path }}/library
+MakeDirectory=yes
+Unit=retronas-save-vault.service
+
+[Install]
+WantedBy=multi-user.target

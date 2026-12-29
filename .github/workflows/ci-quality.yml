@@ -143,6 +143,21 @@ jobs:
           bash -n scripts/static/romimport-clean.sh
           bash -n scripts/static/romimport-dat-menu.sh
 
+  save-vault:
+    name: save-vault
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Jinja2
+        run: python3 -m pip install --disable-pip-version-check jinja2
+      - name: Converter unit tests
+        run: python3 tests/test_save_vault.py
+      - name: Save vault offline suite
+        run: bash tests/test-save-vault.sh
+
   secret-scan:
     name: secret-scan
     runs-on: ubuntu-latest

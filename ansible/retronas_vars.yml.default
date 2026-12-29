@@ -820,3 +820,11 @@ retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/rom
 retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
 retronas_romm_standalone_enable: false
 
+# Cross-console save vault (optional), see doc/save_vault.md
+# AI title identification stays off unless retronas_save_vault_ai_identify is true.
+retronas_save_vault_path: ""                   # empty = {{ retronas_path }}/saves/vault
+retronas_save_vault_backend: "auto"            # auto | restic | borg | copy
+retronas_save_vault_ai_identify: false
+retronas_save_vault_timer: "15min"
+retronas_save_vault_watch: true
+

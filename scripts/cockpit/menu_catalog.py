@@ -139,6 +139,14 @@ STATIC_FIELDS: dict[str, list[dict[str, str]]] = {
     "permissions": [
         {"name": "dir", "label": "Directory (or all)", "type": "text", "default": "all"},
     ],
+    "save-vault": [
+        {"name": "action", "label": "Action", "type": "select",
+         "options": "status,init,ingest,snapshot,list,browse,restore,convert,identify,formats",
+         "default": "status"},
+        {"name": "src", "label": "Source path or snapshot", "type": "text"},
+        {"name": "dst", "label": "Destination path", "type": "text"},
+        {"name": "json", "label": "JSON output", "type": "checkbox"},
+    ],
 }
 
 DIALOG_INPUT_FIELDS: dict[str, list[dict[str, str]]] = {

@@ -1,0 +1,12 @@
+## Periodic save vault snapshot fallback
+[Unit]
+Description=Periodic RetroNAS save vault snapshot
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ save_vault_timer }}
+Persistent=true
+Unit=retronas-save-vault.service
+
+[Install]
+WantedBy=timers.target

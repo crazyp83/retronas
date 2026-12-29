@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+"""RetroNAS cross-console save vault.
+
+Non-interactive CLI for Cockpit, systemd, and the terminal menu.
+
+  retronas-save-vault [--json] status
+  retronas-save-vault init
+  retronas-save-vault ingest [PATH]
+  retronas-save-vault snapshot [--message TEXT]
+  retronas-save-vault list
+  retronas-save-vault browse [SNAPSHOT]
+  retronas-save-vault restore SNAPSHOT [--path REL] [--dest DIR]
+  retronas-save-vault convert SRC DST [--from FMT] [--to FMT]
+  retronas-save-vault identify FILE [--ai]
+  retronas-save-vault formats
+  retronas-save-vault ps2-export CARD DIRNAME DEST [--format psu|max]
+  retronas-save-vault ps2-import CARD SAVEFILE
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+CONVERT_CANDIDATES = [
+    HERE / "retronas-save-convert.py",
+    HERE / "retronas-save-convert",
+    Path(os.environ.get("SAVE_VAULT_CONVERT", "")),
+]
+
+
+def load_convert():
+    for candidate in CONVERT_CANDIDATES:
+        if candidate and candidate.is_file():
+            loader = importlib.machinery.SourceFileLoader("retronas_save_convert", str(candidate))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            if spec is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            loader.exec_module(module)
+            return module
+    raise SystemExit("retronas-save-convert.py is not installed next to retronas-save-vault")
+
+
+convert = load_convert()
+
+
+def env_or(name: str, default: str) -> str:
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
+
+
+DEFAULTS = {
+    "SAVE_VAULT_PATH": "{{ save_vault_path }}",
+    "SAVE_VAULT_BACKEND": "{{ save_vault_backend }}",
+    "SAVE_VAULT_AI_IDENTIFY": "{{ '1' if save_vault_ai_identify else '0' }}",
+    "SAVE_VAULT_AI_BIN": "{{ retronas_root }}/bin/retronas-ai-lookup",
+    "SAVE_VAULT_AI_ENV": "/etc/retronas/ai-lookup.env",
+    "SAVE_VAULT_SECRET": "/etc/retronas/save-vault.secret",
+    "SAVE_VAULT_USER": "{{ retronas_user }}",
+    "SAVE_VAULT_GROUP": "{{ retronas_group }}",
+}
+
+
+def load_conf() -> dict[str, str]:
+    conf = dict(DEFAULTS)
+    path = env_or("SAVE_VAULT_CONF", "/etc/retronas/save-vault.conf")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                conf[key.strip()] = value.strip().strip('"')
+    for key in list(conf):
+        if os.environ.get(key):
+            conf[key] = os.environ[key]
+    return conf
+
+
+def vault_paths(conf: dict[str, str]) -> dict[str, Path]:
+    root = Path(conf["SAVE_VAULT_PATH"])
+    return {
+        "root": root,
+        "incoming": root / "incoming",
+        "library": root / "library",
+        "repo": root / "repo",
+        "snapshots": root / "snapshots",
+        "restore": root / "restore",
+    }
+
+
+LIBRARY_DIRS = (
+    "ps1", "ps2", "n64", "dreamcast", "gamecube", "saturn", "flashcart", "emulator", "other",
+)
+
+
+def emit(payload: Any, as_json: bool) -> None:
+    if as_json:
+        sys.stdout.write(json.dumps(payload, indent=2, default=str) + "\n")
+        return
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if isinstance(value, (dict, list)):
+                sys.stdout.write("%s:\n%s\n" % (key, json.dumps(value, indent=2, default=str)))
+            else:
+                sys.stdout.write("%s: %s\n" % (key, value))
+        return
+    sys.stdout.write(str(payload) + "\n")
+
+
+def which(name: str) -> str | None:
+    return convert._which(name)
+
+
+def choose_backend(conf: dict[str, str]) -> str:
+    wanted = (conf.get("SAVE_VAULT_BACKEND") or "auto").lower()
+    if wanted in ("restic", "borg", "copy"):
+        return wanted
+    if which("restic"):
+        return "restic"
+    if which("borg"):
+        return "borg"
+    return "copy"
+
+
+def secret_bytes(conf: dict[str, str]) -> bytes:
+    path = conf.get("SAVE_VAULT_SECRET") or "/etc/retronas/save-vault.secret"
+    if os.path.isfile(path):
+        return Path(path).read_bytes().strip()
+    fallback = Path(conf["SAVE_VAULT_PATH"]) / ".vault-secret"
+    if fallback.is_file():
+        return fallback.read_bytes().strip()
+    return b"retronas-save-vault-test"
+
+
+def restic_env(conf: dict[str, str]) -> dict[str, str]:
+    env = os.environ.copy()
+    env["RESTIC_PASSWORD"] = secret_bytes(conf).decode("utf-8", "replace")
+    env["RESTIC_REPOSITORY"] = str(vault_paths(conf)["repo"])
+    return env
+
+
+def borg_env(conf: dict[str, str]) -> dict[str, str]:
+    env = os.environ.copy()
+    env["BORG_PASSPHRASE"] = secret_bytes(conf).decode("utf-8", "replace")
+    env["BORG_REPO"] = str(vault_paths(conf)["repo"])
+    env["BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK"] = "yes"
+    return env
+
+
+def run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, env=env, text=True, capture_output=True, check=False)
+
+
+def ensure_layout(conf: dict[str, str]) -> dict[str, Path]:
+    paths = vault_paths(conf)
+    for key in ("root", "incoming", "library", "repo", "snapshots", "restore"):
+        paths[key].mkdir(parents=True, exist_ok=True)
+    for name in LIBRARY_DIRS:
+        (paths["library"] / name).mkdir(parents=True, exist_ok=True)
+    readme = paths["root"] / "README.txt"
+    if not readme.exists():
+        readme.write_text(
+            "RetroNAS save vault. Drop dumps in incoming/ or library/<console>/.\n"
+            "RetroNAS does not download game saves.\n",
+            encoding="utf-8",
+        )
+    return paths
+
+
+def init_backend(conf: dict[str, str]) -> str:
+    paths = ensure_layout(conf)
+    backend = choose_backend(conf)
+    if backend == "restic":
+        env = restic_env(conf)
+        probe = run(["restic", "snapshots"], env=env)
+        if probe.returncode != 0:
+            created = run(["restic", "init"], env=env)
+            if created.returncode != 0:
+                raise SystemExit(created.stderr or "restic init failed")
+    elif backend == "borg":
+        env = borg_env(conf)
+        probe = run(["borg", "info"], env=env)
+        if probe.returncode != 0:
+            created = run(["borg", "init", "--encryption=repokey"], env=env)
+            if created.returncode != 0:
+                raise SystemExit(created.stderr or "borg init failed")
+    else:
+        paths["snapshots"].mkdir(parents=True, exist_ok=True)
+    return backend
+
+
+def classify_dest(info: dict[str, Any]) -> str:
+    console = info.get("console") or "other"
+    if console in LIBRARY_DIRS:
+        return console
+    return "other"
+
+
+def ingest(conf: dict[str, str], source: str | None) -> dict[str, Any]:
+    paths = ensure_layout(conf)
+    src_root = Path(source) if source else paths["incoming"]
+    copied = []
+    files: list[Path]
+    if src_root.is_file():
+        files = [src_root]
+    elif src_root.is_dir():
+        files = [p for p in src_root.rglob("*") if p.is_file()]
+    else:
+        raise SystemExit("ingest path not found: %s" % src_root)
+    for item in files:
+        info = convert.detect_format(str(item))
+        dest_dir = paths["library"] / classify_dest(info)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / item.name
+        if dest.resolve() != item.resolve():
+            shutil.copy2(item, dest)
+        copied.append({"src": str(item), "dst": str(dest), "format": info.get("format")})
+    return {"ingested": copied, "count": len(copied)}
+
+
+def snapshot_copy(paths: dict[str, Path], message: str) -> dict[str, Any]:
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    dest = paths["snapshots"] / stamp
+    dest.mkdir(parents=True, exist_ok=True)
+    archive = dest / "vault.tar"
+    with tarfile.open(archive, "w") as tar:
+        tar.add(paths["library"], arcname="library")
+        tar.add(paths["incoming"], arcname="incoming")
+    meta = {"id": stamp, "backend": "copy", "message": message, "archive": str(archive)}
+    (dest / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return meta
+
+
+def snapshot(conf: dict[str, str], message: str) -> dict[str, Any]:
+    paths = ensure_layout(conf)
+    backend = init_backend(conf)
+    if backend == "restic":
+        env = restic_env(conf)
+        proc = run(
+            ["restic", "backup", str(paths["library"]), str(paths["incoming"]),
+             "--tag", "retronas-save-vault", "--json"],
+            env=env,
+        )
+        if proc.returncode != 0:
+            raise SystemExit(proc.stderr or "restic backup failed")
+        snap_id = ""
+        for line in proc.stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("message_type") == "summary":
+                snap_id = row.get("snapshot_id") or snap_id
+        return {"id": snap_id or "latest", "backend": "restic", "message": message}
+    if backend == "borg":
+        env = borg_env(conf)
+        name = time.strftime("vault-%Y%m%dT%H%M%SZ", time.gmtime())
+        proc = run(
+            ["borg", "create", "::" + name, str(paths["library"]), str(paths["incoming"])],
+            env=env,
+        )
+        if proc.returncode != 0:
+            raise SystemExit(proc.stderr or "borg create failed")
+        return {"id": name, "backend": "borg", "message": message}
+    return snapshot_copy(paths, message)
+
+
+def list_snapshots(conf: dict[str, str]) -> list[dict[str, Any]]:
+    paths = ensure_layout(conf)
+    backend = choose_backend(conf)
+    if backend == "restic" and which("restic"):
+        proc = run(["restic", "snapshots", "--json"], env=restic_env(conf))
+        if proc.returncode == 0 and proc.stdout.strip():
+            rows = json.loads(proc.stdout)
+            return [{"id": row.get("short_id") or row.get("id"), "time": row.get("time"),
+                     "backend": "restic"} for row in rows]
+    if backend == "borg" and which("borg"):
+        proc = run(["borg", "list", "--json"], env=borg_env(conf))
+        if proc.returncode == 0 and proc.stdout.strip():
+            payload = json.loads(proc.stdout)
+            return [{"id": row.get("name"), "time": row.get("time"), "backend": "borg"}
+                    for row in payload.get("archives") or []]
+    rows = []
+    if paths["snapshots"].is_dir():
+        for item in sorted(paths["snapshots"].iterdir()):
+            if item.is_dir():
+                rows.append({"id": item.name, "backend": "copy", "path": str(item)})
+    return rows
+
+
+def browse(conf: dict[str, str], snap_id: str | None) -> dict[str, Any]:
+    paths = ensure_layout(conf)
+    files = []
+    for item in sorted(paths["library"].rglob("*")):
+        if item.is_file():
+            files.append(str(item.relative_to(paths["root"])))
+    snaps = list_snapshots(conf)
+    chosen = snap_id or (snaps[-1]["id"] if snaps else None)
+    restored = []
+    if chosen:
+        backend = choose_backend(conf)
+        if backend == "copy":
+            archive = paths["snapshots"] / str(chosen) / "vault.tar"
+            if archive.is_file():
+                with tarfile.open(archive, "r") as tar:
+                    restored = tar.getnames()
+        elif backend == "restic" and which("restic"):
+            proc = run(["restic", "ls", str(chosen)], env=restic_env(conf))
+            restored = [line for line in proc.stdout.splitlines() if line]
+        elif backend == "borg" and which("borg"):
+            proc = run(["borg", "list", "::" + str(chosen)], env=borg_env(conf))
+            restored = [line for line in proc.stdout.splitlines() if line]
+    return {"snapshot": chosen, "library": files, "snapshot_files": restored, "snapshots": snaps}
+
+
+def restore(conf: dict[str, str], snap_id: str, rel: str | None, dest: str | None) -> dict[str, Any]:
+    paths = ensure_layout(conf)
+    target = Path(dest) if dest else paths["restore"] / snap_id
+    target.mkdir(parents=True, exist_ok=True)
+    backend = choose_backend(conf)
+    if backend == "copy" or not which("restic") and not which("borg"):
+        archive = paths["snapshots"] / snap_id / "vault.tar"
+        if not archive.is_file():
+            raise SystemExit("snapshot not found: %s" % snap_id)
+        with tarfile.open(archive, "r") as tar:
+            members = tar.getmembers()
+            if rel:
+                members = [m for m in members if m.name == rel or m.name.startswith(rel.rstrip("/") + "/")]
+            try:
+                tar.extractall(target, members=members, filter="data")
+            except TypeError:
+                tar.extractall(target, members=members)
+        return {"snapshot": snap_id, "dest": str(target), "backend": "copy"}
+    if backend == "restic":
+        cmd = ["restic", "restore", snap_id, "--target", str(target)]
+        if rel:
+            cmd.extend(["--include", rel])
+        proc = run(cmd, env=restic_env(conf))
+        if proc.returncode != 0:
+            raise SystemExit(proc.stderr or "restic restore failed")
+        return {"snapshot": snap_id, "dest": str(target), "backend": "restic"}
+    cmd = ["borg", "extract", "::" + snap_id]
+    proc = subprocess.run(cmd, cwd=str(target), env=borg_env(conf), text=True,
+                          capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise SystemExit(proc.stderr or "borg extract failed")
+    return {"snapshot": snap_id, "dest": str(target), "backend": "borg"}
+
+
+def ai_enabled(conf: dict[str, str], force: bool) -> bool:
+    if force:
+        flag = True
+    else:
+        flag = conf.get("SAVE_VAULT_AI_IDENTIFY", "0") in ("1", "true", "yes")
+    if not flag:
+        return False
+    env_path = conf.get("SAVE_VAULT_AI_ENV") or "/etc/retronas/ai-lookup.env"
+    enabled = "0"
+    if os.path.isfile(env_path):
+        with open(env_path, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("RETRONAS_AI_LOOKUP_ENABLED="):
+                    enabled = line.split("=", 1)[1].strip()
+    return enabled == "1"
+
+
+def identify(conf: dict[str, str], path: str, use_ai: bool) -> dict[str, Any]:
+    info = convert.local_identify(path)
+    info["ai"] = False
+    if not ai_enabled(conf, use_ai):
+        info["ai_skipped"] = "AI identify is off by default"
+        return info
+    binary = conf.get("SAVE_VAULT_AI_BIN") or ""
+    if not binary or not os.path.isfile(binary):
+        info["ai_skipped"] = "retronas-ai-lookup is not installed"
+        return info
+    prompt = (
+        "Identify the retro game title for this save. "
+        "Return only the game title. Console: %s. Format: %s. "
+        "Local names: %s. Filename: %s."
+        % (info.get("console"), info.get("format"), ", ".join(info.get("titles") or []),
+           os.path.basename(path))
+    )
+    proc = run([binary, "query", prompt, "--json"])
+    if proc.returncode != 0:
+        info["ai_skipped"] = (proc.stderr or "AI lookup failed").strip()
+        return info
+    try:
+        payload = json.loads(proc.stdout)
+    except ValueError:
+        payload = {"answer": proc.stdout.strip()}
+    info["ai"] = True
+    info["ai_title"] = payload.get("answer") or payload.get("title") or ""
+    return info
+
+
+def status(conf: dict[str, str]) -> dict[str, Any]:
+    paths = vault_paths(conf)
+    backend = choose_backend(conf)
+    files = 0
+    if paths["library"].is_dir():
+        files = sum(1 for item in paths["library"].rglob("*") if item.is_file())
+    return {
+        "path": str(paths["root"]),
+        "backend": backend,
+        "restic": bool(which("restic")),
+        "borg": bool(which("borg")),
+        "mymc": convert.find_mymc() or "",
+        "ai_identify": conf.get("SAVE_VAULT_AI_IDENTIFY", "0"),
+        "library_files": files,
+        "snapshots": len(list_snapshots(conf)) if paths["root"].exists() else 0,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="RetroNAS cross-console save vault")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("command", nargs="?", default="status")
+    parser.add_argument("args", nargs="*")
+    parser.add_argument("--message", default="manual snapshot")
+    parser.add_argument("--path", dest="relpath")
+    parser.add_argument("--dest")
+    parser.add_argument("--from", dest="src_fmt")
+    parser.add_argument("--to", dest="dst_fmt")
+    parser.add_argument("--ai", action="store_true")
+    parser.add_argument("--format", default="psu")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    raw = [item for item in raw if item != "pause"]
+    # Menu runner repeats the first argument: "status status --json"
+    if len(raw) >= 2 and raw[0] == raw[1]:
+        raw.pop(1)
+    parser = build_parser()
+    ns = parser.parse_args(raw)
+    conf = load_conf()
+    cmd = ns.command
+    extra = ns.args
+    as_json = ns.json or "--json" in raw
+
+    if cmd == "status":
+        emit(status(conf), as_json)
+        return 0
+    if cmd == "init":
+        backend = init_backend(conf)
+        emit({"ok": True, "backend": backend, "path": conf["SAVE_VAULT_PATH"]}, as_json)
+        return 0
+    if cmd == "ingest":
+        emit(ingest(conf, extra[0] if extra else None), as_json)
+        return 0
+    if cmd == "snapshot":
+        emit(snapshot(conf, ns.message), as_json)
+        return 0
+    if cmd == "list":
+        emit({"snapshots": list_snapshots(conf)}, as_json)
+        return 0
+    if cmd == "browse":
+        emit(browse(conf, extra[0] if extra else None), as_json)
+        return 0
+    if cmd == "restore":
+        if not extra:
+            raise SystemExit("restore needs a snapshot id")
+        emit(restore(conf, extra[0], ns.relpath, ns.dest), as_json)
+        return 0
+    if cmd == "convert":
+        if len(extra) < 2:
+            raise SystemExit("convert needs SRC and DST")
+        emit(convert.convert_file(extra[0], extra[1], ns.src_fmt, ns.dst_fmt), as_json)
+        return 0
+    if cmd == "identify":
+        if not extra:
+            raise SystemExit("identify needs a file")
+        emit(identify(conf, extra[0], ns.ai), as_json)
+        return 0
+    if cmd == "formats":
+        payload = convert.FORMAT_CATALOG
+        if as_json:
+            emit(payload, True)
+        else:
+            for row in payload:
+                sys.stdout.write("%s  %s  %s\n" % (row["id"], ",".join(row["exts"]), row["notes"]))
+        return 0
+    if cmd == "detect":
+        if not extra:
+            raise SystemExit("detect needs a file")
+        emit(convert.detect_format(extra[0]), as_json)
+        return 0
+    if cmd == "ps2-export":
+        if len(extra) < 3:
+            raise SystemExit("ps2-export needs CARD DIRNAME DEST")
+        convert.mymc_export(extra[0], extra[1], extra[2], ns.format)
+        emit({"ok": True, "dest": extra[2]}, as_json)
+        return 0
+    if cmd == "ps2-import":
+        if len(extra) < 2:
+            raise SystemExit("ps2-import needs CARD SAVEFILE")
+        convert.mymc_import(extra[0], extra[1])
+        emit({"ok": True, "card": extra[0]}, as_json)
+        return 0
+    if cmd in ("help", "-h", "--help"):
+        parser.print_help()
+        return 0
+    raise SystemExit("unknown command: %s" % cmd)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except convert.ConvertError as exc:
+        sys.stderr.write("ERROR: %s\n" % exc)
+        raise SystemExit(1) from None

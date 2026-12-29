@@ -1,0 +1,12 @@
+## RetroNAS save vault snapshot on change
+[Unit]
+Description=RetroNAS save vault snapshot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User={{ retronas_user }}
+Group={{ retronas_group }}
+Environment=SAVE_VAULT_CONF=/etc/retronas/save-vault.conf
+ExecStart={{ retronas_root }}/bin/retronas-save-vault snapshot --message path-or-timer
+Nice=10

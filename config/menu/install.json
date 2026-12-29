@@ -1811,6 +1811,17 @@
         "group": "",
         "command": "romm_standalone",
         "args": ""
+      },
+      {
+        "index": "166",
+        "title": "save-vault",
+        "description": "Cross-console save vault with versioned history, converters, and restore helper",
+        "id": "save_vault",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "save_vault",
+        "args": ""
       }
     ]
   }
