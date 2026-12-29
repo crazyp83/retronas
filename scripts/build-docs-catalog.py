@@ -126,6 +126,7 @@ CATEGORY_BY_ID = {
     "extract-xiso": "Consoles",
     "hbstorecdn": "Consoles",
     "dreampi": "Consoles",
+    "dreamcast_bba": "Consoles",
     "netlink": "Consoles",
     "flippydrive": "Consoles",
     "dexdrive": "Consoles",

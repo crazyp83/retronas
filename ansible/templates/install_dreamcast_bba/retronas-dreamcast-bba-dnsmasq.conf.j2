@@ -1,0 +1,28 @@
+# RetroNAS Dreamcast BBA dedicated dnsmasq.
+# Started only when UDP 53 is free. Never serves DHCP (dnsmasq-retro / the
+# LAN DHCP server keep that). Bound to the retro DNS address.
+port=53
+listen-address={{ dcbba_listen }}
+bind-interfaces
+# DNS only. No dhcp-range, so this instance never answers DHCP.
+domain-needed
+bogus-priv
+no-resolv
+no-hosts
+cache-size=500
+# DreamPi / Kazade revival DNS first, then a public fallback for browsing.
+server={{ dcbba_dns_primary }}
+server={{ dcbba_dns_secondary }}
+
+address=/gsproduc.ath.cx/{{ dcbba_pso_ip }}
+address=/pso-dc.ath.cx/{{ dcbba_pso_ip }}
+address=/pso.dream-key.com/{{ dcbba_pso_ip }}
+address=/master.pso.dream-key.com/{{ dcbba_pso_ip }}
+address=/game01.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game02.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game03.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game04.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/pso01.dricas.ne.jp/{{ dcbba_pso_ip }}
+address=/pso02.dricas.ne.jp/{{ dcbba_pso_ip }}
+address=/dcnet-use.flyca.st/{{ dcbba_dcnet_ip }}
+address=/dns.flyca.st/{{ dcbba_dcnet_ip }}

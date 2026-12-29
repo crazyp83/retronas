@@ -1,0 +1,143 @@
+{
+  "menu": {
+    "title": "Dreamcast BBA / LAN adapter",
+    "description": "Broadband Adapter (HIT-0400/0401) and LAN Adapter (HIT-0300) helper.||DNS overrides for Dreamcast Live, DCNet, Sylverant, and other revival servers.||Does not replace dreampi or dial-in PPP. Stages dcload-ip files on RetroNAS shares.",
+    "id": "dreamcast_bba",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install DNS drop-ins, helper, share folders, and optional HTTP index",
+        "id": "dreamcast_bba",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show DNS mode, revival addresses, share path, and services",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Test servers",
+        "description": "TCP-check DreamPi DNS, Sylverant, DCNet, and Toy Racer",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "test-servers pause"
+      },
+      {
+        "index": "05",
+        "title": "Client info",
+        "description": "BBA / LAN adapter, in-game network fields, and title notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "client-info pause"
+      },
+      {
+        "index": "06",
+        "title": "DHCP reservation",
+        "description": "Print or write a dnsmasq dhcp-host line for the Dreamcast MAC",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "dhcp-reserve pause"
+      },
+      {
+        "index": "07",
+        "title": "Prepare netboot",
+        "description": "Create dcload-ip / homebrew folders and write HTTP/TFTP/CIFS notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "prepare-netboot pause"
+      },
+      {
+        "index": "08",
+        "title": "Browser info",
+        "description": "PlanetWeb 3.0, XDP, Broadband Passport, and DreamKey BBA notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "browser-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start DNS",
+        "description": "Start dedicated Dreamcast DNS if port 53 is free",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "start pause"
+      },
+      {
+        "index": "21",
+        "title": "HTTP status",
+        "description": "Query the homebrew HTTP index service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-dreamcast-bba-http",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop dedicated DNS and the HTTP index",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": "stop pause"
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the Dreamcast BBA / LAN adapter notes",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "dreamcast_bba.md",
+        "args": ""
+      }
+    ]
+  }
+}

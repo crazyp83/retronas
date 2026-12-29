@@ -2883,6 +2883,28 @@ Full notes: `doc/save_vault.md`.
 Tests: `tests/test-save-vault.sh` and `tests/test_save_vault.py`.
 
 
+## Optional: Dreamcast Broadband Adapter / LAN adapter helper
+
+The *Install* menu entry *dreamcast-bba* (index 170) prepares RetroNAS for a
+Dreamcast with a Broadband Adapter (HIT-0400 / HIT-0401) or the Japanese LAN
+Adapter (HIT-0300). It is independent of *dreampi* and *dialin-ppp*.
+
+The installer writes DNS drop-ins for dnsmasq, dnsmasq-retro, and unbound so
+BBA games can resolve revival servers (DreamPi DNS `46.101.91.123`, Sylverant
+PSO, DCNet, Toy Racer). Drop-ins never steal UDP 53 or DHCP. Dedicated DNS
+starts only when port 53 is free. firewalld opens DNS in the retronas-retro
+zone.
+
+The helper `/opt/retronas/bin/retronas-dreamcast-bba` is non-interactive:
+`status`, `render`, `test-servers`, `client-info`, `dhcp-reserve`,
+`prepare-netboot`, `browser-info`. dcload-ip / homebrew files are staged under
+`{{ retronas_path }}/dreamcast/bba` and can be fetched over HTTP TCP 8127,
+TFTP, or CIFS.
+
+Full notes: [doc/dreamcast_bba.md](doc/dreamcast_bba.md). Tests: `scripts/test-dreamcast-bba.sh`.
+
+
+
 
 
 

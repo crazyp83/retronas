@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 168,
+  "count": 169,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1866,6 +1866,17 @@
       "command": "save_vault",
       "category": "Consoles",
       "keywords": "save_vault save-vault cross-console save vault with versioned history, converters, and restore helper consoles"
+    },
+    {
+      "index": "170",
+      "id": "dreamcast_bba",
+      "title": "dreamcast-bba",
+      "description": "Dreamcast Broadband Adapter (HIT-0400/0401) and LAN Adapter helper: revival DNS, dcload-ip, browsers",
+      "type": "dialog",
+      "group": "",
+      "command": "dreamcast_bba",
+      "category": "Consoles",
+      "keywords": "dreamcast_bba dreamcast-bba dreamcast broadband adapter (hit-0400/0401) and lan adapter helper: revival dns, dcload-ip, browsers consoles"
     }
   ]
 }

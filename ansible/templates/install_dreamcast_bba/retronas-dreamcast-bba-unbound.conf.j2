@@ -1,0 +1,27 @@
+# RetroNAS Dreamcast BBA unbound drop-in.
+# Installed under /etc/unbound/unbound.conf.d/ only when unbound is present.
+# Does not replace the rest of unbound and does not start a second resolver
+# on UDP 53.
+server:
+  local-data: "gsproduc.ath.cx. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "pso-dc.ath.cx. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "pso.dream-key.com. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "master.pso.dream-key.com. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "game01.st-pso.games.sega.net. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "game02.st-pso.games.sega.net. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "game03.st-pso.games.sega.net. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "game04.st-pso.games.sega.net. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "pso01.dricas.ne.jp. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "pso02.dricas.ne.jp. 60 IN A {{ dcbba_pso_ip }}"
+  local-data: "dcnet-use.flyca.st. 60 IN A {{ dcbba_dcnet_ip }}"
+  local-data: "dns.flyca.st. 60 IN A {{ dcbba_dcnet_ip }}"
+
+forward-zone:
+  name: "sega.net."
+  forward-addr: {{ dcbba_dns_primary }}
+forward-zone:
+  name: "ath.cx."
+  forward-addr: {{ dcbba_dns_primary }}
+forward-zone:
+  name: "dream-key.com."
+  forward-addr: {{ dcbba_dns_primary }}

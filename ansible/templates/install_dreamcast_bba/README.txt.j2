@@ -1,0 +1,19 @@
+RetroNAS Dreamcast BBA / LAN adapter share
+==========================================
+
+Copy files you own into these folders:
+
+  dcload/     dcload-ip CDI / GDI / 1st_read.bin (KallistiOS)
+  homebrew/   .elf / .bin / .cdi homebrew
+  browsers/   PlanetWeb 3.0, XDP, Broadband Passport disc images you own
+  docs/       notes written by retronas-dreamcast-bba prepare-netboot
+
+HTTP (this module):  http://<retronas>:{{ dcbba_http_port }}/
+TFTP (tftpd-hpa):    tftp://<retronas>/dreamcast/bba/
+CIFS:                \\<retronas>\retronas\dreamcast\bba
+
+dcload-ip is usually booted from CD-R / ODE / DreamShell, then:
+
+  dc-tool-ip -t <dreamcast-ip> -x homebrew/example.elf
+
+See {{ retronas_root }}/doc/dreamcast_bba.md
