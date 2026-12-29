@@ -26,6 +26,7 @@ companion tool links.
 * **MiSTer Cloud Saves** — USB/SD/CIFS save sync with backup history
   (`mister-autosync`)
 * **ROM Manager & RomM Bridge** — DAT/igir ROM import plus the RomM CIFS layout
+* **Cross-console save vault** — versioned history for memory cards, VMUs, flashcart and emulator saves (`save-vault`)
 * **LanDisc** and **ResFork** — companion CraZyP tools for network CD-ROM images
   and Classic Mac resource forks
 * **Classic computer servers** — C64, Amiga, MSX, Acorn, Tandy CoCo, Unix
@@ -2857,6 +2858,29 @@ still installs.
 
 Full notes, fsxNet / FidoNet onboarding sources, and GoldED+ tips:
 [doc/fidonet.md](doc/fidonet.md). Tests: `tests/test-fidonet.sh`.
+
+
+## Optional: Cross-console save vault
+
+The *Install* menu entry *save-vault* (index `169`) keeps versioned history
+for memory cards, Dreamcast VMUs, flashcart saves, and emulator saves under
+`<retronas_path>/saves/vault`. Snapshots use restic or borgbackup, with a
+copy fallback. systemd path units snapshot on change; a timer is the
+fallback.
+
+Converters cover PS1 MemcardRex-compatible cards and singles (`.mcr` `.mcd`
+`.gme` `.vmp` and others), DexDrive images, PS2 `.psu` `.max` `.cbs`
+(mymc / mymcplusplus when installed), N64 `.mpk` `.eep`, and Dreamcast
+`.vmi` `.vms` `.dci`. Niche wrappers are detected rather than ignored.
+
+Helper: `/opt/retronas/bin/retronas-save-vault` (`--json` for Cockpit).
+Optional AI title lookup is off by default and uses
+`/opt/retronas/bin/retronas-ai-lookup` when enabled.
+
+RetroNAS does **not** download game saves.
+
+Full notes: `doc/save_vault.md`.
+Tests: `tests/test-save-vault.sh` and `tests/test_save_vault.py`.
 
 
 

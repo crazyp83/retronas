@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 167,
+  "count": 168,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1855,6 +1855,17 @@
       "command": "fidonet",
       "category": "Network Services",
       "keywords": "fidonet fidonet fidonet / fsxnet node with binkd mailer, husky hpt tosser, and golded+ share network services"
+    },
+    {
+      "index": "169",
+      "id": "save_vault",
+      "title": "save-vault",
+      "description": "Cross-console save vault with versioned history, converters, and restore helper",
+      "type": "dialog",
+      "group": "",
+      "command": "save_vault",
+      "category": "Consoles",
+      "keywords": "save_vault save-vault cross-console save vault with versioned history, converters, and restore helper consoles"
     }
   ]
 }

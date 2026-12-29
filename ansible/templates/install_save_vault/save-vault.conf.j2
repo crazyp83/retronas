@@ -1,0 +1,12 @@
+# RetroNAS save vault helper settings.
+# The helper also honours the same names as environment variables.
+# AI identify stays off unless SAVE_VAULT_AI_IDENTIFY=1.
+
+SAVE_VAULT_PATH="{{ save_vault_path }}"
+SAVE_VAULT_BACKEND="{{ save_vault_backend }}"
+SAVE_VAULT_AI_IDENTIFY={{ '1' if save_vault_ai_identify else '0' }}
+SAVE_VAULT_AI_BIN="{{ retronas_root }}/bin/retronas-ai-lookup"
+SAVE_VAULT_AI_ENV="/etc/retronas/ai-lookup.env"
+SAVE_VAULT_SECRET="/etc/retronas/save-vault.secret"
+SAVE_VAULT_USER="{{ retronas_user }}"
+SAVE_VAULT_GROUP="{{ retronas_group }}"

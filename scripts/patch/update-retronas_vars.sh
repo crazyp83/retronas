@@ -456,6 +456,13 @@ update_config_literal "retronas_romm_standalone_assets_path"
 update_config_literal "retronas_romm_standalone_config_path"
 update_config_literal "retronas_romm_standalone_enable"
 
+# Cross-console save vault
+update_config_literal "retronas_save_vault_path"
+update_config_literal "retronas_save_vault_backend"
+update_config_literal "retronas_save_vault_ai_identify"
+update_config_literal "retronas_save_vault_timer"
+update_config_literal "retronas_save_vault_watch"
+
 # The installer is pinned to 0.5.0. Existing 0.2.0, 0.3.0, and 0.4.0 pins must move with it.
 if grep -q '^retronas_resfork_version: "0.2.0"' ${ANCFG}
 then

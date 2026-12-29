@@ -855,4 +855,12 @@ retronas_fidonet_serial_device: "/dev/ttyUSB0"
 retronas_fidonet_serial_baud: 57600
 retronas_fidonet_bbs_link: ""               # mysticbbs, retrobridgebbs, or generic
 
+# Cross-console save vault (optional), see doc/save_vault.md
+# AI title identification stays off unless retronas_save_vault_ai_identify is true.
+retronas_save_vault_path: ""                   # empty = {{ retronas_path }}/saves/vault
+retronas_save_vault_backend: "auto"            # auto | restic | borg | copy
+retronas_save_vault_ai_identify: false
+retronas_save_vault_timer: "15min"
+retronas_save_vault_watch: true
+
 
