@@ -1,0 +1,36 @@
+# RetroNAS Dreamcast BBA DNS overrides.
+# Safe drop-in for system dnsmasq (/etc/dnsmasq.d) and dnsmasq-retro
+# (/etc/dnsmasq.d/retro). Does not set port=, listen-address=, or DHCP.
+# Existing RetroNAS DNS and DHCP keep UDP 53 / 67.
+#
+# Dreamcast BBA clients that use RetroNAS as DNS1 receive these answers.
+# Other names still follow the existing upstream (usually 8.8.8.8).
+
+# Phantasy Star Online (Sega hostnames now NXDOMAIN on public DNS).
+# Default target is Sylverant {{ dcbba_pso_ip }}.
+address=/gsproduc.ath.cx/{{ dcbba_pso_ip }}
+address=/pso-dc.ath.cx/{{ dcbba_pso_ip }}
+address=/pso.dream-key.com/{{ dcbba_pso_ip }}
+address=/master.pso.dream-key.com/{{ dcbba_pso_ip }}
+address=/game01.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game02.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game03.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/game04.st-pso.games.sega.net/{{ dcbba_pso_ip }}
+address=/pso01.dricas.ne.jp/{{ dcbba_pso_ip }}
+address=/pso02.dricas.ne.jp/{{ dcbba_pso_ip }}
+
+# DCNet / Flycast revival (dns.flyca.st CNAME dcnet-use.flyca.st).
+address=/dcnet-use.flyca.st/{{ dcbba_dcnet_ip }}
+address=/dns.flyca.st/{{ dcbba_dcnet_ip }}
+
+# Forward selected defunct Sega / Dreamcast zones to the DreamPi DNS so
+# titles that look up other revival names still resolve. Public recursive
+# DNS cannot answer those names.
+server=/sega.net/{{ dcbba_dns_primary }}
+server=/sega.com/{{ dcbba_dns_primary }}
+server=/ath.cx/{{ dcbba_dns_primary }}
+server=/dream-key.com/{{ dcbba_dns_primary }}
+server=/dricas.ne.jp/{{ dcbba_dns_primary }}
+server=/dream-arena.com/{{ dcbba_dns_primary }}
+server=/gamecast.sega.com/{{ dcbba_dns_primary }}
+server=/isao.net/{{ dcbba_dns_primary }}

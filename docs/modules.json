@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 164,
+  "count": 165,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1822,6 +1822,17 @@
       "command": "romm_standalone",
       "category": "ROM Management",
       "keywords": "romm_standalone romm-standalone optional standalone romm docker stack for non-nas users (ghcr.io/rommapp/romm, mariadb, valkey) rom management"
+    },
+    {
+      "index": "166",
+      "id": "dreamcast_bba",
+      "title": "dreamcast-bba",
+      "description": "Dreamcast Broadband Adapter (HIT-0400/0401) and LAN Adapter helper: revival DNS, dcload-ip, browsers",
+      "type": "dialog",
+      "group": "",
+      "command": "dreamcast_bba",
+      "category": "Consoles",
+      "keywords": "dreamcast_bba dreamcast-bba dreamcast broadband adapter (hit-0400/0401) and lan adapter helper: revival dns, dcload-ip, browsers consoles"
     }
   ]
 }

@@ -1,0 +1,180 @@
+# Dreamcast Broadband Adapter (BBA / LAN adapter) helper.
+#
+# HIT-0400 / HIT-0401 Broadband Adapter and the Japanese HIT-0300 LAN Adapter
+# replace the Dreamcast modem. This module does not replace dreampi or
+# dialin-ppp (those stay dial-up). It:
+#   * writes DNS overrides so BBA games reach revival servers
+#   * never binds a second DHCP server and never steals UDP 53 from
+#     dnsmasq, dnsmasq-retro, or unbound
+#   * stages dcload-ip / homebrew files on existing RetroNAS shares
+#   * documents PlanetWeb 3.0 / XDP / Broadband Passport proxy settings
+#
+# DNS for Dreamcast clients is opened in the retronas-retro firewalld zone.
+#
+#   ansible-playbook ansible/install_dreamcast_bba.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "dreamcast_bba"
+    my_file: "install_dreamcast_bba"
+    module_name: "dreamcast_bba"
+    service_name: "retronas-dreamcast-dns"
+
+    dcbba_path: "{{ retronas_dreamcast_bba_path | default(retronas_path + '/dreamcast/bba') }}"
+    dcbba_dns_primary: "{{ retronas_dreamcast_bba_dns_primary | default('46.101.91.123') }}"
+    dcbba_dns_secondary: "{{ retronas_dreamcast_bba_dns_secondary | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+    dcbba_pso_ip: "{{ retronas_dreamcast_bba_pso_ip | default('138.197.20.130') }}"
+    dcbba_dcnet_ip: "{{ retronas_dreamcast_bba_dcnet_ip | default('178.156.255.64') }}"
+    dcbba_toyracer_ip: "{{ retronas_dreamcast_bba_toyracer_ip | default('209.50.50.129') }}"
+    dcbba_listen: "{{ retronas_dreamcast_bba_listen | default(retronas_net_retro_dns | default(retronas_net_retro_ip | default('10.99.1.1'))) }}"
+    dcbba_http_port: "{{ retronas_dreamcast_bba_http_port | default(8127) }}"
+    dcbba_enable_http: "{{ retronas_dreamcast_bba_http_enable | default(true) }}"
+
+    packages:
+      - dnsmasq
+      - dnsutils
+      - python3
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755" }
+      - { name: "dnsmasq.d", dest: "/etc", state: "directory", mode: "0755" }
+      - { name: "dreamcast", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "bba", dest: "{{ retronas_path }}/dreamcast", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "dcload", dest: "{{ dcbba_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "homebrew", dest: "{{ dcbba_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "browsers", dest: "{{ dcbba_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "docs", dest: "{{ dcbba_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-dreamcast-bba", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "dreamcast_bba.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "dreamcast-bba.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-dreamcast-bba-dnsmasq-dropin.conf", dest: "{{ retronas_root }}/etc", mode: "0644" }
+      - { name: "retronas-dreamcast-bba-dnsmasq.conf", dest: "/etc/retronas", mode: "0644" }
+      - { name: "retronas-dreamcast-bba-unbound.conf", dest: "{{ retronas_root }}/etc", mode: "0644" }
+      - { name: "retronas-dreamcast-dns.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-dreamcast-bba-http.service", dest: "/etc/systemd/system" }
+      - { name: "dreamcast_bba.md", dest: "{{ retronas_root }}/doc" }
+      - { name: "README.txt", dest: "{{ dcbba_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+
+    firewalld_templates:
+      - { name: "retronas-dreamcast-bba-http" }
+
+    firewalld_rules:
+      - { zone: retro, service: dns }
+      - { zone: retro, service: retronas-dreamcast-bba-http }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve BBA helper settings"
+      ansible.builtin.set_fact:
+        dcbba_path: "{{ retronas_dreamcast_bba_path | default(retronas_path + '/dreamcast/bba') }}"
+        dcbba_dns_primary: "{{ retronas_dreamcast_bba_dns_primary | default('46.101.91.123') }}"
+        dcbba_dns_secondary: "{{ retronas_dreamcast_bba_dns_secondary | default(retronas_net_upstream_dns1 | default('8.8.8.8')) }}"
+        dcbba_pso_ip: "{{ retronas_dreamcast_bba_pso_ip | default('138.197.20.130') }}"
+        dcbba_dcnet_ip: "{{ retronas_dreamcast_bba_dcnet_ip | default('178.156.255.64') }}"
+        dcbba_toyracer_ip: "{{ retronas_dreamcast_bba_toyracer_ip | default('209.50.50.129') }}"
+        dcbba_listen: "{{ retronas_dreamcast_bba_listen | default(retronas_net_retro_dns | default(retronas_net_retro_ip | default('10.99.1.1'))) }}"
+        dcbba_http_port: "{{ retronas_dreamcast_bba_http_port | default(8127) }}"
+        dcbba_enable_http: "{{ retronas_dreamcast_bba_http_enable | default(true) }}"
+
+    - name: "{{ my_name }} - validate IPv4 settings"
+      ansible.builtin.assert:
+        that:
+          - dcbba_dns_primary is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_dns_secondary is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_pso_ip is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_dcnet_ip is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_toyracer_ip is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_listen is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}$')
+          - dcbba_http_port | int >= 1024
+          - dcbba_http_port | int <= 65535
+        fail_msg: >-
+          Dreamcast BBA DNS, PSO, DCNet, Toy Racer, and listen addresses must be
+          IPv4, and retronas_dreamcast_bba_http_port must be 1024-65535.
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - render DNS drop-ins without stealing port 53"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-dreamcast-bba render"
+      register: dcbba_render
+      changed_when: true
+
+    - name: "{{ my_name }} - stage dcload-ip / HTTP / TFTP notes on the share"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-dreamcast-bba prepare-netboot"
+      register: dcbba_netboot
+      changed_when: true
+
+    - name: "{{ my_name }} - look for RetroNAS firewalld zones"
+      ansible.builtin.stat:
+        path: /etc/firewalld/zones/retronas-retro.xml
+      register: dcbba_firewalld
+
+    - ansible.builtin.import_role:
+        name: retronas.role.firewalld.port
+      when: dcbba_firewalld.stat.exists
+
+    - name: "{{ my_name }} - open the optional homebrew HTTP port in the retro zone only"
+      ansible.posix.firewalld:
+        zone: retronas-retro
+        port: "{{ dcbba_http_port }}/tcp"
+        permanent: true
+        immediate: true
+        state: enabled
+      when:
+        - dcbba_firewalld.stat.exists
+        - dcbba_enable_http | bool
+        - dcbba_http_port | int != 8127
+
+    - name: "{{ my_name }} - reload systemd"
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: "{{ my_name }} - enable dedicated DNS only when the helper says port 53 is free"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: true
+        state: started
+      when: "'DEDICATED_DNS=1' in (dcbba_render.stdout | default(''))"
+      failed_when: false
+
+    - name: "{{ my_name }} - leave dedicated DNS stopped when another resolver owns port 53"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        enabled: false
+        state: stopped
+      when: "'DEDICATED_DNS=1' not in (dcbba_render.stdout | default(''))"
+      failed_when: false
+
+    - name: "{{ my_name }} - start optional homebrew HTTP index"
+      ansible.builtin.systemd:
+        name: retronas-dreamcast-bba-http.service
+        enabled: "{{ dcbba_enable_http | bool }}"
+        state: "{{ 'started' if dcbba_enable_http | bool else 'stopped' }}"
+      failed_when: false
+
+    - name: "{{ my_name }} - result"
+      ansible.builtin.debug:
+        msg:
+          - "Dreamcast BBA helper: {{ retronas_root }}/bin/retronas-dreamcast-bba status|test-servers|client-info|dhcp-reserve|prepare-netboot|browser-info"
+          - "Point BBA DNS1 at RetroNAS ({{ dcbba_listen }}) or at DreamPi DNS {{ dcbba_dns_primary }}."
+          - "PSO override {{ dcbba_pso_ip }}; DCNet {{ dcbba_dcnet_ip }}; Toy Racer {{ dcbba_toyracer_ip }} TCP 2048."
+          - "Share: {{ dcbba_path }} (dcload-ip CDI/ELF, homebrew, browser discs you own)."
+          - "DNS is opened in the retronas-retro firewalld zone only."
+          - "Docs: {{ retronas_root }}/doc/dreamcast_bba.md"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config

@@ -1,0 +1,17 @@
+# Optional HTTP index of the Dreamcast BBA share (dcload-ip, homebrew, browsers).
+# Existing nginx / lighttpd / tftpd-hpa shares stay in place; this is a fallback
+# so a Dreamcast browser or a PC can fetch files even when those are absent.
+[Unit]
+Description=RetroNAS Dreamcast BBA homebrew HTTP index
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={{ dcbba_path }}
+ExecStart=/usr/bin/python3 -m http.server {{ dcbba_http_port }} --bind 0.0.0.0
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

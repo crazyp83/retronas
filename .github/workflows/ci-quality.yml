@@ -124,6 +124,21 @@ jobs:
           echo "Checked $count playbooks, $fail failed"
           test "$fail" -eq 0
 
+  dreamcast-bba:
+    name: dreamcast-bba
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Ansible, Jinja2, and PyYAML
+        run: python3 -m pip install --disable-pip-version-check ansible-core jinja2 pyyaml
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install community.general ansible.posix
+      - name: Offline Dreamcast BBA tests
+        run: bash scripts/test-dreamcast-bba.sh
+
   cockpit-plugin:
     name: cockpit-plugin
     runs-on: ubuntu-latest

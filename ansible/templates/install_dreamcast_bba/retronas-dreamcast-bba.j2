@@ -1,0 +1,488 @@
+#!/bin/bash
+#
+# RetroNAS Dreamcast Broadband Adapter (HIT-0400 / HIT-0401) and LAN Adapter
+# (HIT-0300) helper.
+#
+#   retronas-dreamcast-bba status
+#   retronas-dreamcast-bba render
+#   retronas-dreamcast-bba test-servers
+#   retronas-dreamcast-bba client-info
+#   retronas-dreamcast-bba dhcp-reserve [MAC] [IP]
+#   retronas-dreamcast-bba prepare-netboot
+#   retronas-dreamcast-bba browser-info
+#   retronas-dreamcast-bba check-dns     exit 0 when dedicated DNS may bind :53
+#   retronas-dreamcast-bba start|stop
+#
+# Add "pause" to wait for Enter (RetroNAS menu). script_runner.sh repeats the
+# first argument, so the menu may invoke: dreamcast_bba.sh status status pause
+#
+RN_ROOT="{{ retronas_root }}"
+{% raw %}
+set -u
+
+EXIT_CONFIG=78
+DCBBA_CONF="${DCBBA_CONF:-/etc/retronas/dreamcast-bba.conf}"
+DCBBA_DROPIN_SRC="${DCBBA_DROPIN_SRC:-}"
+DCBBA_DEDICATED_CONF="${DCBBA_DEDICATED_CONF:-/etc/retronas/retronas-dreamcast-bba-dnsmasq.conf}"
+DCBBA_UNBOUND_SRC="${DCBBA_UNBOUND_SRC:-}"
+DNSMASQ_D="${DNSMASQ_D:-/etc/dnsmasq.d}"
+DNSMASQ_RETRO_D="${DNSMASQ_RETRO_D:-/etc/dnsmasq.d/retro}"
+UNBOUND_D="${UNBOUND_D:-/etc/unbound/unbound.conf.d}"
+DROPIN_NAME="retronas-dreamcast-bba.conf"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+DNS_UNIT="${DNS_UNIT:-retronas-dreamcast-dns.service}"
+HTTP_UNIT="${HTTP_UNIT:-retronas-dreamcast-bba-http.service}"
+SKIP_SYSTEMD="${DCBBA_SKIP_SYSTEMD:-0}"
+SKIP_NET="${DCBBA_SKIP_NET:-0}"
+PYTHON="${PYTHON:-python3}"
+
+DCBBA_DNS_PRIMARY="46.101.91.123"
+DCBBA_DNS_SECONDARY="8.8.8.8"
+DCBBA_PSO_IP="138.197.20.130"
+DCBBA_DCNET_IP="178.156.255.64"
+DCBBA_TOYRACER_IP="209.50.50.129"
+DCBBA_LISTEN="10.99.1.1"
+DCBBA_HTTP_PORT="8127"
+DCBBA_SHARE="/data/retronas/dreamcast/bba"
+DCBBA_DHCP_MAC=""
+DCBBA_DHCP_IP=""
+
+PAUSE=0
+CMD=""
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  if [ -z "${CMD}" ]; then
+    CMD="${arg}"
+    continue
+  fi
+  if [ "${#ARGS[@]}" -eq 0 ] && [ "${arg}" = "${CMD}" ]; then
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+[ -n "${CMD}" ] || CMD="status"
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+die() { echo "ERROR: $*" >&2; maybe_pause; exit 1; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+load_conf() {
+  # shellcheck disable=SC1090
+  [ -r "${DCBBA_CONF}" ] && . "${DCBBA_CONF}"
+  DCBBA_DROPIN_SRC="${DCBBA_DROPIN_SRC:-${RN_ROOT}/etc/retronas-dreamcast-bba-dnsmasq-dropin.conf}"
+  DCBBA_UNBOUND_SRC="${DCBBA_UNBOUND_SRC:-${RN_ROOT}/etc/retronas-dreamcast-bba-unbound.conf}"
+}
+
+valid_ipv4() {
+  [[ "${1}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local IFS=.
+  # shellcheck disable=SC2086
+  set -- $1
+  [ "$1" -le 255 ] && [ "$2" -le 255 ] && [ "$3" -le 255 ] && [ "$4" -le 255 ]
+}
+
+valid_mac() {
+  [[ "${1}" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]
+}
+
+port53_busy() {
+  if have_cmd ss; then
+    ss -H -lun 2>/dev/null | grep -qE ':53[[:space:]]' && return 0
+    ss -H -ltn 2>/dev/null | grep -qE ':53[[:space:]]' && return 0
+  fi
+  if [ -f /etc/systemd/system/dnsmasq-retro.service ]; then
+    return 0
+  fi
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd "${SYSTEMCTL_BIN}"; then
+    "${SYSTEMCTL_BIN}" is-active --quiet dnsmasq 2>/dev/null && return 0
+    "${SYSTEMCTL_BIN}" is-active --quiet dnsmasq-retro 2>/dev/null && return 0
+    "${SYSTEMCTL_BIN}" is-active --quiet unbound 2>/dev/null && return 0
+  fi
+  return 1
+}
+
+write_dropin_from_src() {
+  local dest="$1"
+  mkdir -p "$(dirname "${dest}")"
+  if [ -f "${DCBBA_DROPIN_SRC}" ]; then
+    cat "${DCBBA_DROPIN_SRC}" > "${dest}"
+  else
+    cat > "${dest}" <<EOF
+# RetroNAS Dreamcast BBA DNS overrides (generated).
+address=/gsproduc.ath.cx/${DCBBA_PSO_IP}
+address=/pso-dc.ath.cx/${DCBBA_PSO_IP}
+address=/dns.flyca.st/${DCBBA_DCNET_IP}
+server=/sega.net/${DCBBA_DNS_PRIMARY}
+EOF
+  fi
+}
+
+cmd_render() {
+  load_conf
+  mkdir -p "$(dirname "${DCBBA_DEDICATED_CONF}")"
+  cat > "${DCBBA_DEDICATED_CONF}" <<EOF
+# RetroNAS Dreamcast BBA dedicated dnsmasq (DNS only, no DHCP).
+port=53
+listen-address=${DCBBA_LISTEN}
+bind-interfaces
+domain-needed
+bogus-priv
+no-resolv
+no-hosts
+cache-size=500
+server=${DCBBA_DNS_PRIMARY}
+server=${DCBBA_DNS_SECONDARY}
+address=/gsproduc.ath.cx/${DCBBA_PSO_IP}
+address=/pso-dc.ath.cx/${DCBBA_PSO_IP}
+address=/pso.dream-key.com/${DCBBA_PSO_IP}
+address=/master.pso.dream-key.com/${DCBBA_PSO_IP}
+address=/game01.st-pso.games.sega.net/${DCBBA_PSO_IP}
+address=/game02.st-pso.games.sega.net/${DCBBA_PSO_IP}
+address=/game03.st-pso.games.sega.net/${DCBBA_PSO_IP}
+address=/game04.st-pso.games.sega.net/${DCBBA_PSO_IP}
+address=/pso01.dricas.ne.jp/${DCBBA_PSO_IP}
+address=/pso02.dricas.ne.jp/${DCBBA_PSO_IP}
+address=/dcnet-use.flyca.st/${DCBBA_DCNET_IP}
+address=/dns.flyca.st/${DCBBA_DCNET_IP}
+EOF
+
+  local used_dropin=0
+  if [ -d "${DNSMASQ_RETRO_D}" ] || [ -f /etc/systemd/system/dnsmasq-retro.service ]; then
+    mkdir -p "${DNSMASQ_RETRO_D}"
+    write_dropin_from_src "${DNSMASQ_RETRO_D}/${DROPIN_NAME}"
+    echo "Wrote dnsmasq-retro drop-in ${DNSMASQ_RETRO_D}/${DROPIN_NAME}"
+    used_dropin=1
+    if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd "${SYSTEMCTL_BIN}"; then
+      "${SYSTEMCTL_BIN}" reload dnsmasq-retro >/dev/null 2>&1 || \
+        "${SYSTEMCTL_BIN}" restart dnsmasq-retro >/dev/null 2>&1 || true
+    fi
+  fi
+  if [ -d "${DNSMASQ_D}" ]; then
+    write_dropin_from_src "${DNSMASQ_D}/${DROPIN_NAME}"
+    echo "Wrote system dnsmasq drop-in ${DNSMASQ_D}/${DROPIN_NAME}"
+    used_dropin=1
+    if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd "${SYSTEMCTL_BIN}"; then
+      "${SYSTEMCTL_BIN}" reload dnsmasq >/dev/null 2>&1 || true
+    fi
+  fi
+  if [ -d "${UNBOUND_D}" ] || [ -d /etc/unbound ]; then
+    mkdir -p "${UNBOUND_D}"
+    if [ -f "${DCBBA_UNBOUND_SRC}" ]; then
+      cat "${DCBBA_UNBOUND_SRC}" > "${UNBOUND_D}/${DROPIN_NAME}"
+    fi
+    echo "Wrote unbound drop-in ${UNBOUND_D}/${DROPIN_NAME}"
+    used_dropin=1
+  fi
+
+  if port53_busy; then
+    echo "DEDICATED_DNS=0"
+    echo "UDP 53 is already in use (dnsmasq, dnsmasq-retro, or unbound). Drop-ins only."
+  else
+    echo "DEDICATED_DNS=1"
+    echo "UDP 53 is free. Dedicated retronas-dreamcast-dns may bind ${DCBBA_LISTEN}."
+  fi
+  echo "Rendered dedicated config ${DCBBA_DEDICATED_CONF} (drop-in used=${used_dropin})"
+}
+
+cmd_check_dns() {
+  load_conf
+  if port53_busy; then
+    echo "Port 53 is busy; dedicated Dreamcast DNS will not start."
+    exit "${EXIT_CONFIG}"
+  fi
+  exit 0
+}
+
+cmd_status() {
+  load_conf
+  echo "Dreamcast BBA / LAN adapter helper"
+  echo "  DNS primary (DreamPi / Kazade): ${DCBBA_DNS_PRIMARY}"
+  echo "  DNS secondary:                  ${DCBBA_DNS_SECONDARY}"
+  echo "  PSO override:                   ${DCBBA_PSO_IP}"
+  echo "  DCNet / Flycast:                ${DCBBA_DCNET_IP}"
+  echo "  Toy Racer:                      ${DCBBA_TOYRACER_IP} TCP 2048"
+  echo "  RetroNAS DNS listen:            ${DCBBA_LISTEN}"
+  echo "  Share:                          ${DCBBA_SHARE}"
+  echo "  HTTP index port:                ${DCBBA_HTTP_PORT}"
+  if port53_busy; then
+    echo "  Port 53:                        in use (drop-in mode)"
+  else
+    echo "  Port 53:                        free (dedicated DNS allowed)"
+  fi
+  [ -f "${DNSMASQ_D}/${DROPIN_NAME}" ] && echo "  system drop-in:                 ${DNSMASQ_D}/${DROPIN_NAME}"
+  [ -f "${DNSMASQ_RETRO_D}/${DROPIN_NAME}" ] && echo "  retro drop-in:                  ${DNSMASQ_RETRO_D}/${DROPIN_NAME}"
+  [ -f "${UNBOUND_D}/${DROPIN_NAME}" ] && echo "  unbound drop-in:                ${UNBOUND_D}/${DROPIN_NAME}"
+  if [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd "${SYSTEMCTL_BIN}"; then
+    echo "  ${DNS_UNIT}: $("${SYSTEMCTL_BIN}" is-active "${DNS_UNIT}" 2>/dev/null || echo inactive)"
+    echo "  ${HTTP_UNIT}: $("${SYSTEMCTL_BIN}" is-active "${HTTP_UNIT}" 2>/dev/null || echo inactive)"
+  fi
+  echo
+  echo "Point the Dreamcast BBA DNS1 at ${DCBBA_LISTEN} or ${DCBBA_DNS_PRIMARY}."
+}
+
+tcp_check() {
+  local host="$1" port="$2"
+  "${PYTHON}" - "$host" "$port" <<'PY'
+import socket, sys
+host, port = sys.argv[1], int(sys.argv[2])
+s = socket.socket()
+s.settimeout(4)
+try:
+    s.connect((host, port))
+except Exception:
+    sys.exit(1)
+finally:
+    s.close()
+PY
+}
+
+cmd_test_servers() {
+  load_conf
+  echo "Dreamcast revival server checks"
+  if [ "${SKIP_NET}" = "1" ]; then
+    echo "SKIP_NET=1: live probes skipped"
+    echo "  DreamPi DNS     ${DCBBA_DNS_PRIMARY}:53"
+    echo "  Sylverant PSO   ${DCBBA_PSO_IP}:53"
+    echo "  DCNet           ${DCBBA_DCNET_IP}:53"
+    echo "  Toy Racer       ${DCBBA_TOYRACER_IP}:2048"
+    return 0
+  fi
+  local fail=0
+  probe() {
+    local label="$1" host="$2" port="$3"
+    if tcp_check "${host}" "${port}"; then
+      echo "  OK   ${label} ${host}:${port}"
+    else
+      echo "  FAIL ${label} ${host}:${port}"
+      fail=1
+    fi
+  }
+  probe "DreamPi DNS" "${DCBBA_DNS_PRIMARY}" 53
+  probe "Sylverant PSO DNS" "${DCBBA_PSO_IP}" 53
+  probe "DCNet" "${DCBBA_DCNET_IP}" 53
+  probe "Toy Racer" "${DCBBA_TOYRACER_IP}" 2048
+  probe "Dreamcast Live HTTP" "${DCBBA_TOYRACER_IP}" 80
+  return "${fail}"
+}
+
+cmd_client_info() {
+  load_conf
+  cat <<EOF
+Dreamcast BBA / LAN adapter setup
+=================================
+
+Hardware
+  HIT-0400 / HIT-0401  Broadband Adapter, Realtek 8139C, 10/100
+                       (HIT-0401 / HIT-401 is the Japanese box code; HIT-0400 / HIT-400 is on the sticker)
+  HIT-0300             LAN Adapter, Fujitsu MB86967, 10 Mbit, Japan only
+                       Official software: Dream Passport 2 for LAN. No retail games.
+                       dcload-ip 2.x can still use it for homebrew.
+  MAC OUI              00:D0:F1 (SEGA). Read the address from dcload-ip or the label.
+
+Install the adapter in the modem slot. Use a router or RetroNAS LAN; PSO and
+Dream Passport do not speak PPPoE. Quake III and PlanetWeb 3.0 do.
+
+In-game / browser network fields
+  DHCP:     IP, mask, gateway, DNS = 0.0.0.0
+            POD SpeedZone reports "Invalid Configuration" with DHCP; use Static IP.
+  Static:   IP outside the DHCP pool (DreamPi convention is x.x.x.98)
+            Mask 255.255.255.0 (or your LAN mask)
+            Gateway = router or RetroNAS
+            DNS1 = ${DCBBA_LISTEN} (RetroNAS) or ${DCBBA_DNS_PRIMARY} (DreamPi DNS)
+            DNS2 = ${DCBBA_DNS_SECONDARY}
+  Do not leave DNS at 0.0.0.0 on a BBA. That trick is for DreamPi dial-up.
+
+BBA game notes (revival; see docs for sources)
+  PSO v1/v2          DNS1 ${DCBBA_DNS_PRIMARY} or Sylverant ${DCBBA_PSO_IP}
+                     US/JP v2 still need the Sylverant patcher or CodeBreaker
+                     for the Hunter's License check.
+  Quake III Arena    DNS ${DCBBA_DNS_PRIMARY}; PAL needs a username, any password
+  Outtrigger         DNS ${DCBBA_DNS_PRIMARY}; server ${DCBBA_DCNET_IP}
+  Propeller Arena    BBA DNS ${DCBBA_DNS_PRIMARY}
+  Bomberman Online, POD SpeedZone, Driving Strikers
+  Toy Racer BBA      enter ${DCBBA_TOYRACER_IP} and TCP 2048 (no DNS needed)
+  Unreal Tournament, ClassiCube, QuakeWorld, Monkey Ball leaderboards
+  Aero Dancing i/iSD BBA support is experimental; often wants a direct WAN link
+  Culdcept II        DreamPi VPN; BBA not supported
+  ChuChu Rocket, 4x4 Evolution, Starlancer, 2K sports, Ooga Booga, Planet Ring
+                     modem / DreamPi only; use dreampi or dialin-ppp
+
+Japanese niche BBA titles: Guru Guru Onsen 2/3, Guru Guru BB, Sakura Taisen
+Online, Dream Passport Premier, Broadband Passport.
+
+DHCP reservation
+  retronas-dreamcast-bba dhcp-reserve 00:D0:F1:xx:xx:xx 10.99.1.98
+EOF
+}
+
+cmd_dhcp_reserve() {
+  load_conf
+  local mac="${ARGS[0]:-${DCBBA_DHCP_MAC}}"
+  local ip="${ARGS[1]:-${DCBBA_DHCP_IP}}"
+  echo "DHCP reservation guidance for a Dreamcast BBA"
+  echo "  Sega OUI is 00:D0:F1. Read the MAC from dcload-ip or the adapter label."
+  echo "  Keep the address outside the dynamic pool. DreamPi docs use host .98."
+  echo
+  echo "dnsmasq-retro (/etc/dnsmasq.d/retro):"
+  if [ -n "${mac}" ] && [ -n "${ip}" ]; then
+    valid_mac "${mac}" || die "MAC must look like 00:D0:F1:12:34:56"
+    valid_ipv4 "${ip}" || die "IP must be IPv4"
+    echo "  dhcp-host=${mac},${ip},dreamcast-bba"
+    local dest="${DNSMASQ_RETRO_D}/retronas-dreamcast-bba-dhcp.conf"
+    if [ -d "${DNSMASQ_RETRO_D}" ] || [ "${DCBBA_WRITE_DHCP:-0}" = "1" ]; then
+      mkdir -p "${DNSMASQ_RETRO_D}"
+      echo "# RetroNAS Dreamcast BBA reservation" > "${dest}"
+      echo "dhcp-host=${mac},${ip},dreamcast-bba" >> "${dest}"
+      echo "Wrote ${dest}"
+    else
+      echo "  (dnsmasq-retro is not installed; copy the dhcp-host line to your DHCP server)"
+    fi
+  else
+    echo "  dhcp-host=00:D0:F1:xx:xx:xx,<static-ip>,dreamcast-bba"
+    echo "Pass MAC and IP to write the reservation: dhcp-reserve MAC IP"
+  fi
+  echo
+  echo "ISC / router DHCP: reserve the same MAC to the same IPv4 address."
+  echo "Then set the Dreamcast to DHCP (all zeros) or to that static IP."
+}
+
+cmd_prepare_netboot() {
+  load_conf
+  mkdir -p "${DCBBA_SHARE}/dcload" "${DCBBA_SHARE}/homebrew" \
+           "${DCBBA_SHARE}/browsers" "${DCBBA_SHARE}/docs"
+  cat > "${DCBBA_SHARE}/docs/dcload-ip.txt" <<EOF
+dcload-ip / dc-load-ip homebrew workflow
+=======================================
+
+dcload-ip is not a PXE/TFTP firmware. Boot the loader on the Dreamcast, then
+push binaries from RetroNAS with dc-tool-ip.
+
+1. Copy a dcload-ip CDI/GDI you built or downloaded into:
+     ${DCBBA_SHARE}/dcload
+   KallistiOS dcload-ip 2.0.3 supports HIT-0400 BBA and HIT-0300 LAN Adapter.
+   DHCP build: IP 0.0.0.0 in Makefile.cfg.
+
+2. Fetch the image from a PC or DreamShell using existing RetroNAS shares:
+     HTTP  http://<retronas>:${DCBBA_HTTP_PORT}/dcload/
+     TFTP  ${DCBBA_SHARE} is inside the tftpd-hpa root when tftpd-hpa is installed
+           (TFTP_DIRECTORY is retronas_path).
+     CIFS  dreamcast/bba on the RetroNAS share
+     HTTP file server already provided by nginx/lighttpd if those modules run.
+
+3. Boot dcload-ip (CD-R, ODE, or DreamShell). Note the MAC on the green screen.
+
+4. Give the Dreamcast an address if the loader is not using DHCP:
+     static reservation, or: ip neigh / arp -s <ip> <mac>
+   Then:
+     ping <dreamcast-ip>
+     dc-tool-ip -t <dreamcast-ip> -x ${DCBBA_SHARE}/homebrew/example.elf
+     dc-tool-ip -t <dreamcast-ip> -c -x example.elf     # /pc host files
+
+   Ports: UDP 53535 (dcload-ip 2.x), UDP 31313 (legacy). dc-tool-ip connects
+   out to the Dreamcast; RetroNAS does not need those ports opened inbound.
+
+5. httpd-ack (GD-ROM dump) and DreamShell HTTP boot can read the same share.
+EOF
+  echo "Staged ${DCBBA_SHARE}/{dcload,homebrew,browsers,docs}"
+  echo "HTTP index: http://<retronas>:${DCBBA_HTTP_PORT}/"
+  if [ -f /etc/default/tftpd-hpa ]; then
+    echo "tftpd-hpa is installed; files under retronas_path are already in the TFTP root."
+  else
+    echo "tftpd-hpa is not installed. Use HTTP or CIFS, or install tftpd-hpa."
+  fi
+}
+
+cmd_browser_info() {
+  load_conf
+  cat <<EOF
+Dreamcast BBA browser configuration
+===================================
+
+BBA-capable browsers
+  PlanetWeb Browser 3.0     North America. 1.x / 2.x / 2.62 do not support BBA.
+  Broadband Passport        Japan (Dream Passport 2 BBA edition)
+  Dream Passport 3 / XDP    Japan; XDP has a BBA network page
+  Dream Passport Premier    Japan
+
+DreamKey 1.x / 3.0 / 3.1 (Europe) do not support the Broadband Adapter.
+Sega did not sell the BBA in PAL regions. Use PlanetWeb 3.0 or XDP on a
+PAL console; the adapter itself is not region-locked.
+
+PlanetWeb 3.0
+  Connection: DHCP, Static IP, or PPPoE
+  DHCP: leave addresses at 0.0.0.0
+  Static: IP / mask / gateway / DNS1 ${DCBBA_LISTEN} / DNS2 ${DCBBA_DNS_SECONDARY}
+  Proxy: No Proxy. Leave proxy host and port empty unless you deliberately
+         use RetroNAS webproxy-hub (then set the proxy to <retronas>:8085).
+  Save to flash. Games share the same BBA settings.
+
+XDP / Dream Passport
+  Options -> Network Info -> Information setup -> BBA
+  IP Address: Auto (or static)
+  Primary / secondary DNS as above
+  Proxy server: empty
+  Save
+
+After browsing, games reuse the stored BBA settings. PSO needs a
+BBA-capable browser (or Quake III / POD / UT / Outtrigger BBA menus) to
+write those settings the first time.
+EOF
+}
+
+cmd_start() {
+  load_conf
+  cmd_render >/dev/null
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "SKIP_SYSTEMD=1"
+    return 0
+  fi
+  if port53_busy; then
+    echo "Drop-in mode: not starting dedicated DNS"
+  else
+    "${SYSTEMCTL_BIN}" start "${DNS_UNIT}"
+  fi
+  "${SYSTEMCTL_BIN}" start "${HTTP_UNIT}" >/dev/null 2>&1 || true
+}
+
+cmd_stop() {
+  if [ "${SKIP_SYSTEMD}" = "1" ]; then
+    echo "SKIP_SYSTEMD=1"
+    return 0
+  fi
+  "${SYSTEMCTL_BIN}" stop "${DNS_UNIT}" >/dev/null 2>&1 || true
+  "${SYSTEMCTL_BIN}" stop "${HTTP_UNIT}" >/dev/null 2>&1 || true
+}
+
+case "${CMD}" in
+  status)          cmd_status; rc=$?; maybe_pause; exit "${rc}" ;;
+  render)          cmd_render; rc=$?; maybe_pause; exit "${rc}" ;;
+  test-servers)    cmd_test_servers; rc=$?; maybe_pause; exit "${rc}" ;;
+  client-info)     cmd_client_info; rc=$?; maybe_pause; exit "${rc}" ;;
+  dhcp-reserve)    cmd_dhcp_reserve; rc=$?; maybe_pause; exit "${rc}" ;;
+  prepare-netboot) cmd_prepare_netboot; rc=$?; maybe_pause; exit "${rc}" ;;
+  browser-info)    cmd_browser_info; rc=$?; maybe_pause; exit "${rc}" ;;
+  check-dns)       cmd_check_dns ;;
+  start)           cmd_start; rc=$?; maybe_pause; exit "${rc}" ;;
+  stop)            cmd_stop; rc=$?; maybe_pause; exit "${rc}" ;;
+  help|-h|--help)
+    sed -n '2,20p' "$0"
+    exit 0
+    ;;
+  *)
+    die "unknown command: ${CMD} (status|render|test-servers|client-info|dhcp-reserve|prepare-netboot|browser-info|start|stop)"
+    ;;
+esac
+{% endraw %}

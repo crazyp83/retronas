@@ -1,0 +1,16 @@
+# Dedicated Dreamcast BBA DNS. The helper starts this only when UDP 53 is free.
+[Unit]
+Description=RetroNAS Dreamcast BBA revival DNS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre={{ retronas_root }}/bin/retronas-dreamcast-bba check-dns
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/retronas/retronas-dreamcast-bba-dnsmasq.conf --pid-file=/run/retronas-dreamcast-dns.pid
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=multi-user.target

@@ -820,3 +820,16 @@ retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/rom
 retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
 retronas_romm_standalone_enable: false
 
+# Dreamcast Broadband Adapter / LAN adapter helper (optional), see doc/dreamcast_bba.md
+# DNS overrides for BBA games. Drop-ins never steal UDP 53 from dnsmasq or
+# dnsmasq-retro. Dedicated DNS starts only when port 53 is free.
+# HTTP index default TCP 8127 (FPKGi already uses 8098).
+retronas_dreamcast_bba_path: "/data/retronas/dreamcast/bba"
+retronas_dreamcast_bba_dns_primary: "46.101.91.123"
+retronas_dreamcast_bba_dns_secondary: "8.8.8.8"
+retronas_dreamcast_bba_pso_ip: "138.197.20.130"
+retronas_dreamcast_bba_dcnet_ip: "178.156.255.64"
+retronas_dreamcast_bba_toyracer_ip: "209.50.50.129"
+retronas_dreamcast_bba_http_port: 8127
+retronas_dreamcast_bba_http_enable: true
+

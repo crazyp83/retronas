@@ -1811,6 +1811,17 @@
         "group": "",
         "command": "romm_standalone",
         "args": ""
+      },
+      {
+        "index": "166",
+        "title": "dreamcast-bba",
+        "description": "Dreamcast Broadband Adapter (HIT-0400/0401) and LAN Adapter helper: revival DNS, dcload-ip, browsers",
+        "id": "dreamcast_bba",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dreamcast_bba",
+        "args": ""
       }
     ]
   }
