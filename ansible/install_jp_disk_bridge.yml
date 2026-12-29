@@ -1,0 +1,316 @@
+# Japanese retro computer disk bridge for PC-98, Sharp X68000, and FM Towns.
+#
+# Creates storage under {{ retronas_path }}:
+#   pc98/      NEC PC-98 floppies (.hdm .fdi .d88 .nfd) and HDD (.hdi .nhd)
+#   x68000/    Sharp X68000 floppies (.xdf .dim) and HDD (.hdf .hds)
+#   fmtowns/   FM Towns floppies (.d88 .bin) and CD images (.cue .bin .iso)
+#
+# Installs /opt/retronas/bin/retronas-jp-disk with inspect, convert, extract,
+# loop-mount, Gotek/FlashFloppy export, HxC HFE export, Shift-JIS charset
+# helpers, and optional serial / network transfer.
+#
+# Reuses dosfstools / mtools (DOS FAT loop-mount and Floppy Disk Manager),
+# FlashFloppy FF.CFG / IMG.CFG export, and raw disk-image inspection.
+#
+# Packaged Debian tools: dosfstools, mtools, libdsk-utils, bchunk,
+# genisoimage, lrzsz, and greaseweazle when the distro ships it (Debian 13+).
+# Optional: pip greaseweazle on older Debian, and a source build of hxcfe.
+#
+# RetroNAS does not download copyrighted OS, BIOS, or game images.
+#
+#   ansible-playbook ansible/install_jp_disk_bridge.yml
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "jp_disk_bridge"
+    my_file: "install_jp_disk_bridge"
+    module_name: "jp_disk_bridge"
+
+    jp_disk_pc98_path: "{{ retronas_jp_disk_pc98_path | default(retronas_path + '/pc98') }}"
+    jp_disk_x68k_path: "{{ retronas_jp_disk_x68k_path | default(retronas_path + '/x68000') }}"
+    jp_disk_fmtowns_path: "{{ retronas_jp_disk_fmtowns_path | default(retronas_path + '/fmtowns') }}"
+    jp_disk_mount_root: "{{ retronas_jp_disk_mount_root | default(retronas_path + '/jp-disk/mount') }}"
+    jp_disk_guest: "{{ retronas_jp_disk_guest | default(true) }}"
+    jp_disk_samba_cp932: "{{ retronas_jp_disk_samba_cp932 | default(true) }}"
+    jp_disk_ai_lookup: "{{ retronas_jp_disk_ai_lookup | default(false) }}"
+    jp_disk_net_port: "{{ retronas_jp_disk_net_port | default(9876) }}"
+    jp_disk_serial_device: "{{ retronas_jp_disk_serial_device | default('') }}"
+    jp_disk_serial_baud: "{{ retronas_jp_disk_serial_baud | default(9600) }}"
+    jp_disk_install_greaseweazle: "{{ retronas_jp_disk_install_greaseweazle | default(true) }}"
+    jp_disk_build_hxcfe: "{{ retronas_jp_disk_build_hxcfe | default(false) }}"
+    jp_disk_hxcfe_src: "{{ retronas_root }}/src/hxcfe"
+    jp_disk_cli: "{{ retronas_root }}/bin/retronas-jp-disk"
+
+    packages:
+      - python3
+      - dosfstools
+      - mtools
+      - util-linux
+      - mount
+      - libc-bin
+      - libdsk-utils
+      - bchunk
+      - genisoimage
+      - lrzsz
+      - python3-pip
+      - unzip
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "etc", dest: "{{ retronas_root }}" }
+      - { name: "doc", dest: "{{ retronas_root }}" }
+      - { name: "src", dest: "{{ retronas_root }}" }
+      - { name: "jp-disk", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "mount", dest: "{{ retronas_path }}/jp-disk", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "pc98", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "floppy", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "hdd", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "files", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "gotek", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "hfe", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "incoming", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "x68000", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "floppy", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "hdd", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "files", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "gotek", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "hfe", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "incoming", dest: "{{ jp_disk_x68k_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "fmtowns", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "floppy", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "cd", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "files", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "gotek", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "hfe", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "incoming", dest: "{{ jp_disk_fmtowns_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-jp-disk", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-jp-disk.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "jp-disk-bridge.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "jp-disk-FF.CFG", dest: "{{ retronas_root }}/etc" }
+      - { name: "jp-disk-IMG.CFG", dest: "{{ retronas_root }}/etc" }
+      - { name: "README.txt", dest: "{{ jp_disk_pc98_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "jp_disk_bridge.md", dest: "{{ retronas_root }}/doc", mode: "0644" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve storage and helper settings"
+      ansible.builtin.set_fact:
+        jp_disk_pc98_path: "{{ retronas_jp_disk_pc98_path | default(retronas_path + '/pc98') }}"
+        jp_disk_x68k_path: "{{ retronas_jp_disk_x68k_path | default(retronas_path + '/x68000') }}"
+        jp_disk_fmtowns_path: "{{ retronas_jp_disk_fmtowns_path | default(retronas_path + '/fmtowns') }}"
+        jp_disk_mount_root: "{{ retronas_jp_disk_mount_root | default(retronas_path + '/jp-disk/mount') }}"
+        jp_disk_guest: "{{ retronas_jp_disk_guest | default(true) | bool }}"
+        jp_disk_samba_cp932: "{{ retronas_jp_disk_samba_cp932 | default(true) | bool }}"
+        jp_disk_ai_lookup: "{{ retronas_jp_disk_ai_lookup | default(false) | bool }}"
+        jp_disk_net_port: "{{ retronas_jp_disk_net_port | default(9876) }}"
+        jp_disk_serial_device: "{{ retronas_jp_disk_serial_device | default('') }}"
+        jp_disk_serial_baud: "{{ retronas_jp_disk_serial_baud | default(9600) }}"
+        jp_disk_install_greaseweazle: "{{ retronas_jp_disk_install_greaseweazle | default(true) | bool }}"
+        jp_disk_build_hxcfe: "{{ retronas_jp_disk_build_hxcfe | default(false) | bool }}"
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - README for X68000 and FM Towns folders"
+      ansible.builtin.copy:
+        src: "{{ jp_disk_pc98_path }}/README.txt"
+        dest: "{{ item }}/README.txt"
+        remote_src: true
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "0644"
+      loop:
+        - "{{ jp_disk_x68k_path }}"
+        - "{{ jp_disk_fmtowns_path }}"
+
+    - name: "{{ my_name }} - check whether the greaseweazle package exists"
+      ansible.builtin.command: apt-cache show greaseweazle
+      register: jp_disk_gw_pkg
+      changed_when: false
+      failed_when: false
+      when: jp_disk_install_greaseweazle | bool
+
+    - name: "{{ my_name }} - install packaged greaseweazle"
+      ansible.builtin.package:
+        name: greaseweazle
+        state: latest
+      when:
+        - jp_disk_install_greaseweazle | bool
+        - jp_disk_gw_pkg.rc | default(1) == 0
+
+    - name: "{{ my_name }} - install greaseweazle from pip when the distro has no package"
+      ansible.builtin.pip:
+        name: greaseweazle
+        executable: pip3
+        state: present
+      when:
+        - jp_disk_install_greaseweazle | bool
+        - jp_disk_gw_pkg.rc | default(1) != 0
+      failed_when: false
+
+    - name: "{{ my_name }} - optional HxC hxcfe build packages"
+      ansible.builtin.package:
+        name:
+          - git
+          - gcc
+          - make
+          - libusb-1.0-0-dev
+        state: latest
+      when: jp_disk_build_hxcfe | bool
+
+    - name: "{{ my_name }} - fetch HxC Floppy Emulator command-line sources"
+      ansible.builtin.git:
+        repo: https://github.com/jfdelnero/HxCFloppyEmulator.git
+        dest: "{{ jp_disk_hxcfe_src }}"
+        version: master
+        depth: 1
+      when: jp_disk_build_hxcfe | bool
+      failed_when: false
+
+    - name: "{{ my_name }} - build hxcfe"
+      ansible.builtin.command: make -C "{{ jp_disk_hxcfe_src }}/build"
+      args:
+        creates: "{{ jp_disk_hxcfe_src }}/build/hxcfe"
+      when:
+        - jp_disk_build_hxcfe | bool
+        - jp_disk_hxcfe_src is directory
+      failed_when: false
+
+    - name: "{{ my_name }} - install built hxcfe"
+      ansible.builtin.copy:
+        src: "{{ jp_disk_hxcfe_src }}/build/hxcfe"
+        dest: "{{ retronas_root }}/bin/hxcfe"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - jp_disk_build_hxcfe | bool
+      failed_when: false
+
+    - name: "{{ my_name }} - Add the RetroNAS user to dialout"
+      ansible.builtin.user:
+        name: "{{ retronas_user }}"
+        groups:
+          - dialout
+        append: true
+
+    - name: "{{ my_name }} - check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: jp_disk_smb
+
+    - name: "{{ my_name }} - samba share configs"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: "retronas_jp_disk_pc98.conf.j2", dest: "/etc/samba/retronas_jp_disk_pc98.conf" }
+        - { src: "retronas_jp_disk_x68k.conf.j2", dest: "/etc/samba/retronas_jp_disk_x68k.conf" }
+        - { src: "retronas_jp_disk_fmtowns.conf.j2", dest: "/etc/samba/retronas_jp_disk_fmtowns.conf" }
+      when: jp_disk_smb.stat.exists
+
+    - name: "{{ my_name }} - samba share includes"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: "{{ item.section }}"
+        option: include
+        value: "{{ item.value }}"
+      loop:
+        - { section: "pc98", value: "/etc/samba/retronas_jp_disk_pc98.conf" }
+        - { section: "x68000", value: "/etc/samba/retronas_jp_disk_x68k.conf" }
+        - { section: "fmtowns", value: "/etc/samba/retronas_jp_disk_fmtowns.conf" }
+      when: jp_disk_smb.stat.exists
+
+    - name: "{{ my_name }} - samba CP932 charset snippet"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_jp_disk_charset.conf.j2"
+        dest: /etc/samba/retronas_jp_disk_charset.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: jp_disk_smb.stat.exists
+
+    - name: "{{ my_name }} - apply Samba dos charset CP932"
+      ansible.builtin.lineinfile:
+        path: /etc/samba/smb.conf
+        insertafter: '^\[global\]'
+        line: "include = /etc/samba/retronas_jp_disk_charset.conf"
+        regexp: "retronas_jp_disk_charset.conf"
+      when:
+        - jp_disk_smb.stat.exists
+        - jp_disk_samba_cp932 | bool
+
+    - name: "{{ my_name }} - check whether smbd is present"
+      ansible.builtin.command: systemctl show -p LoadState --value smbd
+      register: jp_disk_smbd_load
+      changed_when: false
+      failed_when: false
+      when: jp_disk_smb.stat.exists
+
+    - name: "{{ my_name }} - check whether smbd is running"
+      ansible.builtin.command: systemctl is-active smbd
+      register: jp_disk_smbd_active
+      changed_when: false
+      failed_when: false
+      when:
+        - jp_disk_smb.stat.exists
+        - (jp_disk_smbd_load.stdout | default('') | trim) == 'loaded'
+
+    - name: "{{ my_name }} - reload samba"
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+      when:
+        - jp_disk_smb.stat.exists
+        - (jp_disk_smbd_load.stdout | default('') | trim) == 'loaded'
+        - (jp_disk_smbd_active.rc | default(1)) == 0
+
+    - name: "{{ my_name }} - samba not installed"
+      ansible.builtin.debug:
+        msg: "Samba is not installed. Install Samba (Install > samba) to export the pc98, x68000, and fmtowns shares. The folder layout is still created."
+      when: not jp_disk_smb.stat.exists
+
+    - name: "{{ my_name }} - helper smoke check"
+      ansible.builtin.command: "{{ jp_disk_cli }} tools"
+      register: jp_disk_tools
+      changed_when: false
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Japanese disk bridge folders: {{ jp_disk_pc98_path }}, {{ jp_disk_x68k_path }}, {{ jp_disk_fmtowns_path }}"
+          - "Samba shares: pc98, x68000, fmtowns (when Samba is installed)."
+          - "Helper: {{ jp_disk_cli }} status|list|inspect|convert|create|extract|mount|gotek-export|hfe-export|identify|tools"
+          - "AI lookup default: {{ 'on' if jp_disk_ai_lookup else 'off' }}. Pass --ai to identify a title."
+          - "Copy your own disk and CD images. RetroNAS does not download them."
+          - "Documentation: doc/jp_disk_bridge.md"

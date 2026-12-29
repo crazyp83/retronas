@@ -1,0 +1,178 @@
+# Optional authenticated HTTP + WebSocket API for native RetroNAS apps.
+#
+# Wraps the same Cockpit helper used by the administration plugin.
+# Default HTTPS port TCP 8743. TLS uses a self-signed certificate.
+# Firewalld opens retronas-api in retronas-modern and retronas-mgmt only,
+# never in retronas-retro.
+#
+#   ansible-playbook ansible/install_retronas_api.yml
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "retronas_api"
+    my_file: "install_retronas_api"
+    module_name: "retronas_api"
+    service_name: "retronas-api"
+
+    api_host: "{{ retronas_api_host | default('0.0.0.0') }}"
+    api_port: "{{ retronas_api_port | default(8743) }}"
+    api_advertise_host: "{{ retronas_api_advertise_host | default('') }}"
+    api_venv: "{{ retronas_root }}/bin/retronas-api/venv"
+    api_state: "/var/lib/retronas-api"
+    api_cert_dir: "/etc/retronas/api"
+    api_cert: "{{ api_cert_dir }}/server.crt"
+    api_key: "{{ api_cert_dir }}/server.key"
+
+    packages:
+      - python3
+      - python3-pip
+      - python3-venv
+      - openssl
+      - avahi-daemon
+      - avahi-utils
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "retronas-api", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-api", dest: "/var/lib", mode: "0700" }
+      - { name: "api", dest: "/etc/retronas", mode: "0750" }
+
+    templates:
+      - { name: "retronas-api.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-api.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "retronas-api.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-api.service", sub: "avahi", dest: "/etc/avahi/services" }
+
+    firewalld_templates:
+      - { name: retronas-api }
+
+    firewalld_rules:
+      - { zone: modern, service: retronas-api }
+      - { zone: mgmt, service: retronas-api }
+      - { zone: modern, service: mdns }
+      - { zone: mgmt, service: mdns }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve bind address and port"
+      ansible.builtin.set_fact:
+        api_host: "{{ retronas_api_host | default('0.0.0.0') }}"
+        api_port: "{{ retronas_api_port | default(8743) }}"
+        api_advertise_host: "{{ retronas_api_advertise_host | default('') }}"
+
+    - name: "{{ my_name }} - Check bind address and port"
+      ansible.builtin.assert:
+        that:
+          - api_port | int >= 1
+          - api_port | int <= 65535
+          - api_host | length > 0
+        fail_msg: "retronas_api_port must be 1-65535 and retronas_api_host must be set."
+
+    - name: "{{ my_name }} - config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ '0700' if item == api_state else '0750' }}"
+      loop:
+        - /etc/retronas
+        - "{{ api_cert_dir }}"
+        - "{{ api_state }}"
+        - /etc/avahi/services
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - require API sources"
+      ansible.builtin.stat:
+        path: "{{ retronas_root }}/scripts/api/retronas_api.py"
+      register: rn_api_src
+
+    - name: "{{ my_name }} - fail when API sources are missing"
+      ansible.builtin.fail:
+        msg: "RetroNAS API sources are missing from {{ retronas_root }}/scripts/api"
+      when: not rn_api_src.stat.exists
+
+    - name: "{{ my_name }} - Create the Python venv"
+      ansible.builtin.command: "python3 -m venv {{ api_venv }}"
+      args:
+        creates: "{{ api_venv }}/bin/python"
+
+    - name: "{{ my_name }} - Install API Python packages"
+      ansible.builtin.command: "{{ api_venv }}/bin/pip install --disable-pip-version-check -r {{ retronas_root }}/scripts/api/requirements.txt"
+      register: api_pip
+      changed_when: "'Successfully installed' in api_pip.stdout | default('') or 'Requirement already satisfied' not in api_pip.stdout | default('')"
+
+    - name: "{{ my_name }} - Check the API sources compile"
+      ansible.builtin.command: "{{ api_venv }}/bin/python -m py_compile {{ retronas_root }}/scripts/api/retronas_api.py {{ retronas_root }}/scripts/api/token_store.py {{ retronas_root }}/scripts/api/helper_bridge.py"
+
+    - name: "{{ my_name }} - Create a self-signed TLS certificate"
+      ansible.builtin.command: >-
+        openssl req -nodes -new -x509
+        -keyout {{ api_key }}
+        -out {{ api_cert }}
+        -subj "/C=AU/ST=RetroNAS/L=LAN/O=RetroNAS/OU=retronas-api/CN=retronas"
+        -days 3660
+      args:
+        creates: "{{ api_cert }}"
+
+    - name: "{{ my_name }} - Restrict certificate permissions"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ api_cert }}", mode: "0644" }
+        - { path: "{{ api_key }}", mode: "0600" }
+
+    - name: "{{ my_name }} - Helper scripts stay executable"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        mode: "0755"
+        owner: root
+        group: root
+      loop:
+        - "{{ retronas_root }}/scripts/cockpit/retronas_cockpit.py"
+        - "{{ retronas_root }}/scripts/api/retronas_api.py"
+        - "{{ retronas_root }}/scripts/api/retronas_api_cli.py"
+        - "{{ retronas_root }}/scripts/api/token_store.py"
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Enable Avahi for _retronas._tcp"
+      ansible.builtin.systemd:
+        name: avahi-daemon.service
+        enabled: true
+        state: started
+      failed_when: false
+
+    - name: "{{ my_name }} - Enable and start retronas-api.service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "RetroNAS API is listening on HTTPS {{ api_port }}."
+          - "OpenAPI: https://<retronas-ip>:{{ api_port }}/openapi.json"
+          - "Pair a phone from Cockpit → RetroNAS → Mobile, or: {{ retronas_root }}/scripts/retronas-api.sh pairing"
+          - "Firewalld: retronas-modern and retronas-mgmt only. The retro zone is closed."

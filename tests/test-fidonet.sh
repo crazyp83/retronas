@@ -168,7 +168,9 @@ repo = sys.argv[1]
 items = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 matches = [i for i in items if i["id"] == "fidonet"]
 assert len(matches) == 1, matches
-assert matches[0]["index"] == "166", matches[0]
+assert matches[0]["index"] == "168", matches[0]
+assert any(i["id"] == "jp_disk_bridge" and i["index"] == "166" for i in items)
+assert any(i["id"] == "retronas_api" and i["index"] == "167" for i in items)
 assert matches[0]["type"] == "dialog" and matches[0]["command"] == "fidonet", matches[0]
 idx = [i["index"] for i in items]
 assert len(set(idx)) == len(idx), "duplicate index in install.json"
@@ -202,7 +204,7 @@ assert "https://fsxnet.nz/" in doc and "https://www.fidonet.org/joinfido.html" i
 assert "GoldED+" in doc and "dialin-ppp" in doc
 PY
 }
-check "install.json index 166 and fidonet.json" t_menu
+check "install.json index 168 and fidonet.json" t_menu
 
 echo "== CLI wizard"
 PASSFILE="${T}/session.pass"

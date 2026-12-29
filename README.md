@@ -87,6 +87,16 @@ Details: [doc/cockpit-admin.md](doc/cockpit-admin.md) and
 [the Cockpit docs page](https://crazyp83.github.io/retronas/cockpit.html).
 Cockpit remains on the existing firewalld rules, including `retronas-mgmt`.
 
+### Mobile apps and the RetroNAS API (port 8743)
+
+Install the optional **retronas-api** module for native iOS and Android
+apps. The service wraps the same helper as the Cockpit plugin and listens
+on HTTPS 8743. Pair a phone from **Cockpit → RetroNAS → Mobile**.
+firewalld opens the port in `retronas-modern` and `retronas-mgmt` only.
+
+Details: [doc/retronas-api.md](doc/retronas-api.md) and
+[doc/mobile-app-spec.md](doc/mobile-app-spec.md).
+
 Companion repositories:
 
 * [LanDisc](https://github.com/CraZyP-industries/landisc) — multi-slot network CD-ROM / ISO server
@@ -2799,9 +2809,29 @@ secrets go in `/etc/retronas/romm-standalone.env` (mode 0600).
 Full notes: `doc/romm_standalone.md`. Tests: `scripts/test-romm-standalone.sh`.
 
 
+## Optional: Japanese disk bridge (PC-98, X68000, FM Towns)
+
+The *Install* menu entry *jp-disk-bridge* (index `166`) stores and converts
+disk images for NEC PC-98, Sharp X68000, and Fujitsu FM Towns. Folders are
+created under `{{ retronas_path }}`: `pc98/`, `x68000/`, and `fmtowns/`.
+
+The helper `/opt/retronas/bin/retronas-jp-disk` inspects and converts
+`.hdm` `.fdi` `.d88` `.nfd` `.hdi` `.nhd` `.xdf` `.dim` `.hdf` `.hds` and
+FM Towns `.cue` / `.bin` / `.iso` images, including niche PC-98 sizes.
+It reuses dosfstools / mtools, loop-mounts FAT / Human68k payloads for
+SMB browsing, exports FlashFloppy / Gotek raw images, and can write HxC
+`.hfe` when Greaseweazle or hxcfe is available. Shift-JIS names use
+`iconv` / CP932; Samba can set `dos charset = CP932`. Optional AI title
+lookup is off by default.
+
+Copy your own images. RetroNAS does not include copyrighted OS or games.
+
+Full notes: `doc/jp_disk_bridge.md`. Tests: `tests/test-jp-disk-bridge.sh`.
+
+
 ## Optional: FidoNet / fsxNet node
 
-The *Install* menu entry *fidonet* (index `166`) runs a FidoNet Technology
+The *Install* menu entry *fidonet* (index `168`) runs a FidoNet Technology
 Network node or point. **binkd** is the BinkP mailer (Debian 13 package).
 **Husky hpt** is the tosser, built from the pinned 2026-11-27 source because
 Debian 13 does not ship hpt. JAM netmail and echomail areas are exported on
