@@ -35,6 +35,8 @@ The terminal menu (`sudo retronas`) is unchanged.
 * **Logs** — Ansible log and Cockpit journal.
 * **Menus** — the same menu tree as the dialog UI, generated from
   `config/menu/*.json`. New modules appear automatically.
+* **Mobile** — RetroNAS API status, QR pairing, and hashed device tokens
+  for the native apps. Install the `retronas-api` module first.
 
 ## Firewall
 

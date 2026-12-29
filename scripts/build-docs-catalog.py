@@ -158,6 +158,8 @@ CATEGORY_BY_ID = {
     "web_exploits": "Network Services",
     "ai_lookup": "Network Services",
     "firewalld": "Network Services",
+    "cockpit": "Network Services",
+    "retronas_api": "Network Services",
 }
 
 KEYWORD_RULES = (

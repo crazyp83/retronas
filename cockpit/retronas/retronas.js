@@ -475,6 +475,76 @@
     return spawnJson(["menu", state.menu]).then(renderMenu);
   }
 
+  function renderMobile(status, tokens, pairing) {
+    var tokenRows = ((tokens && tokens.tokens) || []).map(function (row) {
+      return "<tr><td>" + escapeHtml(row.name) + "</td><td><code>" + escapeHtml(row.id) +
+        "</code></td><td>" + escapeHtml(row.prefix || "") + "</td><td>" +
+        "<button type=\"button\" class=\"rn-btn danger\" data-revoke=\"" + escapeHtml(row.id) +
+        "\">Revoke</button></td></tr>";
+    }).join("") || "<tr><td colspan=\"4\" class=\"rn-muted\">No device tokens yet.</td></tr>";
+    var qr = pairing && pairing.svg
+      ? "<div class=\"rn-qr\">" + pairing.svg + "</div>"
+      : "<p class=\"rn-muted\">Create a pairing code to show a QR for the phone app.</p>";
+    var uri = pairing && pairing.uri ? "<p><code>" + escapeHtml(pairing.uri) + "</code></p>" : "";
+    $("page-mobile").innerHTML =
+      "<div class=\"rn-grid\">" +
+        "<article class=\"rn-card\"><h2>RetroNAS API</h2>" +
+          "<p>Service <strong>" + escapeHtml((status && status.service) || "unknown") + "</strong></p>" +
+          "<p>HTTPS port <code>" + escapeHtml((status && status.port) || 8743) + "</code></p>" +
+          "<p class=\"rn-muted\">Firewalld opens this port in retronas-modern and retronas-mgmt only.</p>" +
+          "<p>Fingerprint<br><code>" + escapeHtml((status && status.fingerprint) || "not installed") + "</code></p>" +
+          "<p>Install the <code>retronas-api</code> module if the service is missing.</p>" +
+        "</article>" +
+        "<article class=\"rn-card\"><h2>Pair a phone</h2>" +
+          "<p>The QR encodes host, port, certificate fingerprint, and a one-time pairing token.</p>" +
+          qr + uri +
+          "<button type=\"button\" class=\"rn-btn primary\" id=\"rn-pair\">New pairing code</button>" +
+        "</article>" +
+      "</div>" +
+      "<article class=\"rn-card\" style=\"margin-top:1rem\"><h2>Device tokens</h2>" +
+        "<form id=\"rn-token-form\" class=\"rn-form\"><label>Device name" +
+        "<input name=\"name\" type=\"text\" value=\"phone\"></label>" +
+        "<button type=\"submit\" class=\"rn-btn primary\">Create token</button></form>" +
+        "<p class=\"rn-muted\">The plaintext token is shown once. Stored tokens are hashed.</p>" +
+        "<pre class=\"rn-log\" id=\"rn-token-once\" hidden></pre>" +
+        "<table class=\"rn-table\"><thead><tr><th>Name</th><th>Id</th><th>Prefix</th><th></th></tr></thead><tbody>" +
+        tokenRows + "</tbody></table></article>";
+    $("rn-pair").addEventListener("click", function () {
+      spawnJson(["api-pairing"]).then(function (payload) {
+        renderMobile(status, tokens, payload);
+      }).catch(function (err) { window.alert(err.message); });
+    });
+    $("rn-token-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var name = ev.target.elements.name.value || "phone";
+      spawnJson(["api-token-create", "--name", name]).then(function (created) {
+        loadMobile().then(function () {
+          var once = $("rn-token-once");
+          if (once) {
+            once.hidden = false;
+            once.textContent = "Copy this token now:\n" + (created.token || "");
+          }
+        });
+      }).catch(function (err) { window.alert(err.message); });
+    });
+    $("page-mobile").querySelectorAll("[data-revoke]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!window.confirm("Revoke this device token?")) return;
+        spawnJson(["api-token-revoke", btn.getAttribute("data-revoke")]).then(loadMobile)
+          .catch(function (err) { window.alert(err.message); });
+      });
+    });
+  }
+
+  function loadMobile() {
+    return Promise.all([
+      spawnJson(["api-status"]),
+      spawnJson(["api-tokens"])
+    ]).then(function (pair) {
+      renderMobile(pair[0], pair[1], null);
+    });
+  }
+
   function refreshPage() {
     var page = state.page;
     var task;
@@ -486,6 +556,7 @@
     else if (page === "updates") task = spawnJson(["update-check", "--fetch"]).then(renderUpdates);
     else if (page === "logs") task = spawn(["logs", "--name", "ansible"]).then(renderLogs);
     else if (page === "menus") task = loadCatalog().then(loadMenu);
+    else if (page === "mobile") task = loadMobile();
     if (task) {
       task.catch(function (err) {
         var el = $("page-" + page);

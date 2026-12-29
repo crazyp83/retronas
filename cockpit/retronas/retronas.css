@@ -205,6 +205,9 @@
 
 .rn-empty { color: var(--rn-muted); }
 
+.rn-qr { background: #fff; display: inline-block; padding: 0.5rem; border: 1px solid var(--rn-line); }
+.rn-qr svg { width: 12rem; height: 12rem; }
+
 @media (max-width: 800px) {
   .rn-shell { grid-template-columns: 1fr; }
   .rn-nav { display: flex; overflow-x: auto; }

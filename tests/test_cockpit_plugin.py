@@ -30,7 +30,7 @@ class CatalogTests(unittest.TestCase):
     def test_catalog_check(self):
         proc = run([sys.executable, str(CATALOG), "--check"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("163 modules", proc.stdout)
+        self.assertIn("164 modules", proc.stdout)
 
     def test_new_menu_appears_automatically(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,7 +73,7 @@ class CatalogTests(unittest.TestCase):
             ids = {m["id"] for m in catalog["modules"]}
             self.assertIn("brandnew", ids)
             self.assertIn("brandnew", catalog["menus"])
-            self.assertEqual(catalog["module_count"], 164)
+            self.assertEqual(catalog["module_count"], 165)
 
     def test_pages_cover_required_admin_views(self):
         proc = run([sys.executable, str(CATALOG)])
@@ -81,7 +81,7 @@ class CatalogTests(unittest.TestCase):
         catalog = json.loads(proc.stdout)
         page_ids = [p["id"] for p in catalog["pages"]]
         for needed in ("dashboard", "modules", "services", "configuration",
-                       "tools", "updates", "logs"):
+                       "tools", "updates", "logs", "mobile"):
             self.assertIn(needed, page_ids)
         self.assertGreaterEqual(len(catalog["services"]), 10)
         self.assertGreaterEqual(len(catalog["tools"]), 20)
@@ -107,8 +107,10 @@ class ManifestTests(unittest.TestCase):
         self.assertIn("superuser: \"try\"", js)
         self.assertIn("cockpit.spawn", js)
         for page in ("dashboard", "modules", "services", "configuration",
-                     "tools", "updates", "logs"):
+                     "tools", "updates", "logs", "mobile"):
             self.assertIn(f'data-page="{page}"', html)
+        self.assertIn("api-pairing", js)
+        self.assertIn("api-token-create", js)
 
 
 class HelperTests(unittest.TestCase):
@@ -327,6 +329,10 @@ class InstallAndDocsTests(unittest.TestCase):
         cockpit = json.loads((ROOT / "config" / "menu" / "cockpit.json").read_text(encoding="utf-8"))
         commands = [i.get("command") for i in cockpit["menu"]["items"]]
         self.assertIn("cockpit-retronas", commands)
+        api_menu = json.loads((ROOT / "config" / "menu" / "retronas_api.json").read_text(encoding="utf-8"))
+        api_commands = [i.get("command") for i in api_menu["menu"]["items"]]
+        self.assertIn("retronas_api", api_commands)
+        self.assertIn("retronas-api", api_commands)
 
     def test_docs_exist(self):
         self.assertTrue((ROOT / "doc" / "cockpit-admin.md").is_file())

@@ -86,9 +86,17 @@ class Paths:
         return ""
 
 
+class HelperError(Exception):
+    """Raised for invalid helper input. CLI converts this to SystemExit."""
+
+    def __init__(self, message: str, code: int = 1) -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
 def die(message: str, code: int = 1) -> None:
-    print(message, file=sys.stderr)
-    raise SystemExit(code)
+    raise HelperError(message, code)
 
 
 def emit(data: Any) -> None:
@@ -1103,7 +1111,59 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="ansible")
     p = sub.add_parser("menu")
     p.add_argument("menu")
+    sub.add_parser("api-status")
+    sub.add_parser("api-tokens")
+    p = sub.add_parser("api-token-create")
+    p.add_argument("--name", default="device")
+    p = sub.add_parser("api-token-revoke")
+    p.add_argument("token_id")
+    sub.add_parser("api-pairing")
     return parser
+
+
+def api_dir() -> Path:
+    return HERE.parent / "api"
+
+
+def load_token_store():
+    api = api_dir()
+    if str(api) not in sys.path:
+        sys.path.insert(0, str(api))
+    import token_store  # noqa: E402
+    return token_store
+
+
+def cmd_api_status(paths: Paths, _args: argparse.Namespace) -> int:
+    store = load_token_store()
+    emit(store.public_status(paths.root))
+    return 0
+
+
+def cmd_api_tokens(paths: Paths, _args: argparse.Namespace) -> int:
+    store = load_token_store()
+    emit({"tokens": store.list_tokens()})
+    return 0
+
+
+def cmd_api_token_create(paths: Paths, args: argparse.Namespace) -> int:
+    store = load_token_store()
+    created = store.create_device_token(args.name or "device")
+    emit(created)
+    return 0
+
+
+def cmd_api_token_revoke(paths: Paths, args: argparse.Namespace) -> int:
+    store = load_token_store()
+    if not store.revoke_token(args.token_id):
+        die(f"unknown token {args.token_id}")
+    emit({"revoked": args.token_id})
+    return 0
+
+
+def cmd_api_pairing(paths: Paths, _args: argparse.Namespace) -> int:
+    store = load_token_store()
+    emit(store.create_pairing(paths.root))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1133,8 +1193,17 @@ def main(argv: list[str] | None = None) -> int:
         "changelog": cmd_changelog,
         "logs": cmd_logs,
         "menu": cmd_menu,
+        "api-status": cmd_api_status,
+        "api-tokens": cmd_api_tokens,
+        "api-token-create": cmd_api_token_create,
+        "api-token-revoke": cmd_api_token_revoke,
+        "api-pairing": cmd_api_pairing,
     }
-    return dispatch[args.cmd](paths, args)
+    try:
+        return dispatch[args.cmd](paths, args)
+    except HelperError as exc:
+        print(exc.message, file=sys.stderr)
+        return exc.code
 
 
 if __name__ == "__main__":

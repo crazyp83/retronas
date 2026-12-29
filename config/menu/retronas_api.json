@@ -1,0 +1,132 @@
+{
+  "menu": {
+    "title": "retronas-api",
+    "description": "Authenticated HTTPS API for native iOS and Android apps. Default TCP 8743. Pair phones from Cockpit or with the pairing action below. The retro firewalld zone stays closed.",
+    "id": "retronas_api",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install/Configure",
+        "description": "Install the RetroNAS API, TLS certificate, mDNS advertisement, and firewalld rules",
+        "id": "retronas_api",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "retronas_api",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show listen port, certificate fingerprint, and token count",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-api",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Create device token",
+        "description": "Create a hashed API token. The plaintext is shown once",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-api",
+        "args": "token-create pause"
+      },
+      {
+        "index": "05",
+        "title": "List device tokens",
+        "description": "List token ids and names. Hashes stay on disk",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-api",
+        "args": "tokens pause"
+      },
+      {
+        "index": "06",
+        "title": "Show pairing QR",
+        "description": "Create a one-time pairing token and print the retronas:// URI",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "retronas-api",
+        "args": "pairing pause"
+      },
+      {
+        "index": "20",
+        "title": "Start",
+        "description": "Start service",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-api",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Status service",
+        "description": "Query service status",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-api",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop",
+        "description": "Stop the service",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-api",
+        "args": ""
+      },
+      {
+        "index": "23",
+        "title": "Restart",
+        "description": "Restart the service",
+        "id": "",
+        "prompt": "",
+        "type": "service_restart",
+        "group": "",
+        "command": "retronas-api",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the service documentation",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "retronas-api.md",
+        "args": ""
+      }
+    ]
+  }
+}
