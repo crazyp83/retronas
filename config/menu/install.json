@@ -1814,6 +1814,39 @@
       },
       {
         "index": "166",
+        "title": "jp-disk-bridge",
+        "description": "PC-98, X68000 and FM Towns disk images, conversion, Gotek/HxC export, Shift-JIS shares",
+        "id": "jp_disk_bridge",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "jp_disk_bridge",
+        "args": ""
+      },
+      {
+        "index": "167",
+        "title": "retronas-api",
+        "description": "Authenticated HTTPS API for native iOS and Android apps (TCP 8743)",
+        "id": "retronas_api",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "retronas_api",
+        "args": ""
+      },
+      {
+        "index": "168",
+        "title": "fidonet",
+        "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+        "id": "fidonet",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "fidonet",
+        "args": ""
+      },
+      {
+        "index": "169",
         "title": "save-vault",
         "description": "Cross-console save vault with versioned history, converters, and restore helper",
         "id": "save_vault",

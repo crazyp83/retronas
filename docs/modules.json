@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 165,
+  "count": 168,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -137,8 +137,8 @@
       "type": "dialog",
       "group": "",
       "command": "cockpit",
-      "category": "Tools & Utilities",
-      "keywords": "cockpit cockpit web based linux system manager and retronas administration plugin tools & utilities"
+      "category": "Network Services",
+      "keywords": "cockpit cockpit web based linux system manager and retronas administration plugin network services"
     },
     {
       "index": "013",
@@ -1825,6 +1825,39 @@
     },
     {
       "index": "166",
+      "id": "jp_disk_bridge",
+      "title": "jp-disk-bridge",
+      "description": "PC-98, X68000 and FM Towns disk images, conversion, Gotek/HxC export, Shift-JIS shares",
+      "type": "dialog",
+      "group": "",
+      "command": "jp_disk_bridge",
+      "category": "Classic Computers",
+      "keywords": "jp_disk_bridge jp-disk-bridge pc-98, x68000 and fm towns disk images, conversion, gotek/hxc export, shift-jis shares classic computers"
+    },
+    {
+      "index": "167",
+      "id": "retronas_api",
+      "title": "retronas-api",
+      "description": "Authenticated HTTPS API for native iOS and Android apps (TCP 8743)",
+      "type": "dialog",
+      "group": "",
+      "command": "retronas_api",
+      "category": "Network Services",
+      "keywords": "retronas_api retronas-api authenticated https api for native ios and android apps (tcp 8743) network services"
+    },
+    {
+      "index": "168",
+      "id": "fidonet",
+      "title": "fidonet",
+      "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+      "type": "dialog",
+      "group": "",
+      "command": "fidonet",
+      "category": "Network Services",
+      "keywords": "fidonet fidonet fidonet / fsxnet node with binkd mailer, husky hpt tosser, and golded+ share network services"
+    },
+    {
+      "index": "169",
       "id": "save_vault",
       "title": "save-vault",
       "description": "Cross-console save vault with versioned history, converters, and restore helper",

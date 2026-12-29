@@ -142,10 +142,10 @@ install = json.load(open(repo + "/config/menu/install.json"))["menu"]["items"]
 indexes = [i["index"] for i in install]
 assert indexes == ["%03d" % n for n in range(1, len(indexes) + 1)], indexes
 e = [i for i in install if i.get("command") == "save_vault"]
-assert len(e) == 1 and e[0]["index"] == "166" and e[0]["type"] == "dialog"
+assert len(e) == 1 and e[0]["index"] == "169" and e[0]["type"] == "dialog"
 print("menu ok")
 PY
-check "menu JSON and install index 166" '[ $? -eq 0 ]'
+check "menu JSON and install index 169" '[ $? -eq 0 ]'
 check "docs describe converters, snapshots, and AI default off" \
   'grep -q "retronas-save-vault" "${REPO}/doc/save_vault.md" && grep -q "DexDrive" "${REPO}/doc/save_vault.md" && grep -q "off by default" "${REPO}/doc/save_vault.md" && grep -q "mymc" "${REPO}/doc/save_vault.md"'
 check "README documents the save vault" \

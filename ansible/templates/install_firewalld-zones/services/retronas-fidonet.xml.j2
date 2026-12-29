@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>RetroNAS FidoNet BinkP</short>
+  <description>FidoNet / fsxNet binkd mailer. Default BinkP TCP {{ retronas_fidonet_port | default(24554) }}.</description>
+  <port protocol="tcp" port="{{ retronas_fidonet_port | default(24554) }}"/>
+</service>

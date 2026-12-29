@@ -1,0 +1,20 @@
+[Unit]
+Description=RetroNAS authenticated administration API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+Environment=RN_ROOT={{ retronas_root }}
+Environment=RN_API_CONF=/etc/retronas/retronas-api.conf
+Environment=RN_API_STATE={{ api_state }}
+Environment=PYTHONUNBUFFERED=1
+ExecStart={{ api_venv }}/bin/python {{ retronas_root }}/scripts/api/retronas_api.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

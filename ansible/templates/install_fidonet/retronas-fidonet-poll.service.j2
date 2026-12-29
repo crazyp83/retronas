@@ -1,0 +1,10 @@
+[Unit]
+Description=RetroNAS FidoNet toss, scan, and uplink poll
+After=network-online.target retronas-binkd.service
+RequiresMountsFor={{ retronas_path }}
+
+[Service]
+Type=oneshot
+User={{ retronas_user }}
+Group={{ retronas_group }}
+ExecStart={{ retronas_root }}/bin/retronas-fidonet poll

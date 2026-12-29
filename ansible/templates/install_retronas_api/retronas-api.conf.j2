@@ -1,0 +1,11 @@
+# RetroNAS API settings.
+# Written once by install_retronas_api.yml and not overwritten on reinstall.
+# Restart after a change: systemctl restart retronas-api
+# After changing PORT, run the installer again so firewalld matches.
+
+HOST="{{ api_host }}"
+PORT="{{ api_port }}"
+TLS="1"
+CERT="{{ api_cert }}"
+KEY="{{ api_key }}"
+ADVERTISE_HOST="{{ api_advertise_host }}"

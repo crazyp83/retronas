@@ -1,0 +1,24 @@
+RetroNAS Japanese retro disk bridge
+===================================
+
+Copy your own PC-98, X68000 and FM Towns disk images here.
+RetroNAS does not include copyrighted OS, BIOS, or game images.
+
+Folders
+  pc98/floppy     .hdm .fdi .d88 .nfd .hd5 .hd4 .dd6 .dd9 and other floppies
+  pc98/hdd        .hdi .nhd hard disk images
+  x68000/floppy   .xdf .dim .d88
+  x68000/hdd      .hdf .hds
+  fmtowns/floppy  .d88 .bin .hdm
+  fmtowns/cd      .cue .bin .iso .chd .mds .mdf .ccd
+  */gotek         FlashFloppy / Gotek export (raw .img plus FF.CFG / IMG.CFG)
+  */hfe           HxC .hfe exports
+  */files         extracted FAT files (Shift-JIS names converted to UTF-8)
+  */mount         loop-mount points for SMB / NFS browsing
+
+Helper
+  retronas-jp-disk status|list|inspect|convert|create|extract|mount|umount
+  retronas-jp-disk gotek-export|hfe-export|identify|tools|client-info
+
+Samba shares: pc98, x68000, fmtowns
+Japanese filenames: Samba dos charset = CP932, NFS UTF-8, iconv / retronas-jp-disk charset

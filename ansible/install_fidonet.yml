@@ -1,0 +1,292 @@
+# FidoNet / fsxNet node: binkd mailer and Husky hpt tosser.
+#
+# binkd speaks BinkP over IP (Debian 13 package). Husky hpt is the
+# maintained Linux tosser; it is not in Debian 13, so this playbook
+# builds the pinned 2026-11-27 source. Optional dial-up uses the
+# existing dialin-ppp module (BinkP after PPP) and optional ifcico
+# for classic modem/serial FTN on a dedicated port.
+#
+# Session passwords are never stored in retronas_vars.yml. Run:
+#   /opt/retronas/bin/retronas-fidonet setup --address ... --password-file ...
+#
+#   ansible-playbook ansible/install_fidonet.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "fidonet"
+    my_file: "install_fidonet"
+    module_name: "fidonet"
+    service_name: "retronas-binkd"
+
+    fidonet_path: "{{ retronas_fidonet_path | default(retronas_path + '/fidonet') }}"
+    fidonet_address: "{{ retronas_fidonet_address | default('2:2/0.0') }}"
+    fidonet_domain: "{{ retronas_fidonet_domain | default('fidonet') }}"
+    fidonet_sysname: "{{ retronas_fidonet_sysname | default('RetroNAS') }}"
+    fidonet_sysop: "{{ retronas_fidonet_sysop | default('Sysop') }}"
+    fidonet_location: "{{ retronas_fidonet_location | default('LAN') }}"
+    fidonet_uplink: "{{ retronas_fidonet_uplink | default('') }}"
+    fidonet_uplink_host: "{{ retronas_fidonet_uplink_host | default('') }}"
+    fidonet_uplink_port: "{{ retronas_fidonet_uplink_port | default(24554) }}"
+    fidonet_port: "{{ retronas_fidonet_port | default(24554) }}"
+    fidonet_poll_minutes: "{{ retronas_fidonet_poll_minutes | default(30) }}"
+    fidonet_retro_zone: "{{ retronas_fidonet_retro_zone | default(false) }}"
+    fidonet_dialup_enable: "{{ retronas_fidonet_dialup_enable | default(false) }}"
+    fidonet_modem_enable: "{{ retronas_fidonet_modem_enable | default(false) }}"
+    fidonet_serial_device: "{{ retronas_fidonet_serial_device | default('/dev/ttyUSB0') }}"
+    fidonet_serial_baud: "{{ retronas_fidonet_serial_baud | default(57600) }}"
+    fidonet_bbs_link: "{{ retronas_fidonet_bbs_link | default('') }}"
+    fidonet_confdir: "/etc/retronas/fidonet"
+    fidonet_prefix: "{{ retronas_root }}/husky"
+    fidonet_src: "{{ retronas_root }}/src/husky"
+    fidonet_hpt_version: "20261127"
+    fidonet_hpt_sha256: "a493014d8d206c45f4f91e4058a585329b89933cd9be0e1b6a362c808948150e"
+    fidonet_hpt_tarball: "https://github.com/huskyproject/hpt/releases/download/v1.9-20261127/husky-all-1.9-source-20261127.zip"
+
+    packages:
+      - binkd
+      - python3
+      - curl
+      - ca-certificates
+      - unzip
+      - zip
+      - build-essential
+      - zlib1g-dev
+      - make
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "src", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "doc", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "husky", dest: "{{ retronas_root }}", state: "directory", mode: "0755" }
+      - { name: "fidonet", dest: "{{ retronas_path }}", state: "directory", mode: "2775", owner: "{{ retronas_user }}", group: "{{ retronas_group }}" }
+
+    templates:
+      - { name: "install_fidonet.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-fidonet", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-fidonet.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "fidonet.conf", dest: "{{ fidonet_confdir }}", force: "no" }
+      - { name: "retronas-binkd.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-fidonet-poll.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-fidonet-poll.timer", dest: "/etc/systemd/system" }
+      - { name: "retronas-ifcico.service", dest: "/etc/systemd/system" }
+      - { name: "README.txt", dest: "{{ fidonet_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "fidonet.md", dest: "{{ retronas_root }}/doc" }
+
+    firewalld_templates:
+      - { name: retronas-fidonet }
+
+    firewalld_rules:
+      - { zone: modern, service: retronas-fidonet }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve settings"
+      ansible.builtin.set_fact:
+        fidonet_path: "{{ retronas_fidonet_path | default(retronas_path + '/fidonet') }}"
+        fidonet_address: "{{ retronas_fidonet_address | default('2:2/0.0') }}"
+        fidonet_domain: "{{ retronas_fidonet_domain | default('fidonet') }}"
+        fidonet_sysname: "{{ retronas_fidonet_sysname | default('RetroNAS') }}"
+        fidonet_sysop: "{{ retronas_fidonet_sysop | default('Sysop') }}"
+        fidonet_location: "{{ retronas_fidonet_location | default('LAN') }}"
+        fidonet_uplink: "{{ retronas_fidonet_uplink | default('') }}"
+        fidonet_uplink_host: "{{ retronas_fidonet_uplink_host | default('') }}"
+        fidonet_uplink_port: "{{ retronas_fidonet_uplink_port | default(24554) }}"
+        fidonet_port: "{{ retronas_fidonet_port | default(24554) }}"
+        fidonet_poll_minutes: "{{ retronas_fidonet_poll_minutes | default(30) }}"
+        fidonet_retro_zone: "{{ retronas_fidonet_retro_zone | default(false) | bool }}"
+        fidonet_dialup_enable: "{{ retronas_fidonet_dialup_enable | default(false) | bool }}"
+        fidonet_modem_enable: "{{ retronas_fidonet_modem_enable | default(false) | bool }}"
+        fidonet_serial_device: "{{ retronas_fidonet_serial_device | default('/dev/ttyUSB0') }}"
+        fidonet_serial_baud: "{{ retronas_fidonet_serial_baud | default(57600) }}"
+        fidonet_bbs_link: "{{ retronas_fidonet_bbs_link | default('') }}"
+
+    - name: "{{ my_name }} - Check address, port, and poll interval"
+      ansible.builtin.assert:
+        that:
+          - fidonet_address is match('^[0-9]+:[0-9]+/[0-9]+(\\.[0-9]+)?$')
+          - fidonet_port | int >= 1
+          - fidonet_port | int <= 65535
+          - fidonet_uplink_port | int >= 1
+          - fidonet_uplink_port | int <= 65535
+          - fidonet_poll_minutes | int >= 5
+          - fidonet_path | length > 1
+        fail_msg: >-
+          retronas_fidonet_address must look like zone:net/node or zone:net/node.point,
+          ports must be 1-65535, and retronas_fidonet_poll_minutes must be at least 5.
+
+    - name: "{{ my_name }} - Create config directories"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/retronas
+        - "{{ fidonet_confdir }}"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+        - retronas.role.update-user
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - Install optional ifcico for classic modem FTN"
+      ansible.builtin.apt:
+        name: ifcico
+        state: present
+      when: fidonet_modem_enable | bool
+
+    - name: "{{ my_name }} - Build Husky hpt from pinned source"
+      ansible.builtin.command: "{{ retronas_root }}/scripts/install_fidonet.sh"
+      register: fidonet_hpt_install
+      changed_when: "'INSTALLED' in fidonet_hpt_install.stdout | default('')"
+
+    - name: "{{ my_name }} - Install hpt helper binary"
+      ansible.builtin.copy:
+        src: "{{ fidonet_prefix }}/bin/hpt"
+        dest: "{{ retronas_root }}/bin/hpt"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: "{{ my_name }} - Create share layout"
+      ansible.builtin.file:
+        path: "{{ fidonet_path }}/{{ item }}"
+        state: directory
+        owner: "{{ retronas_user }}"
+        group: "{{ retronas_group }}"
+        mode: "2775"
+      loop:
+        - inbound
+        - outbound
+        - temp
+        - netmail
+        - echomail
+        - golded
+        - bbs-drop
+        - nodelist
+        - log
+        - dupebase
+
+    - name: "{{ my_name }} - Create empty session password file if missing"
+      ansible.builtin.copy:
+        dest: "{{ fidonet_confdir }}/session.password"
+        content: ""
+        owner: root
+        group: "{{ retronas_group }}"
+        mode: "0600"
+        force: false
+
+    - name: "{{ my_name }} - Render mailer and tosser configs"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-fidonet render"
+      environment:
+        FIDONET_SKIP_SYSTEMD: "1"
+
+    - name: "{{ my_name }} - Keep secret configs mode 0600"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        owner: root
+        group: "{{ retronas_group }}"
+        mode: "0600"
+      loop:
+        - "{{ fidonet_confdir }}/session.password"
+        - "{{ fidonet_confdir }}/binkd.cfg"
+        - "{{ fidonet_confdir }}/config"
+
+    - name: "{{ my_name }} - Disable the distro binkd unit so ports do not clash"
+      ansible.builtin.systemd:
+        name: binkd.service
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - name: "{{ my_name }} - Optionally open BinkP on the retro zone"
+      ansible.posix.firewalld:
+        zone: retronas-retro
+        service: retronas-fidonet
+        permanent: true
+        immediate: true
+        state: "{{ 'enabled' if (fidonet_retro_zone | bool or fidonet_dialup_enable | bool) else 'disabled' }}"
+      failed_when: false
+
+    - name: "{{ my_name }} - Record retro-zone marker"
+      ansible.builtin.file:
+        path: "{{ fidonet_confdir }}/retro-zone.enabled"
+        state: "{{ 'touch' if (fidonet_retro_zone | bool or fidonet_dialup_enable | bool) else 'absent' }}"
+        mode: "0644"
+
+    - name: "{{ my_name }} - Check whether the serial device is present"
+      ansible.builtin.stat:
+        path: "{{ fidonet_serial_device }}"
+      register: fidonet_serial
+
+    - name: "{{ my_name }} - Serial device is optional on a VM"
+      ansible.builtin.debug:
+        msg: >-
+          Serial device {{ fidonet_serial_device }} is not attached.
+          The installer continues. BinkP over IP stays available.
+          Plug in a modem later for classic FTN, or use dialin-ppp
+          and BinkP after the vintage machine gets an IP.
+      when:
+        - fidonet_modem_enable | bool
+        - not fidonet_serial.stat.exists
+
+    - name: "{{ my_name }} - Enable and start retronas-binkd.service"
+      ansible.builtin.systemd:
+        name: retronas-binkd.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable the poll timer"
+      ansible.builtin.systemd:
+        name: retronas-fidonet-poll.timer
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: "{{ my_name }} - Enable ifcico when modem mode is on and the port exists"
+      ansible.builtin.systemd:
+        name: retronas-ifcico.service
+        state: started
+        enabled: true
+      when:
+        - fidonet_modem_enable | bool
+        - fidonet_serial.stat.exists
+      failed_when: false
+
+    - name: "{{ my_name }} - Leave ifcico stopped when the modem is missing"
+      ansible.builtin.systemd:
+        name: retronas-ifcico.service
+        state: stopped
+        enabled: false
+      when:
+        - fidonet_modem_enable | bool
+        - not fidonet_serial.stat.exists
+      failed_when: false
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "FidoNet share: {{ fidonet_path }}"
+          - "BinkP: TCP {{ fidonet_port }} on the modern zone (retro zone optional)"
+          - "Setup: {{ retronas_root }}/bin/retronas-fidonet setup --address Z:N/F --uplink Z:N/H --uplink-host host --password-file /root/ftn.pass"
+          - "Password file: {{ fidonet_confdir }}/session.password (mode 0600, never commit)"
+          - "Poll timer: retronas-fidonet-poll.timer every {{ fidonet_poll_minutes }} minutes"
+          - "Docs: {{ retronas_root }}/doc/fidonet.md"

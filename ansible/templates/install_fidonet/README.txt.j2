@@ -1,0 +1,19 @@
+RetroNAS FidoNet share
+======================
+
+This folder is exported for classic DOS, Amiga, and Mac readers
+(GoldED+, Copernicus, Spot, and similar).
+
+  netmail/     JAM netmail
+  echomail/    JAM echomail areas
+  golded/      GoldED+ config snippet
+  inbound/     binkd / hpt inbound
+  outbound/    Binkley-style outbound
+  bbs-drop/    optional FTN-to-BBS export
+
+Point GoldED+ at golded/golded.cfg.
+Session passwords stay in /etc/retronas/fidonet/session.password (mode 0600).
+Do not copy that file onto this share.
+
+BinkP listens on TCP {{ fidonet_port }}.
+Dial-up nodes can use dialin-ppp, then BinkP to the PPP local address.

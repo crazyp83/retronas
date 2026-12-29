@@ -1,0 +1,20 @@
+# RetroNAS FidoNet node settings. Session password is NOT stored here.
+# Password file: /etc/retronas/fidonet/session.password (mode 0600).
+
+ADDRESS={{ fidonet_address }}
+DOMAIN={{ fidonet_domain }}
+SYSNAME={{ fidonet_sysname }}
+SYSOP={{ fidonet_sysop }}
+LOCATION={{ fidonet_location }}
+UPLINK={{ fidonet_uplink }}
+UPLINK_HOST={{ fidonet_uplink_host }}
+UPLINK_PORT={{ fidonet_uplink_port }}
+PORT={{ fidonet_port }}
+SHARE={{ fidonet_path }}
+DIALUP={{ '1' if fidonet_dialup_enable else '0' }}
+MODEM={{ '1' if fidonet_modem_enable else '0' }}
+SERIAL_DEVICE={{ fidonet_serial_device }}
+SERIAL_BAUD={{ fidonet_serial_baud }}
+BBS_LINK={{ fidonet_bbs_link }}
+RETRO_ZONE={{ '1' if fidonet_retro_zone else '0' }}
+POLL_MINUTES={{ fidonet_poll_minutes }}
