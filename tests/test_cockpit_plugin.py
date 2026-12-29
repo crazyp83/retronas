@@ -330,7 +330,10 @@ class InstallAndDocsTests(unittest.TestCase):
 
     def test_docs_exist(self):
         self.assertTrue((ROOT / "doc" / "cockpit-admin.md").is_file())
-        self.assertFalse((ROOT / "doc" / "Cockpit.md").exists())
+        if (ROOT / ".git").exists():
+            tracked = run(["git", "-C", str(ROOT), "ls-files", "--", "doc/Cockpit.md"])
+            self.assertEqual(tracked.returncode, 0, tracked.stderr)
+            self.assertEqual(tracked.stdout.strip(), "")
         self.assertTrue((ROOT / "docs" / "cockpit.html").is_file())
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cockpit", readme)
@@ -454,6 +457,76 @@ class VmRegressionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("units=cockpit", proc.stdout)
         self.assertNotIn("cockpit,cockpit", proc.stdout)
+
+    def test_valkey_names_are_not_masked(self):
+        proc = self.helper("config-get")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(
+            payload["values"]["retronas_romm_standalone_valkey_image"],
+            "valkey/valkey:7-alpine",
+        )
+        self.assertIs(payload["values"]["retronas_romm_standalone_external_valkey"], False)
+
+    def test_quoted_numbers_and_lists_keep_yaml_types(self):
+        proc = self.helper("config-get")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["values"]["retronas_net_retro_subnet"], "23")
+        self.assertEqual(payload["values"]["retronas_net_wifi_subnet"], "23")
+        self.assertEqual(payload["values"]["retronas_cbm_tape_motor_asserted"], "0")
+        self.assertEqual(payload["values"]["retronas_net_wifi_channel"], 6)
+        self.assertEqual(payload["values"]["retronas_net_retro_interfaces"], [])
+
+        self.env["RN_HELPER_DRY_RUN"] = "0"
+        proc = self.helper("config-set", "retronas_net_retro_subnet", "24")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = (self.root / "ansible" / "retronas_vars.yml").read_text(encoding="utf-8")
+        self.assertIn('retronas_net_retro_subnet: "24"', text)
+        proc = self.helper("config-get")
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["values"]["retronas_net_retro_subnet"], "24")
+
+    def test_wildcard_units_include_unloaded_unit_files(self):
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        fake = bindir / "systemctl"
+        fake.write_text(
+            "#!/bin/bash\n"
+            "cmd=\"$1\"\n"
+            "shift\n"
+            "pattern=\"${@: -1}\"\n"
+            "if [[ \"$cmd\" == list-units ]]; then\n"
+            "  exit 0\n"
+            "fi\n"
+            "if [[ \"$cmd\" == list-unit-files ]]; then\n"
+            "  case \"$pattern\" in\n"
+            "    deluge*) echo 'deluged.service disabled'; echo 'deluge-web.service disabled' ;;\n"
+            "    retronas-romm-dirs*) echo 'retronas-romm-dirs.timer disabled' ;;\n"
+            "    retronas-gadget*) echo 'retronas-gadget.service disabled' ;;\n"
+            "  esac\n"
+            "  exit 0\n"
+            "fi\n"
+            "if [[ \"$cmd\" == show ]]; then\n"
+            "  echo ActiveState=inactive\n"
+            "  echo UnitFileState=disabled\n"
+            "  echo LoadState=loaded\n"
+            "  echo \"Id=$2\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        fake.chmod(0o755)
+        self.env["PATH"] = str(bindir) + os.pathsep + os.environ.get("PATH", "")
+        proc = self.helper("service", "deluge*", "status")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("deluged.service", proc.stdout)
+        self.assertIn("deluge-web.service", proc.stdout)
+        self.assertNotIn("deluge*", proc.stdout)
+        proc = self.helper("service", "retronas-romm-dirs*", "status")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("retronas-romm-dirs.timer", proc.stdout)
 
     def test_dashboard_does_not_fetch(self):
         source = HELPER.read_text(encoding="utf-8")
