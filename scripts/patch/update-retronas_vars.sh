@@ -469,3 +469,22 @@ if grep -q '^retronas_resfork_version: "0.4.0"' ${ANCFG}
 then
   sed -i 's/^retronas_resfork_version: "0.4.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
 fi
+
+# FidoNet / fsxNet node (binkd + Husky hpt). Passwords are never stored here.
+update_config_literal "retronas_fidonet_path"
+update_config_literal "retronas_fidonet_address"
+update_config_literal "retronas_fidonet_domain"
+update_config_literal "retronas_fidonet_sysname"
+update_config_literal "retronas_fidonet_sysop"
+update_config_literal "retronas_fidonet_location"
+update_config_literal "retronas_fidonet_uplink"
+update_config_literal "retronas_fidonet_uplink_host"
+update_config_literal "retronas_fidonet_uplink_port"
+update_config_literal "retronas_fidonet_port"
+update_config_literal "retronas_fidonet_poll_minutes"
+update_config_literal "retronas_fidonet_retro_zone"
+update_config_literal "retronas_fidonet_dialup_enable"
+update_config_literal "retronas_fidonet_modem_enable"
+update_config_literal "retronas_fidonet_serial_device"
+update_config_literal "retronas_fidonet_serial_baud"
+update_config_literal "retronas_fidonet_bbs_link"

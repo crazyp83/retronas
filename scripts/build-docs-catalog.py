@@ -155,6 +155,7 @@ CATEGORY_BY_ID = {
     "aol_p3ol": "Network Services",
     "open-oscar-server": "Network Services",
     "mysticbbs": "Network Services",
+    "fidonet": "Network Services",
     "pygopherd": "Network Services",
     "web_exploits": "Network Services",
     "ai_lookup": "Network Services",

@@ -1833,6 +1833,17 @@
         "group": "",
         "command": "retronas_api",
         "args": ""
+      },
+      {
+        "index": "168",
+        "title": "fidonet",
+        "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+        "id": "fidonet",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "fidonet",
+        "args": ""
       }
     ]
   }

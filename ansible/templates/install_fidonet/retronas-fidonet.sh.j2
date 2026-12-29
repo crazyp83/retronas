@@ -1,0 +1,10 @@
+#!/bin/bash
+# Menu wrapper: script_runner looks for scripts/<command>.sh
+HELPER="{{ retronas_root }}/bin/retronas-fidonet"
+if [ ! -x "${HELPER}" ] && [ -f "${HELPER}" ]; then
+  exec python3 "${HELPER}" "$@"
+fi
+if [ -x "${HELPER}" ]; then
+  exec "${HELPER}" "$@"
+fi
+exec python3 "${HELPER}" "$@"

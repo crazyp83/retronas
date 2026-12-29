@@ -30,6 +30,8 @@ companion tool links.
   and Classic Mac resource forks
 * **Classic computer servers** — C64, Amiga, MSX, Acorn, Tandy CoCo, Unix
   workstation, and Sega arcade NetBoot modules
+* **FidoNet / fsxNet node** — binkd BinkP mailer, Husky hpt tosser, GoldED+
+  share, optional dial-up (`fidonet`, TCP 24554)
 * **160+ Install menu modules** on the `testing` branch
 
 ### Comparison
@@ -45,6 +47,7 @@ companion tool links.
 | DAT ROM import and RomM folder bridge | ROM import / RomM CIFS | Yes, with igir DAT mode and RomM layout |
 | LanDisc network CD-ROM and ResFork Mac forks | No | Yes, companion installers |
 | C64 / Amiga / MSX / Acorn / CoCo / workstation / arcade NetBoot | Partial / community extras | Dedicated modules on `testing` |
+| FidoNet / fsxNet mailer and tosser | No | Yes (`fidonet`, binkd + Husky hpt, TCP 24554) |
 | Searchable public module catalog | Wiki | [GitHub Pages catalog](https://crazyp83.github.io/retronas/) |
 
 ### Quick Start (`testing`)
@@ -2824,6 +2827,37 @@ lookup is off by default.
 Copy your own images. RetroNAS does not include copyrighted OS or games.
 
 Full notes: `doc/jp_disk_bridge.md`. Tests: `tests/test-jp-disk-bridge.sh`.
+
+
+## Optional: FidoNet / fsxNet node
+
+The *Install* menu entry *fidonet* (index `168`) runs a FidoNet Technology
+Network node or point. **binkd** is the BinkP mailer (Debian 13 package).
+**Husky hpt** is the tosser, built from the pinned 2026-11-27 source because
+Debian 13 does not ship hpt. JAM netmail and echomail areas are exported on
+`<retronas_path>/fidonet` for GoldED+ and other DOS, Amiga, and Mac readers.
+
+Install it from *Install* > *fidonet* > *Install* (or run
+`ansible-playbook ansible/install_fidonet.yml`). Then run the non-interactive
+wizard:
+
+```
+/opt/retronas/bin/retronas-fidonet setup \
+  --address 21:1/123 --uplink 21:1/100 \
+  --uplink-host net1.fsxnet.nz --domain fsxnet \
+  --password-file /root/ftn.pass
+```
+
+The session password is stored in `/etc/retronas/fidonet/session.password`
+(mode 0600) and is never written to `retronas_vars.yml`. BinkP TCP `24554`
+opens on the firewalld **modern** zone. The **retro** zone is optional.
+Dial-up nodes can use *dialin-ppp* and then BinkP, or enable the optional
+ifcico modem path on a dedicated serial port. A VM with no serial adapter
+still installs.
+
+Full notes, fsxNet / FidoNet onboarding sources, and GoldED+ tips:
+[doc/fidonet.md](doc/fidonet.md). Tests: `tests/test-fidonet.sh`.
+
 
 
 

@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 166,
+  "count": 167,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1844,6 +1844,17 @@
       "command": "retronas_api",
       "category": "Network Services",
       "keywords": "retronas_api retronas-api authenticated https api for native ios and android apps (tcp 8743) network services"
+    },
+    {
+      "index": "168",
+      "id": "fidonet",
+      "title": "fidonet",
+      "description": "FidoNet / fsxNet node with binkd mailer, Husky hpt tosser, and GoldED+ share",
+      "type": "dialog",
+      "group": "",
+      "command": "fidonet",
+      "category": "Network Services",
+      "keywords": "fidonet fidonet fidonet / fsxnet node with binkd mailer, husky hpt tosser, and golded+ share network services"
     }
   ]
 }

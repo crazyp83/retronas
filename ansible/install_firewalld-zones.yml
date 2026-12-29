@@ -44,6 +44,7 @@
       - { name: "retronas-xbox-stellar-netiso.xml",   sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-nintendo-community.xml",    sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-retrobridgebbs.xml",        sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-fidonet.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-browservice.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-tashtalk.xml",              sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-legacy-os-updates.xml",     sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
@@ -209,6 +210,14 @@
         rules:
           - { zone: "retro",  service: "retronas-retrobridgebbs" }
           - { zone: "modern", service: "retronas-retrobridgebbs" }
+      - name: "fidonet"
+        path: "/etc/systemd/system/retronas-binkd.service"
+        rules:
+          - { zone: "modern", service: "retronas-fidonet" }
+      - name: "fidonet-retro"
+        path: "/etc/retronas/fidonet/retro-zone.enabled"
+        rules:
+          - { zone: "retro",  service: "retronas-fidonet" }
       - name: "browservice"
         path: "/etc/systemd/system/retronas-browservice.service"
         rules:
