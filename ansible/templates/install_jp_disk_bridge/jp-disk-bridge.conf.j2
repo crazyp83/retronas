@@ -1,0 +1,26 @@
+# RetroNAS Japanese retro disk bridge settings.
+# Written once by install_jp_disk_bridge.yml and NOT overwritten on reinstall.
+# Plain KEY="value" lines, no spaces around the = sign.
+
+RN_PATH="{{ retronas_path }}"
+RN_USER="{{ retronas_user }}"
+RN_GROUP="{{ retronas_group }}"
+RN_ROOT="{{ retronas_root }}"
+
+PC98_PATH="{{ jp_disk_pc98_path }}"
+X68K_PATH="{{ jp_disk_x68k_path }}"
+FMTOWNS_PATH="{{ jp_disk_fmtowns_path }}"
+MOUNT_ROOT="{{ jp_disk_mount_root }}"
+
+# TCP port for optional JPDSK1 network transfers.
+NET_PORT="{{ jp_disk_net_port | default(9876) }}"
+
+# Serial device for XMODEM transfers. Empty = auto-detect ttyUSB/ttyACM/ttyS0.
+SERIAL_DEVICE="{{ jp_disk_serial_device | default('') }}"
+SERIAL_BAUD="{{ jp_disk_serial_baud | default(9600) }}"
+
+# 1 = identify uses retronas-ai-lookup by default. Keep 0 unless you want online lookup.
+AI_LOOKUP="{{ '1' if jp_disk_ai_lookup | default(false) else '0' }}"
+
+# 1 = installer applied Samba dos charset = CP932.
+SAMBA_CP932="{{ '1' if jp_disk_samba_cp932 | default(true) else '0' }}"

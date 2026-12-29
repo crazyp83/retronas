@@ -30,7 +30,7 @@ class CatalogTests(unittest.TestCase):
     def test_catalog_check(self):
         proc = run([sys.executable, str(CATALOG), "--check"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("163 modules", proc.stdout)
+        self.assertIn("164 modules", proc.stdout)
 
     def test_new_menu_appears_automatically(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,7 +56,7 @@ class CatalogTests(unittest.TestCase):
             (menu_dir / "brandnew.json").write_text(json.dumps(extra), encoding="utf-8")
             install = json.loads((menu_dir / "install.json").read_text(encoding="utf-8"))
             install["menu"]["items"].append({
-                "index": "166",
+                "index": "167",
                 "title": "brandnew",
                 "description": "A module added after the plugin shipped",
                 "id": "brandnew",
@@ -73,7 +73,7 @@ class CatalogTests(unittest.TestCase):
             ids = {m["id"] for m in catalog["modules"]}
             self.assertIn("brandnew", ids)
             self.assertIn("brandnew", catalog["menus"])
-            self.assertEqual(catalog["module_count"], 164)
+            self.assertEqual(catalog["module_count"], 165)
 
     def test_pages_cover_required_admin_views(self):
         proc = run([sys.executable, str(CATALOG)])

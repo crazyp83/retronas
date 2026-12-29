@@ -519,6 +519,14 @@ retronas_segacd_transfer_path: "/data/retronas/sega/segacd-transfer"
 retronas_segacd_transfer_guest: true        # true = guest-friendly DOS/Win98 share
 retronas_segacd_transfer_serial_device: ""  # empty = auto-detect USB serial adapters
 retronas_segacd_transfer_baud: 115200
+# Japanese retro disk bridge for PC-98, X68000 and FM Towns (optional), see doc/jp_disk_bridge.md.
+#retronas_jp_disk_pc98_path: "/data/retronas/pc98"
+#retronas_jp_disk_x68k_path: "/data/retronas/x68000"
+#retronas_jp_disk_fmtowns_path: "/data/retronas/fmtowns"
+#retronas_jp_disk_samba_cp932: true          # Samba dos charset = CP932 for Shift-JIS names
+#retronas_jp_disk_ai_lookup: false           # identify --ai uses retronas-ai-lookup; off by default
+#retronas_jp_disk_build_hxcfe: false         # true = build HxC hxcfe from source
+#retronas_jp_disk_net_port: 9876
 # WFC-pi Nintendo DS / Wii / vWii revival access point (optional, see doc/wfc_pi.md).
 # Dedicated 2.4 GHz open/WEP AP. Leave the interface empty until you pick a USB
 # dongle. Never reuse the LAN / modern Wi-Fi NIC and never bridge this AP onto
