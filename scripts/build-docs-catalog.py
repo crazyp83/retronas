@@ -39,6 +39,7 @@ CATEGORY_BY_ID = {
     "retroarch-cifs": "FPGA & Frontends",
     "retrodeck-cifs": "FPGA & Frontends",
     "romm_cifs": "ROM Management",
+    "computers_romm": "ROM Management",
     "save_vault": "Consoles",
     "romimport": "ROM Management",
     "skyscraper": "ROM Management",

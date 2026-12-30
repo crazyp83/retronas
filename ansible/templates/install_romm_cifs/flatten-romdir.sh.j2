@@ -1,0 +1,4 @@
+#!/bin/bash
+# RetroNAS-owned RomM flattener. Same CLI as the previous downloaded script:
+#   flatten-romdir.sh [--dryrun] <source_directory> <flat_directory>
+exec python3 "{{ retronas_root }}/scripts/flatten_romdir.py" "$@"

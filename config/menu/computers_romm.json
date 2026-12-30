@@ -1,0 +1,77 @@
+{
+  "menu": {
+    "title": "Computer systems for RomM",
+    "description": "Import MS-DOS, Windows, Classic Mac OS, Mac OS X, Apple II, OS/2, and network OS images into the RetroNAS roms layout so RomM can scan them.||Dry-run is the default. Source files are hardlinked, never moved.||Custom RomM slugs: winnt, macosx, network-os.",
+    "id": "computers_romm",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the Computers/ mapping, import helper, and folders",
+        "id": "computers_romm",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "computers_romm",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Dry-run import",
+        "description": "Show planned hardlinks and write a CSV log without changing files",
+        "id": "computers-import-dry-run",
+        "prompt": "",
+        "type": "script-static",
+        "group": "",
+        "command": "computers-import",
+        "args": "dry-run"
+      },
+      {
+        "index": "04",
+        "title": "Apply import",
+        "description": "Hardlink mapped Computers/ files into roms/. Never moves or overwrites",
+        "id": "computers-import-apply",
+        "prompt": "",
+        "type": "script-static",
+        "group": "",
+        "command": "computers-import",
+        "args": "apply"
+      },
+      {
+        "index": "05",
+        "title": "DAT verify",
+        "description": "Dry-run plus optional igir check against cached Redump/TOSEC/custom DATs",
+        "id": "computers-import-verify",
+        "prompt": "",
+        "type": "script-static",
+        "group": "",
+        "command": "computers-import",
+        "args": "verify"
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the computer systems RomM notes",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "computers_romm.md",
+        "args": ""
+      }
+    ]
+  }
+}

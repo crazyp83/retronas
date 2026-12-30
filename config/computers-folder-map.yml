@@ -1,0 +1,41 @@
+# Maps Computers/-style folder names onto RetroNAS roms/<src> paths.
+# Folder matching is case-insensitive. Existing src folders are not renamed.
+#
+# Override the source tree with retronas_computers_path, or pass --source.
+# Copy this file and edit it if your folder names differ.
+
+source_root_names:
+  - Computers
+  - computers
+
+folders:
+  MS-DOS: microsoft/dos
+  Dos: microsoft/dos
+  DOS: microsoft/dos
+  microsoft/dos: microsoft/dos
+  Windows: microsoft/windows
+  Windows 3.1: microsoft/windows/windows3x
+  Windows 3.x: microsoft/windows/windows3x
+  Windows 3x: microsoft/windows/windows3x
+  Windows 9x: microsoft/windows/windows9x
+  Windows 95: microsoft/windows/windows9x
+  Windows 98: microsoft/windows/windows9x
+  Windows ME: microsoft/windows/windows9x
+  Windows NT-XP+: microsoft/windows/windowsnt
+  Windows NT: microsoft/windows/windowsnt
+  Windows 2000: microsoft/windows/windowsnt
+  Windows XP: microsoft/windows/windowsnt
+  Classic Mac OS: apple/macintosh
+  Macintosh: apple/macintosh
+  Mac OS: apple/macintosh
+  Mac OS X: apple/macosx
+  OS X: apple/macosx
+  macOS: apple/macosx
+  Apple II: apple/appleii
+  Apple IIgs: apple/appleiigs
+  Apple II/GS: apple/appleiigs
+  Network Operating Systems: platform/network-os
+  NetWare: platform/network-os
+  LANtastic: platform/network-os
+  OS/2: platform/os2
+  OS2: platform/os2
