@@ -1,0 +1,35 @@
+#!/bin/bash
+# RetroNAS helper for the archive.org share.
+BIN="${ARCHIVE_ORG_BIN:-{{ retronas_root }}/bin/retronas-archive-org}"
+{% raw %}
+set -u
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+if [ ! -f "${BIN}" ]; then
+  echo "ERROR: ${BIN} is missing. Run Install > archive-org first."
+  maybe_pause
+  exit 1
+fi
+if [ "${#ARGS[@]}" -eq 0 ]; then
+  ARGS=(status)
+fi
+python3 "${BIN}" "${ARGS[@]}"
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}

@@ -1,0 +1,16 @@
+RetroNAS archive.org share
+==========================
+
+This folder shows hand-picked archive.org items as read-only files.
+
+  share/    files for Samba and other clients
+  local/    full local copies made by this module
+  remote/   rclone mount, filled only when files are read
+  cache/    bounded rclone cache
+  romm/     optional RomM view, off until you enable it
+
+ZIP, 7z and StuffIt files must be fully downloaded and unpacked before use.
+Make a full local copy before installing an OS or booting from an image.
+
+Web page: http://retronas:{{ archive_org_port }}/
+Command: retronas-archive-org status|keep|remove-copy|refresh

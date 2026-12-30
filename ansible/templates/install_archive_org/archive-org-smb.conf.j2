@@ -1,0 +1,40 @@
+# Dedicated Samba instance for the archive.org share.
+# SMB2/3 only. Does not change the main RetroNAS Samba settings.
+[global]
+   workgroup = WORKGROUP
+   server string = RetroNAS archive.org
+   server min protocol = SMB2
+   server max protocol = SMB3
+   smb ports = {{ archive_org_smb_port }}
+   disable netbios = yes
+   lanman auth = no
+   ntlm auth = ntlmv2-only
+   map to guest = Bad User
+   guest account = nobody
+   hosts allow = 127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+   hosts deny = 0.0.0.0/0
+   logging = file
+   log file = /var/log/samba/archive-org-smb.log
+   max log size = 100
+   load printers = no
+   printing = bsd
+   disable spoolss = yes
+   unix extensions = no
+   allow insecure wide links = yes
+   pid directory = /run/retronas-archive-org-smb
+   ncalrpc dir = /run/retronas-archive-org-smb/ncalrpc
+   lock directory = /var/lib/retronas-archive-org-smb
+   state directory = /var/lib/retronas-archive-org-smb
+   cache directory = /var/cache/retronas-archive-org-smb
+   private dir = /var/lib/retronas-archive-org-smb/private
+
+[archive-org]
+   comment = archive.org read-only share
+   path = {{ archive_org_path }}/share
+   read only = yes
+   writeable = no
+   guest ok = yes
+   browseable = yes
+   follow symlinks = yes
+   wide links = yes
+   mangled names = no

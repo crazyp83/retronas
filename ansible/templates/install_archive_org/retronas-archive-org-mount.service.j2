@@ -1,0 +1,20 @@
+[Unit]
+Description=RetroNAS archive.org read-only rclone mount
+After=network-online.target
+Wants=network-online.target
+# Do not block boot if archive.org is slow or down.
+
+[Service]
+Type=simple
+ExecStartPre=-{{ retronas_root }}/scripts/archive-org-mount.sh stop
+ExecStart={{ retronas_root }}/scripts/archive-org-mount.sh start
+ExecStartPost=-/usr/bin/timeout 45 {{ retronas_root }}/bin/retronas-archive-org refresh
+ExecStop={{ retronas_root }}/scripts/archive-org-mount.sh stop
+Restart=on-failure
+RestartSec=8
+TimeoutStartSec=90
+TimeoutStopSec=20
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

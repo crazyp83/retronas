@@ -1,0 +1,154 @@
+{
+  "menu": {
+    "title": "archive.org share",
+    "description": "Show hand-picked archive.org items as read-only files.||Data is fetched when a file is read. Web page on TCP 8129.||DOS and Windows 9x support is off by default. RomM view is off by default.",
+    "id": "archive_org",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the mount, read-only shares, and web page on TCP 8129",
+        "id": "archive_org",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "archive_org",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show mount, cache, items, and any archive.org problem",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "Client info",
+        "description": "Share names, ports, and old-client notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "client-info pause"
+      },
+      {
+        "index": "05",
+        "title": "Enable old clients",
+        "description": "Add the DOS / Windows 9x share on the main Samba. Off by default.",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "old-clients on pause"
+      },
+      {
+        "index": "06",
+        "title": "Disable old clients",
+        "description": "Remove the DOS / Windows 9x share",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "old-clients off pause"
+      },
+      {
+        "index": "07",
+        "title": "Enable RomM view",
+        "description": "Build the optional read-only RomM folder. Does not change an existing library.",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "romm on pause"
+      },
+      {
+        "index": "08",
+        "title": "Disable RomM view",
+        "description": "Stop exposing files to RomM",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "romm off pause"
+      },
+      {
+        "index": "09",
+        "title": "Uninstall",
+        "description": "Stop services and remove the share. Full local copies stay.",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "archive-org",
+        "args": "uninstall pause"
+      },
+      {
+        "index": "20",
+        "title": "Start mount",
+        "description": "Start the rclone mount",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-archive-org-mount",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "Mount status",
+        "description": "Query the rclone mount service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-archive-org-mount",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop mount",
+        "description": "Stop the rclone mount",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-archive-org-mount",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the archive.org share notes",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "archive_org.md",
+        "args": ""
+      }
+    ]
+  }
+}

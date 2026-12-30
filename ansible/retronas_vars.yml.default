@@ -887,4 +887,14 @@ retronas_dos_startup_path: "/data/retronas/dos-startup"
 retronas_dos_startup_host: "0.0.0.0"
 retronas_dos_startup_port: 8128
 
+# archive.org read-only share (optional), see doc/archive_org.md
+# Web page default TCP 8129. Dedicated SMB2 share default TCP 4456.
+retronas_archive_org_path: "/data/retronas/archive-org"
+retronas_archive_org_host: "0.0.0.0"
+retronas_archive_org_port: 8129
+retronas_archive_org_smb_port: 4456
+retronas_archive_org_cache_max_size: "512M"
+retronas_archive_org_cache_max_age: "24h"
+retronas_archive_org_chunk_size: "64k"
+
 

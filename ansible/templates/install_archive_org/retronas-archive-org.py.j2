@@ -1,0 +1,1190 @@
+#!/usr/bin/env python3
+"""RetroNAS archive.org share helper.
+
+Lists hand-picked archive.org items as read-only files. Data is fetched
+when a client reads it. Full local copies are optional and verified.
+
+Python 3 standard library only. No archive.org account is required.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+DEFAULT_ROOT = "{{ archive_org_path }}"
+DEFAULT_CONF = "{{ archive_org_conf }}"
+DEFAULT_ITEMS = "{{ archive_org_items }}"
+DEFAULT_HOST = "{{ archive_org_host }}"
+DEFAULT_PORT = {{ archive_org_port }}
+DEFAULT_SMB_PORT = {{ archive_org_smb_port }}
+DEFAULT_RCLONE_CONF = "{{ archive_org_rclone_conf }}"
+DEFAULT_CACHE_MAX_SIZE = "{{ archive_org_cache_max_size }}"
+DEFAULT_CACHE_MAX_AGE = "{{ archive_org_cache_max_age }}"
+DEFAULT_CHUNK_SIZE = "{{ archive_org_chunk_size }}"
+
+IDENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+PLATFORM_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+SAFE_REL_RE = re.compile(r"^[A-Za-z0-9._+@() \/-]{1,240}$")
+MARKER_NAME = ".retronas-archive-org-copy"
+PACKED_EXTS = {".zip", ".7z", ".sit", ".sitx"}
+SKIP_NAMES = {
+    MARKER_NAME,
+}
+SKIP_SUFFIXES = (
+    "_archive.torrent",
+    "_files.xml",
+    "_meta.xml",
+    "_meta.sqlite",
+    "_reviews.xml",
+)
+# Platforms RomM does not hash in full. Streamed files may be exposed.
+# DOS is hashable, so streamed DOS files stay off the RomM folder.
+# win9x and win3x stay hashable in current RomM, so they need a full local copy.
+# winnt, mac-classic and macosx are included because a scan of those folders
+# is expected to skip full-file hashing, matching the platforms named for this share.
+ROMM_STREAM_OK = {
+    "linux",
+    "win",
+    "winnt",
+    "mac",
+    "mac-classic",
+    "macosx",
+    "android",
+    "ios",
+    "ipad",
+    "ps3",
+    "ps4",
+    "ps5",
+    "switch",
+    "switch-2",
+    "xbox360",
+    "xboxone",
+    "series-x-s",
+    "wiiu",
+}
+METADATA_TIMEOUT = 20
+DOWNLOAD_TIMEOUT = 60
+USER_AGENT = "RetroNAS-archive-org/1.0"
+MAX_FORM = 16 * 1024
+
+
+class ArchiveOrgError(ValueError):
+    """User-facing validation or runtime error."""
+
+
+def env_path(name, default):
+    return os.environ.get(name, default)
+
+
+class Config:
+    def __init__(self):
+        self.root = Path(env_path("ARCHIVE_ORG_ROOT", DEFAULT_ROOT))
+        self.conf = Path(env_path("ARCHIVE_ORG_CONF", DEFAULT_CONF))
+        self.items_file = Path(env_path("ARCHIVE_ORG_ITEMS", DEFAULT_ITEMS))
+        self.host = env_path("ARCHIVE_ORG_HOST", DEFAULT_HOST)
+        self.port = int(env_path("ARCHIVE_ORG_PORT", str(DEFAULT_PORT)))
+        self.smb_port = int(env_path("ARCHIVE_ORG_SMB_PORT", str(DEFAULT_SMB_PORT)))
+        self.rclone_conf = Path(env_path("ARCHIVE_ORG_RCLONE_CONF", DEFAULT_RCLONE_CONF))
+        self.cache_max_size = env_path("ARCHIVE_ORG_CACHE_MAX_SIZE", DEFAULT_CACHE_MAX_SIZE)
+        self.cache_max_age = env_path("ARCHIVE_ORG_CACHE_MAX_AGE", DEFAULT_CACHE_MAX_AGE)
+        self.chunk_size = env_path("ARCHIVE_ORG_CHUNK_SIZE", DEFAULT_CHUNK_SIZE)
+        self.metadata_base = env_path("ARCHIVE_ORG_METADATA_BASE", "https://archive.org/metadata")
+        self.download_base = env_path("ARCHIVE_ORG_DOWNLOAD_BASE", "https://archive.org/download")
+        self.rclone_bin = env_path("ARCHIVE_ORG_RCLONE", "rclone")
+        self.skip_mount = env_path("ARCHIVE_ORG_SKIP_MOUNT", "") == "1"
+        self.offline = env_path("ARCHIVE_ORG_OFFLINE", "") == "1"
+        self._load_conf()
+
+    def _load_conf(self):
+        if not self.conf.is_file():
+            self.old_clients = False
+            self.romm = False
+            self.guest = True
+            self.encrypt_modern = True
+            return
+        values = {}
+        for raw in self.conf.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            values[key.strip()] = val.strip()
+        self.old_clients = values.get("OLD_CLIENTS", "no").lower() in ("1", "yes", "true")
+        self.romm = values.get("ROMM", "no").lower() in ("1", "yes", "true")
+        self.guest = values.get("GUEST", "yes").lower() in ("1", "yes", "true")
+        self.encrypt_modern = values.get("ENCRYPT_MODERN", "yes").lower() in ("1", "yes", "true")
+        if values.get("PORT"):
+            self.port = int(values["PORT"])
+        if values.get("SMB_PORT"):
+            self.smb_port = int(values["SMB_PORT"])
+
+    @property
+    def local_dir(self):
+        return self.root / "local"
+
+    @property
+    def remote_dir(self):
+        return self.root / "remote"
+
+    @property
+    def share_dir(self):
+        return self.root / "share"
+
+    @property
+    def cache_dir(self):
+        return self.root / "cache"
+
+    @property
+    def state_dir(self):
+        return self.root / "state"
+
+    @property
+    def romm_dir(self):
+        return self.root / "romm"
+
+    @property
+    def listing_dir(self):
+        return self.state_dir / "listings"
+
+    @property
+    def token_file(self):
+        return self.state_dir / "web-token"
+
+    @property
+    def status_file(self):
+        return self.state_dir / "status.json"
+
+    @property
+    def job_file(self):
+        return self.state_dir / "job.json"
+
+
+def validate_ident(value):
+    text = (value or "").strip()
+    if not IDENT_RE.match(text):
+        raise ArchiveOrgError("Item identifier is not valid.")
+    if ".." in text or "/" in text or "\\" in text:
+        raise ArchiveOrgError("Item identifier is not valid.")
+    return text
+
+
+def validate_platform(value):
+    text = (value or "").strip().lower()
+    if not PLATFORM_RE.match(text):
+        raise ArchiveOrgError("Platform slug is not valid.")
+    return text
+
+
+def validate_relpath(value):
+    text = (value or "").replace("\\", "/").strip()
+    if not text or text.startswith("/") or text.startswith("~"):
+        raise ArchiveOrgError("File path is not valid.")
+    parts = text.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ArchiveOrgError("File path is not valid.")
+    if not SAFE_REL_RE.match(text):
+        raise ArchiveOrgError("File path is not valid.")
+    return text
+
+
+def packed_kind(name):
+    lower = name.lower()
+    for ext in PACKED_EXTS:
+        if lower.endswith(ext):
+            return ext[1:]
+    return ""
+
+
+def skip_remote_name(name):
+    base = name.rsplit("/", 1)[-1]
+    if base in SKIP_NAMES or base.startswith("."):
+        return True
+    return any(base.endswith(suf) for suf in SKIP_SUFFIXES)
+
+
+def read_items(path):
+    items = []
+    seen = set()
+    if not path.is_file():
+        return items
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2:
+            raise ArchiveOrgError("Items line %s must be: identifier platform" % lineno)
+        ident = validate_ident(parts[0])
+        platform = validate_platform(parts[1])
+        if ident in seen:
+            raise ArchiveOrgError("Duplicate item %s" % ident)
+        seen.add(ident)
+        items.append({"id": ident, "platform": platform})
+    return items
+
+
+def write_items(path, items):
+    lines = [
+        "# archive.org items exposed by RetroNAS.",
+        "# One item per line: identifier platform",
+        "# Only freely redistributable items belong here.",
+        "",
+    ]
+    for item in items:
+        lines.append("%s %s" % (item["id"], item["platform"]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def http_json(url, timeout=METADATA_TIMEOUT):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_listing(cfg, ident):
+    ident = validate_ident(ident)
+    cache = cfg.listing_dir / (ident + ".json")
+    if cfg.offline:
+        if cache.is_file():
+            return json.loads(cache.read_text(encoding="utf-8"))
+        raise ArchiveOrgError("archive.org is marked unreachable and no saved listing exists for %s." % ident)
+    url = cfg.metadata_base.rstrip("/") + "/" + urllib.parse.quote(ident)
+    try:
+        data = http_json(url)
+    except (urllib.error.URLError, TimeoutError, socket.timeout, json.JSONDecodeError) as exc:
+        if cache.is_file():
+            saved = json.loads(cache.read_text(encoding="utf-8"))
+            saved["stale"] = True
+            saved["error"] = "archive.org listing failed: %s" % exc
+            return saved
+        raise ArchiveOrgError("Could not read archive.org listing for %s: %s" % (ident, exc)) from None
+    meta = data.get("metadata") or {}
+    if not meta:
+        raise ArchiveOrgError("archive.org has no item named %s." % ident)
+    files = []
+    for entry in data.get("files") or []:
+        name = entry.get("name") or ""
+        if skip_remote_name(name):
+            continue
+        try:
+            rel = validate_relpath(name)
+        except ArchiveOrgError:
+            continue
+        size = entry.get("size")
+        try:
+            size_n = int(size)
+        except (TypeError, ValueError):
+            size_n = -1
+        files.append(
+            {
+                "name": rel,
+                "size": size_n,
+                "md5": (entry.get("md5") or "").lower(),
+                "sha1": (entry.get("sha1") or "").lower(),
+                "format": entry.get("format") or "",
+                "packed": packed_kind(rel),
+            }
+        )
+    listing = {
+        "id": ident,
+        "title": meta.get("title") or ident,
+        "license": meta.get("licenseurl") or meta.get("license") or "",
+        "files": files,
+        "fetched": int(time.time()),
+        "stale": False,
+        "error": "",
+    }
+    cfg.listing_dir.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_suffix(".tmp")
+    tmp.write_text(json.dumps(listing, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(cache)
+    return listing
+
+
+def local_marker(path):
+    marker = path.parent / (path.name + MARKER_NAME)
+    if marker.is_file():
+        return marker
+    return None
+
+
+def local_copy_path(cfg, ident, rel):
+    return cfg.local_dir / ident / rel
+
+
+def is_verified_copy(cfg, ident, rel):
+    dest = local_copy_path(cfg, ident, rel)
+    marker = local_marker(dest)
+    return dest.is_file() and marker is not None
+
+
+def item_fully_local(cfg, ident, listing):
+    files = listing.get("files") or []
+    if not files:
+        return False
+    return all(is_verified_copy(cfg, ident, f["name"]) for f in files)
+
+
+def free_bytes(path):
+    usage = shutil.disk_usage(str(path))
+    return usage.free
+
+
+def md5_file(path):
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download_url(cfg, ident, rel):
+    quoted = "/".join(urllib.parse.quote(part) for part in rel.split("/"))
+    return cfg.download_base.rstrip("/") + "/" + urllib.parse.quote(ident) + "/" + quoted
+
+
+def keep_file(cfg, ident, rel, listing=None):
+    ident = validate_ident(ident)
+    rel = validate_relpath(rel)
+    listing = listing or fetch_listing(cfg, ident)
+    info = None
+    for entry in listing.get("files") or []:
+        if entry["name"] == rel:
+            info = entry
+            break
+    if info is None:
+        raise ArchiveOrgError("File is not in item %s." % ident)
+    dest = local_copy_path(cfg, ident, rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(dest.name + ".partial")
+    need = info["size"] if info["size"] > 0 else 0
+    have = partial.stat().st_size if partial.is_file() else 0
+    free = free_bytes(cfg.local_dir if cfg.local_dir.exists() else cfg.root)
+    if need and free < (need - have) + (8 * 1024 * 1024):
+        raise ArchiveOrgError(
+            "Not enough free space for %s (%s bytes needed, %s free)."
+            % (rel, need - have, free)
+        )
+    write_job(cfg, {"state": "running", "item": ident, "file": rel, "done": have, "size": need})
+    headers = {"User-Agent": USER_AGENT}
+    if have > 0:
+        headers["Range"] = "bytes=%s-" % have
+    req = urllib.request.Request(download_url(cfg, ident, rel), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+            mode = "ab" if have and resp.status == 206 else "wb"
+            if mode == "wb":
+                have = 0
+            with partial.open(mode) as out:
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    have += len(chunk)
+                    write_job(
+                        cfg,
+                        {
+                            "state": "running",
+                            "item": ident,
+                            "file": rel,
+                            "done": have,
+                            "size": need,
+                        },
+                    )
+    except (urllib.error.URLError, TimeoutError, socket.timeout) as exc:
+        write_job(cfg, {"state": "error", "item": ident, "file": rel, "error": str(exc)})
+        raise ArchiveOrgError("Download failed for %s: %s" % (rel, exc)) from None
+    if info.get("md5"):
+        got = md5_file(partial)
+        if got != info["md5"]:
+            partial.unlink(missing_ok=True)
+            write_job(cfg, {"state": "error", "item": ident, "file": rel, "error": "checksum mismatch"})
+            raise ArchiveOrgError("Checksum mismatch for %s." % rel)
+    partial.replace(dest)
+    marker = dest.parent / (dest.name + MARKER_NAME)
+    marker.write_text(
+        json.dumps(
+            {
+                "id": ident,
+                "file": rel,
+                "md5": info.get("md5") or "",
+                "size": dest.stat().st_size,
+                "saved": int(time.time()),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    write_job(cfg, {"state": "done", "item": ident, "file": rel, "done": dest.stat().st_size, "size": dest.stat().st_size})
+    return dest
+
+
+def keep_item(cfg, ident):
+    listing = fetch_listing(cfg, ident)
+    kept = []
+    for entry in listing.get("files") or []:
+        kept.append(str(keep_file(cfg, ident, entry["name"], listing=listing)))
+    return kept
+
+
+def remove_copy(cfg, ident, rel=None):
+    ident = validate_ident(ident)
+    removed = []
+    if rel:
+        targets = [validate_relpath(rel)]
+    else:
+        base = cfg.local_dir / ident
+        targets = []
+        if base.is_dir():
+            for path in base.rglob("*"):
+                if path.is_file() and not path.name.endswith(MARKER_NAME) and not path.name.endswith(".partial"):
+                    targets.append(str(path.relative_to(base)))
+    for item_rel in targets:
+        dest = local_copy_path(cfg, ident, item_rel)
+        marker = local_marker(dest)
+        if marker is None:
+            raise ArchiveOrgError("Refusing to remove %s: this module did not make that copy." % item_rel)
+        dest.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+        removed.append(item_rel)
+    return removed
+
+
+def write_job(cfg, payload):
+    cfg.state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = cfg.job_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    tmp.replace(cfg.job_file)
+
+
+def read_job(cfg):
+    if not cfg.job_file.is_file():
+        return {}
+    try:
+        return json.loads(cfg.job_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+
+
+def ensure_dirs(cfg):
+    for path in (
+        cfg.root,
+        cfg.local_dir,
+        cfg.remote_dir,
+        cfg.share_dir,
+        cfg.cache_dir,
+        cfg.state_dir,
+        cfg.listing_dir,
+        cfg.romm_dir / "roms",
+    ):
+        path.mkdir(parents=True, exist_ok=True)
+
+
+def clear_tree(path):
+    if not path.exists():
+        return
+    for child in path.iterdir():
+        if child.is_symlink() or child.is_file():
+            child.unlink()
+        elif child.is_dir():
+            shutil.rmtree(child)
+
+
+def place_link(src, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() or dest.is_symlink():
+        dest.unlink()
+    # Relative links stay inside the archive-org folder. A Docker bind of
+    # that parent folder can then follow them, including after rclone restarts
+    # when the bind uses mount propagation.
+    target = os.path.relpath(str(src), str(dest.parent))
+    os.symlink(target, str(dest))
+
+
+def source_for(cfg, ident, rel):
+    local = local_copy_path(cfg, ident, rel)
+    if is_verified_copy(cfg, ident, rel):
+        return local, "local"
+    return cfg.remote_dir / ident / rel, "remote"
+
+
+def refresh_share(cfg):
+    ensure_dirs(cfg)
+    items = read_items(cfg.items_file)
+    errors = []
+    listings = {}
+    clear_tree(cfg.share_dir)
+    readme = cfg.share_dir / "README.txt"
+    readme.write_text(
+        "RetroNAS archive.org share\n"
+        "Read-only. ZIP, 7z and StuffIt files must be fully downloaded and unpacked before use.\n"
+        "Make a full local copy before installing an OS or booting from an image.\n",
+        encoding="utf-8",
+    )
+    for item in items:
+        ident = item["id"]
+        try:
+            listing = fetch_listing(cfg, ident)
+        except ArchiveOrgError as exc:
+            errors.append(str(exc))
+            listing = {"id": ident, "files": [], "error": str(exc), "stale": True}
+        listings[ident] = listing
+        for entry in listing.get("files") or []:
+            rel = entry["name"]
+            src, _kind = source_for(cfg, ident, rel)
+            place_link(src, cfg.share_dir / ident / rel)
+            if entry.get("packed"):
+                note = cfg.share_dir / ident / (rel + ".UNPACK-FIRST.txt")
+                note.parent.mkdir(parents=True, exist_ok=True)
+                note.write_text(
+                    "%s is a %s archive. Download the whole file and unpack it before use. "
+                    "It does not stream.\n" % (rel, entry["packed"]),
+                    encoding="utf-8",
+                )
+    refresh_romm(cfg, items, listings)
+    status = build_status(cfg, items, listings, errors)
+    cfg.status_file.write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+    return status
+
+
+def romm_allows_stream(platform):
+    return platform in ROMM_STREAM_OK and platform != "dos"
+
+
+def refresh_romm(cfg, items, listings):
+    roms = cfg.romm_dir / "roms"
+    if roms.exists():
+        shutil.rmtree(roms)
+    roms.mkdir(parents=True, exist_ok=True)
+    note = cfg.romm_dir / "README.txt"
+    note.write_text(
+        "Optional RomM view. This folder is separate from any existing RomM library.\n"
+        "Streamed DOS files are never placed here. A verified full local DOS copy is allowed.\n"
+        "Use a manual or scheduled scan. Do not use the folder watcher.\n",
+        encoding="utf-8",
+    )
+    if not cfg.romm:
+        return
+    for item in items:
+        ident = item["id"]
+        platform = item["platform"]
+        listing = listings.get(ident) or {"files": []}
+        fully_local = item_fully_local(cfg, ident, listing)
+        if platform == "dos" and not fully_local:
+            continue
+        if not romm_allows_stream(platform) and not fully_local:
+            continue
+        for entry in listing.get("files") or []:
+            rel = entry["name"]
+            if platform == "dos" or not romm_allows_stream(platform):
+                if not is_verified_copy(cfg, ident, rel):
+                    continue
+            src, _kind = source_for(cfg, ident, rel)
+            # Flatten into roms/<platform>/ using the item id as a prefix folder
+            # so two items cannot collide, while keeping Structure A.
+            dest = roms / platform / ident / rel
+            place_link(src, dest)
+
+
+def mount_active(cfg):
+    try:
+        return os.path.ismount(str(cfg.remote_dir))
+    except OSError:
+        return False
+
+
+def build_status(cfg, items, listings, errors):
+    mounted = mount_active(cfg)
+    problems = list(errors)
+    if not mounted and not cfg.skip_mount:
+        problems.append("The archive.org mount is not active. Full local copies still work.")
+    stale = [ident for ident, listing in listings.items() if listing.get("stale")]
+    if stale:
+        problems.append("Saved listings are in use for: %s" % ", ".join(stale))
+    return {
+        "mounted": mounted,
+        "old_clients": cfg.old_clients,
+        "romm": cfg.romm,
+        "share": str(cfg.share_dir),
+        "romm_library": str(cfg.romm_dir),
+        "web_port": cfg.port,
+        "smb_port": cfg.smb_port,
+        "items": [
+            {
+                "id": item["id"],
+                "platform": item["platform"],
+                "files": len((listings.get(item["id"]) or {}).get("files") or []),
+                "local_complete": item_fully_local(cfg, item["id"], listings.get(item["id"]) or {}),
+            }
+            for item in items
+        ],
+        "problems": problems,
+        "job": read_job(cfg),
+        "updated": int(time.time()),
+    }
+
+
+def write_rclone_conf(cfg):
+    items = read_items(cfg.items_file)
+    if not items:
+        raise ArchiveOrgError("The items list is empty.")
+    upstreams = " ".join("%s=ia:%s" % (item["id"], item["id"]) for item in items)
+    text = (
+        "# Generated by retronas-archive-org. Anonymous read-only access.\n"
+        "[ia]\n"
+        "type = internetarchive\n"
+        "\n"
+        "[archiveorg]\n"
+        "type = combine\n"
+        "upstreams = %s\n" % upstreams
+    )
+    cfg.rclone_conf.parent.mkdir(parents=True, exist_ok=True)
+    cfg.rclone_conf.write_text(text, encoding="utf-8")
+    os.chmod(cfg.rclone_conf, 0o644)
+    return cfg.rclone_conf
+
+
+def rclone_mount_cmd(cfg):
+    return [
+        cfg.rclone_bin,
+        "mount",
+        "archiveorg:",
+        str(cfg.remote_dir),
+        "--config",
+        str(cfg.rclone_conf),
+        "--read-only",
+        "--allow-other",
+        "--vfs-cache-mode",
+        "full",
+        "--vfs-cache-max-size",
+        cfg.cache_max_size,
+        "--vfs-cache-max-age",
+        cfg.cache_max_age,
+        "--vfs-read-chunk-size",
+        cfg.chunk_size,
+        "--vfs-read-chunk-size-limit",
+        "1M",
+        "--vfs-read-ahead",
+        "64k",
+        "--buffer-size",
+        "64k",
+        "--vfs-cache-poll-interval",
+        "1m",
+        "--dir-cache-time",
+        "5m",
+        "--attr-timeout",
+        "1s",
+        "--cache-dir",
+        str(cfg.cache_dir),
+        "--timeout",
+        "30s",
+        "--contimeout",
+        "10s",
+        "--retries",
+        "2",
+        "--low-level-retries",
+        "3",
+        "--umask",
+        "022",
+    ]
+
+
+def fusermount_bin():
+    for name in ("fusermount3", "fusermount"):
+        path = shutil.which(name)
+        if path:
+            return path
+    return "fusermount3"
+
+
+def umount_remote(cfg):
+    if not mount_active(cfg):
+        return
+    subprocess.run([fusermount_bin(), "-uz", str(cfg.remote_dir)], check=False)
+
+
+def write_conf_flags(cfg, **kwargs):
+    cfg.conf.parent.mkdir(parents=True, exist_ok=True)
+    current = {
+        "OLD_CLIENTS": "yes" if cfg.old_clients else "no",
+        "ROMM": "yes" if cfg.romm else "no",
+        "GUEST": "yes" if cfg.guest else "no",
+        "ENCRYPT_MODERN": "yes" if cfg.encrypt_modern else "no",
+        "PORT": str(cfg.port),
+        "SMB_PORT": str(cfg.smb_port),
+    }
+    current.update(kwargs)
+    lines = ["# RetroNAS archive.org module", ""]
+    for key, val in current.items():
+        lines.append("%s=%s" % (key, val))
+    cfg.conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    cfg._load_conf()
+
+
+def token_value(cfg):
+    cfg.state_dir.mkdir(parents=True, exist_ok=True)
+    if cfg.token_file.is_file():
+        text = cfg.token_file.read_text(encoding="utf-8").strip()
+        if text:
+            return text
+    token = secrets.token_hex(16)
+    cfg.token_file.write_text(token + "\n", encoding="utf-8")
+    os.chmod(cfg.token_file, 0o600)
+    return token
+
+
+def html_page(title, body):
+    return (
+        "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n"
+        "<HTML><HEAD><TITLE>%s</TITLE>"
+        "<META NAME=\"viewport\" CONTENT=\"width=device-width, initial-scale=1\">"
+        "</HEAD><BODY>\n%s\n</BODY></HTML>\n" % (html.escape(title), body)
+    )
+
+
+def render_home(cfg, message=""):
+    items = read_items(cfg.items_file)
+    status = {}
+    if cfg.status_file.is_file():
+        try:
+            status = json.loads(cfg.status_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            status = {}
+    token = token_value(cfg)
+    parts = ["<H1>archive.org share</H1>"]
+    if message:
+        parts.append("<P><B>%s</B></P>" % html.escape(message))
+    problems = status.get("problems") or []
+    if problems:
+        parts.append("<H2>Status</H2><UL>")
+        for problem in problems:
+            parts.append("<LI>%s</LI>" % html.escape(problem))
+        parts.append("</UL>")
+    else:
+        parts.append("<P>Mount active: %s. Old clients: %s. RomM view: %s.</P>" % (
+            "yes" if status.get("mounted") else "no",
+            "on" if cfg.old_clients else "off",
+            "on" if cfg.romm else "off",
+        ))
+    parts.append("<P>Share folder: %s</P>" % html.escape(str(cfg.share_dir)))
+    parts.append("<P>Port 445 share: \\\\server\\archive-org. Sign in with a RetroNAS user. "
+                 "That share uses SMB3 encryption, so DOS cannot open it. "
+                 "Guest SMB2 share: port %s.</P>" % cfg.smb_port)
+    parts.append("<H2>Items</H2>")
+    job = read_job(cfg)
+    if job:
+        parts.append("<P>Last copy job: %s %s %s / %s</P>" % (
+            html.escape(str(job.get("state"))),
+            html.escape(str(job.get("item") or "")),
+            html.escape(str(job.get("done") or "")),
+            html.escape(str(job.get("size") or "")),
+        ))
+    for item in items:
+        ident = item["id"]
+        listing = {}
+        cache = cfg.listing_dir / (ident + ".json")
+        if cache.is_file():
+            listing = json.loads(cache.read_text(encoding="utf-8"))
+        parts.append("<H3>%s <SMALL>%s</SMALL></H3>" % (html.escape(ident), html.escape(item["platform"])))
+        parts.append("<TABLE BORDER=1><TR><TH>File</TH><TH>Size</TH><TH>Note</TH><TH>Copy</TH></TR>")
+        for entry in listing.get("files") or []:
+            note = ""
+            if entry.get("packed"):
+                note = "Must download and unpack the whole %s file first. It does not stream." % entry["packed"]
+            local = "local copy" if is_verified_copy(cfg, ident, entry["name"]) else "streamed"
+            parts.append(
+                "<TR><TD>%s</TD><TD>%s</TD><TD>%s %s</TD><TD>"
+                "<FORM METHOD=POST ACTION=\"/keep\">"
+                "<INPUT TYPE=HIDDEN NAME=token VALUE=\"%s\">"
+                "<INPUT TYPE=HIDDEN NAME=id VALUE=\"%s\">"
+                "<INPUT TYPE=HIDDEN NAME=file VALUE=\"%s\">"
+                "<INPUT TYPE=SUBMIT VALUE=\"Keep a full local copy\">"
+                "</FORM>"
+                "<FORM METHOD=POST ACTION=\"/remove-copy\">"
+                "<INPUT TYPE=HIDDEN NAME=token VALUE=\"%s\">"
+                "<INPUT TYPE=HIDDEN NAME=id VALUE=\"%s\">"
+                "<INPUT TYPE=HIDDEN NAME=file VALUE=\"%s\">"
+                "<INPUT TYPE=SUBMIT VALUE=\"Remove this module copy\">"
+                "</FORM>"
+                "</TD></TR>"
+                % (
+                    html.escape(entry["name"]),
+                    html.escape(str(entry.get("size"))),
+                    html.escape(local),
+                    html.escape(note),
+                    html.escape(token),
+                    html.escape(ident),
+                    html.escape(entry["name"]),
+                    html.escape(token),
+                    html.escape(ident),
+                    html.escape(entry["name"]),
+                )
+            )
+        parts.append("</TABLE>")
+        parts.append(
+            "<FORM METHOD=POST ACTION=\"/keep\">"
+            "<INPUT TYPE=HIDDEN NAME=token VALUE=\"%s\">"
+            "<INPUT TYPE=HIDDEN NAME=id VALUE=\"%s\">"
+            "<INPUT TYPE=SUBMIT VALUE=\"Keep a full local copy of this item\">"
+            "</FORM>" % (html.escape(token), html.escape(ident))
+        )
+    parts.append("<H2>Add an item</H2>")
+    parts.append(
+        "<FORM METHOD=POST ACTION=\"/add\">"
+        "<INPUT TYPE=HIDDEN NAME=token VALUE=\"%s\">"
+        "Identifier <INPUT NAME=id> Platform <INPUT NAME=platform VALUE=\"dos\"> "
+        "<INPUT TYPE=SUBMIT VALUE=\"Add\">"
+        "</FORM>" % html.escape(token)
+    )
+    parts.append("<P>ZIP, 7z and StuffIt files must be fully downloaded and unpacked before use.</P>")
+    parts.append("<P>Make a full local copy before installing an OS or booting from an image.</P>")
+    return html_page("archive.org share", "\n".join(parts))
+
+
+def parse_form(handler):
+    length = int(handler.headers.get("Content-Length") or "0")
+    if length < 0 or length > MAX_FORM:
+        raise ArchiveOrgError("Form is too large.")
+    raw = handler.rfile.read(length).decode("utf-8", "replace")
+    parsed = urllib.parse.parse_qs(raw, keep_blank_values=True)
+    return {key: (vals[0] if vals else "") for key, vals in parsed.items()}
+
+
+def request_token_ok(cfg, handler, fields):
+    expected = token_value(cfg)
+    got = fields.get("token") or ""
+    if not hmac.compare_digest(got, expected):
+        return False
+    origin = handler.headers.get("Origin") or handler.headers.get("Referer") or ""
+    if origin:
+        host = handler.headers.get("Host") or ""
+        parsed = urllib.parse.urlparse(origin)
+        if parsed.hostname and host and parsed.hostname not in host:
+            # Allow host:port forms.
+            if parsed.netloc != host:
+                return False
+    return True
+
+
+class Handler(BaseHTTPRequestHandler):
+    cfg = None
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send(self, code, body, content_type="text/html"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            if parsed.path in ("/", "/index.html"):
+                self._send(200, render_home(self.cfg))
+                return
+            if parsed.path == "/status.json":
+                if self.cfg.status_file.is_file():
+                    self._send(200, self.cfg.status_file.read_text(encoding="utf-8"), "application/json")
+                else:
+                    self._send(200, json.dumps(refresh_share(self.cfg)) + "\n", "application/json")
+                return
+            self._send(404, "not found\n", "text/plain")
+        except ArchiveOrgError as exc:
+            self._send(400, render_home(self.cfg, str(exc)))
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            fields = parse_form(self)
+            if not request_token_ok(self.cfg, self, fields):
+                self._send(403, render_home(self.cfg, "This request was refused."))
+                return
+            if parsed.path == "/keep":
+                ident = validate_ident(fields.get("id") or "")
+                rel = fields.get("file") or ""
+                if rel:
+                    keep_file(self.cfg, ident, rel)
+                else:
+                    keep_item(self.cfg, ident)
+                refresh_share(self.cfg)
+                self._send(200, render_home(self.cfg, "Full local copy saved."))
+                return
+            if parsed.path == "/remove-copy":
+                ident = validate_ident(fields.get("id") or "")
+                rel = fields.get("file") or ""
+                remove_copy(self.cfg, ident, rel or None)
+                refresh_share(self.cfg)
+                self._send(200, render_home(self.cfg, "Module copy removed."))
+                return
+            if parsed.path == "/add":
+                items = read_items(self.cfg.items_file)
+                ident = validate_ident(fields.get("id") or "")
+                platform = validate_platform(fields.get("platform") or "")
+                if any(item["id"] == ident for item in items):
+                    raise ArchiveOrgError("That item is already listed.")
+                fetch_listing(self.cfg, ident)
+                items.append({"id": ident, "platform": platform})
+                write_items(self.cfg.items_file, items)
+                write_rclone_conf(self.cfg)
+                refresh_share(self.cfg)
+                self._send(200, render_home(self.cfg, "Item added. Restart the mount to stream it."))
+                return
+            self._send(404, "not found\n", "text/plain")
+        except ArchiveOrgError as exc:
+            self._send(400, render_home(self.cfg, str(exc)))
+
+
+def cmd_serve(cfg):
+    Handler.cfg = cfg
+    httpd = ThreadingHTTPServer((cfg.host, cfg.port), Handler)
+    sys.stderr.write("archive.org page on %s:%s\n" % (cfg.host, cfg.port))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def cmd_status(cfg):
+    status = refresh_share(cfg)
+    print(json.dumps(status, indent=2))
+    return 0 if not status.get("problems") else 0
+
+
+def cmd_client_info(cfg):
+    print("archive.org share")
+    print("Web page: http://<retronas-ip>:%s/" % cfg.port)
+    print("Modern Windows/Mac/Linux on port 445: \\\\ <retronas-ip>\\archive-org")
+    print("That share needs a RetroNAS login and SMB3 encryption.")
+    print("Dedicated SMB2 guest share: port %s, share archive-org" % cfg.smb_port)
+    print("DOS / Windows 9x: off unless you enable old-client support")
+    print("Share path: %s" % cfg.share_dir)
+    print("RomM view (opt-in): %s" % cfg.romm_dir)
+    return 0
+
+
+def system_install(cfg):
+    """True only for the installed system paths, running as root."""
+    return os.geteuid() == 0 and str(cfg.root) == DEFAULT_ROOT
+
+
+def samba_available(cfg):
+    return system_install(cfg) and Path("/etc/samba/smb.conf").is_file()
+
+
+def apply_old_clients(cfg, enabled):
+    dropin = Path("/etc/samba/retronas_archive_org_old.conf")
+    smb_conf = Path("/etc/samba/smb.conf")
+    if not samba_available(cfg):
+        return
+    if enabled:
+        text = (
+            "## Optional DOS / Windows 9x share for archive.org files.\n"
+            "comment = RetroNAS archive.org DOS\n"
+            "path = %s\n"
+            "browseable = yes\n"
+            "guest ok = yes\n"
+            "read only = yes\n"
+            "writeable = no\n"
+            "follow symlinks = yes\n"
+            "wide links = yes\n"
+            "mangled names = yes\n"
+            "mangling method = hash2\n"
+            "hosts allow = 127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16\n"
+            "smb encrypt = off\n" % cfg.share_dir
+        )
+        dropin.write_text(text, encoding="utf-8")
+        current = smb_conf.read_text(encoding="utf-8")
+        if "[archive]" not in current:
+            smb_conf.write_text(
+                current + "\n[archive]\n   include = /etc/samba/retronas_archive_org_old.conf\n",
+                encoding="utf-8",
+            )
+    else:
+        if dropin.exists():
+            dropin.unlink()
+        if smb_conf.is_file():
+            lines = smb_conf.read_text(encoding="utf-8").splitlines(True)
+            out = []
+            skip = False
+            for line in lines:
+                if line.strip().lower() == "[archive]":
+                    skip = True
+                    continue
+                if skip and line.startswith("["):
+                    skip = False
+                if not skip:
+                    out.append(line)
+            smb_conf.write_text("".join(out), encoding="utf-8")
+    subprocess.run(["smbcontrol", "smbd", "reload-config"], check=False)
+
+
+def cmd_uninstall(cfg):
+    if system_install(cfg):
+        for unit in (
+            "retronas-archive-org-web.service",
+            "retronas-archive-org-smb.service",
+            "retronas-archive-org-mount.service",
+        ):
+            subprocess.run(["systemctl", "stop", unit], check=False)
+            subprocess.run(["systemctl", "disable", unit], check=False)
+        umount_remote(cfg)
+    apply_old_clients(cfg, False)
+    if samba_available(cfg):
+        smb_conf = Path("/etc/samba/smb.conf")
+        lines = smb_conf.read_text(encoding="utf-8").splitlines(True)
+        out = []
+        skip = False
+        for line in lines:
+            if line.strip().lower() == "[archive-org]":
+                skip = True
+                continue
+            if skip and line.startswith("["):
+                skip = False
+            if not skip:
+                out.append(line)
+        smb_conf.write_text("".join(out), encoding="utf-8")
+        dropin = Path("/etc/samba/retronas_archive_org.conf")
+        if dropin.exists():
+            dropin.unlink()
+        subprocess.run(["smbcontrol", "smbd", "reload-config"], check=False)
+    print("Stopped the archive.org services and removed the shares.")
+    print("Full local copies under %s were left alone." % cfg.local_dir)
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS archive.org share")
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("status")
+    sub.add_parser("list")
+    sub.add_parser("refresh")
+    sub.add_parser("write-rclone")
+    sub.add_parser("client-info")
+    sub.add_parser("serve")
+    sub.add_parser("uninstall")
+    sub.add_parser("mount-cmd")
+    p_keep = sub.add_parser("keep")
+    p_keep.add_argument("ident")
+    p_keep.add_argument("file", nargs="?")
+    p_rm = sub.add_parser("remove-copy")
+    p_rm.add_argument("ident")
+    p_rm.add_argument("file", nargs="?")
+    p_add = sub.add_parser("add-item")
+    p_add.add_argument("ident")
+    p_add.add_argument("platform")
+    p_del = sub.add_parser("remove-item")
+    p_del.add_argument("ident")
+    p_old = sub.add_parser("old-clients")
+    p_old.add_argument("state", choices=("on", "off"))
+    p_romm = sub.add_parser("romm")
+    p_romm.add_argument("state", choices=("on", "off"))
+    args = parser.parse_args(argv)
+    cfg = Config()
+    ensure_dirs(cfg)
+    cmd = args.cmd or "status"
+    try:
+        if cmd == "status":
+            return cmd_status(cfg)
+        if cmd == "list":
+            for item in read_items(cfg.items_file):
+                print("%s %s" % (item["id"], item["platform"]))
+            return 0
+        if cmd == "refresh":
+            print(json.dumps(refresh_share(cfg), indent=2))
+            return 0
+        if cmd == "write-rclone":
+            print(write_rclone_conf(cfg))
+            return 0
+        if cmd == "client-info":
+            return cmd_client_info(cfg)
+        if cmd == "serve":
+            return cmd_serve(cfg)
+        if cmd == "uninstall":
+            return cmd_uninstall(cfg)
+        if cmd == "mount-cmd":
+            print(" ".join(rclone_mount_cmd(cfg)))
+            return 0
+        if cmd == "keep":
+            if args.file:
+                print(keep_file(cfg, args.ident, args.file))
+            else:
+                for path in keep_item(cfg, args.ident):
+                    print(path)
+            refresh_share(cfg)
+            return 0
+        if cmd == "remove-copy":
+            for rel in remove_copy(cfg, args.ident, args.file):
+                print(rel)
+            refresh_share(cfg)
+            return 0
+        if cmd == "add-item":
+            items = read_items(cfg.items_file)
+            ident = validate_ident(args.ident)
+            platform = validate_platform(args.platform)
+            if any(item["id"] == ident for item in items):
+                raise ArchiveOrgError("That item is already listed.")
+            items.append({"id": ident, "platform": platform})
+            write_items(cfg.items_file, items)
+            write_rclone_conf(cfg)
+            refresh_share(cfg)
+            return 0
+        if cmd == "remove-item":
+            ident = validate_ident(args.ident)
+            items = [item for item in read_items(cfg.items_file) if item["id"] != ident]
+            write_items(cfg.items_file, items)
+            write_rclone_conf(cfg)
+            refresh_share(cfg)
+            return 0
+        if cmd == "old-clients":
+            write_conf_flags(cfg, OLD_CLIENTS="yes" if args.state == "on" else "no")
+            apply_old_clients(cfg, args.state == "on")
+            print("OLD_CLIENTS=%s" % args.state)
+            return 0
+        if cmd == "romm":
+            write_conf_flags(cfg, ROMM="yes" if args.state == "on" else "no")
+            refresh_share(cfg)
+            print("ROMM=%s" % args.state)
+            return 0
+        raise ArchiveOrgError("Unknown command.")
+    except ArchiveOrgError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
