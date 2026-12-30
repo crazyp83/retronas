@@ -1,0 +1,17 @@
+RetroNAS DOS startup builder
+============================
+
+This folder holds PC profiles, generated startup folders, floppy images,
+disk images, and uploaded MEM reports.
+
+Open http://retronas:{{ dos_startup_port }}/ from a browser on the LAN.
+
+  profiles/   saved JSON profiles, one per PC
+  out/        generated CONFIG.SYS / AUTOEXEC.BAT folders
+  images/     floppy (.img) and disk (.dsk) images
+  reports/    MEM reports copied back from a DOS PC
+  drivers/    optional FreeDOS parts whose licenses allow copying
+
+MS-DOS and Windows files must come from your own media.
+The builder never overwrites an existing profile, folder, or image
+unless you pass --force, and even then it keeps a timestamped backup.

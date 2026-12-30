@@ -65,6 +65,7 @@
       - { name: "retronas-romm-sa.xml",               sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-api.xml",                   sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-dreamcast-bba-http.xml",    sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
+      - { name: "retronas-dos-startup.xml",           sub: "services",    dest: "/etc/{{ my_service }}/services",                 force: no }
       - { name: "retronas-modern.xml",                sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
       - { name: "retronas-retro.xml",                 sub: "zones",       dest: "/etc/{{ my_service }}/zones",                    force: no }
 
@@ -335,6 +336,11 @@
         rules:
           - { zone: "retro",  service: "http" }
           - { zone: "retro",  service: "https" }
+      - name: "dos_startup"
+        path: "/etc/systemd/system/retronas-dos-startup.service"
+        rules:
+          - { zone: "retro",  service: "retronas-dos-startup" }
+          - { zone: "modern", service: "retronas-dos-startup" }
 
   tasks:
 

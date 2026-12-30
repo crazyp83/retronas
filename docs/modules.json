@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 170,
+  "count": 171,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1888,6 +1888,17 @@
       "command": "computers_romm",
       "category": "ROM Management",
       "keywords": "computers_romm computers-romm import ms-dos, windows, mac, os/2, and network os images into romm platform folders rom management"
+    },
+    {
+      "index": "172",
+      "id": "dos_startup",
+      "title": "dos-startup",
+      "description": "DOS startup menu builder for FreeDOS, MS-DOS 6.22, and Windows 98 DOS mode",
+      "type": "dialog",
+      "group": "",
+      "command": "dos_startup",
+      "category": "DOS & Windows",
+      "keywords": "dos_startup dos-startup dos startup menu builder for freedos, ms-dos 6.22, and windows 98 dos mode dos & windows"
     }
   ]
 }

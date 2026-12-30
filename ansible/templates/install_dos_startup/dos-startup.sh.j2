@@ -1,0 +1,67 @@
+#!/bin/bash
+#
+# RetroNAS helper for the DOS startup menu builder.
+#
+#   dos-startup.sh status
+#   dos-startup.sh list
+#   dos-startup.sh save <profile.json>
+#   dos-startup.sh generate <name-or-json>
+#   dos-startup.sh menu <name-or-json>
+#   dos-startup.sh floppy <name-or-json>
+#   dos-startup.sh disk <name-or-json>
+#   dos-startup.sh mem-suggest <name-or-json> <MEMRPT.TXT>
+#   dos-startup.sh client-info
+#
+# Add "pause" anywhere in the arguments to wait for Enter (RetroNAS menu).
+#
+BIN="${DOS_STARTUP_BIN:-{{ retronas_root }}/bin/retronas-dos-startup}"
+ROOT="${DOS_STARTUP_ROOT:-{{ dos_startup_path }}}"
+BUNDLE="${DOS_STARTUP_BUNDLE:-{{ dos_startup_bundle }}}"
+PORT="{{ dos_startup_port }}"
+{% raw %}
+set -u
+
+PAUSE=0
+ARGS=()
+for arg in "$@"; do
+  if [ "${arg}" = "pause" ]; then
+    PAUSE=1
+    continue
+  fi
+  ARGS+=("${arg}")
+done
+
+maybe_pause() {
+  if [ "${PAUSE}" -eq 1 ]; then
+    echo
+    printf 'Press Enter to continue '
+    read -r -s _ || true
+    echo
+  fi
+}
+
+if [ ! -f "${BIN}" ]; then
+  echo "ERROR: ${BIN} is missing. Run Install > dos-startup first."
+  maybe_pause
+  exit 1
+fi
+
+if [ "${#ARGS[@]}" -eq 0 ]; then
+  ARGS=(status)
+fi
+
+if [ "${ARGS[0]}" = "client-info" ]; then
+  echo "DOS startup builder"
+  echo "Web page: http://retronas:${PORT}/"
+  echo "Share folder: ${ROOT}"
+  echo "CLI: retronas-dos-startup generate <profile>"
+  echo "MS-DOS and Windows files must come from your own media."
+  maybe_pause
+  exit 0
+fi
+
+python3 "${BIN}" --root "${ROOT}" --bundle "${BUNDLE}" "${ARGS[@]}"
+RC=$?
+maybe_pause
+exit "${RC}"
+{% endraw %}

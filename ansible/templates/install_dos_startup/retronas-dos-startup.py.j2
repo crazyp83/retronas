@@ -1,0 +1,2174 @@
+#!/usr/bin/env python3
+"""RetroNAS DOS startup menu builder.
+
+Generates CONFIG.SYS / FDCONFIG.SYS and AUTOEXEC.BAT boot menus for
+FreeDOS, the user's own MS-DOS 6.22, and Windows 98 DOS mode.
+
+Python 3 standard library only. RetroNAS does not ship MS-DOS, Windows,
+or vendor driver binaries. Optional FreeDOS parts, when present, are
+recorded in LICENSES.TXT.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import struct
+import sys
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+DEFAULT_ROOT = "{{ dos_startup_path }}"
+DEFAULT_CONF = "{{ dos_startup_conf }}"
+DEFAULT_HOST = "{{ dos_startup_host }}"
+DEFAULT_PORT = {{ dos_startup_port }}
+DEFAULT_BUNDLE = "{{ dos_startup_bundle }}"
+
+PROFILE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+GAME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$")
+DOS_PATH_RE = re.compile(
+    r"^[A-Za-z]:\\(?:[A-Za-z0-9._-]+\\)*[A-Za-z0-9._-]+$"
+)
+DOS_FILE_RE = re.compile(r"^[A-Za-z0-9._-]{1,12}$")
+BLASTER_RE = re.compile(
+    r"^A[0-9A-Fa-f]{3} I[0-9]{1,2} D[0-9] H[0-9] P[0-9A-Fa-f]{3}(?: T[0-9])?(?: E[0-9A-Fa-f]{3})?$"
+)
+PACKET_ARGS_RE = re.compile(r"^[0-9A-Fa-fxX =,]{0,40}$")
+SAFE_TEXT_RE = re.compile(r"^[A-Za-z0-9 .,_+\-/()]{0,60}$")
+
+OS_CHOICES = ("freedos", "msdos622", "win98dos")
+CPU_CHOICES = ("8086", "286", "386", "486", "pentium", "later")
+SOUND_CHOICES = ("none", "sb", "sb16", "awe32", "ess", "custom")
+NETWORK_CHOICES = ("none", "ne2000", "3c509", "rtl8139", "custom")
+MOUSE_CHOICES = ("none", "serial", "ps2", "bus")
+CD_DRIVERS = ("udvd2", "oakcdrom", "user")
+
+MAX_UPLOAD = 64 * 1024
+MAX_JSON = 64 * 1024
+
+DRIVER_LINKS = {
+    "ctmouse": "https://gitlab.com/FreeDOS/base/ctmouse",
+    "himemx": "https://gitlab.com/FreeDOS/base/himemx",
+    "jemm": "https://gitlab.com/FreeDOS/base/jemm",
+    "shsucdx": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/repositories/1.3/base/shsucdx.zip",
+    "udvd2": "https://gitlab.com/FreeDOS/drivers/udvd2",
+    "oakcdrom": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/repositories/1.3/",
+    "crynwr": "http://crynwr.com/drivers/",
+    "sb_dos": "Supply Creative or other DOS sound drivers from the card vendor or your own media.",
+    "msdos": "Supply HIMEM.SYS, EMM386.EXE, MSCDEX.EXE and SMARTDRV.EXE from your own MS-DOS 6.22 media.",
+    "win98": "Supply HIMEM.SYS, EMM386.EXE and MSCDEX.EXE from your own Windows 98 folder.",
+}
+
+
+class BuilderError(ValueError):
+    """User-facing validation or generation error."""
+
+
+def crlf(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text.endswith("\n"):
+        text += "\n"
+    return text.replace("\n", "\r\n")
+
+
+def reject_controls(value, field):
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise BuilderError("%s must be text" % field)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise BuilderError("%s contains a control character" % field)
+    for bad in ("%", "&", "|", "<", ">", "^", "!", '"', "'", "`", "$", ";"):
+        if bad in value:
+            raise BuilderError("%s contains a forbidden character" % field)
+    return value
+
+
+def validate_profile_name(name):
+    name = reject_controls(str(name or ""), "profile name").strip().lower()
+    if not PROFILE_NAME_RE.match(name):
+        raise BuilderError(
+            "profile name must be 1-32 characters: lowercase letters, digits, _ or -"
+        )
+    if name in (".", "..") or "/" in name or "\\" in name:
+        raise BuilderError("profile name is not a safe folder name")
+    return name
+
+
+def validate_dos_path(value, field, allow_empty=False):
+    value = reject_controls(str(value or ""), field).strip()
+    if not value:
+        if allow_empty:
+            return ""
+        raise BuilderError("%s is required" % field)
+    if ".." in value or "/" in value:
+        raise BuilderError("%s is not a DOS path" % field)
+    if not DOS_PATH_RE.match(value):
+        raise BuilderError("%s is not a DOS path" % field)
+    return value.upper() if value[1] == ":" else value
+
+
+def validate_dos_file(value, field, allow_empty=False):
+    value = reject_controls(str(value or ""), field).strip()
+    if not value:
+        if allow_empty:
+            return ""
+        raise BuilderError("%s is required" % field)
+    if not DOS_FILE_RE.match(value) or ".." in value:
+        raise BuilderError("%s must be an 8.3 file name" % field)
+    return value.upper()
+
+
+def as_bool(value, default=False):
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    raise BuilderError("expected a yes/no value")
+
+
+def as_int(value, field, lo, hi, default=None):
+    if value is None or value == "":
+        if default is None:
+            raise BuilderError("%s is required" % field)
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise BuilderError("%s must be a whole number" % field) from exc
+    if number < lo or number > hi:
+        raise BuilderError("%s must be between %s and %s" % (field, lo, hi))
+    return number
+
+
+def default_paths(os_name):
+    if os_name == "freedos":
+        return {
+            "himem": r"C:\FDOS\BIN\HIMEMX.EXE",
+            "emm": r"C:\FDOS\BIN\JEMM386.EXE",
+            "mouse": r"C:\FDOS\BIN\CTMOUSE.EXE",
+            "cd_driver": r"C:\FDOS\BIN\UDVD2.SYS",
+            "cd_redir": r"C:\FDOS\BIN\SHSUCDX.COM",
+            "cache": r"C:\FDOS\BIN\LBACACHE.COM",
+            "packet_dir": r"C:\FDOS\BIN",
+            "dosstart": "",
+        }
+    if os_name == "win98dos":
+        return {
+            "himem": r"C:\WINDOWS\HIMEM.SYS",
+            "emm": r"C:\WINDOWS\EMM386.EXE",
+            "mouse": r"C:\DRIVERS\CTMOUSE.EXE",
+            "cd_driver": r"C:\DRIVERS\CDROM.SYS",
+            "cd_redir": r"C:\WINDOWS\COMMAND\MSCDEX.EXE",
+            "cache": r"C:\WINDOWS\SMARTDRV.EXE",
+            "packet_dir": r"C:\DRIVERS",
+            "dosstart": r"C:\WINDOWS\DOSSTART.BAT",
+        }
+    return {
+        "himem": r"C:\DOS\HIMEM.SYS",
+        "emm": r"C:\DOS\EMM386.EXE",
+        "mouse": r"C:\DRIVERS\CTMOUSE.EXE",
+        "cd_driver": r"C:\DRIVERS\CDROM.SYS",
+        "cd_redir": r"C:\DOS\MSCDEX.EXE",
+        "cache": r"C:\DOS\SMARTDRV.EXE",
+        "packet_dir": r"C:\DRIVERS",
+        "dosstart": "",
+    }
+
+
+def packet_defaults(network):
+    mapping = {
+        "ne2000": ("NE2000.COM", "0x60 3 0x300"),
+        "3c509": ("3C509.COM", "0x60"),
+        "rtl8139": ("RTSPKT.COM", "0x60"),
+        "custom": ("PACKET.COM", "0x60"),
+        "none": ("", ""),
+    }
+    return mapping.get(network, ("", ""))
+
+
+def normalize_profile(raw):
+    if not isinstance(raw, dict):
+        raise BuilderError("profile must be a JSON object")
+    name = validate_profile_name(raw.get("name") or "pc")
+    os_name = reject_controls(str(raw.get("os") or "freedos"), "os").strip().lower()
+    if os_name not in OS_CHOICES:
+        raise BuilderError("os must be freedos, msdos622, or win98dos")
+    cpu = reject_controls(str(raw.get("cpu") or "486"), "cpu").strip().lower()
+    if cpu not in CPU_CHOICES:
+        raise BuilderError("cpu must be 8086, 286, 386, 486, pentium, or later")
+    if raw.get("memory_kb") in (None, "") and raw.get("memory_mb") not in (None, ""):
+        memory_kb = as_int(raw.get("memory_mb"), "memory_mb", 1, 1024, 4) * 1024
+    else:
+        memory_kb = as_int(raw.get("memory_kb"), "memory_kb", 256, 1048576, 4096)
+    sound = reject_controls(str(raw.get("sound") or "none"), "sound").strip().lower()
+    if sound not in SOUND_CHOICES:
+        raise BuilderError("unknown sound card")
+    network = reject_controls(str(raw.get("network") or "none"), "network").strip().lower()
+    if network not in NETWORK_CHOICES:
+        raise BuilderError("unknown network card")
+    mouse = reject_controls(str(raw.get("mouse") or "none"), "mouse").strip().lower()
+    if mouse not in MOUSE_CHOICES:
+        raise BuilderError("mouse must be none, serial, ps2, or bus")
+    cdrom = as_bool(raw.get("cdrom"), False)
+    cd_kind = reject_controls(str(raw.get("cdrom_driver") or ("udvd2" if os_name == "freedos" else "user")), "cdrom_driver").strip().lower()
+    if cd_kind not in CD_DRIVERS:
+        raise BuilderError("cdrom_driver must be udvd2, oakcdrom, or user")
+    cache = as_bool(raw.get("cache"), True)
+    ems_hardware = as_bool(raw.get("ems_hardware"), False)
+    paths = default_paths(os_name)
+    for key in ("himem", "emm", "mouse", "cd_driver", "cd_redir", "cache", "dosstart"):
+        incoming = raw.get(key + "_path")
+        if incoming:
+            paths[key] = validate_dos_path(incoming, key + " path", allow_empty=(key == "dosstart"))
+        elif paths[key]:
+            paths[key] = validate_dos_path(paths[key], key + " path", allow_empty=(key == "dosstart"))
+    if os_name == "freedos" and not raw.get("cd_driver_path"):
+        if cd_kind == "oakcdrom":
+            paths["cd_driver"] = validate_dos_path(r"C:\DRIVERS\OAKCDROM.SYS", "cd_driver path")
+        elif cd_kind == "user":
+            paths["cd_driver"] = validate_dos_path(
+                raw.get("cd_driver_path") or r"C:\DRIVERS\CDROM.SYS", "cd_driver path"
+            )
+    packet_name, packet_args = packet_defaults(network)
+    if raw.get("packet_driver"):
+        packet_name = validate_dos_file(raw.get("packet_driver"), "packet_driver")
+    if raw.get("packet_args") is not None and raw.get("packet_args") != "":
+        packet_args = reject_controls(str(raw.get("packet_args")), "packet_args").strip()
+        if not PACKET_ARGS_RE.match(packet_args):
+            raise BuilderError("packet_args may only contain hex numbers and spaces")
+    blaster = ""
+    if sound != "none":
+        blaster = str(raw.get("blaster") or "A220 I5 D1 H5 P330 T6")
+        if sound == "awe32" and not raw.get("blaster"):
+            blaster = "A220 I5 D1 H5 P330 E620 T6"
+        blaster = reject_controls(blaster, "blaster").strip().upper()
+        if not BLASTER_RE.match(blaster):
+            raise BuilderError("blaster must look like A220 I5 D1 H5 P330 T6")
+    custom_sound = ""
+    if raw.get("sound_command"):
+        custom_sound = validate_dos_path(raw.get("sound_command"), "sound_command")
+    notes = reject_controls(str(raw.get("notes") or ""), "notes")
+    if notes and not SAFE_TEXT_RE.match(notes):
+        raise BuilderError("notes may only contain plain letters, digits, and simple punctuation")
+    games = []
+    for item in raw.get("games") or []:
+        if not isinstance(item, dict):
+            raise BuilderError("each game must be an object")
+        gname = reject_controls(str(item.get("name") or ""), "game name").strip()
+        if not GAME_NAME_RE.match(gname):
+            raise BuilderError("game name must be 1-16 letters, digits, _ or -")
+        games.append(
+            {
+                "name": gname,
+                "memory": reject_controls(str(item.get("memory") or "xms"), "game memory").strip().lower(),
+                "mouse": as_bool(item.get("mouse"), mouse != "none"),
+                "cdrom": as_bool(item.get("cdrom"), cdrom),
+                "sound": as_bool(item.get("sound"), sound != "none"),
+            }
+        )
+        if games[-1]["memory"] not in ("ems", "xms", "basic", "max"):
+            raise BuilderError("game memory must be ems, xms, basic, or max")
+    if len(games) > 9:
+        raise BuilderError("at most 9 game choices can be saved")
+    load_order = reject_controls(str(raw.get("load_order") or "default"), "load_order").strip().lower()
+    if load_order not in ("default", "mouse_first", "cd_first", "network_first"):
+        raise BuilderError("unknown load_order")
+    menu_choices = raw.get("menu_choices") or raw.get("choice") or []
+    if isinstance(menu_choices, str):
+        menu_choices = [part.strip() for part in menu_choices.split(",") if part.strip()]
+    if not isinstance(menu_choices, list):
+        raise BuilderError("menu_choices must be a list")
+    cleaned_choices = []
+    for item in menu_choices:
+        cid = reject_controls(str(item), "menu choice").strip().upper()
+        if not re.match(r"^[A-Z0-9]{1,12}$", cid):
+            raise BuilderError("menu choice id is not valid")
+        if cid not in cleaned_choices:
+            cleaned_choices.append(cid)
+    return {
+        "name": name,
+        "os": os_name,
+        "cpu": cpu,
+        "memory_kb": memory_kb,
+        "sound": sound,
+        "network": network,
+        "mouse": mouse,
+        "cdrom": cdrom,
+        "cdrom_driver": cd_kind,
+        "cache": cache,
+        "ems_hardware": ems_hardware,
+        "paths": paths,
+        "packet_driver": packet_name,
+        "packet_args": packet_args,
+        "blaster": blaster,
+        "sound_command": custom_sound,
+        "notes": notes,
+        "games": games,
+        "load_order": load_order,
+        "menu_choices": cleaned_choices,
+        "schema": 1,
+    }
+
+
+def cpu_at_least_386(profile):
+    return profile["cpu"] in ("386", "486", "pentium", "later")
+
+
+def capabilities(profile):
+    cpu = profile["cpu"]
+    mem = profile["memory_kb"]
+    xms = cpu in ("286", "386", "486", "pentium", "later") and mem > 1024
+    himem = profile["paths"]["himem"].upper()
+    # FreeDOS HIMEMX needs a 386. MS-DOS HIMEM.SYS can run on a 286.
+    if profile["os"] == "freedos" and himem.endswith("HIMEMX.EXE") and not cpu_at_least_386(profile):
+        xms = False
+    umb = cpu_at_least_386(profile) and xms
+    emm = profile["paths"]["emm"].upper()
+    if "JEMM" in emm and not cpu_at_least_386(profile):
+        umb = False
+    ems_soft = umb
+    ems = ems_soft or bool(profile.get("ems_hardware"))
+    cdrom = bool(profile["cdrom"])
+    cd_driver = profile["paths"]["cd_driver"].upper()
+    if cdrom and cd_driver.endswith("UDVD2.SYS") and not cpu_at_least_386(profile):
+        cdrom = False
+    return {
+        "xms": xms,
+        "umb": umb,
+        "ems": ems,
+        "ems_soft": ems_soft,
+        "dos_high": cpu in ("286", "386", "486", "pentium", "later") and xms,
+        "mouse": profile["mouse"] != "none",
+        "cdrom": cdrom,
+        "sound": profile["sound"] != "none",
+        "network": profile["network"] != "none",
+        "cache": bool(profile["cache"]) and xms,
+    }
+
+
+def catalog_choices(profile):
+    cap = capabilities(profile)
+    choices = []
+
+    def add(cid, title, memory, mouse, cdrom, network=False, sound=False, cache=False):
+        choices.append(
+            {
+                "id": cid,
+                "title": title,
+                "memory": memory,
+                "mouse": mouse,
+                "cdrom": cdrom,
+                "network": network,
+                "sound": sound,
+                "cache": cache,
+            }
+        )
+
+    def trio(prefix, memory, label):
+        cdrom = cap["cdrom"]
+        # UDVD2 refuses to load when XMS is not present.
+        if memory in ("basic", "safe") and profile["paths"]["cd_driver"].upper().endswith("UDVD2.SYS"):
+            cdrom = False
+        if cap["mouse"] and cdrom:
+            add(prefix + "MC", label + ", mouse and CD-ROM", memory, True, True)
+            add(prefix + "M", label + ", mouse only", memory, True, False)
+            add(prefix + "N", label + ", neither mouse nor CD-ROM", memory, False, False)
+        elif cap["mouse"]:
+            add(prefix + "M", label + ", mouse", memory, True, False)
+            add(prefix + "N", label + ", no mouse", memory, False, False)
+        elif cdrom:
+            add(prefix + "C", label + ", CD-ROM", memory, False, True)
+            add(prefix + "N", label, memory, False, False)
+        else:
+            add(prefix + "N", label, memory, False, False)
+
+    if cap["ems"]:
+        trio("EMS", "ems", "EMS")
+    if cap["xms"]:
+        trio("XMS", "xms", "XMS")
+    trio("BAS", "basic", "Basic memory")
+    add("MAXMEM", "Most free memory", "max" if cap["xms"] else "basic", False, False)
+    if cap["network"]:
+        add(
+            "NET",
+            "Network",
+            "xms" if cap["xms"] else "basic",
+            cap["mouse"],
+            cap["cdrom"],
+            network=True,
+            sound=False,
+            cache=False,
+        )
+    if cap["sound"] and profile.get("sound_command"):
+        add(
+            "SOUND",
+            "Sound setup",
+            "xms" if cap["xms"] else "basic",
+            cap["mouse"],
+            cap["cdrom"],
+            sound=True,
+        )
+    if cap["cache"]:
+        add(
+            "CACHE",
+            "Disk cache",
+            "xms",
+            cap["mouse"],
+            cap["cdrom"],
+            cache=True,
+        )
+    add("SAFE", "Safe mode", "safe", False, False)
+    for idx, game in enumerate(profile.get("games") or [], 1):
+        memory = game["memory"]
+        if memory == "ems" and not cap["ems"]:
+            memory = "xms" if cap["xms"] else "basic"
+        if memory in ("xms", "max") and not cap["xms"]:
+            memory = "basic"
+        add(
+            "G%s" % idx,
+            "Game %s" % game["name"],
+            memory,
+            bool(game["mouse"]) and cap["mouse"],
+            bool(game["cdrom"]) and cap["cdrom"],
+            sound=bool(game["sound"]) and cap["sound"],
+        )
+    return choices
+
+
+def preferred_choice_id(choices):
+    ids = [choice["id"] for choice in choices]
+    for cid in (
+        "EMSMC",
+        "XMSMC",
+        "BASMC",
+        "EMSM",
+        "XMSM",
+        "BASM",
+        "EMSC",
+        "XMSC",
+        "BASC",
+        "EMSN",
+        "XMSN",
+        "BASN",
+    ):
+        if cid in ids:
+            return cid
+    for choice in choices:
+        if choice["id"] not in ("SAFE", "MAXMEM"):
+            return choice["id"]
+    return choices[0]["id"]
+
+
+def default_freedos_ids(catalog):
+    by_id = {choice["id"]: choice for choice in catalog}
+    wanted = []
+
+    def take(cid):
+        if cid in by_id and cid not in wanted:
+            wanted.append(cid)
+
+    def take_best(prefix):
+        for suffix in ("MC", "M", "C", "N"):
+            if prefix + suffix in by_id:
+                take(prefix + suffix)
+                return
+
+    take_best("EMS")
+    take("EMSM" if "EMSMC" in by_id else "")
+    take_best("XMS")
+    take("XMSM" if "XMSMC" in by_id else "")
+    take_best("BAS")
+    for cid in ("MAXMEM", "NET", "SOUND", "CACHE", "SAFE"):
+        take(cid)
+    if len(wanted) <= MENU_LIMIT:
+        return wanted
+    drop_order = ["MAXMEM", "CACHE", "EMSM", "XMSM", "NET", "SOUND"]
+    keep = list(wanted)
+    for cid in drop_order:
+        if len(keep) <= MENU_LIMIT:
+            break
+        if cid in keep:
+            keep.remove(cid)
+    return keep[:MENU_LIMIT]
+
+
+def build_choices(profile):
+    catalog = catalog_choices(profile)
+    known = {choice["id"]: choice for choice in catalog}
+    selected = list(profile.get("menu_choices") or [])
+    if selected:
+        missing = [cid for cid in selected if cid not in known]
+        if missing:
+            raise BuilderError("menu choice does not suit this PC: %s" % missing[0])
+        chosen = [known[cid] for cid in selected]
+    elif profile["os"] == "freedos" and len(catalog) > MENU_LIMIT:
+        chosen = [known[cid] for cid in default_freedos_ids(catalog)]
+    else:
+        chosen = list(catalog)
+    if profile["os"] == "freedos" and len(chosen) > MENU_LIMIT:
+        raise BuilderError("FreeDOS menus can have at most 9 choices")
+    if not chosen:
+        raise BuilderError("no menu choices could be built")
+    for number, choice in enumerate(chosen, 1):
+        choice["number"] = number
+        choice["key"] = str(number) if profile["os"] == "freedos" else choice["id"]
+    return chosen
+
+
+def limit_notes(profile):
+    catalog = catalog_choices(profile)
+    selected = {choice["id"] for choice in build_choices(profile)}
+    notes = []
+    left = [choice["title"] for choice in catalog if choice["id"] not in selected]
+    if left and profile["os"] == "freedos":
+        notes.append(
+            "Some choices were left out to stay within 9 FreeDOS menu items: %s."
+            % ", ".join(left)
+        )
+    elif left:
+        notes.append("These choices were left out of the menu: %s." % ", ".join(left))
+    return notes
+
+
+def omitted_notes(profile):
+    cap = capabilities(profile)
+    notes = []
+    if not cap["ems"]:
+        notes.append("EMS choices are omitted: this processor cannot run EMM386/JEMM386 and no EMS board was marked.")
+    if not cap["xms"]:
+        if profile["os"] == "freedos" and profile["cpu"] in ("8086", "286"):
+            notes.append("XMS choices are omitted: FreeDOS HIMEMX needs a 386 or better.")
+        else:
+            notes.append("XMS choices are omitted: XMS needs a 286 or later and more than 1024 KB of memory.")
+    if not cap["mouse"]:
+        notes.append("Mouse choices are omitted: no mouse was selected.")
+    if profile["cdrom"] and not cap["cdrom"]:
+        notes.append("CD-ROM choices are omitted: UDVD2 needs a 386 or better. Choose another CD-ROM driver to use one here.")
+    elif profile["cdrom"] and profile["paths"]["cd_driver"].upper().endswith("UDVD2.SYS"):
+        notes.append("Basic memory choices do not load the CD-ROM: UDVD2 needs XMS.")
+    elif not cap["cdrom"]:
+        notes.append("CD-ROM choices are omitted: no CD-ROM was selected.")
+    if not cap["network"]:
+        notes.append("The network choice is omitted: no network card was selected.")
+    if not cap["sound"]:
+        notes.append("The sound setup choice is omitted: no sound card was selected.")
+    elif not profile.get("sound_command"):
+        notes.append("Sound setup is omitted: BLASTER is set in every normal choice, and no sound command was configured.")
+    notes.extend(limit_notes(profile))
+    if not cap["cache"]:
+        notes.append("The disk cache choice is omitted: a cache needs XMS.")
+    return notes
+
+
+def device_line(path, high, extra=""):
+    cmd = "DEVICEHIGH=" if high else "DEVICE="
+    line = cmd + path
+    if extra:
+        line += " " + extra
+    return line
+
+
+def himem_line(profile, high=False):
+    path = profile["paths"]["himem"]
+    extra = ""
+    if profile["os"] != "freedos" and path.upper().endswith("HIMEM.SYS"):
+        extra = "/TESTMEM:OFF"
+    return device_line(path, high, extra)
+
+
+def emm_line(profile, ems, high=False):
+    extra = "RAM" if ems else "NOEMS"
+    return device_line(profile["paths"]["emm"], high, extra)
+
+
+def cd_device_line(profile, high):
+    extra = "/D:RNCD001"
+    return device_line(profile["paths"]["cd_driver"], high, extra)
+
+
+def memory_block(profile, choice):
+    cap = capabilities(profile)
+    lines = []
+    memory = choice["memory"]
+    if memory in ("basic", "safe"):
+        return lines
+    if memory == "ems":
+        if cap["xms"]:
+            lines.append(himem_line(profile))
+        if cap["ems_soft"]:
+            lines.append(emm_line(profile, True))
+            lines.append("DOS=HIGH,UMB")
+        elif cap["dos_high"]:
+            lines.append("DOS=HIGH")
+        elif profile.get("ems_hardware"):
+            lines.append("REM EMS is provided by a hardware board on this PC")
+        return lines
+    if memory in ("xms", "max"):
+        if cap["xms"]:
+            lines.append(himem_line(profile))
+        if memory == "max" and cap["umb"]:
+            lines.append(emm_line(profile, False))
+            lines.append("DOS=HIGH,UMB")
+        elif cap["dos_high"] and not cap["umb"]:
+            lines.append("DOS=HIGH")
+        elif cap["umb"] and memory == "xms":
+            # XMS-only: no EMS manager, so upper memory is not created.
+            lines.append("DOS=HIGH")
+        return lines
+    return lines
+
+
+def uses_umb(profile, choice):
+    cap = capabilities(profile)
+    if not cap["umb"]:
+        return False
+    if choice["memory"] in ("ems", "max"):
+        return True
+    if choice["id"] in ("NET", "SOUND", "CACHE") and choice["memory"] != "basic":
+        return True
+    return False
+
+
+MENU_LIMIT = 9
+FREEDOS_SHELL = r"SHELL=C:\FDOS\BIN\COMMAND.COM C:\FDOS\BIN /E:2048 /P=C:\FDAUTO.BAT"
+
+
+def choice_group(choice):
+    cid = choice["id"]
+    if cid.startswith("EMS"):
+        return "ems"
+    if cid.startswith("XMS"):
+        return "xms"
+    if cid.startswith("BAS"):
+        return "basic"
+    if cid.startswith("G") and cid[1:].isdigit():
+        return "games"
+    return "top"
+
+
+def build_menu(choices, os_name="msdos622"):
+    """Group leaf choices so every menu level has at most 9 entries."""
+    if os_name == "freedos":
+        if len(choices) > MENU_LIMIT:
+            raise BuilderError("FreeDOS menus can have at most 9 choices")
+        top = []
+        for number, choice in enumerate(choices, 1):
+            top.append({"kind": "leaf", "choice": choice, "title": choice["title"], "number": number})
+        return top
+    buckets = {"ems": [], "xms": [], "basic": [], "games": [], "top": []}
+    for choice in choices:
+        buckets[choice_group(choice)].append(choice)
+    top = []
+
+    def add_group(key, title, block, marker, filename):
+        items = buckets[key]
+        if not items:
+            return
+        if len(items) == 1 and key != "games":
+            top.append({"kind": "leaf", "choice": items[0], "title": items[0]["title"]})
+            return
+        chunks = [items[i : i + MENU_LIMIT] for i in range(0, len(items), MENU_LIMIT)]
+        for index, chunk in enumerate(chunks, 1):
+            label = title if len(chunks) == 1 else "%s %s" % (title, index)
+            top.append(
+                {
+                    "kind": "submenu",
+                    "title": label,
+                    "block": block if len(chunks) == 1 else "%s%s" % (block, index),
+                    "marker": marker if len(chunks) == 1 else "%s%s" % (marker, index),
+                    "file": filename if len(chunks) == 1 else filename.replace(".", "%s." % index),
+                    "items": chunk,
+                }
+            )
+
+    add_group("ems", "EMS", "EMSMENU", "EMS", "FDEMS.SYS")
+    add_group("xms", "XMS", "XMSMENU", "XMS", "FDXMS.SYS")
+    add_group("basic", "Basic memory", "BASMENU", "BAS", "FDBAS.SYS")
+    for choice in buckets["top"]:
+        top.append({"kind": "leaf", "choice": choice, "title": choice["title"]})
+    add_group("games", "Games", "GAMEMENU", "GME", "FDGAMES.SYS")
+    if len(top) > MENU_LIMIT:
+        extras = [entry for entry in top if entry["kind"] == "leaf"]
+        kept = [entry for entry in top if entry["kind"] == "submenu"]
+        if extras:
+            kept.append(
+                {
+                    "kind": "submenu",
+                    "title": "Other choices",
+                    "block": "OTHERMENU",
+                    "marker": "OTH",
+                    "file": "FDOTHER.SYS",
+                    "items": [entry["choice"] for entry in extras],
+                }
+            )
+        top = kept
+    if len(top) > MENU_LIMIT:
+        raise BuilderError("too many top-level menu choices")
+    for number, entry in enumerate(top, 1):
+        entry["number"] = number
+        if entry["kind"] == "submenu":
+            for sub_number, choice in enumerate(entry["items"], 1):
+                choice["sub_number"] = sub_number
+    return top
+
+
+def config_header_freedos(entries, title):
+    lines = [
+        "REM RetroNAS DOS startup menu for FreeDOS",
+        "FILES=40",
+        "BUFFERS=20",
+        "LASTDRIVE=Z",
+        "MENUCOLOR=7,0",
+        "MENUDEFAULT=%s,15" % entries[0].get("default_number", 1),
+        "MENU %s" % title,
+        "MENU",
+    ]
+    for entry in entries:
+        lines.append("MENU %s - %s" % (entry["number"], entry["title"]))
+    lines.append("MENU")
+    lines.append(FREEDOS_SHELL)
+    lines.append("")
+    return lines
+
+
+def freedos_leaf_lines(profile, choice, number):
+    lines = []
+    block, _high = choice_config_lines(profile, choice)
+    prefix = str(number)
+    for item in block:
+        lines.append("%s?%s" % (prefix, item))
+    lines.append("")
+    return lines
+
+
+def config_header_msdos(menu, win98=False):
+    title = "Windows 98 DOS mode" if win98 else "MS-DOS 6.22"
+    lines = [
+        "REM RetroNAS DOS startup menu for %s" % title,
+        "[MENU]",
+    ]
+    preferred = menu[0].get("default_id")
+    top_default = None
+    for entry in menu:
+        if entry["kind"] == "submenu":
+            lines.append("SUBMENU=%s,%s" % (entry["block"], entry["title"]))
+            if top_default is None and any(choice["id"] == preferred for choice in entry["items"]):
+                top_default = entry["block"]
+        else:
+            choice = entry["choice"]
+            lines.append("MENUITEM=%s,%s" % (choice["id"], entry["title"]))
+            if top_default is None and choice["id"] == preferred:
+                top_default = choice["id"]
+    if top_default is None:
+        first = menu[0]
+        top_default = first["block"] if first["kind"] == "submenu" else first["choice"]["id"]
+    lines.append("MENUDEFAULT=%s,15" % top_default)
+    lines.append("MENUCOLOR=7,0")
+    lines.append("")
+    lines.append("[COMMON]")
+    lines.append("FILES=40")
+    lines.append("BUFFERS=20")
+    lines.append("LASTDRIVE=Z")
+    lines.append("FCBS=4,0")
+    lines.append("")
+    for entry in menu:
+        if entry["kind"] != "submenu":
+            continue
+        lines.append("[%s]" % entry["block"])
+        for choice in entry["items"]:
+            lines.append("MENUITEM=%s,%s" % (choice["id"], choice["title"]))
+        sub_ids = [choice["id"] for choice in entry["items"]]
+        if preferred in sub_ids:
+            sub_default = preferred
+        else:
+            sub_default = sub_ids[0]
+            for choice in entry["items"]:
+                if choice["mouse"] and choice["cdrom"]:
+                    sub_default = choice["id"]
+                    break
+        lines.append("MENUDEFAULT=%s,15" % sub_default)
+        lines.append("")
+    return lines
+
+
+def choice_config_lines(profile, choice):
+    lines = []
+    high = uses_umb(profile, choice)
+    lines.extend(memory_block(profile, choice))
+    if choice["id"] in ("NET", "SOUND", "CACHE") and capabilities(profile)["umb"]:
+        # Network, sound and cache choices use UMBs when the CPU can create them.
+        has_emm = any(
+            ("JEMM" in line.upper() or "EMM386" in line.upper())
+            for line in lines
+        )
+        if not has_emm:
+            if capabilities(profile)["xms"] and not any("HIMEM" in line.upper() for line in lines):
+                lines.insert(0, himem_line(profile))
+            lines.append(emm_line(profile, False))
+            lines = [ln for ln in lines if ln != "DOS=HIGH"]
+            lines.append("DOS=HIGH,UMB")
+            high = True
+    if choice["cdrom"]:
+        lines.append(cd_device_line(profile, high))
+    if not lines:
+        lines.append("REM No extra drivers for this choice")
+    return lines, high
+
+
+def generate_config(profile, choices, menu=None):
+    os_name = profile["os"]
+    menu = menu or build_menu(choices, os_name)
+    if os_name == "freedos":
+        default_id = preferred_choice_id(choices)
+        for entry in menu:
+            if entry["choice"]["id"] == default_id:
+                entry["default_number"] = entry["number"]
+                menu[0]["default_number"] = entry["number"]
+        lines = config_header_freedos(menu, "RetroNAS startup menu")
+        for entry in menu:
+            lines.extend(freedos_leaf_lines(profile, entry["choice"], entry["number"]))
+        return "\n".join(lines)
+    menu[0]["default_id"] = preferred_choice_id(choices)
+    lines = config_header_msdos(menu, win98=(os_name == "win98dos"))
+    for choice in choices:
+        lines.append("[%s]" % choice["id"])
+        block, _high = choice_config_lines(profile, choice)
+        lines.extend(block)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def generate_freedos_submenu(profile, entry):
+    numbered = []
+    for choice in entry["items"]:
+        numbered.append(
+            {
+                "number": choice["sub_number"],
+                "title": choice["title"],
+                "kind": "leaf",
+                "choice": choice,
+            }
+        )
+    lines = config_header_freedos(numbered, "RetroNAS %s" % entry["title"])
+    for choice in entry["items"]:
+        lines.extend(freedos_leaf_lines(profile, choice, choice["sub_number"]))
+    return "\n".join(lines)
+
+
+def autoexec_loads(profile, choice, high):
+    load = "LH " if high else ""
+    cmds = []
+    mouse = None
+    cdrom = None
+    net = None
+    sound = None
+    cache = None
+    if choice["mouse"]:
+        mouse = load + profile["paths"]["mouse"]
+    if choice["cdrom"]:
+        cdrom = load + profile["paths"]["cd_redir"] + " /D:RNCD001"
+    if choice["network"]:
+        pkt = profile["paths"]["packet_dir"].rstrip("\\") + "\\" + profile["packet_driver"]
+        args = profile["packet_args"]
+        net = load + pkt + ((" " + args) if args else "")
+    if choice["sound"]:
+        sound = []
+        if profile["sound_command"]:
+            sound.append(load + profile["sound_command"])
+        if profile["os"] == "win98dos" and profile["paths"]["dosstart"]:
+            sound.append("IF EXIST %s CALL %s" % (profile["paths"]["dosstart"], profile["paths"]["dosstart"]))
+        if not sound:
+            sound.append("REM Sound card selected, no resident driver was requested")
+    if choice["cache"]:
+        cache = load + profile["paths"]["cache"]
+        if profile["os"] == "freedos":
+            cache += " buf 2048"
+        else:
+            cache += " /X"
+    order = profile.get("load_order") or "default"
+    sequence = []
+    if order == "mouse_first":
+        sequence = [mouse, cdrom, sound, net, cache]
+    elif order == "cd_first":
+        sequence = [cdrom, mouse, sound, net, cache]
+    elif order == "network_first":
+        sequence = [net, cdrom, mouse, sound, cache]
+    else:
+        sequence = [cdrom, mouse, sound, net, cache]
+    for item in sequence:
+        if not item:
+            continue
+        if isinstance(item, list):
+            cmds.extend(item)
+        else:
+            cmds.append(item)
+    # Guard: each driver path appears once.
+    seen = set()
+    unique = []
+    for cmd in cmds:
+        key = cmd.upper()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(cmd)
+    return unique
+
+
+def leaf_autoexec_lines(profile, choice):
+    high = uses_umb(profile, choice)
+    if choice["id"] in ("NET", "SOUND", "CACHE") and capabilities(profile)["umb"]:
+        high = True
+    lines = []
+    lines.append("ECHO %s" % choice["title"])
+    if profile["blaster"] and choice["memory"] != "safe":
+        lines.append("SET BLASTER=" + profile["blaster"])
+    for cmd in autoexec_loads(profile, choice, high):
+        lines.append(cmd)
+    if choice["memory"] == "safe":
+        lines.append("ECHO Safe mode: no memory manager, mouse, CD-ROM, sound, or network.")
+    lines.append("GOTO END")
+    lines.append("")
+    return lines
+
+
+def generate_autoexec(profile, choices, menu=None):
+    menu = menu or build_menu(choices, profile["os"])
+    lines = [
+        "@ECHO OFF",
+        "REM RetroNAS DOS startup AUTOEXEC",
+        "SET PATH=C:\\DOS;C:\\FDOS\\BIN;C:\\DRIVERS;C:\\NET;C:\\WINDOWS\\COMMAND",
+        "SET TEMP=C:\\TEMP",
+        "SET TMP=C:\\TEMP",
+        "IF NOT EXIST C:\\TEMP\\NUL MD C:\\TEMP",
+    ]
+    if profile["os"] == "freedos":
+        for choice in choices:
+            lines.append('IF "%%CONFIG%%"=="%s" GOTO %s' % (choice["number"], choice["id"]))
+        lines.append("GOTO END")
+        lines.append("")
+        for choice in choices:
+            lines.append(":%s" % choice["id"])
+            lines.extend(leaf_autoexec_lines(profile, choice))
+    else:
+        lines.append("GOTO %CONFIG%")
+        lines.append("")
+        for choice in choices:
+            lines.append(":%s" % choice["id"])
+            lines.extend(leaf_autoexec_lines(profile, choice))
+    lines.append(":END")
+    lines.append("ECHO Startup choice finished. MEMSAVE.BAT writes a MEM report.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def startup_names(profile):
+    if profile["os"] == "freedos":
+        return ("FDCONFIG.SYS", "FDAUTO.BAT", "CONFIG.SYS", "AUTOEXEC.BAT")
+    return ("CONFIG.SYS", "AUTOEXEC.BAT")
+
+
+def startup_source(profile, name):
+    if profile["os"] == "win98dos":
+        return "C:\\RNDOS\\" + name
+    return "C:\\" + name
+
+
+def generate_install_bat(profile, menu=None):
+    os_name = profile["os"]
+    names = startup_names(profile)
+    lines = [
+        "@ECHO OFF",
+        "REM RetroNAS DOS startup installer",
+        "ECHO RetroNAS startup installer",
+        "ECHO WARNING: this replaces the startup files used by the boot menu.",
+        "ECHO Special lines such as SCSI drivers, keyboard, and country settings",
+        "ECHO in those files are not copied into the new menu.",
+        "ECHO The first originals are kept in C:\\RNBOOT\\ORIG and are never overwritten.",
+        "ECHO Press Ctrl+C to stop, or",
+        "PAUSE",
+        "IF NOT EXIST C:\\RNBOOT\\NUL MD C:\\RNBOOT",
+        "IF NOT EXIST C:\\RNBOOT\\NUL GOTO FAIL",
+        "IF NOT EXIST C:\\RNBOOT\\ORIG\\NUL MD C:\\RNBOOT\\ORIG",
+        "IF NOT EXIST C:\\RNBOOT\\ORIG\\NUL GOTO FAIL",
+        "IF NOT EXIST C:\\RNBOOT\\LAST\\NUL MD C:\\RNBOOT\\LAST",
+        "IF NOT EXIST C:\\RNBOOT\\LAST\\NUL GOTO FAIL",
+    ]
+    if os_name == "win98dos":
+        lines.extend(
+            [
+                "ECHO Windows 98 DOS mode files go in C:\\RNDOS.",
+                "ECHO The normal Windows CONFIG.SYS is left unchanged.",
+                "IF NOT EXIST C:\\RNDOS\\NUL MD C:\\RNDOS",
+                "IF NOT EXIST C:\\RNDOS\\NUL GOTO FAIL",
+            ]
+        )
+    lines.append("IF EXIST C:\\RNBOOT\\ORIG\\SAVED.TXT GOTO HAVEORIG")
+    for name in names:
+        src = startup_source(profile, name)
+        lines.append("IF EXIST %s COPY %s C:\\RNBOOT\\ORIG\\%s" % (src, src, name))
+        lines.append("IF EXIST %s IF NOT EXIST C:\\RNBOOT\\ORIG\\%s GOTO FAIL" % (src, name))
+        lines.append("IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\ORIG\\%s COPY C:\\RNBOOT\\ORIG\\%s C:\\RNBOOT\\LAST\\%s" % (name, name, name, name))
+    lines.append("ECHO originals saved> C:\\RNBOOT\\ORIG\\SAVED.TXT")
+    lines.append("IF NOT EXIST C:\\RNBOOT\\ORIG\\SAVED.TXT GOTO FAIL")
+    lines.append(":HAVEORIG")
+    if os_name == "win98dos":
+        lines.extend(
+            [
+                "COPY CONFIG.SYS C:\\RNDOS\\CONFIG.SYS",
+                "IF NOT EXIST C:\\RNDOS\\CONFIG.SYS GOTO FAIL",
+                "COPY AUTOEXEC.BAT C:\\RNDOS\\AUTOEXEC.BAT",
+                "IF NOT EXIST C:\\RNDOS\\AUTOEXEC.BAT GOTO FAIL",
+                "COPY MEMSAVE.BAT C:\\RNDOS\\MEMSAVE.BAT",
+            ]
+        )
+    else:
+        if os_name == "freedos":
+            lines.extend(
+                [
+                    "COPY FDCONFIG.SYS C:\\FDCONFIG.SYS",
+                    "IF NOT EXIST C:\\FDCONFIG.SYS GOTO FAIL",
+                    "COPY FDAUTO.BAT C:\\FDAUTO.BAT",
+                    "IF NOT EXIST C:\\FDAUTO.BAT GOTO FAIL",
+                ]
+            )
+        lines.extend(
+            [
+                "IF EXIST CONFIG.SYS COPY CONFIG.SYS C:\\CONFIG.SYS",
+                "COPY AUTOEXEC.BAT C:\\AUTOEXEC.BAT",
+                "IF NOT EXIST C:\\AUTOEXEC.BAT GOTO FAIL",
+                "COPY MEMSAVE.BAT C:\\MEMSAVE.BAT",
+            ]
+        )
+    lines.extend(
+        [
+            "COPY RESTORE.BAT C:\\RNBOOT\\RESTORE.BAT",
+            "COPY RESTORIG.BAT C:\\RNBOOT\\RESTORIG.BAT",
+            "COPY RESTLAST.BAT C:\\RNBOOT\\RESTLAST.BAT",
+            "COPY MARKOK.BAT C:\\RNBOOT\\MARKOK.BAT",
+            "ECHO Install finished. Reboot, then run MARKOK if the new menu works.",
+            "ECHO To go back, run C:\\RNBOOT\\RESTORE.BAT",
+            "GOTO END",
+            "",
+            ":FAIL",
+            "ECHO Install stopped because a backup or copy failed.",
+            "ECHO The new startup files were not all copied.",
+            "",
+            ":END",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def restore_lines(profile, folder):
+    lines = []
+    dest_root = "C:\\RNDOS\\" if profile["os"] == "win98dos" else "C:\\"
+    for name in startup_names(profile):
+        dest = dest_root + name
+        lines.append("IF EXIST C:\\RNBOOT\\%s\\%s COPY C:\\RNBOOT\\%s\\%s %s" % (folder, name, folder, name, dest))
+        lines.append(
+            "IF NOT EXIST C:\\RNBOOT\\%s\\%s IF EXIST %s DEL %s" % (folder, name, dest, dest)
+        )
+    return lines
+
+
+def generate_restore_bat(profile):
+    lines = [
+        "@ECHO OFF",
+        "REM Restore original startup files or the last working setup",
+        "ECHO RetroNAS restore",
+        "ECHO O  Original startup files from the first install",
+        "ECHO L  Last working setup",
+        'IF "%1"=="O" GOTO ORIG',
+        'IF "%1"=="o" GOTO ORIG',
+        'IF "%1"=="L" GOTO LAST',
+        'IF "%1"=="l" GOTO LAST',
+        "ECHO Run RESTORE O to restore the originals.",
+        "ECHO Run RESTORE L to restore the last working setup.",
+        "ECHO Or run RESTORIG.BAT or RESTLAST.BAT.",
+        "GOTO END",
+        ":ORIG",
+        "ECHO Restoring original startup files",
+    ]
+    lines.extend(restore_lines(profile, "ORIG"))
+    lines.extend(["ECHO Original startup files restored. Reboot.", "GOTO END", ":LAST", "ECHO Restoring last working setup"])
+    lines.extend(restore_lines(profile, "LAST"))
+    lines.extend(["ECHO Last working setup restored. Reboot.", "", ":END", ""])
+    return "\n".join(lines)
+
+
+def generate_restorig_bat():
+    return "\n".join(["@ECHO OFF", "CALL C:\\RNBOOT\\RESTORE.BAT O", ""])
+
+
+def generate_restlast_bat():
+    return "\n".join(["@ECHO OFF", "CALL C:\\RNBOOT\\RESTORE.BAT L", ""])
+
+
+def generate_markok_bat(profile):
+    os_name = profile["os"]
+    lines = [
+        "@ECHO OFF",
+        "REM Keep the current startup files as the last working setup",
+        "IF NOT EXIST C:\\RNBOOT\\LAST\\NUL MD C:\\RNBOOT\\LAST",
+    ]
+    if os_name == "win98dos":
+        lines.append("IF EXIST C:\\RNDOS\\CONFIG.SYS COPY C:\\RNDOS\\CONFIG.SYS C:\\RNBOOT\\LAST\\CONFIG.SYS")
+        lines.append("IF EXIST C:\\RNDOS\\AUTOEXEC.BAT COPY C:\\RNDOS\\AUTOEXEC.BAT C:\\RNBOOT\\LAST\\AUTOEXEC.BAT")
+    elif os_name == "freedos":
+        for name in ("FDCONFIG.SYS", "FDAUTO.BAT", "CONFIG.SYS", "AUTOEXEC.BAT"):
+            lines.append("IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\LAST\\%s" % (name, name, name))
+    else:
+        for name in ("CONFIG.SYS", "AUTOEXEC.BAT"):
+            lines.append("IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\LAST\\%s" % (name, name, name))
+    lines.extend(["ECHO Last working setup saved.", ""])
+    return "\n".join(lines)
+
+
+def generate_memsave_bat():
+    return "\n".join(
+        [
+            "@ECHO OFF",
+            "REM Save MEM output for the RetroNAS builder. Figures come from this PC.",
+            "IF NOT EXIST C:\\RNBOOT\\NUL MD C:\\RNBOOT",
+            "IF EXIST C:\\FDOS\\BIN\\MEM.EXE C:\\FDOS\\BIN\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
+            "IF EXIST C:\\FREEDOS\\BIN\\MEM.EXE C:\\FREEDOS\\BIN\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
+            "IF EXIST C:\\DOS\\MEM.EXE C:\\DOS\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
+            "IF EXIST C:\\WINDOWS\\COMMAND\\MEM.EXE C:\\WINDOWS\\COMMAND\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
+            "IF NOT EXIST C:\\RNBOOT\\MEMRPT.TXT MEM /C > C:\\RNBOOT\\MEMRPT.TXT",
+            "ECHO Saved C:\\RNBOOT\\MEMRPT.TXT",
+            "ECHO Copy that file back to RetroNAS. The builder will not invent numbers.",
+            "",
+        ]
+    )
+
+
+def generate_readme(profile, choices):
+    lines = [
+        "RetroNAS DOS startup files for profile %s" % profile["name"],
+        "OS: %s" % profile["os"],
+        "CPU: %s" % profile["cpu"],
+        "Memory KB: %s" % profile["memory_kb"],
+        "",
+        "Menu choices:",
+    ]
+    for choice in choices:
+        lines.append("  %s. %s" % (choice["number"], choice["title"]))
+    lines.append("")
+    lines.append("Omitted choices:")
+    notes = omitted_notes(profile)
+    if notes:
+        lines.extend("  " + note for note in notes)
+    else:
+        lines.append("  none")
+    lines.extend(
+        [
+            "",
+            "Copy this folder to the DOS PC, then run INSTALL.BAT.",
+            "INSTALL.BAT warns that the current startup files will be replaced.",
+            "The first originals are saved in C:\\RNBOOT\\ORIG and are never overwritten.",
+            "After a good boot, run MARKOK.BAT to keep that setup as last working.",
+            "RESTORE O restores the originals. RESTORE L restores the last working setup.",
+            "MEMSAVE.BAT writes MEM /C output to C:\\RNBOOT\\MEMRPT.TXT.",
+            "",
+            "MS-DOS and Windows files must come from your own media.",
+            "See DRIVERS.TXT for files this builder does not include.",
+            "",
+        ]
+    )
+    if profile["os"] == "win98dos":
+        lines.extend(
+            [
+                "Windows 98: INSTALL.BAT writes C:\\RNDOS and does not replace the",
+                "normal Windows CONFIG.SYS. Attach C:\\RNDOS\\CONFIG.SYS in the",
+                "shortcut MS-DOS mode settings.",
+                "",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def generate_drivers_txt(profile):
+    lines = [
+        "Drivers and system files",
+        "",
+        "This folder may include FreeDOS parts whose licenses allow copying.",
+        "See LICENSES.TXT. Other files must be supplied by you.",
+        "",
+        "Needed paths for this profile:",
+        "  HIMEM: %s" % profile["paths"]["himem"],
+        "  EMM:   %s" % profile["paths"]["emm"],
+        "  Mouse: %s" % profile["paths"]["mouse"],
+        "  CD:    %s" % profile["paths"]["cd_driver"],
+        "  CDX:   %s" % profile["paths"]["cd_redir"],
+        "  Cache: %s" % profile["paths"]["cache"],
+        "",
+        "Links:",
+    ]
+    for key, url in DRIVER_LINKS.items():
+        lines.append("  %s: %s" % (key, url))
+    lines.append("")
+    return "\n".join(lines)
+
+
+LICENSES_TEXT = """RetroNAS DOS startup builder licenses
+
+Startup files generated by this module (CONFIG.SYS, FDCONFIG.SYS,
+AUTOEXEC.BAT, FDAUTO.BAT, INSTALL.BAT, RESTORE.BAT, MARKOK.BAT,
+MEMSAVE.BAT) are original RetroNAS work under the repository MIT license.
+
+Optional bundled FreeDOS parts, when present under drivers/:
+
+- CTMOUSE.EXE (CuteMouse): GNU General Public License version 2.
+  Source: https://gitlab.com/FreeDOS/base/ctmouse
+- HIMEMX.EXE: GNU General Public License, Artistic License, and
+  Public Domain portions. Source: https://gitlab.com/FreeDOS/base/himemx
+- JEMM386.EXE: Artistic License. Source: https://gitlab.com/FreeDOS/base/jemm
+
+Not bundled, link or supply your own:
+
+- SHSUCDX: copyright reserved, free use. Not copied into this module.
+- UDVD2, OAKCDROM, packet drivers, Creative DOS drivers: vendor or
+  FreeDOS packages; download from the listed pages.
+- HIMEM.SYS, EMM386.EXE, MSCDEX.EXE, SMARTDRV.EXE: Microsoft files
+  from your own MS-DOS or Windows media.
+
+No Phil's Computer Lab files are included.
+"""
+
+
+def generate_files(profile):
+    profile = normalize_profile(profile)
+    choices = build_choices(profile)
+    if not choices:
+        raise BuilderError("no menu choices could be built")
+    menu = build_menu(choices, profile["os"])
+    files = {}
+    config = generate_config(profile, choices, menu)
+    auto = generate_autoexec(profile, choices, menu)
+    if profile["os"] == "freedos":
+        files["FDCONFIG.SYS"] = crlf(config)
+        files["FDAUTO.BAT"] = crlf(auto)
+        files["CONFIG.SYS"] = crlf(config)
+        files["AUTOEXEC.BAT"] = crlf(auto)
+    else:
+        files["CONFIG.SYS"] = crlf(config)
+        files["AUTOEXEC.BAT"] = crlf(auto)
+    files["INSTALL.BAT"] = crlf(generate_install_bat(profile, menu))
+    files["RESTORE.BAT"] = crlf(generate_restore_bat(profile))
+    files["RESTORIG.BAT"] = crlf(generate_restorig_bat())
+    files["RESTLAST.BAT"] = crlf(generate_restlast_bat())
+    files["MARKOK.BAT"] = crlf(generate_markok_bat(profile))
+    files["MEMSAVE.BAT"] = crlf(generate_memsave_bat())
+    files["README.TXT"] = crlf(generate_readme(profile, choices))
+    files["DRIVERS.TXT"] = crlf(generate_drivers_txt(profile))
+    files["LICENSES.TXT"] = crlf(LICENSES_TEXT)
+    files["CHOICES.TXT"] = crlf(
+        "\n".join("%s %s" % (c["number"], c["title"]) for c in choices) + "\n"
+    )
+    files["PROFILE.JSON"] = json.dumps(profile, indent=2, sort_keys=True) + "\n"
+    return profile, choices, files
+
+
+def parse_mem_report(text):
+    if not isinstance(text, str):
+        text = text.decode("latin-1", "replace")
+    if "\x00" in text:
+        raise BuilderError("MEM report is not a text file")
+    largest = None
+    conventional = None
+    match = re.search(
+        r"Largest executable program size[^\n]*\(([0-9,]+)\s*bytes\)", text, re.I
+    )
+    if match:
+        largest = int(match.group(1).replace(",", ""))
+    else:
+        match = re.search(
+            r"Largest executable program size\s+([0-9,]+)", text, re.I
+        )
+        if match:
+            largest = int(match.group(1).replace(",", ""))
+    match = re.search(
+        r"^\s*Free\s+([0-9,]+).*$", text, re.I | re.M
+    )
+    # Prefer the conventional column on the Free line when present.
+    free_line = None
+    for line in text.splitlines():
+        if re.match(r"\s*Free\b", line, re.I):
+            free_line = line
+            break
+    if free_line:
+        nums = [int(n.replace(",", "")) for n in re.findall(r"[0-9][0-9,]*", free_line)]
+        bytesish = [n for n in nums if n >= 1024]
+        if bytesish:
+            conventional = bytesish[1] if len(bytesish) > 1 else bytesish[0]
+        elif nums:
+            conventional = nums[0]
+    modules = []
+    for line in text.splitlines():
+        if re.search(r"CTMOUSE|MOUSE", line, re.I):
+            modules.append(("mouse", line.strip()))
+        if re.search(r"RNCD001|SHSUCDX|MSCDEX|UDVD|OAKCD", line, re.I):
+            modules.append(("cdrom", line.strip()))
+        if re.search(r"SMARTDRV|LBACACHE", line, re.I):
+            modules.append(("cache", line.strip()))
+        if re.search(r"NE2000|3C509|RTSPKT|PACKET", line, re.I):
+            modules.append(("network", line.strip()))
+    if largest is None and conventional is None:
+        raise BuilderError("MEM report did not contain a free-memory figure")
+    return {
+        "largest_executable": largest,
+        "free_conventional": conventional,
+        "modules": modules,
+        "raw_excerpt": "\n".join(text.splitlines()[:40]),
+    }
+
+
+def suggest_from_mem(profile, report):
+    parsed = parse_mem_report(report) if isinstance(report, str) else report
+    suggestions = []
+    measured = []
+    if parsed.get("largest_executable") is not None:
+        measured.append(
+            "Largest executable program size from the uploaded MEM report: %s bytes"
+            % parsed["largest_executable"]
+        )
+    if parsed.get("free_conventional") is not None:
+        measured.append(
+            "Free conventional memory from the uploaded MEM report: %s bytes"
+            % parsed["free_conventional"]
+        )
+    cap = capabilities(normalize_profile(profile) if "paths" not in profile else profile)
+    names = [item[0] for item in parsed.get("modules") or []]
+    order = "default"
+    if cap["umb"]:
+        if "mouse" in names:
+            suggestions.append(
+                "The MEM report lists a mouse driver. If it is in conventional memory, keep LH/DEVICEHIGH on EMS or most-free-memory choices."
+            )
+        if "cdrom" in names:
+            suggestions.append(
+                "The MEM report lists a CD-ROM driver or redirector. Load the device driver with DEVICEHIGH on choices that create upper memory."
+            )
+        if "network" in names:
+            suggestions.append(
+                "The MEM report lists a packet driver. Try load_order=network_first only after measuring again; this builder will not guess a new free-memory figure."
+            )
+            order = "default"
+        if "cache" in names:
+            suggestions.append(
+                "A disk cache is resident. Use the most-free-memory choice when a game needs the conventional memory the cache is using."
+            )
+    if not suggestions:
+        suggestions.append(
+            "No driver line in the MEM report suggested a different load order. Measure again after changing one choice."
+        )
+    return {
+        "measured": measured,
+        "suggestions": suggestions,
+        "load_order": order,
+        "claimed_unmeasured_kb": None,
+    }
+
+
+def safe_join(root, *parts):
+    root_path = Path(root).resolve()
+    dest = root_path.joinpath(*parts).resolve()
+    if dest != root_path and root_path not in dest.parents:
+        raise BuilderError("path escapes the storage folder")
+    return dest
+
+
+def ensure_dir(path):
+    Path(path).mkdir(parents=True, exist_ok=True)
+
+
+def write_output_folder(files, dest, force=False):
+    dest = Path(dest)
+    if dest.exists():
+        existing = [p for p in dest.iterdir()]
+        if existing and not force:
+            raise BuilderError("output folder already exists; pass --force to replace generated files")
+        if existing and force:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            backup = dest.with_name(dest.name + ".bak-" + stamp)
+            dest.rename(backup)
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        if "/" in name or "\\" in name or name in (".", ".."):
+            raise BuilderError("generated file name is not safe")
+        path = dest / name
+        if isinstance(data, str):
+            path.write_bytes(data.encode("ascii", "replace"))
+        else:
+            path.write_bytes(data)
+    return dest
+
+
+def fat_short_name(name):
+    name = name.upper()
+    if "." in name:
+        base, ext = name.split(".", 1)
+    else:
+        base, ext = name, ""
+    base = re.sub(r"[^A-Z0-9_-]", "", base)[:8]
+    ext = re.sub(r"[^A-Z0-9_-]", "", ext)[:3]
+    if not base:
+        raise BuilderError("file name is not 8.3")
+    return base.ljust(8) + ext.ljust(3)
+
+
+def build_fat_image(files, kind="floppy"):
+    if kind == "floppy":
+        total_sectors = 2880
+        reserved = 1
+        fats = 2
+        root_entries = 224
+        sectors_per_fat = 9
+        sectors_per_cluster = 1
+        media = 0xF0
+        fat_bits = 12
+        volume = "RNDOSSTART"
+    elif kind == "disk":
+        total_sectors = 65536  # 32 MB
+        reserved = 1
+        fats = 2
+        root_entries = 512
+        sectors_per_fat = 64
+        sectors_per_cluster = 4
+        media = 0xF8
+        fat_bits = 16
+        volume = "RNDOSDISK"
+    else:
+        raise BuilderError("image kind must be floppy or disk")
+    sector = 512
+    root_sectors = (root_entries * 32 + sector - 1) // sector
+    data_start = reserved + fats * sectors_per_fat + root_sectors
+    cluster_count = (total_sectors - data_start) // sectors_per_cluster
+    image = bytearray(total_sectors * sector)
+
+    boot = bytearray(sector)
+    boot[0:3] = b"\xEB\x3C\x90"
+    boot[3:11] = b"RETNAS  "
+    struct.pack_into("<H", boot, 11, sector)
+    boot[13] = sectors_per_cluster
+    struct.pack_into("<H", boot, 14, reserved)
+    boot[16] = fats
+    struct.pack_into("<H", boot, 17, root_entries)
+    if total_sectors < 65536:
+        struct.pack_into("<H", boot, 19, total_sectors)
+    else:
+        struct.pack_into("<H", boot, 19, 0)
+        struct.pack_into("<I", boot, 32, total_sectors)
+    boot[21] = media
+    struct.pack_into("<H", boot, 22, sectors_per_fat)
+    struct.pack_into("<H", boot, 24, 18 if kind == "floppy" else 32)
+    struct.pack_into("<H", boot, 26, 2 if kind == "floppy" else 16)
+    boot[36] = 0x80
+    boot[38] = 0x29
+    struct.pack_into("<I", boot, 39, 0x524E444F)
+    boot[43:54] = volume.ljust(11).encode("ascii")
+    boot[54:62] = b"FAT12   " if fat_bits == 12 else b"FAT16   "
+    boot[510] = 0x55
+    boot[511] = 0xAA
+    image[0:sector] = boot
+
+    fat = [0] * (cluster_count + 2)
+    fat[0] = 0xFF0 if fat_bits == 12 else 0xFFF8
+    fat[1] = 0xFFF if fat_bits == 12 else 0xFFFF
+    next_cluster = 2
+    root = bytearray(root_sectors * sector)
+    root_index = 0
+
+    def alloc_chain(data):
+        nonlocal next_cluster
+        cluster_size = sectors_per_cluster * sector
+        needed = max(1, (len(data) + cluster_size - 1) // cluster_size) if data else 1
+        if not data:
+            needed = 0
+            return 0
+        if next_cluster + needed - 2 > cluster_count:
+            raise BuilderError("not enough space on the %s image" % kind)
+        start = next_cluster
+        for i in range(needed):
+            cluster = next_cluster
+            next_cluster += 1
+            fat[cluster] = 0xFFF if fat_bits == 12 else 0xFFFF
+            if i:
+                fat[cluster - 1] = cluster
+            offset = (data_start + (cluster - 2) * sectors_per_cluster) * sector
+            chunk = data[i * cluster_size : (i + 1) * cluster_size]
+            image[offset : offset + len(chunk)] = chunk
+        return start
+
+    for name, payload in files.items():
+        if root_index >= root_entries:
+            raise BuilderError("too many files for the root directory")
+        data = payload.encode("ascii", "replace") if isinstance(payload, str) else payload
+        short = fat_short_name(name)
+        start = alloc_chain(data)
+        entry = bytearray(32)
+        entry[0:11] = short.encode("ascii")
+        entry[11] = 0x20
+        struct.pack_into("<H", entry, 26, start)
+        struct.pack_into("<I", entry, 28, len(data))
+        root[root_index * 32 : (root_index + 1) * 32] = entry
+        root_index += 1
+
+    def pack_fat12(values):
+        out = bytearray(sectors_per_fat * sector)
+        for i in range(0, len(values), 2):
+            a = values[i] & 0xFFF
+            b = values[i + 1] & 0xFFF if i + 1 < len(values) else 0
+            triple = a | (b << 12)
+            pos = (i * 3) // 2
+            if pos + 2 < len(out):
+                out[pos] = triple & 0xFF
+                out[pos + 1] = (triple >> 8) & 0xFF
+                out[pos + 2] = (triple >> 16) & 0xFF
+        return out
+
+    def pack_fat16(values):
+        out = bytearray(sectors_per_fat * sector)
+        for i, value in enumerate(values):
+            if (i + 1) * 2 <= len(out):
+                struct.pack_into("<H", out, i * 2, value & 0xFFFF)
+        return out
+
+    packed = pack_fat12(fat) if fat_bits == 12 else pack_fat16(fat)
+    for n in range(fats):
+        start = (reserved + n * sectors_per_fat) * sector
+        image[start : start + len(packed)] = packed
+    root_off = (reserved + fats * sectors_per_fat) * sector
+    image[root_off : root_off + len(root)] = root
+    return bytes(image)
+
+
+def write_image(files, dest, kind, force=False):
+    dest = Path(dest)
+    if dest.exists() and not force:
+        raise BuilderError("image already exists; pass --force to replace it")
+    if dest.exists() and force:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        dest.rename(dest.with_name(dest.name + ".bak-" + stamp))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(build_fat_image(files, kind=kind))
+    return dest
+
+
+class Store:
+    def __init__(self, root, bundle=None):
+        self.root = Path(root)
+        self.bundle = Path(bundle) if bundle else None
+        ensure_dir(self.root / "profiles")
+        ensure_dir(self.root / "out")
+        ensure_dir(self.root / "images")
+        ensure_dir(self.root / "reports")
+
+    def profile_path(self, name):
+        name = validate_profile_name(name)
+        return safe_join(self.root, "profiles", name + ".json")
+
+    def save_profile(self, profile, force=False):
+        profile = normalize_profile(profile)
+        path = self.profile_path(profile["name"])
+        if path.exists() and not force:
+            raise BuilderError("profile already exists; pass --force to replace it")
+        if path.exists() and force:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            path.rename(path.with_name(path.name + ".bak-" + stamp))
+        path.write_text(json.dumps(profile, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return profile
+
+    def load_profile(self, name):
+        path = self.profile_path(name)
+        if not path.is_file():
+            raise BuilderError("profile not found")
+        return normalize_profile(json.loads(path.read_text(encoding="utf-8")))
+
+    def list_profiles(self):
+        names = []
+        folder = self.root / "profiles"
+        if folder.is_dir():
+            for item in sorted(folder.glob("*.json")):
+                names.append(item.stem)
+        return names
+
+    def generate(self, profile, force=False):
+        profile, choices, files = generate_files(profile)
+        dest = safe_join(self.root, "out", profile["name"])
+        write_output_folder(files, dest, force=force)
+        self._copy_bundle(dest)
+        return dest, choices
+
+    def _copy_bundle(self, dest):
+        if not self.bundle or not self.bundle.is_dir():
+            return
+        drivers = Path(dest) / "DRIVERS"
+        drivers.mkdir(exist_ok=True)
+        for item in self.bundle.iterdir():
+            if item.is_file() and DOS_FILE_RE.match(item.name):
+                target = drivers / item.name.upper()
+                if not target.exists():
+                    shutil.copy2(item, target)
+
+    def make_image(self, name, kind, force=False):
+        profile = self.load_profile(name)
+        _profile, _choices, files = generate_files(profile)
+        suffix = ".img" if kind == "floppy" else ".dsk"
+        dest = safe_join(self.root, "images", profile["name"] + suffix)
+        write_image(files, dest, kind, force=force)
+        return dest
+
+    def save_report(self, name, text, force=False):
+        name = validate_profile_name(name)
+        if len(text) > MAX_UPLOAD:
+            raise BuilderError("MEM report is too large")
+        parsed = parse_mem_report(text)
+        path = safe_join(self.root, "reports", name + ".txt")
+        if path.exists() and not force:
+            raise BuilderError("a MEM report already exists; pass --force to replace it")
+        path.write_text(text, encoding="latin-1", errors="replace")
+        profile = self.load_profile(name)
+        suggestion = suggest_from_mem(profile, parsed)
+        return parsed, suggestion
+
+
+FIELD_LABELS = {
+    "freedos": "FreeDOS",
+    "msdos622": "MS-DOS 6.22",
+    "win98dos": "Windows 98 DOS mode",
+    "8086": "8086 or 8088",
+    "286": "286",
+    "386": "386",
+    "486": "486",
+    "pentium": "Pentium",
+    "later": "Later than Pentium",
+    "none": "None",
+    "sb": "Sound Blaster",
+    "sb16": "Sound Blaster 16",
+    "awe32": "Sound Blaster AWE32",
+    "ess": "ESS",
+    "custom": "Other",
+    "ne2000": "NE2000",
+    "3c509": "3Com 3C509",
+    "rtl8139": "Realtek RTL8139",
+    "serial": "Serial",
+    "ps2": "PS/2",
+    "bus": "Bus",
+}
+
+PAGE_STYLE = """
+body { margin: 0; background: #f6f3ec; color: #1c1915; font: 16px/1.45 sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+h1, h2 { line-height: 1.2; }
+label { display: block; margin: 0.7rem 0 0.2rem; }
+input, select { width: 100%; max-width: 24rem; box-sizing: border-box; font: inherit; padding: 0.4rem; }
+input[type=checkbox] { width: auto; }
+input[type=submit] { width: auto; margin-top: 0.6rem; padding: 0.45rem 0.8rem; }
+.note { background: #fff; border: 1px solid #d9d1c3; padding: 0.7rem; }
+"""
+
+
+def html_page(title, body):
+    return (
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>%s</title><style>%s</style></head>"
+        "<body><main>\n%s\n</main></body></html>\n"
+        % (html.escape(title), PAGE_STYLE, body)
+    )
+
+
+def option_list(values, selected):
+    out = []
+    for value in values:
+        mark = " SELECTED" if value == selected else ""
+        label = FIELD_LABELS.get(value, value)
+        out.append('<OPTION VALUE="%s"%s>%s</OPTION>' % (html.escape(value), mark, html.escape(label)))
+    return "".join(out)
+
+
+def profile_form(profile=None, confirm=False, catalog=None, selected=None):
+    profile = profile or {}
+    memory_mb = ""
+    if profile.get("memory_kb"):
+        memory_mb = str(max(1, int(profile["memory_kb"]) // 1024))
+    else:
+        memory_mb = "4"
+    checked_cd = " CHECKED" if profile.get("cdrom", True) else ""
+    checked_ems = " CHECKED" if profile.get("ems_hardware") else ""
+    name_attr = ""
+    if profile.get("name"):
+        name_attr = ' VALUE="%s" READONLY' % html.escape(profile["name"], quote=True)
+    parts = [
+        '<FORM METHOD="POST" ACTION="/save">',
+        '<label>Profile name <INPUT NAME="name" SIZE="20" MAXLENGTH="32"%s></label>' % name_attr,
+        '<label>DOS <SELECT NAME="os">%s</SELECT></label>' % option_list(OS_CHOICES, profile.get("os") or "freedos"),
+        '<label>Processor <SELECT NAME="cpu">%s</SELECT></label>' % option_list(CPU_CHOICES, profile.get("cpu") or "486"),
+        '<label>Memory (MB) <INPUT NAME="memory_mb" VALUE="%s" SIZE="8"></label>' % html.escape(memory_mb, quote=True),
+        '<label>Sound card <SELECT NAME="sound">%s</SELECT></label>' % option_list(SOUND_CHOICES, profile.get("sound") or "none"),
+        '<label>Network card <SELECT NAME="network">%s</SELECT></label>' % option_list(NETWORK_CHOICES, profile.get("network") or "none"),
+        '<label>Mouse <SELECT NAME="mouse">%s</SELECT></label>' % option_list(MOUSE_CHOICES, profile.get("mouse") or "ps2"),
+        '<P><label><INPUT TYPE="CHECKBOX" NAME="cdrom" VALUE="1"%s> CD-ROM</label></P>' % checked_cd,
+        '<P><label><INPUT TYPE="CHECKBOX" NAME="ems_hardware" VALUE="1"%s> Hardware EMS board</label></P>' % checked_ems,
+        '<label>Sound command <INPUT NAME="sound_command" SIZE="32" VALUE="%s"></label>'
+        % html.escape((profile or {}).get("sound_command") or "", quote=True),
+    ]
+    if catalog:
+        parts.append("<P>Menu choices to include. FreeDOS can show at most 9.</P>")
+        chosen = set(selected or [])
+        for choice in catalog:
+            mark = " CHECKED" if choice["id"] in chosen else ""
+            parts.append(
+                '<P><label><INPUT TYPE="CHECKBOX" NAME="choice" VALUE="%s"%s> %s</label></P>'
+                % (html.escape(choice["id"], quote=True), mark, html.escape(choice["title"]))
+            )
+    if confirm:
+        parts.append(
+            '<P><label><INPUT TYPE="CHECKBOX" NAME="confirm" VALUE="replace"> Replace this profile and keep a timestamped backup</label></P>'
+        )
+        parts.append('<P><INPUT TYPE="SUBMIT" VALUE="Save changes"></P>')
+    else:
+        parts.append('<P><INPUT TYPE="SUBMIT" VALUE="Save profile"></P>')
+    parts.append("</FORM>")
+    return "\n".join(parts)
+
+
+def confirm_page(name, action, message, fields=None):
+    body = [
+        "<H1>Replace existing files?</H1>",
+        '<P class="note">%s</P>' % html.escape(message),
+        "<P>The current files are renamed with a timestamp before the new ones are written.</P>",
+        '<FORM METHOD="POST" ACTION="%s">' % html.escape(action, quote=True),
+        '<INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">' % html.escape(name, quote=True),
+        '<INPUT TYPE="HIDDEN" NAME="confirm" VALUE="replace">',
+    ]
+    for key, value in (fields or {}).items():
+        if key in ("name", "confirm"):
+            continue
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            body.append(
+                '<INPUT TYPE="HIDDEN" NAME="%s" VALUE="%s">'
+                % (html.escape(str(key), quote=True), html.escape(str(item), quote=True))
+            )
+    body.extend(
+        [
+            '<P><INPUT TYPE="SUBMIT" VALUE="Replace and keep a backup"></P>',
+            "</FORM>",
+            '<P><A HREF="/profile?name=%s">Back</A></P>' % html.escape(name, quote=True),
+        ]
+    )
+    return html_page("Replace existing files", "\n".join(body))
+
+
+def render_home(store, message=""):
+    rows = []
+    for name in store.list_profiles():
+        rows.append(
+            '<LI><A HREF="/profile?name=%s">%s</A></LI>'
+            % (html.escape(name, quote=True), html.escape(name))
+        )
+    body = [
+        "<H1>RetroNAS DOS startup builder</H1>",
+        "<P>Build a boot menu for FreeDOS, your own MS-DOS 6.22, or Windows 98 DOS mode.</P>",
+        '<P class="note">Installing replaces the PC startup files. Lines such as SCSI drivers, keyboard, and country settings are not copied into the new menu. INSTALL.BAT shows this warning before it copies anything.</P>',
+    ]
+    if message:
+        body.append("<P><B>%s</B></P>" % html.escape(message))
+    body.extend(
+        [
+            "<H2>New profile</H2>",
+            profile_form(),
+            "<H2>Saved profiles</H2>",
+            "<UL>%s</UL>" % ("\n".join(rows) if rows else "<LI>none</LI>"),
+            "<P>JSON profile schema: <A HREF=\"/schema.json\">/schema.json</A></P>",
+            "<P>This page does not invent free-memory figures. Upload a MEM report after a real boot.</P>",
+        ]
+    )
+    return html_page("DOS startup builder", "\n".join(body))
+
+
+def render_profile(store, name, message=""):
+    profile = store.load_profile(name)
+    choices = build_choices(profile)
+    catalog = catalog_choices(profile)
+    items = "".join(
+        "<LI>%s</LI>" % html.escape(c["title"]) for c in choices
+    )
+    notes = "".join("<LI>%s</LI>" % html.escape(n) for n in omitted_notes(profile))
+    default_id = preferred_choice_id(choices)
+    default_title = next(c["title"] for c in choices if c["id"] == default_id)
+    body = [
+        "<H1>Profile %s</H1>" % html.escape(profile["name"]),
+    ]
+    if message:
+        body.append("<P><B>%s</B></P>" % html.escape(message))
+    body.extend(
+        [
+            "<P>%s, %s, %s MB</P>"
+            % (
+                html.escape(FIELD_LABELS.get(profile["os"], profile["os"])),
+                html.escape(FIELD_LABELS.get(profile["cpu"], profile["cpu"])),
+                max(1, profile["memory_kb"] // 1024),
+            ),
+            '<P class="note">Installing replaces the startup files on the PC. SCSI, keyboard, and country lines in the old files are not kept. The first originals stay in C:\\RNBOOT\\ORIG.</P>',
+            "<H2>Edit this profile</H2>",
+            profile_form(profile, confirm=True, catalog=catalog, selected=[c["id"] for c in choices]),
+            "<P>Default choice: %s</P>" % html.escape(default_title),
+            "<H2>Menu choices</H2><OL>%s</OL>" % items,
+            "<H2>Omitted</H2><UL>%s</UL>" % (notes or "<LI>none</LI>"),
+            '<FORM METHOD="POST" ACTION="/generate"><INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">'
+            '<P><INPUT TYPE="SUBMIT" VALUE="Write folder on the share"></P></FORM>'
+            % html.escape(profile["name"], quote=True),
+            '<FORM METHOD="POST" ACTION="/floppy"><INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">'
+            '<P><INPUT TYPE="SUBMIT" VALUE="Write floppy image"></P></FORM>'
+            % html.escape(profile["name"], quote=True),
+            '<FORM METHOD="POST" ACTION="/disk"><INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">'
+            '<P><INPUT TYPE="SUBMIT" VALUE="Write disk image"></P></FORM>'
+            % html.escape(profile["name"], quote=True),
+            "<H2>MEM report</H2>",
+            '<FORM METHOD="POST" ACTION="/mem" ENCTYPE="multipart/form-data">',
+            '<INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">' % html.escape(profile["name"], quote=True),
+            '<P><INPUT TYPE="FILE" NAME="report"></P>',
+            '<P><INPUT TYPE="SUBMIT" VALUE="Read MEM report"></P></FORM>',
+            '<P><A HREF="/">Back</A></P>',
+        ]
+    )
+    return html_page("Profile " + profile["name"], "\n".join(body))
+
+
+SCHEMA = {
+    "schema": 1,
+    "name": "office-486",
+    "os": "freedos | msdos622 | win98dos",
+    "cpu": "8086 | 286 | 386 | 486 | pentium | later",
+    "memory_kb": 4096,
+    "sound": "none | sb | sb16 | awe32 | ess | custom",
+    "blaster": "A220 I5 D1 H5 P330 T6",
+    "network": "none | ne2000 | 3c509 | rtl8139 | custom",
+    "packet_driver": "NE2000.COM",
+    "packet_args": "0x60 3 0x300",
+    "cdrom": True,
+    "cdrom_driver": "udvd2 | oakcdrom | user",
+    "mouse": "none | serial | ps2 | bus",
+    "cache": True,
+    "ems_hardware": False,
+    "load_order": "default | mouse_first | cd_first | network_first",
+    "games": [{"name": "DOOM", "memory": "ems", "mouse": True, "cdrom": False, "sound": True}],
+    "menu_choices": ["EMSMC", "XMSMC", "SAFE"],
+    "sound_command": "C:\\DRIVERS\\SOUND.EXE",
+    "notes": "optional short label",
+}
+
+
+def parse_form(handler):
+    length = int(handler.headers.get("Content-Length") or 0)
+    if length > MAX_JSON:
+        raise BuilderError("form is too large")
+    raw = handler.rfile.read(length) if length else b""
+    ctype = handler.headers.get("Content-Type") or ""
+    if "multipart/form-data" in ctype:
+        return parse_multipart(raw, ctype)
+    fields = urllib.parse.parse_qs(raw.decode("latin-1"), keep_blank_values=True)
+    parsed = {}
+    for key, vals in fields.items():
+        if key == "choice":
+            parsed[key] = vals
+        else:
+            parsed[key] = vals[0] if vals else ""
+    return parsed, {}
+
+
+def parse_multipart(raw, ctype):
+    match = re.search(r"boundary=([^;]+)", ctype)
+    if not match:
+        raise BuilderError("missing multipart boundary")
+    boundary = match.group(1).strip().strip('"').encode("ascii", "ignore")
+    fields = {}
+    files = {}
+    parts = raw.split(b"--" + boundary)
+    for part in parts:
+        if not part or part in (b"--\r\n", b"--"):
+            continue
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        header_blob, _, body = part.partition(b"\r\n\r\n")
+        if body.endswith(b"\r\n"):
+            body = body[:-2]
+        headers = header_blob.decode("latin-1", "replace")
+        disp = ""
+        for line in headers.split("\r\n"):
+            if line.lower().startswith("content-disposition:"):
+                disp = line
+        name_m = re.search(r'name="([^"]+)"', disp)
+        file_m = re.search(r'filename="([^"]*)"', disp)
+        if not name_m:
+            continue
+        name = name_m.group(1)
+        if file_m is not None:
+            filename = os.path.basename(file_m.group(1).replace("\\", "/"))
+            if filename and not re.match(r"^[A-Za-z0-9._-]{1,40}$", filename):
+                raise BuilderError("upload file name is not allowed")
+            if len(body) > MAX_UPLOAD:
+                raise BuilderError("upload is too large")
+            files[name] = body
+        else:
+            fields[name] = body.decode("latin-1", "replace")
+    return fields, files
+
+
+class Handler(BaseHTTPRequestHandler):
+    store = None
+    server_version = "RetroNAS-DOS-Startup/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send(self, code, content_type, body):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        try:
+            if parsed.path in ("/", "/index.html"):
+                self._send(200, "text/html", render_home(self.store))
+                return
+            if parsed.path == "/schema.json":
+                self._send(200, "application/json", json.dumps(SCHEMA, indent=2) + "\n")
+                return
+            if parsed.path == "/profile":
+                name = (query.get("name") or [""])[0]
+                self._send(200, "text/html", render_profile(self.store, name))
+                return
+            self._send(404, "text/plain", "not found\n")
+        except BuilderError as exc:
+            self._send(400, "text/html", render_home(self.store, str(exc)))
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            fields, files = parse_form(self)
+            if parsed.path == "/save":
+                force = fields.get("confirm") == "replace"
+                try:
+                    profile = self.store.save_profile(fields, force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        name = validate_profile_name(fields.get("name") or "")
+                        self._send(
+                            200,
+                            "text/html",
+                            confirm_page(
+                                name,
+                                "/save",
+                                "This profile already exists. Saving again keeps a timestamped backup of the old profile.",
+                                fields,
+                            ),
+                        )
+                        return
+                    raise
+                self._send(200, "text/html", render_profile(self.store, profile["name"], "Profile saved"))
+                return
+            name = fields.get("name") or ""
+            force = fields.get("confirm") == "replace"
+            if parsed.path == "/generate":
+                try:
+                    dest, _choices = self.store.generate(self.store.load_profile(name), force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/generate", "A generated folder already exists for this profile."))
+                        return
+                    raise
+                self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
+                return
+            if parsed.path == "/floppy":
+                try:
+                    dest = self.store.make_image(name, "floppy", force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/floppy", "A floppy image already exists for this profile."))
+                        return
+                    raise
+                self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
+                return
+            if parsed.path == "/disk":
+                try:
+                    dest = self.store.make_image(name, "disk", force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/disk", "A disk image already exists for this profile."))
+                        return
+                    raise
+                self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
+                return
+            if parsed.path == "/mem":
+                blob = files.get("report") or b""
+                parsed_mem, suggestion = self.store.save_report(name, blob.decode("latin-1", "replace"), force=True)
+                lines = ["<H1>MEM suggestions</H1>"]
+                for item in suggestion["measured"]:
+                    lines.append("<P>%s</P>" % html.escape(item))
+                lines.append("<UL>")
+                for item in suggestion["suggestions"]:
+                    lines.append("<LI>%s</LI>" % html.escape(item))
+                lines.append("</UL><P>No unmeasured free-memory figure is claimed.</P>")
+                lines.append('<P><A HREF="/profile?name=%s">Back</A></P>' % html.escape(name, quote=True))
+                self._send(200, "text/html", html_page("MEM suggestions", "\n".join(lines)))
+                return
+            self._send(404, "text/plain", "not found\n")
+        except BuilderError as exc:
+            self._send(400, "text/html", render_home(self.store, str(exc)))
+
+
+def cmd_serve(store, host, port):
+    Handler.store = store
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    sys.stderr.write("DOS startup builder on %s:%s root=%s\n" % (host, port, store.root))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def load_profile_arg(path_or_name, store):
+    if os.path.isfile(path_or_name):
+        raw = json.loads(Path(path_or_name).read_text(encoding="utf-8"))
+        return normalize_profile(raw)
+    return store.load_profile(path_or_name)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="RetroNAS DOS startup menu builder")
+    parser.add_argument("--root", default=os.environ.get("DOS_STARTUP_ROOT", DEFAULT_ROOT))
+    parser.add_argument("--bundle", default=os.environ.get("DOS_STARTUP_BUNDLE", DEFAULT_BUNDLE))
+    sub = parser.add_subparsers(dest="cmd")
+
+    p_save = sub.add_parser("save")
+    p_save.add_argument("profile")
+    p_save.add_argument("--force", action="store_true")
+
+    p_gen = sub.add_parser("generate")
+    p_gen.add_argument("profile")
+    p_gen.add_argument("--out")
+    p_gen.add_argument("--force", action="store_true")
+
+    p_menu = sub.add_parser("menu")
+    p_menu.add_argument("profile")
+
+    p_floppy = sub.add_parser("floppy")
+    p_floppy.add_argument("profile")
+    p_floppy.add_argument("--out")
+    p_floppy.add_argument("--force", action="store_true")
+
+    p_disk = sub.add_parser("disk")
+    p_disk.add_argument("profile")
+    p_disk.add_argument("--out")
+    p_disk.add_argument("--force", action="store_true")
+
+    p_mem = sub.add_parser("mem-suggest")
+    p_mem.add_argument("profile")
+    p_mem.add_argument("report")
+
+    sub.add_parser("list")
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("--host", default=DEFAULT_HOST)
+    p_serve.add_argument("--port", type=int, default=DEFAULT_PORT)
+    sub.add_parser("status")
+    sub.add_parser("schema")
+
+    args = parser.parse_args(argv)
+    store = Store(args.root, bundle=args.bundle)
+    cmd = args.cmd or "status"
+    try:
+        if cmd == "status":
+            print("RetroNAS DOS startup builder")
+            print("root: %s" % store.root)
+            print("port: %s" % DEFAULT_PORT)
+            print("profiles: %s" % len(store.list_profiles()))
+            return 0
+        if cmd == "schema":
+            print(json.dumps(SCHEMA, indent=2))
+            return 0
+        if cmd == "list":
+            for name in store.list_profiles():
+                print(name)
+            return 0
+        if cmd == "save":
+            raw = json.loads(Path(args.profile).read_text(encoding="utf-8"))
+            profile = store.save_profile(raw, force=args.force)
+            print("saved %s" % profile["name"])
+            return 0
+        if cmd == "generate":
+            profile = load_profile_arg(args.profile, store)
+            if args.out:
+                _p, choices, files = generate_files(profile)
+                write_output_folder(files, args.out, force=args.force)
+                print(args.out)
+            else:
+                dest, choices = store.generate(profile, force=args.force)
+                print(dest)
+            return 0
+        if cmd == "menu":
+            profile = load_profile_arg(args.profile, store)
+            for choice in build_choices(profile):
+                print("%s %s" % (choice["number"], choice["title"]))
+            print("default: %s" % preferred_choice_id(build_choices(profile)))
+            for note in omitted_notes(profile):
+                print("omit: %s" % note)
+            return 0
+        if cmd in ("floppy", "disk"):
+            profile = load_profile_arg(args.profile, store)
+            _p, _c, files = generate_files(profile)
+            kind = "floppy" if cmd == "floppy" else "disk"
+            dest = args.out or str(store.root / "images" / (profile["name"] + (".img" if kind == "floppy" else ".dsk")))
+            write_image(files, dest, kind, force=args.force)
+            print(dest)
+            return 0
+        if cmd == "mem-suggest":
+            profile = load_profile_arg(args.profile, store)
+            text = Path(args.report).read_text(encoding="latin-1")
+            suggestion = suggest_from_mem(profile, text)
+            for item in suggestion["measured"]:
+                print(item)
+            for item in suggestion["suggestions"]:
+                print("suggest: %s" % item)
+            print("unmeasured figures claimed: none")
+            return 0
+        if cmd == "serve":
+            return cmd_serve(store, args.host, args.port)
+    except BuilderError as exc:
+        sys.stderr.write("error: %s\n" % exc)
+        return 2
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

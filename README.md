@@ -34,6 +34,7 @@ companion tool links.
 * **FidoNet / fsxNet node** — binkd BinkP mailer, Husky hpt tosser, GoldED+
   share, optional dial-up (`fidonet`, TCP 24554)
 * **Computer systems for RomM** — MS-DOS, Windows, Classic Mac OS, Mac OS X, OS/2, and network OS import (`computers-romm`)
+* **DOS startup builder** — boot menus for FreeDOS, MS-DOS 6.22, and Windows 98 DOS mode (`dos-startup`, TCP 8128)
 * **160+ Install menu modules** on the `testing` branch
 
 ### Comparison
@@ -2918,6 +2919,25 @@ hardlinks from a `Computers/` tree. RomM CIFS now installs a RetroNAS-owned
 flattener instead of downloading a third-party script.
 
 Full notes: [doc/computers_romm.md](doc/computers_romm.md). Tests: `tests/test-computers-romm.sh`.
+
+
+## Optional: DOS startup menu builder
+
+The *Install* menu entry *dos-startup* (index 172) builds CONFIG.SYS /
+AUTOEXEC.BAT boot menus for FreeDOS, your own MS-DOS 6.22, and Windows 98
+DOS mode. Enter the PC details on the web page at TCP **8128** or with a
+JSON profile. Generated folders, floppy images, and disk images go under
+`{{ retronas_path }}/dos-startup`. Existing files are not overwritten
+unless you pass `--force`.
+
+The DOS installer keeps the first original startup files and can restore
+either those originals or the last working setup. MEM reports can be fed
+back for load-order suggestions. The builder does not invent free-memory
+figures.
+
+MS-DOS and Windows files must come from your own media.
+
+Full notes: [doc/dos_startup.md](doc/dos_startup.md). Tests: `tests/test-dos-startup.sh`.
 
 
 
