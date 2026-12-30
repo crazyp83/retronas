@@ -255,18 +255,22 @@ The original image is never changed.
 Supported targets: Windows XP and Windows 2000, 32-bit only.
 Windows Server 2003 is experimental. Use `--experimental` for that.
 
-What was proven by hand on Debian 13 amd64, in QEMU:
+What an earlier hand test proved on Debian 13 amd64, in QEMU:
 
 - XP Professional volume license, no service pack, plus SP3, integrated and booted.
 - AHCI and NVMe text-mode drivers on that SP3 disc. Setup then saw a disk it could not see before.
 
-What was not proven:
+A later check used real XP, 2000 and 2003 discs for driver insertion and ISO rebuild.
+That check is not the same as running this tool's Wine step.
 
-- A complete install through to the desktop
-- Windows 2000 with these drivers
+The tool's own Wine service pack step has not yet been run on a real disc.
+
+Still untested:
+
+- A full install to the desktop
+- A full NVMe install
 - Real hardware
 - Wired network drivers on the disc
-- Server 2003 past the product key screen
 
 The disc gets a service pack and install-critical drivers only:
 storage (AHCI, NVMe), wired network, and optional setup blockers such as xHCI.
@@ -300,8 +304,13 @@ retronas-win-slipstream build /path/to/your.iso --sp /path/to/sp.exe --driver /p
 
 The tool refuses a disc that is 64-bit, the wrong language for the service pack,
 already at that service pack, or not Windows 2000 / XP.
+It also refuses a service pack for a different Windows version, a file whose
+Windows version cannot be identified, and a file that is not a service pack.
+The Windows 2000 Update Rollup is not a service pack.
 It never looks for, prints, or inserts a product key.
-If the disc has `WINNT.SIF` or `UNATTEND.TXT`, the contents are not shown.
+Stock discs often carry an `I386/UNATTEND.TXT` template.
+If that template or a `WINNT.SIF` answer file is present, the contents are not shown.
+If a known driver zip does not match the recorded SHA-256, the tool warns and continues.
 
 The rebuilt ISO keeps the disc volume label, marker files, hyphens in names,
 and the disc's own boot image and load size.

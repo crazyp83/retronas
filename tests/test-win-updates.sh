@@ -118,6 +118,8 @@ for d in dos win3x win95 win98 winme winnt4 win2000 winxp win2003 winvista win7 
 done
 mkdir -p "${ROOT}/vista"
 printf 'MZ-vista-user' > "${ROOT}/vista/USERKEEP.EXE"
+printf 'vista-conflict-copy' > "${ROOT}/vista/CONFLICT.EXE"
+printf 'winvista-conflict-copy' > "${ROOT}/winvista/CONFLICT.EXE"
 printf 'MZ-dos-stepup' > "${ROOT}/dos/DOS622SU.EXE"
 printf 'MZ-mtcp' > "${ROOT}/dos/MTCP.ZIP"
 printf 'MZ-win32s' > "${ROOT}/win3x/WIN32S.EXE"
@@ -127,9 +129,11 @@ printf 'MZ-xpsp3' > "${ROOT}/winxp/XPSP3.EXE"
 CLI() {
   WIN_UPDATES_ADVERTISE=192.0.2.10 "${PYTHON}" "${T}/winupdate.py" --root "${ROOT}" --port 18115 --sources "${T}/sources.json" "$@"
 }
-check "rebuild-index writes landing page and manifests" 'CLI rebuild-index && [ -f "${ROOT}/index.html" ] && [ -f "${ROOT}/api/manifest/dos.txt" ] && [ -f "${ROOT}/clients/RNUPDATE.BAT" ]'
+check "rebuild-index writes landing page and manifests" 'CLI rebuild-index >"${T}/rebuild.out" && [ -f "${ROOT}/index.html" ] && [ -f "${ROOT}/api/manifest/dos.txt" ] && [ -f "${ROOT}/clients/RNUPDATE.BAT" ]'
 check "vista folder migrates into winvista without losing the user file" \
   '[ -f "${ROOT}/winvista/USERKEEP.EXE" ] && grep -q "MZ-vista-user" "${ROOT}/winvista/USERKEEP.EXE"'
+check "vista migration keeps both files and reports a name conflict" \
+  'grep -q "winvista-conflict-copy" "${ROOT}/winvista/CONFLICT.EXE" && grep -q "vista-conflict-copy" "${ROOT}/winvista/CONFLICT.EXE.from-vista" && grep -q "Vista migration conflict" "${T}/rebuild.out"'
 check "driver share folders and readmes exist" \
   '[ -d "${ROOT}/drivers/WINXP/Graphics" ] && [ -d "${ROOT}/drivers/DOS/GRAPHICS" ] && [ -f "${ROOT}/drivers/WINXP/README.txt" ] && [ -f "${ROOT}/drivers/DOS/README.TXT" ] && grep -q "PATCHMEM" "${ROOT}/drivers/WIN9X/Chipset/"*.txt && grep -qi "link only" "${ROOT}/drivers/WIN9X/Chipset/"*PATCHMEM*'
 check "status lists dos and win3x" 'CLI status | grep -q "dos" && CLI status | grep -q "win3x"'
@@ -255,8 +259,8 @@ check "CLI apps dos lists required and recommended tools" \
   'CLI apps dos | grep -q "Required Utilities" && CLI apps dos | grep -q "HIMEMX" && CLI apps dos | grep -q "SHSUCDX" && CLI apps dos | grep -q "Recommended Everyday" && CLI apps dos | grep -q "VOLKOV" && CLI apps dos | grep -q "\[LOCAL\].*CTMOUSE"'
 check "CLI apps win98 lists NUSB and KernelEx" \
   'CLI apps win98 | grep -q "NUSB36" && CLI apps win98 | grep -q "KERNELX" && CLI apps win98 | grep -q "WINAMP"'
-check "CLI apps win95 lists DirectX 8.0a and not KernelEx" \
-  'CLI apps win95 | grep -q "DX80A" && CLI apps win95 | grep -q "8.0a" && ! CLI apps win95 | grep -q "KERNELX"'
+check "CLI apps win95 lists DirectX 8.0a and not KernelEx or HDA2" \
+  'CLI apps win95 | grep -q "DX80A" && CLI apps win95 | grep -q "8.0a" && ! CLI apps win95 | grep -q "KERNELX" && ! CLI apps win95 | grep -q "HDA2"'
 check "CLI apps win3x keeps HDA2 and drops SoftGPU and NUSB" \
   'CLI apps win3x | grep -q "HDA2" && ! CLI apps win3x | grep -q "SOFTGPU" && ! CLI apps win3x | grep -q "NUSB36"'
 check "CLI apps win10 and win2003 exist" \

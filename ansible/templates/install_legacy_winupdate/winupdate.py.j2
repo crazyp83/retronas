@@ -249,7 +249,7 @@ APPS = {
         ("VBESVGA", "vbesvga.drv VESA display", ["VBESVGA.ZIP", "VBESVGA.DRV"], "recommended", "modern-hardware", "VESA desktop driver for Windows 3.1. Needs a VESA BIOS."),
         ("WINVBE", "WINVBE display helper", ["WINVBE.ZIP"], "recommended", "modern-hardware", "VESA display helper for Windows 3.x."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "Link only. SATA, AHCI, NVMe and 48-bit LBA patches. License forbids shared-network copies."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Watler HDA2.DLL is a Windows 3.x HD Audio driver. Experimental on later 9x."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Watler HDA2.DLL. The author's readme says it is a wave driver for Windows 3.1."),
     ],
     "win95": [
         ("DX80A", "DirectX 8.0a for Windows 95", ["DX80A.EXE", "DX80.EXE", "DX81.EXE"], "required", "runtime", "Last DirectX for Windows 95 is 8.0a. DirectX 8.1 does not support Windows 95. Supply your own file."),
@@ -269,7 +269,6 @@ APPS = {
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "Lets Windows 95 boot on newer AMD CPUs."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "win98": [
         ("DX81", "DirectX 8.1 / 9.0c for Windows 98", ["DX81.EXE", "DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime used by games and media apps."),
@@ -290,7 +289,6 @@ APPS = {
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winme": [
         ("DX90C", "DirectX 9.0c for Windows ME", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "Final DirectX 9 runtime for Windows ME."),
@@ -311,7 +309,6 @@ APPS = {
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winnt4": [
         ("DOTNET", ".NET / runtime pack for NT 4.0", ["DOTNET.EXE", "NETFX.EXE"], "required", "runtime", "Period .NET or equivalent runtime pack where the OS supports it."),
@@ -1791,6 +1788,16 @@ def wsus_soap(action, port):
     ) % body
 
 
+def vista_conflict_path(dest):
+    candidate = dest + ".from-vista"
+    if not os.path.exists(candidate):
+        return candidate
+    index = 2
+    while os.path.exists("%s.%d" % (candidate, index)):
+        index += 1
+    return "%s.%d" % (candidate, index)
+
+
 def migrate_vista_folder(root):
     old = os.path.join(root, "vista")
     new = os.path.join(root, "winvista")
@@ -1798,6 +1805,7 @@ def migrate_vista_folder(root):
         return 0
     os.makedirs(new, exist_ok=True)
     moved = 0
+    conflicts = []
     for dirpath, dirnames, filenames in os.walk(old):
         rel = os.path.relpath(dirpath, old)
         dest_dir = new if rel == "." else os.path.join(new, rel)
@@ -1806,6 +1814,10 @@ def migrate_vista_folder(root):
             src = os.path.join(dirpath, name)
             dst = os.path.join(dest_dir, name)
             if os.path.exists(dst):
+                kept = vista_conflict_path(dst)
+                shutil.move(src, kept)
+                conflicts.append((dst, kept))
+                moved += 1
                 continue
             shutil.move(src, dst)
             moved += 1
@@ -1815,6 +1827,11 @@ def migrate_vista_folder(root):
                 os.rmdir(dirpath)
         except OSError:
             pass
+    for kept_dest, kept_copy in conflicts:
+        print(
+            "Vista migration conflict: kept %s and saved the vista/ copy as %s"
+            % (kept_dest, kept_copy)
+        )
     return moved
 
 
@@ -1854,6 +1871,7 @@ def merge_sources(dest_path, shipped_path):
     obsolete = {
         ("win3x", "SOFTGPU"), ("win3x", "NUSB36"),
         ("win95", "KERNELX"), ("win95", "NUSB36"), ("win95", "DX81"),
+        ("win95", "HDA2"), ("win98", "HDA2"), ("winme", "HDA2"),
     }
     kept = []
     for item in items:

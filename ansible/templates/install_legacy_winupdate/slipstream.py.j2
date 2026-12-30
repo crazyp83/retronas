@@ -16,7 +16,6 @@ import tempfile
 
 SUPPORTED = ("win2000", "winxp")
 EXPERIMENTAL = ("win2003",)
-MAX_SP = {"win2000": 4, "winxp": 3, "win2003": 2}
 LANG_FROM_SP = {
     "enu": "en", "eng": "en", "deu": "de", "fra": "fr", "esn": "es",
     "ita": "it", "jpn": "ja", "nld": "nl", "sve": "sv", "ptb": "pt",
@@ -27,6 +26,12 @@ SHELL_META = re.compile(r"[;&|`$<>(){}!\n\r]")
 UNATTEND_NAMES = ("winnt.sif", "unattend.txt", "unattend.sif", "winnt.sif")
 SKIP_DRIVER_CLASS = ("display", "media", "nettrans", "netclient", "netservice")
 REFUSE_DRIVER_HINTS = ("wifi", "wlan", "wireless", "display", "vga", "audio", "sound")
+OS_LABEL = {"win2000": "Windows 2000", "winxp": "Windows XP", "win2003": "Windows Server 2003"}
+KNOWN_DRIVER_ZIPS = {
+    "ahcint-v1.8.zip": "97b543180ab806b651b44238642f4cce2eebca9d121d3cd990bc88959715edb4",
+    "rdc-nvmewin-3.6.zip": "4a1ca32eaa58d3513d050591cf2111aaa8b5e5fbe8169383a1e92fb245e56776",
+}
+PRODUCT_KEY = re.compile(r"\b[A-Z0-9]{5}(?:-[A-Z0-9]{5}){4}\b", re.I)
 
 
 class SlipstreamError(Exception):
@@ -304,7 +309,9 @@ def detect_from_tree(tree, volume_label=""):
         "architecture": "unknown",
         "volume_label": volume_label or "",
         "has_unattend": False,
-        "markers": sorted(n for n in names if n.startswith("WIN51") or n.startswith("CDROM_")),
+        "has_unattend_template": False,
+        "has_answer_file": False,
+        "markers": sorted(n for n in names if n.startswith("WIN51") or n.startswith("CDROM")),
         "supported": False,
         "experimental": False,
         "reason": "",
@@ -379,6 +386,9 @@ def detect_from_tree(tree, volume_label=""):
         match = re.search(r"^\s*ProductType\s*=\s*([0-9]+)", text, re.M | re.I)
         if match and info["edition"] == "unknown":
             info["edition"] = "type-%s" % match.group(1)
+    marker_sp = service_pack_from_markers(names)
+    if marker_sp > info["service_pack"]:
+        info["service_pack"] = marker_sp
 
     label = (volume_label or "").upper()
     lang = "unknown"
@@ -391,13 +401,14 @@ def detect_from_tree(tree, volume_label=""):
         lang = language_from_tree(i386) or "unknown"
     info["language"] = lang
 
-    for uname in UNATTEND_NAMES:
-        if find_ci(tree, uname) or (i386 and find_ci(i386, uname)):
-            info["has_unattend"] = True
-            break
-    # Also check I386 for winnt.sif without printing it.
-    if i386 and find_ci(i386, "WINNT.SIF"):
-        info["has_unattend"] = True
+    # Stock discs carry I386/UNATTEND.TXT as a template. Do not read it.
+    if i386 and find_ci(i386, "UNATTEND.TXT"):
+        info["has_unattend_template"] = True
+    if find_ci(tree, "WINNT.SIF") or (i386 and find_ci(i386, "WINNT.SIF")):
+        info["has_answer_file"] = True
+    if find_ci(tree, "UNATTEND.TXT") or find_ci(tree, "UNATTEND.SIF"):
+        info["has_answer_file"] = True
+    info["has_unattend"] = info["has_unattend_template"] or info["has_answer_file"]
 
     if info["os"] in SUPPORTED:
         info["supported"] = True
@@ -406,6 +417,25 @@ def detect_from_tree(tree, volume_label=""):
     else:
         info["reason"] = "This disc is not Windows 2000 or Windows XP."
     return info
+
+
+def service_pack_from_markers(names):
+    level = 0
+    mapping = {
+        "CDROM_SP.TST": 1,
+        "CDROMSP1.TST": 1,
+        "CDROMSP2.TST": 2,
+        "CDROMSP3.TST": 3,
+        "CDROMSP4.TST": 4,
+    }
+    for name, sp in mapping.items():
+        if name in names:
+            level = max(level, sp)
+    for name in names:
+        match = re.search(r"\.SP([0-9])$", name)
+        if match and name.startswith("WIN51"):
+            level = max(level, int(match.group(1)))
+    return level
 
 
 def language_from_tree(i386):
@@ -447,7 +477,14 @@ def print_identify(info):
     print("Service pack: %s" % info["service_pack"])
     print("Architecture: %s" % info["architecture"])
     print("Volume label: %s" % (info["volume_label"] or "(none)"))
-    print("Unattend file present: %s" % ("yes" if info["has_unattend"] else "no"))
+    print("Stock unattend template (I386/UNATTEND.TXT): %s" % (
+        "yes" if info.get("has_unattend_template") else "no"
+    ))
+    print("Answer file (WINNT.SIF or root UNATTEND): %s" % (
+        "yes" if info.get("has_answer_file") else "no"
+    ))
+    if info.get("has_unattend_template"):
+        print("A stock disc often includes the I386/UNATTEND.TXT template.")
     if info["has_unattend"]:
         print("Unattend contents are not shown.")
     if info["supported"]:
@@ -460,6 +497,17 @@ def print_identify(info):
         print("Reason: %s" % (info["reason"] or "unsupported disc"))
 
 
+def sp_os_from_name(path):
+    name = os.path.basename(path).upper()
+    if "WINDOWSSERVER2003" in name or "W2K3" in name or "WIN2003" in name:
+        return "win2003"
+    if "WINDOWSXP" in name or name.startswith("XPSP") or re.search(r"(^|[^A-Z0-9])XPSP", name):
+        return "winxp"
+    if "WINDOWS2000" in name or "W2KSP" in name or name.startswith("W2KSP"):
+        return "win2000"
+    return None
+
+
 def sp_level_from_name(path):
     name = os.path.basename(path).upper()
     match = re.search(r"SP([0-9])", name)
@@ -469,6 +517,29 @@ def sp_level_from_name(path):
     if match:
         return int(match.group(1))
     return None
+
+
+def check_service_pack_package(sp_path, disc_os):
+    if not os.path.isfile(sp_path):
+        raise SlipstreamError("Service pack file not found.")
+    package_os = sp_os_from_name(sp_path)
+    if not package_os:
+        raise SlipstreamError(
+            "Could not tell which Windows version this service pack is for. "
+            "Use a file whose name identifies Windows 2000, Windows XP, or Windows Server 2003."
+        )
+    if package_os != disc_os:
+        raise SlipstreamError(
+            "This service pack is for %s, but the disc is %s."
+            % (OS_LABEL.get(package_os, package_os), OS_LABEL.get(disc_os, disc_os))
+        )
+    level = sp_level_from_name(sp_path)
+    if level is None:
+        raise SlipstreamError(
+            "This file is not a service pack. The name does not say which service pack it is. "
+            "The Windows 2000 Update Rollup is not a service pack."
+        )
+    return level
 
 
 def sp_lang_from_name(path):
@@ -575,13 +646,26 @@ def driver_class_and_files(driver_dir):
                     scsi_default = key.split(".", 1)[1]
                     break
         service = scsi_default
-        for line in section_ci(sections, "SCSI"):
-            if "=" in line:
-                left, right = [x.strip() for x in line.split("=", 1)]
-                if not service:
-                    service = left
-                description = right.strip().strip('"')
+        scsi_lines = section_ci(sections, "SCSI")
+        chosen_line = None
+        for line in scsi_lines:
+            if "=" not in line:
+                continue
+            left = line.split("=", 1)[0].strip()
+            if service and left.lower() == service.lower():
+                chosen_line = line
                 break
+            if chosen_line is None:
+                chosen_line = line
+        if chosen_line:
+            left, right = [x.strip() for x in chosen_line.split("=", 1)]
+            if not service:
+                service = left
+            quoted = re.match(r'"([^"]*)"', right)
+            if quoted:
+                description = quoted.group(1)
+            else:
+                description = right.split(",")[0].strip().strip('"')
         file_section = "Files.scsi." + service if service else ""
         for line in section_ci(sections, file_section):
             if "=" not in line:
@@ -798,6 +882,27 @@ def grant_wine_access(path):
     os.chmod(path, os.stat(path).st_mode | stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
 
 
+def redact_secrets(text):
+    if not text:
+        return ""
+    lines = []
+    for line in text.splitlines():
+        low = line.lower()
+        if "productkey" in low or "product key" in low or "unattend.txt" in low or "winnt.sif" in low:
+            lines.append("[redacted]")
+            continue
+        lines.append(PRODUCT_KEY.sub("[redacted-key]", line))
+    return "\n".join(lines)
+
+
+def wine_log_tail(text, limit=8):
+    clean = redact_secrets(text).strip()
+    if not clean:
+        return "(no output)"
+    lines = clean.splitlines()
+    return "\n".join(lines[-limit:])
+
+
 def integrate_service_pack(tree, sp_path):
     ok, arch = wine_supported_here()
     if not ok:
@@ -823,8 +928,24 @@ def integrate_service_pack(tree, sp_path):
         stderr=subprocess.PIPE,
         universal_newlines=True,
     )
+    log_fd, log_path = tempfile.mkstemp(prefix="rnslip-wine-", suffix=".log")
+    with os.fdopen(log_fd, "w") as handle:
+        handle.write("exit code: %s\n" % proc.returncode)
+        handle.write("--- stdout ---\n")
+        handle.write(redact_secrets(proc.stdout or ""))
+        handle.write("\n--- stderr ---\n")
+        handle.write(redact_secrets(proc.stderr or ""))
+        handle.write("\n")
     if proc.returncode != 0:
-        raise SlipstreamError("Service pack integration failed.")
+        tail = wine_log_tail((proc.stderr or "") + "\n" + (proc.stdout or ""))
+        raise SlipstreamError(
+            "Service pack integration failed (exit %s).\n%s\nFull log: %s"
+            % (proc.returncode, tail, log_path)
+        )
+    try:
+        os.remove(log_path)
+    except OSError:
+        pass
     return True
 
 
@@ -893,6 +1014,36 @@ def needed_space(iso_path, drivers):
     return size * 3 + extra + 64 * 1024 * 1024
 
 
+def warn_known_driver_hash(driver_dir):
+    folders = []
+    current = os.path.abspath(driver_dir)
+    for _ in range(4):
+        folders.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    seen = set()
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            key = name.lower()
+            if key not in KNOWN_DRIVER_ZIPS or key in seen:
+                continue
+            seen.add(key)
+            path = os.path.join(folder, name)
+            if not os.path.isfile(path):
+                continue
+            digest = sha256_file(path)
+            if digest != KNOWN_DRIVER_ZIPS[key]:
+                eprint(
+                    "Warning: %s does not match the recorded SHA-256. "
+                    "Continuing because this may be your own driver."
+                    % name
+                )
+
+
 def find_updates_sp(os_name, updates_root):
     if not updates_root or not os.path.isdir(updates_root):
         return None
@@ -933,9 +1084,7 @@ def plan_build(args):
         sp_path = find_updates_sp(info["os"], args.updates)
     target_sp = info["service_pack"]
     if sp_path:
-        named = sp_level_from_name(sp_path)
-        if named is None:
-            named = MAX_SP.get(info["os"], 0)
+        named = check_service_pack_package(sp_path, info["os"])
         if info["service_pack"] >= named:
             raise SlipstreamError(
                 "This disc is already at service pack %s. Nothing to integrate." % info["service_pack"]
@@ -953,6 +1102,7 @@ def plan_build(args):
             raise SlipstreamError("Driver folder not found: %s" % drv)
         meta = driver_class_and_files(drv)
         refuse_driver_if_needed(drv, meta)
+        warn_known_driver_hash(drv)
         drivers.append((drv, meta))
     need = needed_space(args.iso, [d[0] for d in drivers] + ([sp_path] if sp_path else []))
     free = free_bytes(args.out or args.iso)
@@ -987,8 +1137,9 @@ def print_plan(plan, dry_run=False):
     if plan["drivers"]:
         print("Drivers to add:")
         for path, meta in plan["drivers"]:
+            label = meta.get("description") or meta.get("service") or os.path.basename(path.rstrip("/"))
             print("  %s (%s, unofficial/unsigned unless the package says otherwise)" % (
-                os.path.basename(path.rstrip("/")), meta["kind"]
+                label, meta["kind"]
             ))
     else:
         print("No drivers selected.")
@@ -996,12 +1147,18 @@ def print_plan(plan, dry_run=False):
     print("Free space check: need %d MB, have %d MB" % (
         plan["need_bytes"] // (1024 * 1024), plan["free_bytes"] // (1024 * 1024)
     ))
-    print("Tested: XP Pro VL RTM + SP3 boot, AHCI/NVMe text-mode disk seen in QEMU.")
-    print("Not tested: full install to the desktop, Windows 2000 with these drivers, real hardware, wired NIC on the disc.")
+    print("The tool's own Wine service pack step has not yet been run on a real disc.")
+    print("Not tested: full install to the desktop, full NVMe install, real hardware, wired network drivers.")
+
+
+def refuse_overwrite(args):
+    if args.out and os.path.abspath(args.out) == os.path.abspath(args.iso):
+        raise SlipstreamError("Output path must be a new file. The original image is never overwritten.")
 
 
 def build(args):
     original_hash = sha256_file(args.iso)
+    refuse_overwrite(args)
     plan = plan_build(args)
     print_plan(plan, dry_run=args.dry_run)
     if args.dry_run:
@@ -1012,8 +1169,7 @@ def build(args):
         return 0
     if not args.out:
         raise SlipstreamError("Please give --out for the new ISO.")
-    if os.path.abspath(args.out) == os.path.abspath(args.iso):
-        raise SlipstreamError("Output path must be a new file. The original image is never overwritten.")
+    refuse_overwrite(args)
     work = tempfile.mkdtemp(prefix="rnslip-work-")
     try:
         tree = os.path.join(work, "tree")
@@ -1023,21 +1179,13 @@ def build(args):
         extract_boot_image(args.iso, boot)
         load_size = boot_info.get("load_size") or 4
         if plan["sp_path"]:
-            if os.environ.get("SLIPSTREAM_SKIP_WINE") == "1":
-                # Test hook: mark SP in DOSNET without Microsoft files.
-                i386 = find_ci(tree, "I386")
-                dos = find_ci(i386, "DOSNET.INF")
-                text = read_text(dos)
-                text = re.sub(
-                    r"(ServicePack\s*=\s*)[0-9.]+",
-                    r"\g<1>%s.0" % plan["target_sp"],
-                    text,
-                    count=1,
-                    flags=re.I,
+            integrate_service_pack(tree, plan["sp_path"])
+            after_sp = detect_from_tree(tree, plan["info"]["volume_label"])
+            if after_sp["service_pack"] < plan["target_sp"]:
+                raise SlipstreamError(
+                    "Service pack integration finished, but the disc is still at service pack %s. Expected %s."
+                    % (after_sp["service_pack"], plan["target_sp"])
                 )
-                write_text(dos, text)
-            else:
-                integrate_service_pack(tree, plan["sp_path"])
         added = []
         for index, (drv, meta) in enumerate(plan["drivers"], 1):
             if meta["kind"] == "textmode":
@@ -1056,8 +1204,8 @@ def build(args):
         print("Service pack now: %s" % plan["target_sp"])
         print("Drivers added: %s" % (", ".join(r.get("service") or r.get("folder") or "?" for r in added) or "(none)"))
         print("Original image SHA-256 unchanged: %s" % original_hash)
-        print("Proven: XP VL + SP3 boots; AHCI and NVMe text-mode drivers let XP setup see a QEMU disk.")
-        print("Not proven: complete install to the desktop, Windows 2000 with these drivers, real hardware, wired network drivers.")
+        print("The tool's own Wine service pack step has not yet been run on a real disc.")
+        print("Not tested: full install to the desktop, full NVMe install, real hardware, wired network drivers.")
         return 0
     except Exception:
         if args.out and os.path.isfile(args.out):

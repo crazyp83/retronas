@@ -55,6 +55,48 @@ check "slipstream.py renders" 'render "${TPL}/slipstream.py.j2" "${T}/slipstream
 check "slipstream compiles" '"${PYTHON}" -m py_compile "${T}/slipstream.py"'
 SLIP() { "${PYTHON}" "${T}/slipstream.py" "$@"; }
 
+mkdir -p "${T}/stub"
+cat > "${T}/stub/wine" <<'PY'
+#!/usr/bin/env python3
+import os, re, sys
+
+mode = os.environ.get("SLIP_STUB_WINE_MODE", "ok")
+if mode == "fail":
+    sys.stderr.write("stub wine failed on purpose\n")
+    sys.stderr.write("ProductKey=AAAAA-BBBBB-CCCCC-DDDDD-EEEEE\n")
+    sys.stderr.write("see UNATTEND.TXT for setup answers\n")
+    sys.exit(7)
+
+tree = None
+sp_name = ""
+for arg in sys.argv[1:]:
+    if arg.lower().startswith("/integrate:"):
+        tree = arg.split(":", 1)[1]
+    elif not sp_name and not arg.lower().startswith("/integrate:") and not arg.startswith("-"):
+        sp_name = os.path.basename(arg)
+if mode == "noop" or not tree:
+    sys.exit(0)
+
+level = 0
+match = re.search(r"SP([0-9])", sp_name, re.I)
+if match:
+    level = int(match.group(1))
+i386 = os.path.join(tree, "I386")
+dos = os.path.join(i386, "DOSNET.INF")
+if os.path.isfile(dos):
+    text = open(dos, "r").read()
+    text = re.sub(r"(ServicePack\s*=\s*)[0-9.]+", r"\g<1>%d.0" % level, text, count=1, flags=re.I)
+    open(dos, "w").write(text)
+if os.path.isfile(os.path.join(tree, "WIN51IP")):
+    open(os.path.join(tree, "win51ip.SP%d" % level), "w").write("sp")
+if os.path.isfile(os.path.join(tree, "CDROM_IP.5")) or os.path.isfile(os.path.join(tree, "CDROM_IS.5")):
+    marker = "CDROM_SP.TST" if level == 1 else "CDROMSP%d.TST" % level
+    open(os.path.join(tree, marker), "w").write("")
+sys.exit(0)
+PY
+chmod +x "${T}/stub/wine"
+PATH="${T}/stub:${PATH}"
+
 if ! command -v xorriso >/dev/null 2>&1; then
   skip "xorriso not installed"
   echo
@@ -156,8 +198,14 @@ ProductKey=AAAAA-BBBBB-CCCCC-DDDDD-EEEEE
 UnattendMode=GuiAttended
 EOF
 make_iso "${T}/unattend-tree" "${T}/unattend.iso" WXPVOL_EN
-check "identify reports unattend without printing contents or a key" \
-  'SLIP identify "${T}/unattend.iso" >"${T}/un.out" && grep -q "Unattend file present: yes" "${T}/un.out" && grep -q "Unattend contents are not shown" "${T}/un.out" && ! grep -q "AAAAA-BBBBB" "${T}/un.out" && ! grep -q "ProductKey" "${T}/un.out" && ! grep -q "GuiAttended" "${T}/un.out"'
+check "identify reports an answer file without printing contents or a key" \
+  'SLIP identify "${T}/unattend.iso" >"${T}/un.out" && grep -q "Answer file (WINNT.SIF or root UNATTEND): yes" "${T}/un.out" && grep -q "Unattend contents are not shown" "${T}/un.out" && ! grep -q "AAAAA-BBBBB" "${T}/un.out" && ! grep -q "ProductKey" "${T}/un.out" && ! grep -q "GuiAttended" "${T}/un.out"'
+mkdir -p "${T}/template-tree"
+make_tree "${T}/template-tree" winxp 0 WXPVOL_EN
+printf 'stock template\n' > "${T}/template-tree/I386/UNATTEND.TXT"
+make_iso "${T}/template-tree" "${T}/template.iso" WXPVOL_EN
+check "identify names the stock unattend template and does not print it" \
+  'SLIP identify "${T}/template.iso" >"${T}/tpl.out" && grep -q "Stock unattend template (I386/UNATTEND.TXT): yes" "${T}/tpl.out" && grep -q "stock disc often includes" "${T}/tpl.out" && ! grep -q "stock template" "${T}/tpl.out"'
 
 echo "== driver insertion into sample SIF/INF"
 mkdir -p "${T}/oem"
@@ -188,17 +236,67 @@ check "insert-driver updates TXTSETUP.SIF and DOSNET.INF" \
 echo "== dry run, low space, original unchanged, ISO names"
 printf 'sp-bytes' > "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe"
 check "dry run says what will happen and writes no ISO" \
-  'SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --driver "${T}/oem" --out "${T}/dry.iso" --dry-run >"${T}/dry.out" && grep -q "DRY RUN" "${T}/dry.out" && grep -q "Original image stays unchanged" "${T}/dry.out" && grep -q "Will integrate service pack" "${T}/dry.out" && [ ! -f "${T}/dry.iso" ]'
+  'SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --driver "${T}/oem" --out "${T}/dry.iso" --dry-run >"${T}/dry.out" && grep -q "DRY RUN" "${T}/dry.out" && grep -q "Original image stays unchanged" "${T}/dry.out" && grep -q "Will integrate service pack" "${T}/dry.out" && grep -q "Synthetic AHCI" "${T}/dry.out" && [ ! -f "${T}/dry.iso" ]'
 check "low space is refused before work starts" \
   'SLIPSTREAM_FAKE_FREE_BYTES=1024 SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --out "${T}/low.iso" --dry-run >"${T}/low.out" 2>"${T}/low.err"; grep -q "Not enough free space" "${T}/low.err" && [ ! -f "${T}/low.iso" ]'
 check "build keeps original unchanged and preserves ISO names" \
-  'SLIPSTREAM_SKIP_WINE=1 SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --driver "${T}/oem" --out "${T}/xp-out.iso" >"${T}/build.out" && [ -f "${T}/xp-out.iso" ] && grep -q "RESULT" "${T}/build.out" && grep -q "Not proven" "${T}/build.out"'
+  'SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --driver "${T}/oem" --out "${T}/xp-out.iso" >"${T}/build.out" && [ -f "${T}/xp-out.iso" ] && grep -q "RESULT" "${T}/build.out" && grep -q "Wine service pack step has not yet been run" "${T}/build.out"'
 AFTER_SHA="$("${PYTHON}" -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "${T}/xp-rtm.iso")"
 check "original ISO SHA-256 is unchanged" '[ "${ORIG_SHA}" = "${AFTER_SHA}" ]'
 check "rebuilt ISO keeps volume label, hyphen name, and WIN51" \
   'isoinfo -d -i "${T}/xp-out.iso" | grep -q "Volume id: WXPVOL_EN" && isoinfo -f -i "${T}/xp-out.iso" | grep -q "CYCLAD-Z.IN_" && isoinfo -f -i "${T}/xp-out.iso" | grep -q "/WIN51" && ! isoinfo -f -i "${T}/xp-out.iso" | grep -q "WIN51.;1" && isoinfo -f -i "${T}/xp-out.iso" | grep -qi "AHCIX86.SYS"'
 check "output path cannot overwrite the original" \
-  '! SLIPSTREAM_SKIP_WINE=1 SLIP build "${T}/xp-rtm.iso" --out "${T}/xp-rtm.iso" >"${T}/same.out" 2>"${T}/same.err" && grep -qi "never overwritten" "${T}/same.err"'
+  '! SLIP build "${T}/xp-rtm.iso" --out "${T}/xp-rtm.iso" >"${T}/same.out" 2>"${T}/same.err" && grep -qi "never overwritten" "${T}/same.err"'
+check "dry run also refuses to overwrite the original" \
+  '! SLIP build "${T}/xp-rtm.iso" --out "${T}/xp-rtm.iso" --dry-run >"${T}/same-dry.out" 2>"${T}/same-dry.err" && grep -qi "never overwritten" "${T}/same-dry.err" && [ ! -f "${T}/same-dry.iso" ]'
+
+echo "== service pack identity, markers, and wine result"
+make_tree "${T}/w2k-sp4" win2000 0 W2SFPP_EN
+rm -f "${T}/w2k-sp4/CDROM_IP.5"
+printf '5' > "${T}/w2k-sp4/CDROM_IS.5"
+printf '5' > "${T}/w2k-sp4/CDROM_NT.5"
+printf '' > "${T}/w2k-sp4/CDROMSP4.TST"
+make_iso "${T}/w2k-sp4" "${T}/w2k-sp4.iso" W2SFPP_EN
+check "Windows 2000 Server SP4 is read from CDROMSP4.TST" \
+  'SLIP identify "${T}/w2k-sp4.iso" | grep -q "OS: win2000" && SLIP identify "${T}/w2k-sp4.iso" | grep -q "Edition: server" && SLIP identify "${T}/w2k-sp4.iso" | grep -q "Service pack: 4"'
+printf dummy > "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe"
+printf dummy > "${T}/WindowsServer2003-KB914961-SP2-x86-ENU.exe"
+printf dummy > "${T}/Windows2000-KB891861-x86-ENU.exe"
+printf dummy > "${T}/mystery-update.exe"
+printf dummy > "${T}/W2KSP4_EN.EXE"
+check "refuse an XP service pack on a Windows 2000 disc" \
+  '! SLIP build "${T}/w2k.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --out "${T}/bad-os.iso" --dry-run >"${T}/bad-os.out" 2>"${T}/bad-os.err" && grep -q "Windows XP" "${T}/bad-os.err" && grep -q "Windows 2000" "${T}/bad-os.err"'
+check "refuse a 2003 service pack on an XP disc" \
+  '! SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsServer2003-KB914961-SP2-x86-ENU.exe" --out "${T}/bad-2003.iso" --dry-run >"${T}/bad-2003.out" 2>"${T}/bad-2003.err" && grep -q "Windows Server 2003" "${T}/bad-2003.err" && grep -q "Windows XP" "${T}/bad-2003.err"'
+check "refuse a service pack whose Windows version cannot be identified" \
+  '! SLIP build "${T}/xp-rtm.iso" --sp "${T}/mystery-update.exe" --out "${T}/bad-id.iso" --dry-run >"${T}/bad-id.out" 2>"${T}/bad-id.err" && grep -qi "Could not tell which Windows version" "${T}/bad-id.err"'
+check "refuse the Windows 2000 Update Rollup as a service pack" \
+  '! SLIP build "${T}/w2k.iso" --sp "${T}/Windows2000-KB891861-x86-ENU.exe" --out "${T}/bad-urp.iso" --dry-run >"${T}/bad-urp.out" 2>"${T}/bad-urp.err" && grep -qi "not a service pack" "${T}/bad-urp.err"'
+check "refuse SP4 again when the 2000 disc marker already says SP4" \
+  '! SLIP build "${T}/w2k-sp4.iso" --sp "${T}/W2KSP4_EN.EXE" --out "${T}/already-2k.iso" --dry-run >"${T}/already-2k.out" 2>"${T}/already-2k.err" && grep -q "already at service pack 4" "${T}/already-2k.err"'
+check "build fails if Wine returns success but the service pack level did not change" \
+  '! SLIP_STUB_WINE_MODE=noop SLIP build "${T}/xp-rtm.iso" --sp "${T}/WindowsXP-KB936929-SP3-x86-ENU.exe" --out "${T}/noop.iso" >"${T}/noop.out" 2>"${T}/noop.err" && grep -q "still at service pack" "${T}/noop.err" && [ ! -f "${T}/noop.iso" ]'
+
+echo "== driver name, description, and known zip hash"
+mkdir -p "${T}/floppy_i386"
+cat > "${T}/floppy_i386/txtsetup.oem" <<'EOF'
+[Defaults]
+scsi = AHCINT
+[scsi]
+AHCINT = "AHCINT SATA AHCI Storage Controller (ages2001)", AHCINT
+[Files.scsi.AHCINT]
+driver = d1, ahcint.sys, AHCINT
+[HardwareIds.scsi.AHCINT]
+id = "PCI\CC_010601", "AHCINT"
+EOF
+printf 'sys' > "${T}/floppy_i386/ahcint.sys"
+printf 'wrong-zip' > "${T}/AHCINT-v1.8.zip"
+check "plan shows the driver name rather than floppy_i386" \
+  'SLIP build "${T}/xp-rtm.iso" --driver "${T}/floppy_i386" --out "${T}/name.iso" --dry-run >"${T}/name.out" && grep -q "AHCINT SATA AHCI Storage Controller (ages2001)" "${T}/name.out" && ! grep -q "floppy_i386" "${T}/name.out"'
+check "insert-driver keeps the quoted driver description" \
+  'cp -a "${T}/xp-rtm" "${T}/ahci-tree" && SLIP insert-driver "${T}/ahci-tree" "${T}/floppy_i386" && grep -q "ahcint = \"AHCINT SATA AHCI Storage Controller (ages2001)\"" "${T}/ahci-tree/I386/TXTSETUP.SIF" && ! grep -q "ages2001), AHCINT" "${T}/ahci-tree/I386/TXTSETUP.SIF"'
+check "known driver zip hash mismatch warns and does not block" \
+  'SLIP build "${T}/xp-rtm.iso" --driver "${T}/floppy_i386" --out "${T}/hash.iso" --dry-run >"${T}/hash.out" 2>"${T}/hash.err" && grep -q "does not match the recorded SHA-256" "${T}/hash.err" && grep -q "DRY RUN" "${T}/hash.out"'
 
 echo "== tools status"
 check "tools-status reports host architecture" \
