@@ -1,0 +1,124 @@
+# DOS startup menu builder.
+#
+# Generates CONFIG.SYS / FDCONFIG.SYS and AUTOEXEC.BAT boot menus for
+# FreeDOS, the user's own MS-DOS 6.22, and Windows 98 DOS mode.
+# Profiles, generated folders, floppy images, and disk images live under
+# {{ retronas_path }}/dos-startup. A plain HTML page listens on TCP 8128.
+#
+# RetroNAS does not include MS-DOS, Windows, or vendor driver binaries.
+#
+#   ansible-playbook ansible/install_dos_startup.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "dos_startup"
+    my_file: "install_dos_startup"
+    module_name: "dos_startup"
+    service_name: "retronas-dos-startup"
+
+    dos_startup_path: "{{ retronas_dos_startup_path | default(retronas_path + '/dos-startup') }}"
+    dos_startup_host: "{{ retronas_dos_startup_host | default('0.0.0.0') }}"
+    dos_startup_port: "{{ retronas_dos_startup_port | default(8128) }}"
+    dos_startup_conf: "{{ retronas_dos_startup_conf | default('/etc/retronas/dos-startup.conf') }}"
+    dos_startup_bundle: "{{ retronas_dos_startup_bundle | default(retronas_path + '/dos-startup/drivers') }}"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "dos-startup", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "profiles", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "out", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "images", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "reports", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "drivers", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+
+    templates:
+      - { name: "retronas-dos-startup.py", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "dos-startup.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-dos-startup.service", dest: "/etc/systemd/system" }
+      - { name: "dos-startup.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "README.txt", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "LICENSES.txt", dest: "{{ dos_startup_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "dos_startup.md", dest: "{{ retronas_root }}/doc" }
+
+    firewalld_templates:
+      - { name: retronas-dos-startup }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-dos-startup }
+      - { zone: modern, service: retronas-dos-startup }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve builder settings"
+      ansible.builtin.set_fact:
+        dos_startup_path: "{{ retronas_dos_startup_path | default(retronas_path + '/dos-startup') }}"
+        dos_startup_host: "{{ retronas_dos_startup_host | default('0.0.0.0') }}"
+        dos_startup_port: "{{ retronas_dos_startup_port | default(8128) }}"
+        dos_startup_conf: "{{ retronas_dos_startup_conf | default('/etc/retronas/dos-startup.conf') }}"
+        dos_startup_bundle: "{{ retronas_dos_startup_bundle | default(retronas_path + '/dos-startup/drivers') }}"
+
+    - name: "{{ my_name }} - Check port"
+      ansible.builtin.assert:
+        that:
+          - dos_startup_port | int >= 1024
+          - dos_startup_port | int <= 65535
+          - dos_startup_path | length > 0
+        fail_msg: >-
+          retronas_dos_startup_port must be 1024-65535.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - install helper binary name"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/bin/retronas-dos-startup.py"
+        dest: "{{ retronas_root }}/bin/retronas-dos-startup"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - HTTP service"
+      ansible.builtin.systemd:
+        name: "{{ service_name }}.service"
+        state: started
+        enabled: true
+        daemon_reload: true
+      failed_when: false
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "DOS startup builder is ready at {{ dos_startup_path }}."
+          - "Web page: http://<retronas-ip>:{{ dos_startup_port }}/"
+          - "Helper: {{ retronas_root }}/bin/retronas-dos-startup status|save|generate|menu|floppy|disk|mem-suggest"
+          - "MS-DOS and Windows files must come from your own media."
+          - "Docs: doc/dos_startup.md"

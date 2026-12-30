@@ -1877,6 +1877,17 @@
         "group": "",
         "command": "computers_romm",
         "args": ""
+      },
+      {
+        "index": "172",
+        "title": "dos-startup",
+        "description": "DOS startup menu builder for FreeDOS, MS-DOS 6.22, and Windows 98 DOS mode",
+        "id": "dos_startup",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "dos_startup",
+        "args": ""
       }
     ]
   }

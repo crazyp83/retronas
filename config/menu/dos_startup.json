@@ -1,0 +1,110 @@
+{
+  "menu": {
+    "title": "DOS startup builder",
+    "description": "Build CONFIG.SYS / AUTOEXEC.BAT boot menus for FreeDOS, your own MS-DOS 6.22, and Windows 98 DOS mode.||Web page on TCP 8128. Profiles and images go on the share.||MS-DOS and Windows files must come from your own media.",
+    "id": "dos_startup",
+    "prompt": "",
+    "type": "menu",
+    "items": [
+      {
+        "index": "01",
+        "title": "Back",
+        "description": "Return to previous menu",
+        "id": "",
+        "prompt": "",
+        "type": "menu",
+        "group": "",
+        "command": "EXIT_OK",
+        "args": ""
+      },
+      {
+        "index": "02",
+        "title": "Install",
+        "description": "Install the builder, share folders, and web page on TCP 8128",
+        "id": "dos_startup",
+        "prompt": "",
+        "type": "install",
+        "group": "",
+        "command": "dos_startup",
+        "args": ""
+      },
+      {
+        "index": "03",
+        "title": "Status",
+        "description": "Show the share path, profile count, and web port",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dos-startup",
+        "args": "status pause"
+      },
+      {
+        "index": "04",
+        "title": "List profiles",
+        "description": "List saved PC profiles",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dos-startup",
+        "args": "list pause"
+      },
+      {
+        "index": "05",
+        "title": "Client info",
+        "description": "Web page URL, share folder, and CLI examples",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "dos-startup",
+        "args": "client-info pause"
+      },
+      {
+        "index": "20",
+        "title": "Start HTTP",
+        "description": "Start the DOS startup builder web page",
+        "id": "",
+        "prompt": "",
+        "type": "service_start",
+        "group": "",
+        "command": "retronas-dos-startup",
+        "args": ""
+      },
+      {
+        "index": "21",
+        "title": "HTTP Status",
+        "description": "Query the DOS startup builder web service",
+        "id": "",
+        "prompt": "",
+        "type": "service_status",
+        "group": "",
+        "command": "retronas-dos-startup",
+        "args": ""
+      },
+      {
+        "index": "22",
+        "title": "Stop HTTP",
+        "description": "Stop the DOS startup builder web page",
+        "id": "",
+        "prompt": "",
+        "type": "service_stop",
+        "group": "",
+        "command": "retronas-dos-startup",
+        "args": ""
+      },
+      {
+        "index": "99",
+        "title": "Documentation",
+        "description": "Read the DOS startup builder notes",
+        "id": "",
+        "prompt": "",
+        "type": "documentation",
+        "group": "",
+        "command": "dos_startup.md",
+        "args": ""
+      }
+    ]
+  }
+}

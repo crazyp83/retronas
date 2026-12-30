@@ -1,0 +1,246 @@
+#!/bin/bash
+#
+# Offline tests for the DOS startup menu builder.
+# Renders the helper, generates startup files, checks menu choices,
+# validation, and FAT images. No live DOS boot is required.
+#
+#   bash tests/test-dos-startup.sh
+#
+# The checks are passed to check() as strings on purpose.
+# shellcheck disable=SC2016,SC2034
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "${HERE}/.." && pwd)"
+TPL="${REPO}/ansible/templates/install_dos_startup"
+PLAY="${REPO}/ansible/install_dos_startup.yml"
+PYTHON="${PYTHON:-python3}"
+
+T="$(mktemp -d)"
+trap 'rm -rf "${T}"' EXIT
+PASS=0; FAIL=0; SKIP=0
+ok()   { PASS=$((PASS+1)); echo "  ok   - $1"; }
+fail() { FAIL=$((FAIL+1)); echo "  FAIL - $1"; }
+skip() { SKIP=$((SKIP+1)); echo "  skip - $1"; }
+check() { if eval "$2"; then ok "$1"; else fail "$1 ($2)"; fi; }
+
+RN_ROOT="${T}/opt/retronas"
+mkdir -p "${RN_ROOT}/bin" "${RN_ROOT}/scripts" "${RN_ROOT}/doc" \
+         "${T}/etc/retronas" "${T}/share/dos-startup/drivers"
+
+render() {
+  "${PYTHON}" - "$1" "$2" "${RN_ROOT}" "${3:-}" <<'PY'
+import sys, json, jinja2
+src, dest, root, extra = sys.argv[1:5]
+ctx = dict(
+    retronas_root=root,
+    retronas_path="/data/retronas",
+    retronas_user="retronas",
+    retronas_group="retronas",
+    dos_startup_path="/data/retronas/dos-startup",
+    dos_startup_host="0.0.0.0",
+    dos_startup_port=8128,
+    dos_startup_conf="/etc/retronas/dos-startup.conf",
+    dos_startup_bundle="/data/retronas/dos-startup/drivers",
+)
+if extra:
+    ctx.update(json.loads(extra))
+env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
+open(dest, "w").write(env.from_string(open(src).read()).render(**ctx))
+PY
+}
+
+echo "== repo wiring"
+check "playbook is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${PLAY}"'
+check "install menu is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/install.json"'
+check "dos_startup menu is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${REPO}/config/menu/dos_startup.json"'
+check "install.json has index 172 dos-startup" \
+  'grep -q "\"index\": \"172\"" "${REPO}/config/menu/install.json" && grep -q "dos-startup" "${REPO}/config/menu/install.json"'
+check "every installer template exists" '"${PYTHON}" -c "
+import os, yaml
+v = yaml.safe_load(open(\"${PLAY}\"))[0][\"vars\"]
+need = [t[\"name\"] for t in v[\"templates\"]] + [n[\"name\"] + \".xml\" for n in v[\"firewalld_templates\"]]
+missing = [n for n in need if not os.path.exists(\"${TPL}/\" + n + \".j2\")]
+assert not missing, missing
+assert os.path.exists(\"${REPO}/ansible/templates/install_firewalld-zones/services/retronas-dos-startup.xml.j2\")
+"'
+check "docs mention FreeDOS, MS-DOS, Windows 98, and MEM" \
+  'grep -q "FreeDOS" "${REPO}/doc/dos_startup.md" && grep -q "MS-DOS 6.22" "${REPO}/doc/dos_startup.md" && grep -q "Windows 98" "${REPO}/doc/dos_startup.md" && grep -q "MEM" "${REPO}/doc/dos_startup.md" && grep -q "8128" "${REPO}/doc/dos_startup.md"'
+check "defaults mention port 8128" \
+  'grep -q "retronas_dos_startup_port: 8128" "${REPO}/ansible/retronas_vars.yml.default"'
+check "README documents the module" \
+  'grep -q "Optional: DOS startup menu builder" "${REPO}/README.md" && grep -q "8128" "${REPO}/README.md" && grep -q "test-dos-startup.sh" "${REPO}/README.md"'
+check "licenses file does not copy Phil text" \
+  'grep -q "No Phil" "${TPL}/LICENSES.txt.j2" && ! grep -qi "starter pack" "${TPL}/retronas-dos-startup.py.j2"'
+
+echo "== render helper"
+render "${TPL}/retronas-dos-startup.py.j2" "${T}/retronas-dos-startup.py"
+render "${TPL}/dos-startup.sh.j2" "${T}/dos-startup.sh"
+render "${TPL}/retronas-dos-startup.service.j2" "${T}/retronas-dos-startup.service"
+render "${TPL}/retronas-dos-startup.xml.j2" "${T}/retronas-dos-startup.xml"
+chmod +x "${T}/retronas-dos-startup.py" "${T}/dos-startup.sh"
+check "rendered helper compiles" '"${PYTHON}" -m py_compile "${T}/retronas-dos-startup.py"'
+check "service starts the builder on 8128" \
+  'grep -q -- "--port 8128" "${T}/retronas-dos-startup.service"'
+check "firewall XML opens TCP 8128" \
+  'grep -q "port=\"8128\"" "${T}/retronas-dos-startup.xml" && grep -q "protocol=\"tcp\"" "${T}/retronas-dos-startup.xml"'
+
+BIN="${T}/retronas-dos-startup.py"
+ROOT="${T}/share/dos-startup"
+cli() { "${PYTHON}" "${BIN}" --root "${ROOT}" --bundle "${ROOT}/drivers" "$@"; }
+
+echo "== profiles and menus"
+cat > "${T}/486.json" <<'EOF'
+{
+  "name": "office-486",
+  "os": "freedos",
+  "cpu": "486",
+  "memory_kb": 16384,
+  "sound": "sb16",
+  "network": "ne2000",
+  "mouse": "ps2",
+  "cdrom": true
+}
+EOF
+cat > "${T}/286.json" <<'EOF'
+{
+  "name": "at-286",
+  "os": "msdos622",
+  "cpu": "286",
+  "memory_kb": 2048,
+  "sound": "none",
+  "network": "none",
+  "mouse": "serial",
+  "cdrom": false
+}
+EOF
+cat > "${T}/xt.json" <<'EOF'
+{
+  "name": "xt-8086",
+  "os": "msdos622",
+  "cpu": "8086",
+  "memory_kb": 640,
+  "sound": "none",
+  "network": "none",
+  "mouse": "none",
+  "cdrom": false
+}
+EOF
+cat > "${T}/win98.json" <<'EOF'
+{
+  "name": "win98-box",
+  "os": "win98dos",
+  "cpu": "pentium",
+  "memory_kb": 32768,
+  "sound": "sb16",
+  "network": "rtl8139",
+  "mouse": "ps2",
+  "cdrom": true,
+  "games": [{"name": "DOOM", "memory": "ems", "mouse": true, "cdrom": false, "sound": true}]
+}
+EOF
+
+check "save 486 profile" 'cli save "${T}/486.json"'
+check "486 menu has EMS, XMS, network, sound, cache, safe" \
+  'cli menu office-486 | grep -q "EMS, mouse and CD-ROM" && cli menu office-486 | grep -q "XMS, mouse and CD-ROM" && cli menu office-486 | grep -q "Network" && cli menu office-486 | grep -q "Sound setup" && cli menu office-486 | grep -q "Disk cache" && cli menu office-486 | grep -q "Safe mode"'
+check "286 menu omits EMS software choices" \
+  'cli save "${T}/286.json" && cli menu at-286 | grep -q "omit: EMS" && ! cli menu at-286 | grep -q "EMS, mouse"'
+check "8086 menu omits XMS and EMS" \
+  'cli save "${T}/xt.json" && cli menu xt-8086 | grep -q "omit: EMS" && cli menu xt-8086 | grep -q "omit: XMS" && ! cli menu xt-8086 | grep -E "^[0-9]+ .*XMS"'
+check "win98 profile saves a game choice" \
+  'cli save "${T}/win98.json" && cli menu win98-box | grep -q "Game DOOM"'
+
+echo "== generated files"
+check "generate FreeDOS folder" 'cli generate office-486 --out "${T}/out-fd"'
+check "FreeDOS writes FDCONFIG.SYS and FDAUTO.BAT" \
+  'test -f "${T}/out-fd/FDCONFIG.SYS" && test -f "${T}/out-fd/FDAUTO.BAT" && test -f "${T}/out-fd/INSTALL.BAT" && test -f "${T}/out-fd/RESTORE.BAT" && test -f "${T}/out-fd/MEMSAVE.BAT"'
+check "FreeDOS menu syntax" \
+  'grep -q "MENUDEFAULT=1,15" "${T}/out-fd/FDCONFIG.SYS" && grep -q "MENU 1 -" "${T}/out-fd/FDCONFIG.SYS" && grep -q "HIMEMX" "${T}/out-fd/FDCONFIG.SYS" && grep -q "JEMM386" "${T}/out-fd/FDCONFIG.SYS"'
+check "mouse driver is loaded once per choice" \
+  '"${PYTHON}" -c "
+from pathlib import Path
+cfg = Path(\"${T}/out-fd/FDCONFIG.SYS\").read_text(errors=\"replace\")
+auto = Path(\"${T}/out-fd/FDAUTO.BAT\").read_text(errors=\"replace\")
+assert \"CTMOUSE.SYS\" not in cfg and \"CTMOUSE.SYS\" not in auto
+# Each AUTOEXEC label that loads the mouse does so once.
+blocks = auto.split(\":\")
+for block in blocks:
+    assert block.upper().count(\"CTMOUSE.EXE\") <= 1, block
+"'
+check "DOS files use CRLF" \
+  '"${PYTHON}" -c "d=open(\"${T}/out-fd/FDCONFIG.SYS\",\"rb\").read(); assert b\"\\r\\n\" in d"'
+check "TEMP directory is created only when drive C exists" \
+  'grep -q "IF EXIST C:\\\\ IF NOT EXIST C:\\\\TEMP\\\\NUL MD C:\\\\TEMP" "${T}/out-fd/FDAUTO.BAT" && ! grep -q "IF EXIST C:\\\\NUL" "${T}/out-fd/FDAUTO.BAT"'
+check "generate MS-DOS 6.22 files" \
+  'cli generate at-286 --out "${T}/out-ms" && grep -q "MENUITEM=" "${T}/out-ms/CONFIG.SYS" && grep -q "HIMEM.SYS" "${T}/out-ms/CONFIG.SYS" && ! grep -q "EMM386" "${T}/out-ms/CONFIG.SYS" && ! grep -q "DOS=HIGH,UMB" "${T}/out-ms/CONFIG.SYS"'
+check "generate Windows 98 DOS mode files" \
+  'cli generate win98-box --out "${T}/out-98" && grep -q "WINDOWS\\\\HIMEM.SYS" "${T}/out-98/CONFIG.SYS" && grep -q "C:\\\\RNDOS" "${T}/out-98/INSTALL.BAT" && grep -q "DOSSTART.BAT" "${T}/out-98/AUTOEXEC.BAT"'
+check "installer backs up before copy" \
+  'grep -q "RNBOOT\\\\BACKUP" "${T}/out-fd/INSTALL.BAT" && grep -q "LAST" "${T}/out-fd/RESTORE.BAT" && grep -q "DEL C:\\\\FDCONFIG.SYS" "${T}/out-fd/RESTORE.BAT"'
+check "second generate without --force is refused" \
+  '! cli generate office-486 --out "${T}/out-fd"'
+
+echo "== validation"
+printf '%s\n' '{"name":"../etc","os":"freedos","cpu":"486","memory_kb":4096}' > "${T}/bad-name.json"
+printf '%s\n' '{"name":"badpc","os":"freedos","cpu":"486","memory_kb":4096,"sound":"sb16","blaster":"A220 I5 D1 H5 P330 T6 & DEL C:"}' > "${T}/bad-blast.json"
+printf '%s\n' '{"name":"badpc2","os":"freedos","cpu":"486","memory_kb":4096,"himem_path":"C:\\FDOS\\..\\WINDOWS\\HIMEM.SYS"}' > "${T}/bad-path.json"
+check "reject path traversal profile name" '! cli save "${T}/bad-name.json"'
+check "reject injected blaster line" '! cli generate "${T}/bad-blast.json" --out "${T}/bad"'
+check "reject DOS path with parent segments" '! cli generate "${T}/bad-path.json" --out "${T}/bad2"'
+
+echo "== images"
+check "floppy image is 1.44MB and contains CONFIG files" \
+  'cli floppy office-486 --out "${T}/fd.img" && test "$(stat -c%s "${T}/fd.img")" = "1474560" && mdir -i "${T}/fd.img" ::FDCONFIG.SYS >/dev/null && mdir -i "${T}/fd.img" ::INSTALL.BAT >/dev/null'
+check "disk image contains startup files" \
+  'cli disk office-486 --out "${T}/fd.dsk" && mdir -i "${T}/fd.dsk" ::FDCONFIG.SYS >/dev/null && mdir -i "${T}/fd.dsk" ::FDAUTO.BAT >/dev/null'
+check "floppy is refused if the image already exists" \
+  '! cli floppy office-486 --out "${T}/fd.img"'
+
+echo "== MEM report"
+cat > "${T}/MEMRPT.TXT" <<'EOF'
+Modules using memory below 1 MB:
+
+  Name           Total       Conventional   Upper Memory
+  --------  ----------------   ----------------   ----------------
+  MSDOS       16,813   (16K)     16,813   (16K)          0    (0K)
+  CTMOUSE      3,200    (3K)      3,200    (3K)          0    (0K)
+  Free       612,400  (598K)    612,400  (598K)          0    (0K)
+
+Memory Summary:
+  Largest executable program size       612,384   (598K)
+EOF
+check "MEM suggest quotes measured figures only" \
+  'cli mem-suggest office-486 "${T}/MEMRPT.TXT" > "${T}/mem.out" && grep -q "612384" "${T}/mem.out" && grep -q "612400" "${T}/mem.out" && grep -q "unmeasured figures claimed: none" "${T}/mem.out" && ! grep -q "615KB" "${T}/mem.out"'
+printf '%s\n' 'not a mem report' > "${T}/empty-mem.txt"
+check "MEM parser rejects a report with no figures" \
+  '! cli mem-suggest office-486 "${T}/empty-mem.txt"'
+
+echo "== web validation"
+PORT=18128
+DOS_STARTUP_ROOT="${ROOT}" "${PYTHON}" "${BIN}" --root "${ROOT}" serve --host 127.0.0.1 --port "${PORT}" >"${T}/web.log" 2>&1 &
+WEB_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -sf "http://127.0.0.1:${PORT}/" >/dev/null; then
+    break
+  fi
+  sleep 0.2
+done
+check "web home page loads" \
+  'curl -sf "http://127.0.0.1:${PORT}/" | grep -q "DOS startup builder"'
+check "web schema is JSON" \
+  'curl -sf "http://127.0.0.1:${PORT}/schema.json" | grep -q "win98dos"'
+check "web rejects a traversal profile name" \
+  'curl -s -o "${T}/trav.html" -w "%{http_code}" -X POST --data "name=../x&os=freedos&cpu=486&memory_kb=4096" "http://127.0.0.1:${PORT}/save" | grep -q 400'
+check "web profile page lists each choice once" \
+  'curl -sf "http://127.0.0.1:${PORT}/profile?name=office-486" > "${T}/prof.html" && grep -q "EMS, mouse and CD-ROM" "${T}/prof.html" && ! grep -q "1. 1. EMS" "${T}/prof.html"'
+check "generated driver notes do not point at Phil's Computer Lab" \
+  '! grep -qi "philscomputerlab" "${T}/out-fd/DRIVERS.TXT"'
+kill "${WEB_PID}" 2>/dev/null || true
+wait "${WEB_PID}" 2>/dev/null || true
+
+echo
+echo "Passed: ${PASS}  Failed: ${FAIL}  Skipped: ${SKIP}"
+if [ "${FAIL}" -ne 0 ]; then
+  exit 1
+fi
+exit 0

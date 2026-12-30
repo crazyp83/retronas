@@ -73,6 +73,7 @@ CATEGORY_BY_ID = {
     "nginx": "Web & Proxies",
     "lighttpd": "Web & Proxies",
     "dos_fat_image": "DOS & Windows",
+    "dos_startup": "DOS & Windows",
     "dos_xfs": "DOS & Windows",
     "etherdfs": "DOS & Windows",
     "ethflopd": "DOS & Windows",

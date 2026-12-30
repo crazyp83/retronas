@@ -881,4 +881,10 @@ retronas_dreamcast_bba_toyracer_ip: "209.50.50.129"
 retronas_dreamcast_bba_http_port: 8127
 retronas_dreamcast_bba_http_enable: true
 
+# DOS startup menu builder (optional), see doc/dos_startup.md
+# Web page default TCP 8128.
+retronas_dos_startup_path: "/data/retronas/dos-startup"
+retronas_dos_startup_host: "0.0.0.0"
+retronas_dos_startup_port: 8128
+
 

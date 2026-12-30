@@ -333,6 +333,21 @@ jobs:
           ansible-playbook --syntax-check install_computers_romm.yml
           ansible-playbook --syntax-check install_romm_cifs.yml
 
+  dos-startup:
+    name: dos-startup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Jinja2, mtools, and dosfstools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            python3-jinja2 mtools dosfstools
+      - name: Offline DOS startup builder tests
+        run: bash tests/test-dos-startup.sh
 
   secret-scan:
     name: secret-scan
