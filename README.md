@@ -2615,7 +2615,7 @@ DOS and Windows 3.x can run `RNUPDATE.BAT`; later Windows can run
 `rnupdate.bat`. Manifests are at `/api/manifest/<os>.txt`.
 The Upgrade Path Planner is `retronas-win-updates path <os>` and `/paths`.
 Required utilities and recommended everyday apps are `retronas-win-updates apps <os>` and `/apps`.
-Modern Hardware Compatibility patches are listed there too. `retronas-win-updates ai-discover` suggests new manifest entries from VOGONS, MSFN, Reddit, GitHub, and X and never downloads files. `/watchlist` lists experimental Glass9x / AuroraCsm, Glass XP, Glass 7, and Marcos Saraiva modern-hardware projects as links and status only.
+Modern Hardware Compatibility patches are listed there too. `retronas-win-updates ai-discover` suggests new manifest entries from VOGONS, MSFN, Reddit, GitHub, and X and never downloads files. `/watchlist` lists experimental Glass9x / AuroraCsm, Glass XP, Glass 7, Marcos Saraiva, and ReBIOS modern-hardware projects as links and status only.
 Default storage mode is `link`: online files are proxied over HTTP/1.0 and
 not stored. Use `cache` (LRU, `max_cache_mb`) or `mirror` / `pin` to host
 files locally. `/` and `/paths` show `[LOCAL]`, `[CACHED]`, and `[ONLINE LINK]`.
