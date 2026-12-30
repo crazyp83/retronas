@@ -57,18 +57,27 @@ When the hardware allows them, the menu can include:
 - EMS, XMS, or basic memory, each with mouse and CD-ROM, mouse only, or neither
 - Most free memory
 - Network
-- Sound setup
+- Sound setup, only when a sound command is configured
 - Disk cache
 - Safe mode
 - One extra choice per saved game profile
 
 MS-DOS 6.22 and Windows 98 DOS mode allow nine items on one menu.
 When a PC would need more, EMS, XMS, basic memory, and games are
-grouped under submenus. FreeDOS accepts only a single menu digit and
-has no native submenu, so choosing a group copies that group's
-`FDCONFIG.SYS` into place and reboots. The next boot shows that group.
-After a choice finishes, the main menu is restored for the following
-boot.
+grouped under submenus. FreeDOS accepts only a single menu digit, so
+its menu is one static list of at most 9 choices. The default FreeDOS
+set is EMS with mouse and CD-ROM, EMS with mouse only, XMS with mouse
+and CD-ROM, XMS with mouse only, basic memory, most free memory,
+network, disk cache, and safe mode, leaving out any that do not suit
+the PC. The web page, command line, and JSON profile can pick a
+different set of at most 9. The page says when choices were left out
+to stay within 9.
+
+The default choice is an everyday one with mouse and CD-ROM when the
+PC has them. It is never most free memory or safe mode.
+
+UDVD2 needs XMS, so FreeDOS basic-memory choices do not load that
+CD-ROM driver.
 
 A sound card sets `BLASTER` in every normal choice, including EMS and
 XMS. Safe mode leaves `BLASTER` unset.

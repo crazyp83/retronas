@@ -287,6 +287,18 @@ def normalize_profile(raw):
     load_order = reject_controls(str(raw.get("load_order") or "default"), "load_order").strip().lower()
     if load_order not in ("default", "mouse_first", "cd_first", "network_first"):
         raise BuilderError("unknown load_order")
+    menu_choices = raw.get("menu_choices") or raw.get("choice") or []
+    if isinstance(menu_choices, str):
+        menu_choices = [part.strip() for part in menu_choices.split(",") if part.strip()]
+    if not isinstance(menu_choices, list):
+        raise BuilderError("menu_choices must be a list")
+    cleaned_choices = []
+    for item in menu_choices:
+        cid = reject_controls(str(item), "menu choice").strip().upper()
+        if not re.match(r"^[A-Z0-9]{1,12}$", cid):
+            raise BuilderError("menu choice id is not valid")
+        if cid not in cleaned_choices:
+            cleaned_choices.append(cid)
     return {
         "name": name,
         "os": os_name,
@@ -307,6 +319,7 @@ def normalize_profile(raw):
         "notes": notes,
         "games": games,
         "load_order": load_order,
+        "menu_choices": cleaned_choices,
         "schema": 1,
     }
 
@@ -347,7 +360,7 @@ def capabilities(profile):
     }
 
 
-def build_choices(profile):
+def catalog_choices(profile):
     cap = capabilities(profile)
     choices = []
 
@@ -366,14 +379,18 @@ def build_choices(profile):
         )
 
     def trio(prefix, memory, label):
-        if cap["mouse"] and cap["cdrom"]:
+        cdrom = cap["cdrom"]
+        # UDVD2 refuses to load when XMS is not present.
+        if memory in ("basic", "safe") and profile["paths"]["cd_driver"].upper().endswith("UDVD2.SYS"):
+            cdrom = False
+        if cap["mouse"] and cdrom:
             add(prefix + "MC", label + ", mouse and CD-ROM", memory, True, True)
             add(prefix + "M", label + ", mouse only", memory, True, False)
             add(prefix + "N", label + ", neither mouse nor CD-ROM", memory, False, False)
         elif cap["mouse"]:
             add(prefix + "M", label + ", mouse", memory, True, False)
             add(prefix + "N", label + ", no mouse", memory, False, False)
-        elif cap["cdrom"]:
+        elif cdrom:
             add(prefix + "C", label + ", CD-ROM", memory, False, True)
             add(prefix + "N", label, memory, False, False)
         else:
@@ -396,7 +413,7 @@ def build_choices(profile):
             sound=False,
             cache=False,
         )
-    if cap["sound"]:
+    if cap["sound"] and profile.get("sound_command"):
         add(
             "SOUND",
             "Sound setup",
@@ -429,10 +446,102 @@ def build_choices(profile):
             bool(game["cdrom"]) and cap["cdrom"],
             sound=bool(game["sound"]) and cap["sound"],
         )
-    for number, choice in enumerate(choices, 1):
+    return choices
+
+
+def preferred_choice_id(choices):
+    ids = [choice["id"] for choice in choices]
+    for cid in (
+        "EMSMC",
+        "XMSMC",
+        "BASMC",
+        "EMSM",
+        "XMSM",
+        "BASM",
+        "EMSC",
+        "XMSC",
+        "BASC",
+        "EMSN",
+        "XMSN",
+        "BASN",
+    ):
+        if cid in ids:
+            return cid
+    for choice in choices:
+        if choice["id"] not in ("SAFE", "MAXMEM"):
+            return choice["id"]
+    return choices[0]["id"]
+
+
+def default_freedos_ids(catalog):
+    by_id = {choice["id"]: choice for choice in catalog}
+    wanted = []
+
+    def take(cid):
+        if cid in by_id and cid not in wanted:
+            wanted.append(cid)
+
+    def take_best(prefix):
+        for suffix in ("MC", "M", "C", "N"):
+            if prefix + suffix in by_id:
+                take(prefix + suffix)
+                return
+
+    take_best("EMS")
+    take("EMSM" if "EMSMC" in by_id else "")
+    take_best("XMS")
+    take("XMSM" if "XMSMC" in by_id else "")
+    take_best("BAS")
+    for cid in ("MAXMEM", "NET", "SOUND", "CACHE", "SAFE"):
+        take(cid)
+    if len(wanted) <= MENU_LIMIT:
+        return wanted
+    drop_order = ["MAXMEM", "CACHE", "EMSM", "XMSM", "NET", "SOUND"]
+    keep = list(wanted)
+    for cid in drop_order:
+        if len(keep) <= MENU_LIMIT:
+            break
+        if cid in keep:
+            keep.remove(cid)
+    return keep[:MENU_LIMIT]
+
+
+def build_choices(profile):
+    catalog = catalog_choices(profile)
+    known = {choice["id"]: choice for choice in catalog}
+    selected = list(profile.get("menu_choices") or [])
+    if selected:
+        missing = [cid for cid in selected if cid not in known]
+        if missing:
+            raise BuilderError("menu choice does not suit this PC: %s" % missing[0])
+        chosen = [known[cid] for cid in selected]
+    elif profile["os"] == "freedos" and len(catalog) > MENU_LIMIT:
+        chosen = [known[cid] for cid in default_freedos_ids(catalog)]
+    else:
+        chosen = list(catalog)
+    if profile["os"] == "freedos" and len(chosen) > MENU_LIMIT:
+        raise BuilderError("FreeDOS menus can have at most 9 choices")
+    if not chosen:
+        raise BuilderError("no menu choices could be built")
+    for number, choice in enumerate(chosen, 1):
         choice["number"] = number
         choice["key"] = str(number) if profile["os"] == "freedos" else choice["id"]
-    return choices
+    return chosen
+
+
+def limit_notes(profile):
+    catalog = catalog_choices(profile)
+    selected = {choice["id"] for choice in build_choices(profile)}
+    notes = []
+    left = [choice["title"] for choice in catalog if choice["id"] not in selected]
+    if left and profile["os"] == "freedos":
+        notes.append(
+            "Some choices were left out to stay within 9 FreeDOS menu items: %s."
+            % ", ".join(left)
+        )
+    elif left:
+        notes.append("These choices were left out of the menu: %s." % ", ".join(left))
+    return notes
 
 
 def omitted_notes(profile):
@@ -449,12 +558,17 @@ def omitted_notes(profile):
         notes.append("Mouse choices are omitted: no mouse was selected.")
     if profile["cdrom"] and not cap["cdrom"]:
         notes.append("CD-ROM choices are omitted: UDVD2 needs a 386 or better. Choose another CD-ROM driver to use one here.")
+    elif profile["cdrom"] and profile["paths"]["cd_driver"].upper().endswith("UDVD2.SYS"):
+        notes.append("Basic memory choices do not load the CD-ROM: UDVD2 needs XMS.")
     elif not cap["cdrom"]:
         notes.append("CD-ROM choices are omitted: no CD-ROM was selected.")
     if not cap["network"]:
         notes.append("The network choice is omitted: no network card was selected.")
     if not cap["sound"]:
         notes.append("The sound setup choice is omitted: no sound card was selected.")
+    elif not profile.get("sound_command"):
+        notes.append("Sound setup is omitted: BLASTER is set in every normal choice, and no sound command was configured.")
+    notes.extend(limit_notes(profile))
     if not cap["cache"]:
         notes.append("The disk cache choice is omitted: a cache needs XMS.")
     return notes
@@ -546,8 +660,15 @@ def choice_group(choice):
     return "top"
 
 
-def build_menu(choices):
+def build_menu(choices, os_name="msdos622"):
     """Group leaf choices so every menu level has at most 9 entries."""
+    if os_name == "freedos":
+        if len(choices) > MENU_LIMIT:
+            raise BuilderError("FreeDOS menus can have at most 9 choices")
+        top = []
+        for number, choice in enumerate(choices, 1):
+            top.append({"kind": "leaf", "choice": choice, "title": choice["title"], "number": number})
+        return top
     buckets = {"ems": [], "xms": [], "basic": [], "games": [], "top": []}
     for choice in choices:
         buckets[choice_group(choice)].append(choice)
@@ -612,7 +733,7 @@ def config_header_freedos(entries, title):
         "BUFFERS=20",
         "LASTDRIVE=Z",
         "MENUCOLOR=7,0",
-        "MENUDEFAULT=1,15",
+        "MENUDEFAULT=%s,15" % entries[0].get("default_number", 1),
         "MENU %s" % title,
         "MENU",
     ]
@@ -649,7 +770,10 @@ def config_header_msdos(menu, win98=False):
             lines.append("MENUITEM=%s,%s" % (choice["id"], entry["title"]))
             if first_leaf is None:
                 first_leaf = choice["id"]
-    if first_leaf is None:
+    preferred = menu[0].get("default_id")
+    if preferred:
+        first_leaf = preferred
+    elif first_leaf is None:
         first_leaf = menu[0]["items"][0]["id"]
     lines.append("MENUDEFAULT=%s,15" % first_leaf)
     lines.append("MENUCOLOR=7,0")
@@ -666,7 +790,15 @@ def config_header_msdos(menu, win98=False):
         lines.append("[%s]" % entry["block"])
         for choice in entry["items"]:
             lines.append("MENUITEM=%s,%s" % (choice["id"], choice["title"]))
-        lines.append("MENUDEFAULT=%s,15" % entry["items"][0]["id"])
+        sub_ids = [choice["id"] for choice in entry["items"]]
+        sub_default = entry["items"][0]["id"]
+        for choice in entry["items"]:
+            if choice["mouse"] and choice["cdrom"]:
+                sub_default = choice["id"]
+                break
+        if sub_default not in sub_ids:
+            sub_default = entry["items"][0]["id"]
+        lines.append("MENUDEFAULT=%s,15" % sub_default)
         lines.append("")
     return lines
 
@@ -697,16 +829,18 @@ def choice_config_lines(profile, choice):
 
 def generate_config(profile, choices, menu=None):
     os_name = profile["os"]
-    menu = menu or build_menu(choices)
+    menu = menu or build_menu(choices, os_name)
     if os_name == "freedos":
+        default_id = preferred_choice_id(choices)
+        for entry in menu:
+            if entry["choice"]["id"] == default_id:
+                entry["default_number"] = entry["number"]
+                menu[0]["default_number"] = entry["number"]
         lines = config_header_freedos(menu, "RetroNAS startup menu")
         for entry in menu:
-            if entry["kind"] == "leaf":
-                lines.extend(freedos_leaf_lines(profile, entry["choice"], entry["number"]))
-            else:
-                lines.append("%s?REM Open the %s menu" % (entry["number"], entry["title"]))
-                lines.append("")
+            lines.extend(freedos_leaf_lines(profile, entry["choice"], entry["number"]))
         return "\n".join(lines)
+    menu[0]["default_id"] = preferred_choice_id(choices)
     lines = config_header_msdos(menu, win98=(os_name == "win98dos"))
     for choice in choices:
         lines.append("[%s]" % choice["id"])
@@ -792,16 +926,11 @@ def autoexec_loads(profile, choice, high):
     return unique
 
 
-def leaf_autoexec_lines(profile, choice, restore_menu=False, markers=None):
+def leaf_autoexec_lines(profile, choice):
     high = uses_umb(profile, choice)
     if choice["id"] in ("NET", "SOUND", "CACHE") and capabilities(profile)["umb"]:
         high = True
     lines = []
-    if restore_menu:
-        lines.append("IF EXIST C:\\RNBOOT\\MENUS\\TOP.SYS COPY C:\\RNBOOT\\MENUS\\TOP.SYS C:\\FDCONFIG.SYS")
-        lines.append("IF EXIST A:\\FDCONFIG.SYS IF EXIST C:\\RNBOOT\\MENUS\\TOP.SYS COPY C:\\RNBOOT\\MENUS\\TOP.SYS A:\\FDCONFIG.SYS")
-        for marker in markers or ():
-            lines.append("IF EXIST C:\\RNBOOT\\MENU.%s DEL C:\\RNBOOT\\MENU.%s" % (marker, marker))
     lines.append("ECHO %s" % choice["title"])
     if profile["blaster"] and choice["memory"] != "safe":
         lines.append("SET BLASTER=" + profile["blaster"])
@@ -815,7 +944,7 @@ def leaf_autoexec_lines(profile, choice, restore_menu=False, markers=None):
 
 
 def generate_autoexec(profile, choices, menu=None):
-    menu = menu or build_menu(choices)
+    menu = menu or build_menu(choices, profile["os"])
     lines = [
         "@ECHO OFF",
         "REM RetroNAS DOS startup AUTOEXEC",
@@ -824,55 +953,20 @@ def generate_autoexec(profile, choices, menu=None):
         "SET TMP=C:\\TEMP",
         "IF NOT EXIST C:\\TEMP\\NUL MD C:\\TEMP",
     ]
-    markers = [entry["marker"] for entry in menu if entry["kind"] == "submenu"]
     if profile["os"] == "freedos":
-        for entry in menu:
-            if entry["kind"] == "submenu":
-                lines.append("IF EXIST C:\\RNBOOT\\MENU.%s GOTO L%s" % (entry["marker"], entry["marker"]))
-        lines.append("GOTO TOP")
-        lines.append("")
-        lines.append(":TOP")
-        for entry in menu:
-            lines.append('IF "%%CONFIG%%"=="%s" GOTO T%s' % (entry["number"], entry["number"]))
+        for choice in choices:
+            lines.append('IF "%%CONFIG%%"=="%s" GOTO %s' % (choice["number"], choice["id"]))
         lines.append("GOTO END")
         lines.append("")
-        for entry in menu:
-            lines.append(":T%s" % entry["number"])
-            if entry["kind"] == "submenu":
-                lines.append("ECHO %s" % entry["title"])
-                lines.append(
-                    "IF NOT EXIST C:\\RNBOOT\\MENUS\\%s GOTO END" % entry["file"]
-                )
-                lines.append("COPY C:\\RNBOOT\\MENUS\\%s C:\\FDCONFIG.SYS" % entry["file"])
-                lines.append("IF EXIST A:\\FDCONFIG.SYS COPY C:\\RNBOOT\\MENUS\\%s A:\\FDCONFIG.SYS" % entry["file"])
-                lines.append("ECHO menu> C:\\RNBOOT\\MENU.%s" % entry["marker"])
-                lines.append("IF EXIST C:\\FDOS\\BIN\\FDAPM.COM C:\\FDOS\\BIN\\FDAPM.COM WARMBOOT")
-                lines.append("IF EXIST C:\\FREEDOS\\BIN\\FDAPM.COM C:\\FREEDOS\\BIN\\FDAPM.COM WARMBOOT")
-                lines.append("IF EXIST A:\\FREEDOS\\BIN\\FDAPM.COM A:\\FREEDOS\\BIN\\FDAPM.COM WARMBOOT")
-                lines.append("ECHO Reboot the PC to open this menu.")
-                lines.append("GOTO END")
-            else:
-                lines.extend(leaf_autoexec_lines(profile, entry["choice"], restore_menu=True, markers=markers))
-            lines.append("")
-        for entry in menu:
-            if entry["kind"] != "submenu":
-                continue
-            lines.append(":L%s" % entry["marker"])
-            for choice in entry["items"]:
-                lines.append(
-                    'IF "%%CONFIG%%"=="%s" GOTO %s' % (choice["sub_number"], choice["id"])
-                )
-            lines.append("GOTO END")
-            lines.append("")
-            for choice in entry["items"]:
-                lines.append(":%s" % choice["id"])
-                lines.extend(leaf_autoexec_lines(profile, choice, restore_menu=True, markers=markers))
+        for choice in choices:
+            lines.append(":%s" % choice["id"])
+            lines.extend(leaf_autoexec_lines(profile, choice))
     else:
         lines.append("GOTO %CONFIG%")
         lines.append("")
         for choice in choices:
             lines.append(":%s" % choice["id"])
-            lines.extend(leaf_autoexec_lines(profile, choice, restore_menu=False))
+            lines.extend(leaf_autoexec_lines(profile, choice))
     lines.append(":END")
     lines.append("ECHO Startup choice finished. MEMSAVE.BAT writes a MEM report.")
     lines.append("")
@@ -920,9 +1014,6 @@ def generate_install_bat(profile, menu=None):
                 "IF NOT EXIST C:\\RNDOS\\NUL GOTO FAIL",
             ]
         )
-    if os_name == "freedos":
-        lines.append("IF NOT EXIST C:\\RNBOOT\\MENUS\\NUL MD C:\\RNBOOT\\MENUS")
-        lines.append("IF NOT EXIST C:\\RNBOOT\\MENUS\\NUL GOTO FAIL")
     lines.append("IF EXIST C:\\RNBOOT\\ORIG\\SAVED.TXT GOTO HAVEORIG")
     for name in names:
         src = startup_source(profile, name)
@@ -950,19 +1041,8 @@ def generate_install_bat(profile, menu=None):
                     "IF NOT EXIST C:\\FDCONFIG.SYS GOTO FAIL",
                     "COPY FDAUTO.BAT C:\\FDAUTO.BAT",
                     "IF NOT EXIST C:\\FDAUTO.BAT GOTO FAIL",
-                    "COPY FDCONFIG.SYS C:\\RNBOOT\\MENUS\\TOP.SYS",
-                    "IF NOT EXIST C:\\RNBOOT\\MENUS\\TOP.SYS GOTO FAIL",
                 ]
             )
-            menu_files = []
-            for entry in menu or []:
-                if entry["kind"] == "submenu":
-                    menu_files.append(entry["file"])
-            if not menu_files:
-                menu_files = ["FDEMS.SYS", "FDXMS.SYS", "FDBAS.SYS", "FDGAMES.SYS", "FDOTHER.SYS"]
-            for menu_file in menu_files:
-                lines.append("IF EXIST %s COPY %s C:\\RNBOOT\\MENUS\\%s" % (menu_file, menu_file, menu_file))
-                lines.append("IF EXIST %s IF NOT EXIST C:\\RNBOOT\\MENUS\\%s GOTO FAIL" % (menu_file, menu_file))
         lines.extend(
             [
                 "IF EXIST CONFIG.SYS COPY CONFIG.SYS C:\\CONFIG.SYS",
@@ -1067,7 +1147,6 @@ def generate_memsave_bat():
             "IF EXIST C:\\FREEDOS\\BIN\\MEM.EXE C:\\FREEDOS\\BIN\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
             "IF EXIST C:\\DOS\\MEM.EXE C:\\DOS\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
             "IF EXIST C:\\WINDOWS\\COMMAND\\MEM.EXE C:\\WINDOWS\\COMMAND\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
-            "IF EXIST A:\\FREEDOS\\BIN\\MEM.EXE A:\\FREEDOS\\BIN\\MEM.EXE /C > C:\\RNBOOT\\MEMRPT.TXT",
             "IF NOT EXIST C:\\RNBOOT\\MEMRPT.TXT MEM /C > C:\\RNBOOT\\MEMRPT.TXT",
             "ECHO Saved C:\\RNBOOT\\MEMRPT.TXT",
             "ECHO Copy that file back to RetroNAS. The builder will not invent numbers.",
@@ -1175,7 +1254,7 @@ def generate_files(profile):
     choices = build_choices(profile)
     if not choices:
         raise BuilderError("no menu choices could be built")
-    menu = build_menu(choices)
+    menu = build_menu(choices, profile["os"])
     files = {}
     config = generate_config(profile, choices, menu)
     auto = generate_autoexec(profile, choices, menu)
@@ -1184,9 +1263,6 @@ def generate_files(profile):
         files["FDAUTO.BAT"] = crlf(auto)
         files["CONFIG.SYS"] = crlf(config)
         files["AUTOEXEC.BAT"] = crlf(auto)
-        for entry in menu:
-            if entry["kind"] == "submenu":
-                files[entry["file"]] = crlf(generate_freedos_submenu(profile, entry))
     else:
         files["CONFIG.SYS"] = crlf(config)
         files["AUTOEXEC.BAT"] = crlf(auto)
@@ -1626,7 +1702,7 @@ def option_list(values, selected):
     return "".join(out)
 
 
-def profile_form(profile=None, confirm=False):
+def profile_form(profile=None, confirm=False, catalog=None, selected=None):
     profile = profile or {}
     memory_mb = ""
     if profile.get("memory_kb"):
@@ -1649,7 +1725,18 @@ def profile_form(profile=None, confirm=False):
         '<label>Mouse <SELECT NAME="mouse">%s</SELECT></label>' % option_list(MOUSE_CHOICES, profile.get("mouse") or "ps2"),
         '<P><label><INPUT TYPE="CHECKBOX" NAME="cdrom" VALUE="1"%s> CD-ROM</label></P>' % checked_cd,
         '<P><label><INPUT TYPE="CHECKBOX" NAME="ems_hardware" VALUE="1"%s> Hardware EMS board</label></P>' % checked_ems,
+        '<label>Sound command <INPUT NAME="sound_command" SIZE="32" VALUE="%s"></label>'
+        % html.escape((profile or {}).get("sound_command") or "", quote=True),
     ]
+    if catalog:
+        parts.append("<P>Menu choices to include. FreeDOS can show at most 9.</P>")
+        chosen = set(selected or [])
+        for choice in catalog:
+            mark = " CHECKED" if choice["id"] in chosen else ""
+            parts.append(
+                '<P><label><INPUT TYPE="CHECKBOX" NAME="choice" VALUE="%s"%s> %s</label></P>'
+                % (html.escape(choice["id"], quote=True), mark, html.escape(choice["title"]))
+            )
     if confirm:
         parts.append(
             '<P><label><INPUT TYPE="CHECKBOX" NAME="confirm" VALUE="replace"> Replace this profile and keep a timestamped backup</label></P>'
@@ -1673,12 +1760,12 @@ def confirm_page(name, action, message, fields=None):
     for key, value in (fields or {}).items():
         if key in ("name", "confirm"):
             continue
-        if isinstance(value, list):
-            value = value[0] if value else ""
-        body.append(
-            '<INPUT TYPE="HIDDEN" NAME="%s" VALUE="%s">'
-            % (html.escape(str(key), quote=True), html.escape(str(value), quote=True))
-        )
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            body.append(
+                '<INPUT TYPE="HIDDEN" NAME="%s" VALUE="%s">'
+                % (html.escape(str(key), quote=True), html.escape(str(item), quote=True))
+            )
     body.extend(
         [
             '<P><INPUT TYPE="SUBMIT" VALUE="Replace and keep a backup"></P>',
@@ -1719,10 +1806,13 @@ def render_home(store, message=""):
 def render_profile(store, name, message=""):
     profile = store.load_profile(name)
     choices = build_choices(profile)
+    catalog = catalog_choices(profile)
     items = "".join(
         "<LI>%s</LI>" % html.escape(c["title"]) for c in choices
     )
     notes = "".join("<LI>%s</LI>" % html.escape(n) for n in omitted_notes(profile))
+    default_id = preferred_choice_id(choices)
+    default_title = next(c["title"] for c in choices if c["id"] == default_id)
     body = [
         "<H1>Profile %s</H1>" % html.escape(profile["name"]),
     ]
@@ -1738,7 +1828,8 @@ def render_profile(store, name, message=""):
             ),
             '<P class="note">Installing replaces the startup files on the PC. SCSI, keyboard, and country lines in the old files are not kept. The first originals stay in C:\\RNBOOT\\ORIG.</P>',
             "<H2>Edit this profile</H2>",
-            profile_form(profile, confirm=True),
+            profile_form(profile, confirm=True, catalog=catalog, selected=[c["id"] for c in choices]),
+            "<P>Default choice: %s</P>" % html.escape(default_title),
             "<H2>Menu choices</H2><OL>%s</OL>" % items,
             "<H2>Omitted</H2><UL>%s</UL>" % (notes or "<LI>none</LI>"),
             '<FORM METHOD="POST" ACTION="/generate"><INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">'
@@ -1779,6 +1870,8 @@ SCHEMA = {
     "ems_hardware": False,
     "load_order": "default | mouse_first | cd_first | network_first",
     "games": [{"name": "DOOM", "memory": "ems", "mouse": True, "cdrom": False, "sound": True}],
+    "menu_choices": ["EMSMC", "XMSMC", "SAFE"],
+    "sound_command": "C:\\DRIVERS\\SOUND.EXE",
     "notes": "optional short label",
 }
 
@@ -1792,7 +1885,13 @@ def parse_form(handler):
     if "multipart/form-data" in ctype:
         return parse_multipart(raw, ctype)
     fields = urllib.parse.parse_qs(raw.decode("latin-1"), keep_blank_values=True)
-    return {key: (vals[0] if vals else "") for key, vals in fields.items()}, {}
+    parsed = {}
+    for key, vals in fields.items():
+        if key == "choice":
+            parsed[key] = vals
+        else:
+            parsed[key] = vals[0] if vals else ""
+    return parsed, {}
 
 
 def parse_multipart(raw, ctype):
@@ -2038,6 +2137,7 @@ def main(argv=None):
             profile = load_profile_arg(args.profile, store)
             for choice in build_choices(profile):
                 print("%s %s" % (choice["number"], choice["title"]))
+            print("default: %s" % preferred_choice_id(build_choices(profile)))
             for note in omitted_notes(profile):
                 print("omit: %s" % note)
             return 0

@@ -141,8 +141,8 @@ cat > "${T}/win98.json" <<'EOF'
 EOF
 
 check "save 486 profile" 'cli save "${T}/486.json"'
-check "486 menu has EMS, XMS, network, sound, cache, safe" \
-  'cli menu office-486 | grep -q "EMS, mouse and CD-ROM" && cli menu office-486 | grep -q "XMS, mouse and CD-ROM" && cli menu office-486 | grep -q "Network" && cli menu office-486 | grep -q "Sound setup" && cli menu office-486 | grep -q "Disk cache" && cli menu office-486 | grep -q "Safe mode"'
+check "486 menu has EMS, XMS, network, cache, safe, and a useful default" \
+  'cli menu office-486 > "${T}/menu486.txt" && grep -q "EMS, mouse and CD-ROM" "${T}/menu486.txt" && grep -q "XMS, mouse and CD-ROM" "${T}/menu486.txt" && grep -q "Network" "${T}/menu486.txt" && ! grep -E "^[0-9]+ Sound setup" "${T}/menu486.txt" && grep -q "Disk cache" "${T}/menu486.txt" && grep -q "Safe mode" "${T}/menu486.txt" && grep -q "default: EMSMC" "${T}/menu486.txt" && grep -q "left out to stay within 9" "${T}/menu486.txt"'
 check "286 menu omits EMS software choices" \
   'cli save "${T}/286.json" && cli menu at-286 | grep -q "omit: EMS" && ! cli menu at-286 | grep -q "EMS, mouse"'
 check "8086 menu omits XMS and EMS" \
@@ -155,7 +155,7 @@ check "generate FreeDOS folder" 'cli generate office-486 --out "${T}/out-fd"'
 check "FreeDOS writes FDCONFIG.SYS and FDAUTO.BAT" \
   'test -f "${T}/out-fd/FDCONFIG.SYS" && test -f "${T}/out-fd/FDAUTO.BAT" && test -f "${T}/out-fd/INSTALL.BAT" && test -f "${T}/out-fd/RESTORE.BAT" && test -f "${T}/out-fd/MEMSAVE.BAT"'
 check "FreeDOS menu syntax" \
-  'grep -q "MENUDEFAULT=1,15" "${T}/out-fd/FDCONFIG.SYS" && grep -q "MENU 1 -" "${T}/out-fd/FDCONFIG.SYS" && grep -q "HIMEMX" "${T}/out-fd/FDEMS.SYS" && grep -q "JEMM386" "${T}/out-fd/FDEMS.SYS"'
+  'grep -q "MENUDEFAULT=1,15" "${T}/out-fd/FDCONFIG.SYS" && grep -q "MENU 1 - EMS, mouse and CD-ROM" "${T}/out-fd/FDCONFIG.SYS" && grep -q "HIMEMX" "${T}/out-fd/FDCONFIG.SYS" && grep -q "JEMM386" "${T}/out-fd/FDCONFIG.SYS" && ! test -f "${T}/out-fd/FDEMS.SYS" && test "$(grep -c "MENU .* - " "${T}/out-fd/FDCONFIG.SYS")" -le 9'
 check "mouse driver is loaded once per choice" \
   '"${PYTHON}" -c "
 from pathlib import Path
@@ -185,7 +185,7 @@ def block(label):
     start = auto.index(\"\\n:\" + label + \"\\n\") + 1
     end = auto.find(\"\\n:\", start + 1)
     return auto[start:end]
-safe = block(\"T8\")
+safe = block(\"SAFE\")
 ems = block(\"EMSMC\")
 assert \"Safe mode\" in safe and \"SET BLASTER\" not in safe
 assert \"SET BLASTER=A220 I5 D1 H5 P330 T6\" in ems
@@ -212,11 +212,8 @@ for os_name in (\"freedos\", \"msdos622\", \"win98dos\"):
         text = files[\"FDCONFIG.SYS\"]
         items = [line for line in text.splitlines() if line.startswith(\"MENU \") and \" - \" in line]
         assert len(items) <= 9, items
-        for name, data in files.items():
-            if name.startswith(\"FD\") and name.endswith(\".SYS\") and name != \"FDCONFIG.SYS\":
-                body = data
-                sub = [line for line in body.splitlines() if line.startswith(\"MENU \") and \" - \" in line]
-                assert len(sub) <= 9, name
+        assert \"MENUDEFAULT=1,15\" in text
+        assert not any(name.startswith(\"FD\") and name.endswith(\".SYS\") and name != \"FDCONFIG.SYS\" for name in files)
     else:
         text = files[\"CONFIG.SYS\"]
         block = None
@@ -237,6 +234,23 @@ check "FreeDOS 286 profile does not load HIMEMX, JEMM386, or UDVD2" \
   'printf "%s\n" "{\"name\":\"fd286\",\"os\":\"freedos\",\"cpu\":\"286\",\"memory_kb\":4096,\"sound\":\"none\",\"network\":\"none\",\"mouse\":\"none\",\"cdrom\":true}" > "${T}/fd286.json" && cli save "${T}/fd286.json" && cli generate fd286 --out "${T}/out-fd286" && ! grep -E "HIMEMX|JEMM386|UDVD2" "${T}/out-fd286/FDCONFIG.SYS" && cli menu fd286 | grep -q "HIMEMX needs a 386"'
 check "MS-DOS 286 profile still loads HIMEM.SYS" \
   'grep -q "HIMEM.SYS" "${T}/out-ms/CONFIG.SYS"'
+check "generated startup files do not probe A: or rewrite the boot menu" \
+  '"${PYTHON}" -c "
+from pathlib import Path
+roots = [Path(\"${T}/out-fd\"), Path(\"${T}/out-ms\"), Path(\"${T}/out-98\")]
+for root in roots:
+    for path in root.iterdir():
+        text = path.read_text(errors=\"replace\")
+        assert \"A:\\\\\" not in text and \"A:/\" not in text, path.name
+        if path.name not in (\"CONFIG.SYS\", \"AUTOEXEC.BAT\", \"FDCONFIG.SYS\", \"FDAUTO.BAT\", \"MEMSAVE.BAT\"):
+            continue
+        upper = text.upper().replace(\" \", \"\")
+        assert \"COPY\" not in upper or (\"FDCONFIG.SYS\" not in upper and \"CONFIG.SYS\" not in upper), path.name
+"'
+check "basic memory does not offer UDVD2 without XMS" \
+  'cli generate office-486 --out "${T}/out-fd-basic" --force && grep -q "Basic memory, mouse" "${T}/out-fd-basic/FDCONFIG.SYS" && ! grep -q "Basic memory, mouse and CD-ROM" "${T}/out-fd-basic/FDCONFIG.SYS"'
+check "a chosen FreeDOS menu can include a choice left out by default" \
+  'printf "%s\n" "{\"name\":\"picked\",\"os\":\"freedos\",\"cpu\":\"486\",\"memory_kb\":16384,\"sound\":\"sb16\",\"network\":\"ne2000\",\"mouse\":\"ps2\",\"cdrom\":true,\"menu_choices\":[\"EMSN\",\"XMSMC\",\"SAFE\"]}" > "${T}/picked.json" && cli generate "${T}/picked.json" --out "${T}/out-picked" && grep -q "EMS, neither mouse nor CD-ROM" "${T}/out-picked/FDCONFIG.SYS" && ! grep -q "Most free memory" "${T}/out-picked/FDCONFIG.SYS" && grep -q "MENUDEFAULT=2,15" "${T}/out-picked/FDCONFIG.SYS"'
 
 echo "== validation"
 printf '%s\n' '{"name":"../etc","os":"freedos","cpu":"486","memory_kb":4096}' > "${T}/bad-name.json"
@@ -290,7 +304,7 @@ check "web schema is JSON" \
 check "web rejects a traversal profile name" \
   'curl -s -o "${T}/trav.html" -w "%{http_code}" -X POST --data "name=../x&os=freedos&cpu=486&memory_kb=4096" "http://127.0.0.1:${PORT}/save" | grep -q 400'
 check "web profile page lists each choice once" \
-  'curl -sf "http://127.0.0.1:${PORT}/profile?name=office-486" > "${T}/prof.html" && grep -q "EMS, mouse and CD-ROM" "${T}/prof.html" && ! grep -q "1. 1. EMS" "${T}/prof.html"'
+  'curl -sf "http://127.0.0.1:${PORT}/profile?name=office-486" > "${T}/prof.html" && grep -q "EMS, mouse and CD-ROM" "${T}/prof.html" && ! grep -q "1. 1. EMS" "${T}/prof.html" && grep -q "left out to stay within 9" "${T}/prof.html" && grep -q "Default choice: EMS, mouse and CD-ROM" "${T}/prof.html"'
 check "web page uses friendly labels and a phone viewport" \
   'curl -sf "http://127.0.0.1:${PORT}/" > "${T}/home.html" && grep -q "MS-DOS 6.22" "${T}/home.html" && grep -q "Memory (MB)" "${T}/home.html" && grep -q "viewport" "${T}/home.html" && grep -q "SCSI" "${T}/home.html"'
 check "web generate asks before replacing an existing folder" \
