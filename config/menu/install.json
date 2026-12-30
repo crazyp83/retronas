@@ -1866,6 +1866,17 @@
         "group": "",
         "command": "dreamcast_bba",
         "args": ""
+      },
+      {
+        "index": "171",
+        "title": "computers-romm",
+        "description": "Import MS-DOS, Windows, Mac, OS/2, and network OS images into RomM platform folders",
+        "id": "computers_romm",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "computers_romm",
+        "args": ""
       }
     ]
   }

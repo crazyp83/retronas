@@ -291,6 +291,48 @@ jobs:
       - name: Save vault offline suite
         run: bash tests/test-save-vault.sh
 
+  computers-romm:
+    name: computers-romm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Ansible, Jinja2, and PyYAML
+        run: python3 -m pip install --disable-pip-version-check ansible-core jinja2 pyyaml
+      - name: Install Ansible collections
+        # Same Galaxy retry / GitHub fallback as ansible-syntax-and-yaml.
+        run: |
+          set -euo pipefail
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy install failed; retrying once"
+          sleep 10
+          if ansible-galaxy collection install community.general ansible.posix; then
+            ansible-galaxy collection list
+            exit 0
+          fi
+          echo "Galaxy unavailable; building collections from GitHub"
+          tmp=$(mktemp -d)
+          git clone --depth 1 https://github.com/ansible-collections/community.general.git "$tmp/community.general"
+          git clone --depth 1 https://github.com/ansible-collections/ansible.posix.git "$tmp/ansible.posix"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/community.general"
+          ansible-galaxy collection build -f --output-path "$tmp" "$tmp/ansible.posix"
+          ansible-galaxy collection install --no-deps "$tmp"/community-general-*.tar.gz "$tmp"/ansible-posix-*.tar.gz
+          ansible-galaxy collection list
+      - name: Offline computer RomM import tests
+        run: bash tests/test-computers-romm.sh
+      - name: ansible-playbook --syntax-check
+        working-directory: ansible
+        env:
+          ANSIBLE_DEPRECATION_WARNINGS: "False"
+        run: |
+          ansible-playbook --syntax-check install_computers_romm.yml
+          ansible-playbook --syntax-check install_romm_cifs.yml
+
 
   secret-scan:
     name: secret-scan

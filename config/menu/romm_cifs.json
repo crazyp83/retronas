@@ -74,6 +74,17 @@
                 "args": ""
             },
             {
+                "index":"07",
+                "title": "Computer import",
+                "description": "Dry-run hardlink of Computers/ folders into roms/ for RomM",
+                "id":"computers-import-dry-run",
+                "prompt": "",
+                "type": "script-static",
+                "group":"",
+                "command": "computers-import",
+                "args": "dry-run"
+            },
+            {
                 "index":"99",
                 "title": "Documentation",
                 "description": "Read the service documentation",

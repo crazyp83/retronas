@@ -1,0 +1,53 @@
+# Computer systems for RomM
+
+The *Install* menu entry *computers-romm* (index `171`) imports computer
+disk and optical images into the RetroNAS `roms/` layout so RomM can scan
+them the same way it scans consoles.
+
+Covered systems: MS-DOS, Windows 3.x, Windows 9x, Windows NT/2000/XP+,
+Classic Mac OS, Mac OS X, Apple II, OS/2, and network operating systems
+such as NetWare and LANtastic.
+
+RetroNAS does **not** include operating-system or game images. Import dumps
+you own.
+
+## Platform slugs
+
+| RetroNAS src | RomM slug | Native to RomM? |
+| --- | --- | --- |
+| `microsoft/dos` | `dos` | Yes |
+| `microsoft/windows` | `win` | Yes |
+| `microsoft/windows/installers` | `windows-apps` | Yes |
+| `microsoft/windows/windows3x` | `win3x` | Yes |
+| `microsoft/windows/windows9x` | `win9x` | Yes |
+| `microsoft/windows/windowsnt` | `winnt` | Custom platform |
+| `apple/macintosh` | `mac` | Yes |
+| `apple/macintoshiicx` | `mac` | Yes |
+| `apple/macintoshlc` | `mac` | Yes |
+| `apple/macintoshse30` | `mac` | Yes |
+| `apple/macintoshquadra800` | `mac` | Yes |
+| `apple/macosx` | `macosx` | Custom platform |
+| `apple/appleii` | `appleii` | Yes |
+| `apple/appleiigs` | `apple-iigs` | Yes |
+| `platform/os2` | `os2` | Yes |
+| `platform/network-os` | `network-os` | Custom platform |
+
+`winnt`, `macosx`, and `network-os` are custom RomM platforms. RomM has no
+built-in slug for those systems.
+
+## Import
+
+Source tree default: `{{ computers_path }}`
+
+Mapping: `{{ computers_map }}`
+
+```
+{{ retronas_root }}/bin/retronas-computers-import
+{{ retronas_root }}/bin/retronas-computers-import --apply
+```
+
+Dry-run is the default. Files are hardlinked, never moved. CSV logs go to
+`{{ retronas_path }}/computers-import/`.
+
+After import, run the RomM directory updater so the flattener populates
+`{{ retronas_path }}/romm/roms/`.

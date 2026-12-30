@@ -1,0 +1,11 @@
+#!/bin/bash
+# Non-interactive Computers/ importer. Dry-run unless --apply is given.
+set -euo pipefail
+_CONFIG=/opt/retronas/config/retronas.cfg
+if [ -f "${_CONFIG}" ]; then
+  # shellcheck disable=SC1091
+  source "${_CONFIG}"
+fi
+export RETRONAS_PATH="${retronas_path:-/data/retronas}"
+export RETRONAS_COMPUTERS_MAP="${RETRONAS_COMPUTERS_MAP:-/etc/retronas/computers-folder-map.yml}"
+exec python3 "{{ retronas_root }}/scripts/computers_import.py" --retronas-path "${RETRONAS_PATH}" "$@"

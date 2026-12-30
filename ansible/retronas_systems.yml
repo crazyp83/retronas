@@ -440,7 +440,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: mac
     pretty_name: Apple Macintosh IIcx
     replayos: ''
   - src: apple/macintoshlc
@@ -461,7 +461,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: mac
     pretty_name: Apple Macintosh LC
     replayos: ''
   - src: apple/newton
@@ -524,7 +524,7 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: mac
     pretty_name: Apple Macintosh SE 30
     replayos: ''
   - src: apple/macintoshquadra800
@@ -545,8 +545,29 @@ system_map:
     igdb: ''
     replayfpgaarcade: ''
     retrodeck: ''
-    romm: ''
+    romm: mac
     pretty_name: Apple Macintosh Quadra 800
+    replayos: ''
+  - src: apple/macosx
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: macosx
+    pretty_name: Apple Mac OS X
     replayos: ''
   - src: arcade
     last: ''
@@ -4033,6 +4054,27 @@ system_map:
     retrodeck: windows9x
     romm: win9x
     pretty_name: Microsoft Windows 9x
+    replayos: ''
+  - src: microsoft/windows/windowsnt
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: winnt
+    pretty_name: Microsoft Windows NT/2000/XP+
     replayos: ''
   - src: microsoft/dos
     last: ''
@@ -10207,6 +10249,27 @@ system_map:
     retrodeck: ''
     romm: os2
     pretty_name: IBM OS/2
+    replayos: ''
+  - src: platform/network-os
+    last: ''
+    mister: ''
+    retropie: ''
+    batocera: ''
+    recalbox: ''
+    retroarch: ''
+    ops2l: ''
+    ps3netsrv: ''
+    fspd: ''
+    emuelec: ''
+    smdb: ''
+    freestation: ''
+    analoguepocket: ''
+    emudeck: ''
+    igdb: ''
+    replayfpgaarcade: ''
+    retrodeck: ''
+    romm: network-os
+    pretty_name: Network operating systems
     replayos: ''
   - src: platform/pc-booter
     last: ''

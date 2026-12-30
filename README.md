@@ -33,6 +33,7 @@ companion tool links.
   workstation, and Sega arcade NetBoot modules
 * **FidoNet / fsxNet node** — binkd BinkP mailer, Husky hpt tosser, GoldED+
   share, optional dial-up (`fidonet`, TCP 24554)
+* **Computer systems for RomM** — MS-DOS, Windows, Classic Mac OS, Mac OS X, OS/2, and network OS import (`computers-romm`)
 * **160+ Install menu modules** on the `testing` branch
 
 ### Comparison
@@ -2902,6 +2903,21 @@ The helper `/opt/retronas/bin/retronas-dreamcast-bba` is non-interactive:
 TFTP, or CIFS.
 
 Full notes: [doc/dreamcast_bba.md](doc/dreamcast_bba.md). Tests: `scripts/test-dreamcast-bba.sh`.
+
+
+## Optional: Computer systems for RomM
+
+The *Install* menu entry *computers-romm* (index 171) imports MS-DOS,
+Windows 3.x / 9x / NT-XP+, Classic Mac OS, Mac OS X, Apple II, OS/2, and
+network OS images into the RetroNAS `roms/` layout so RomM can scan them.
+
+Native RomM slugs are used where they exist (`dos`, `win`, `win3x`, `win9x`,
+`mac`, `os2`, `appleii`). `winnt`, `macosx`, and `network-os` are custom
+platforms. The helper `retronas-computers-import` is dry-run by default and
+hardlinks from a `Computers/` tree. RomM CIFS now installs a RetroNAS-owned
+flattener instead of downloading a third-party script.
+
+Full notes: [doc/computers_romm.md](doc/computers_romm.md). Tests: `tests/test-computers-romm.sh`.
 
 
 

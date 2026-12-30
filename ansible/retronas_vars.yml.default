@@ -828,6 +828,11 @@ retronas_romm_standalone_assets_path: ""       # empty = {{ retronas_path }}/rom
 retronas_romm_standalone_config_path: ""       # empty = {{ retronas_path }}/romm/config
 retronas_romm_standalone_enable: false
 
+# Computer systems import for RomM (optional), see doc/computers_romm.md
+# Empty values use {{ retronas_path }}/Computers and /etc/retronas/computers-folder-map.yml
+retronas_computers_path: ""
+retronas_computers_map: ""
+
 # Optional RetroNAS HTTP+WebSocket API for native mobile apps.
 # HTTPS default TCP 8743. Opened in retronas-modern and retronas-mgmt only.
 retronas_api_host: "0.0.0.0"

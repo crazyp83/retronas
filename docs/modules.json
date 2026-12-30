@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 169,
+  "count": 170,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1877,6 +1877,17 @@
       "command": "dreamcast_bba",
       "category": "Consoles",
       "keywords": "dreamcast_bba dreamcast-bba dreamcast broadband adapter (hit-0400/0401) and lan adapter helper: revival dns, dcload-ip, browsers consoles"
+    },
+    {
+      "index": "171",
+      "id": "computers_romm",
+      "title": "computers-romm",
+      "description": "Import MS-DOS, Windows, Mac, OS/2, and network OS images into RomM platform folders",
+      "type": "dialog",
+      "group": "",
+      "command": "computers_romm",
+      "category": "ROM Management",
+      "keywords": "computers_romm computers-romm import ms-dos, windows, mac, os/2, and network os images into romm platform folders rom management"
     }
   ]
 }

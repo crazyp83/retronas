@@ -1,4 +1,3 @@
----
 - hosts: localhost
   gather_facts: false
 
@@ -7,7 +6,6 @@
     my_file: "install_romm_cifs"
     module_name: "romm_cifs"
     system_key: "romm"
-    script_url: 'https://raw.githubusercontent.com/minorOffense/romdirflattener/refs/heads/main/flatten-romdir.sh'
     script_dest: "{{ retronas_root }}/bin/flatten-romdir.sh"
     fattenerscript: "retronas-romm-dirs"
 
@@ -18,12 +16,13 @@
       - { name: "retronas-romm-dirs.service", dest: "/etc/systemd/system" }
       - { name: "retronas-romm-dirs.timer", dest: "/etc/systemd/system" }
       - { name: "retronas-romm-dirs.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "flatten-romdir.sh", dest: "{{ retronas_root }}/bin", mode: "0755" }
 
     systemd_units:
       - { name: "retronas-romm-dirs", type: 'service', state: "stopped", enabled: "no", restart: "no", instance: "no" }
       - { name: "retronas-romm-dirs", type: 'timer',   state: "started", enabled: "yes", restart: "no", instance: "no" }
 
-    # needs review or be handled in the flatten script  
+    # needs review or be handled in the flatten script
     #internal_symlinks:
     #  - { src: 'sega/advancedpicobeena', dest: 'beena' }
     #  - { src: 'panasonic/3do', dest: 'panasonic-m2' }
@@ -39,13 +38,13 @@
     - name: "{{ my_name }} - Load RetroNAS config"
       ansible.builtin.include_vars: retronas_vars.yml
 
-    - name: "{{ my_name }} - get update script"
-      ansible.builtin.shell: curl -kLso "{{ script_dest }}" {{ script_url }}
+    - name: "{{ my_name }} - Include systems map"
+      ansible.builtin.include_vars: retronas_systems.yml
 
-    - name: "{{ my_name }} - make script executable"
-      file:
-        path: "{{ script_dest }}"
-        mode: '0755'
+    - name: "{{ my_name }} - install RetroNAS flattener"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/scripts/flatten_romdir.py"
+        mode: "0755"
 
     - ansible.builtin.import_role:
         name: retronas.role.romdir

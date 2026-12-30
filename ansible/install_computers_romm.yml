@@ -1,0 +1,72 @@
+# Computer systems import for RomM.
+#
+# Hardlinks a Computers/-style tree into retronas_path/roms/<src> using a
+# folder-name mapping. Dry-run is the default. Source files are never moved
+# or deleted. Optional DAT verification reuses igir from ROM Import DAT mode.
+#
+#   ansible-playbook ansible/install_computers_romm.yml
+
+- hosts: localhost
+  gather_facts: false
+
+  vars:
+    my_name: "computers_romm"
+    my_file: "install_computers_romm"
+    module_name: "computers_romm"
+
+    computers_path: "{{ retronas_computers_path | default(retronas_path + '/Computers', true) }}"
+    computers_map: "{{ retronas_computers_map | default('/etc/retronas/computers-folder-map.yml', true) }}"
+
+    packages:
+      - python3
+
+    paths:
+      - { name: "Computers", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "computers-import", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "retronas", dest: "/etc", state: "directory", mode: "0755" }
+
+    templates:
+      - { name: "computers_romm.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-computers-import", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "computers-folder-map.yml", dest: "/etc/retronas", force: "no" }
+      - { name: "computers_romm.md", dest: "{{ retronas_root }}/doc" }
+
+  tasks:
+
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - Include systems map"
+      ansible.builtin.include_vars: retronas_systems.yml
+
+    - name: "{{ my_name }} - resolve paths"
+      ansible.builtin.set_fact:
+        computers_path: "{{ retronas_computers_path | default(retronas_path + '/Computers', true) }}"
+        computers_map: "{{ retronas_computers_map | default('/etc/retronas/computers-folder-map.yml', true) }}"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.romdir
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - make import helper executable"
+      ansible.builtin.file:
+        path: "{{ retronas_root }}/scripts/computers_import.py"
+        mode: "0755"
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "Source tree: {{ computers_path }}"
+          - "Mapping: {{ computers_map }}"
+          - "Helper: {{ retronas_root }}/bin/retronas-computers-import (dry-run by default)"
+          - "Apply with: retronas-computers-import --apply"
+          - "CSV logs: {{ retronas_path }}/computers-import/"
