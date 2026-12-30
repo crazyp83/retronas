@@ -1,9 +1,9 @@
 # Legacy Windows Update Mirror for RetroNAS.
 #
 # Local HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0,
-# 2000, XP, Vista, 7 and 8.1. Serves cached service packs, root certs,
-# Legacy Update / Windows Update Restored helpers, and WSUS Offline CE
-# repositories over LAN without modern TLS.
+# 2000, XP, Server 2003, Vista, 7, 8, 8.1 and 10. Serves cached service packs,
+# root certs, Legacy Update / Windows Update Restored helpers, a driver share,
+# and WSUS Offline CE repositories over LAN without modern TLS.
 #
 # RetroNAS does not include Microsoft binaries. Optional sync downloads only
 # URLs the administrator puts in /etc/retronas/win-updates-sources.json.
@@ -43,7 +43,10 @@
     templates:
       - { name: "winupdate.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
       - { name: "winupdate_server.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
+      - { name: "slipstream.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
+      - { name: "drivershare.py", dest: "{{ retronas_root }}/bin/winupdate", mode: "0755" }
       - { name: "retronas-win-updates", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "retronas-win-slipstream", dest: "{{ retronas_root }}/bin", mode: "0755" }
       - { name: "legacy-winupdate.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
       - { name: "retronas-winupdate.service", dest: "/etc/systemd/system" }
       - { name: "win-updates.conf", dest: "/etc/retronas" }
@@ -118,9 +121,13 @@
         - winnt4
         - win2000
         - winxp
+        - win2003
         - winvista
         - win7
+        - win8
         - win81
+        - win10
+        - drivers
         - wsusoffline
         - legacyupdate
         - wur
@@ -143,6 +150,23 @@
         group: root
         mode: "0644"
         force: false
+
+    - name: "{{ my_name }} - Shipped sources catalog for merge"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/win-updates-sources.json.j2"
+        dest: "{{ retronas_root }}/bin/winupdate/win-updates-sources.default.json"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - Merge empty source URLs without overwriting local edits"
+      ansible.builtin.command:
+        argv:
+          - "{{ retronas_root }}/bin/retronas-win-updates"
+          - merge-sources
+          - --shipped
+          - "{{ retronas_root }}/bin/winupdate/win-updates-sources.default.json"
+      when: not ansible_check_mode
 
     - name: "{{ my_name }} - Rebuild landing page, manifests, and client files"
       ansible.builtin.command:
@@ -233,5 +257,6 @@
           - "Legacy Windows Update Mirror is on TCP {{ win_updates_port }} (HTTP/1.0)."
           - "Cache: {{ win_updates_path }}"
           - "Samba share: win-updates"
-          - "CLI: {{ retronas_root }}/bin/retronas-win-updates status|list|import|rebuild-index|verify-checksums|client-info|path|apps|ai-discover|sync|storage|prune|pin|evict"
+          - "CLI: {{ retronas_root }}/bin/retronas-win-updates status|list|import|rebuild-index|verify-checksums|client-info|path|apps|ai-discover|sync|storage|prune|pin|evict|slipstream"
+          - "Slipstream: {{ retronas_root }}/bin/retronas-win-slipstream identify|build|enable-tools"
           - "Landing page: http://<retronas-ip>:{{ win_updates_port }}/"

@@ -1,7 +1,7 @@
 {
   "menu": {
     "title": "Legacy Windows Update Mirror",
-    "description": "Local HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95-8.1.||Samba share win-updates, FTP under windows/updates, TCP 8115.||RetroNAS does not include Microsoft binaries. Optional sync uses URLs you add to the sources manifest.",
+    "description": "Local HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95-10.||Samba share win-updates, FTP under windows/updates, TCP 8115.||Slipstream XP/2000 discs and a driver share. RetroNAS does not include Microsoft binaries.",
     "id": "legacy_winupdate",
     "prompt": "",
     "type": "menu",
@@ -163,13 +163,46 @@
       {
         "index": "15",
         "title": "Guide",
-        "description": "DOS, Win3x, 9x, and 2000-8.1 client setup notes",
+        "description": "DOS, Win3x, 9x, and 2000-10 client setup notes",
         "id": "",
         "prompt": "",
         "type": "script",
         "group": "",
         "command": "legacy-winupdate",
         "args": "guide pause"
+      },
+      {
+        "index": "16",
+        "title": "Driver Share",
+        "description": "Show the drivers folder layout and install-order notes",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "drivers pause"
+      },
+      {
+        "index": "17",
+        "title": "Slipstream Status",
+        "description": "Show whether Wine, xorriso, and 7z are ready for disc slipstream",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "slipstream tools-status pause"
+      },
+      {
+        "index": "18",
+        "title": "Enable Slipstream",
+        "description": "Install Wine 32-bit, xorriso, and 7z. Only when you turn this on",
+        "id": "",
+        "prompt": "",
+        "type": "script",
+        "group": "",
+        "command": "legacy-winupdate",
+        "args": "slipstream enable-tools pause"
       },
       {
         "index": "20",

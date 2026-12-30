@@ -1684,12 +1684,12 @@
       "index": "153",
       "id": "legacy_winupdate",
       "title": "legacy-winupdate",
-      "description": "Legacy Windows Update Mirror for DOS, Win3x, 95-8.1 (HTTP/1.0 :8115, Samba win-updates)",
+      "description": "Legacy Windows Update Mirror for DOS, Win3x, 95-10 (HTTP/1.0 :8115, Samba win-updates, slipstream, driver share)",
       "type": "dialog",
       "group": "",
       "command": "legacy_winupdate",
       "category": "Update Hubs",
-      "keywords": "legacy_winupdate legacy-winupdate legacy windows update mirror for dos, win3x, 95-8.1 (http/1.0 :8115, samba win-updates) update hubs"
+      "keywords": "legacy_winupdate legacy-winupdate legacy windows update mirror for dos, win3x, 95-10 (http/1.0 :8115, samba win-updates, slipstream, driver share) update hubs"
     },
     {
       "index": "154",

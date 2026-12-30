@@ -73,6 +73,9 @@ echo "== render / syntax"
 check "winupdate.py renders" 'render "${TPL}/winupdate.py.j2" "${T}/winupdate.py"'
 check "winupdate_server.py renders" 'render "${TPL}/winupdate_server.py.j2" "${T}/winupdate_server.py"'
 check "CLI wrapper renders" 'render "${TPL}/retronas-win-updates.j2" "${T}/retronas-win-updates"'
+check "slipstream CLI wrapper renders" 'render "${TPL}/retronas-win-slipstream.j2" "${T}/retronas-win-slipstream"'
+check "slipstream.py renders" 'render "${TPL}/slipstream.py.j2" "${T}/slipstream.py"'
+check "drivershare.py renders" 'render "${TPL}/drivershare.py.j2" "${T}/drivershare.py"'
 check "menu helper renders" 'render "${TPL}/legacy-winupdate.sh.j2" "${T}/legacy-winupdate.sh"'
 check "service unit renders" 'render "${TPL}/retronas-winupdate.service.j2" "${T}/retronas-winupdate.service"'
 check "firewalld xml renders" 'render "${TPL}/retronas-winupdate.xml.j2" "${T}/retronas-winupdate.xml"'
@@ -81,8 +84,8 @@ check "samba share renders" 'render "${TPL}/retronas_win_updates.conf.j2" "${T}/
 check "sources json renders" 'render "${TPL}/win-updates-sources.json.j2" "${T}/sources.json"'
 check "helper conf renders" 'render "${TPL}/win-updates.conf.j2" "${T}/win-updates.conf"'
 check "README.txt renders" 'render "${TPL}/README.txt.j2" "${T}/README.txt"'
-check "python modules compile" '"${PYTHON}" -m py_compile "${T}/winupdate.py" "${T}/winupdate_server.py"'
-check "CLI and helper bash -n" 'bash -n "${T}/retronas-win-updates" && bash -n "${T}/legacy-winupdate.sh"'
+check "python modules compile" '"${PYTHON}" -m py_compile "${T}/winupdate.py" "${T}/winupdate_server.py" "${T}/slipstream.py" "${T}/drivershare.py"'
+check "CLI and helper bash -n" 'bash -n "${T}/retronas-win-updates" && bash -n "${T}/retronas-win-slipstream" && bash -n "${T}/legacy-winupdate.sh"'
 check "playbook is valid YAML" '"${PYTHON}" -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" "${PLAY}"'
 check "default vars mention port 8115" 'grep -q "retronas_win_updates_port: 8115" "${REPO}/ansible/retronas_vars.yml.default"'
 check "playbook default port is 8115" 'grep -q "retronas_win_updates_port | default(8115)" "${PLAY}"'
@@ -91,10 +94,12 @@ check "service unit name is retronas-winupdate" 'grep -q "retronas-winupdate.ser
 check "samba share is win-updates path" 'grep -q "path = /data/retronas/windows/updates" "${T}/share.conf" && grep -q "mangled names = yes" "${T}/share.conf"'
 check "sources manifest is valid JSON" '"${PYTHON}" -c "import json,sys; json.load(open(sys.argv[1]))" "${T}/sources.json"'
 check "sources include dos and win3x packs" 'grep -q "\"os\": \"dos\"" "${T}/sources.json" && grep -q "MTCP.ZIP" "${T}/sources.json" && grep -q "WIN32S.EXE" "${T}/sources.json" && grep -q "TCP32B.EXE" "${T}/sources.json"'
+check "sources fill verified URLs and mark the rest supply your own file" \
+  'grep -q "HimemX/releases/download/v3.40/HimemX340.zip" "${T}/sources.json" && grep -q "LegacyUpdate-1.14.1.exe" "${T}/sources.json" && grep -q "supply your own file" "${T}/sources.json" && ! grep -q "\"os\": \"vista\"" "${T}/sources.json" && grep -q "DX80A" "${T}/sources.json" && ! grep -q "\"os\": \"win95\".*KERNELX" "${T}/sources.json" && ! grep -q "\"os\": \"win3x\".*SOFTGPU" "${T}/sources.json"'
 check "sources tag required and recommended apps" \
   'grep -q "\"tier\": \"required\"" "${T}/sources.json" && grep -q "\"tier\": \"recommended\"" "${T}/sources.json" && grep -q "SHSUCDX" "${T}/sources.json" && grep -q "NUSB36" "${T}/sources.json" && grep -q "NOTEPAD" "${T}/sources.json"'
 check "playbook creates dos win3x and 9x folders" \
-  'grep -q "dos" "${PLAY}" && grep -q "win3x" "${PLAY}" && grep -q "win95" "${PLAY}" && grep -q "win98" "${PLAY}" && grep -q "winme" "${PLAY}" && grep -q "winnt4" "${PLAY}" && grep -q "win2000" "${PLAY}" && grep -q "win81" "${PLAY}"'
+  'grep -q "dos" "${PLAY}" && grep -q "win3x" "${PLAY}" && grep -q "win95" "${PLAY}" && grep -q "win98" "${PLAY}" && grep -q "winme" "${PLAY}" && grep -q "winnt4" "${PLAY}" && grep -q "win2000" "${PLAY}" && grep -q "win81" "${PLAY}" && grep -q "win2003" "${PLAY}" && grep -q "win8" "${PLAY}" && grep -q "win10" "${PLAY}" && grep -q "drivers" "${PLAY}"'
 check "no Microsoft binaries committed in module files" \
   '! find "${TPL}" "${PLAY}" -iname "*.exe" -o -iname "*.msu" -o -iname "*.cab" | grep -q .'
 if command -v "${ANSIBLE_PLAYBOOK}" >/dev/null 2>&1 || [ -x "${ANSIBLE_PLAYBOOK}" ]; then
@@ -108,9 +113,11 @@ fi
 echo "== cache, CLI, path planner"
 ROOT="${T}/cache"
 mkdir -p "${ROOT}"
-for d in dos win3x win95 win98 winme winnt4 win2000 winxp winvista win7 win81 wsusoffline legacyupdate wur certs clients; do
+for d in dos win3x win95 win98 winme winnt4 win2000 winxp win2003 winvista win7 win8 win81 win10 wsusoffline legacyupdate wur certs clients drivers; do
   mkdir -p "${ROOT}/${d}"
 done
+mkdir -p "${ROOT}/vista"
+printf 'MZ-vista-user' > "${ROOT}/vista/USERKEEP.EXE"
 printf 'MZ-dos-stepup' > "${ROOT}/dos/DOS622SU.EXE"
 printf 'MZ-mtcp' > "${ROOT}/dos/MTCP.ZIP"
 printf 'MZ-win32s' > "${ROOT}/win3x/WIN32S.EXE"
@@ -121,6 +128,10 @@ CLI() {
   WIN_UPDATES_ADVERTISE=192.0.2.10 "${PYTHON}" "${T}/winupdate.py" --root "${ROOT}" --port 18115 --sources "${T}/sources.json" "$@"
 }
 check "rebuild-index writes landing page and manifests" 'CLI rebuild-index && [ -f "${ROOT}/index.html" ] && [ -f "${ROOT}/api/manifest/dos.txt" ] && [ -f "${ROOT}/clients/RNUPDATE.BAT" ]'
+check "vista folder migrates into winvista without losing the user file" \
+  '[ -f "${ROOT}/winvista/USERKEEP.EXE" ] && grep -q "MZ-vista-user" "${ROOT}/winvista/USERKEEP.EXE"'
+check "driver share folders and readmes exist" \
+  '[ -d "${ROOT}/drivers/WINXP/Graphics" ] && [ -d "${ROOT}/drivers/DOS/GRAPHICS" ] && [ -f "${ROOT}/drivers/WINXP/README.txt" ] && [ -f "${ROOT}/drivers/DOS/README.TXT" ] && grep -q "PATCHMEM" "${ROOT}/drivers/WIN9X/Chipset/"*.txt && grep -qi "link only" "${ROOT}/drivers/WIN9X/Chipset/"*PATCHMEM*'
 check "status lists dos and win3x" 'CLI status | grep -q "dos" && CLI status | grep -q "win3x"'
 check "list shows cached DOS step-up" 'CLI list | grep -q "dos/DOS622SU.EXE"'
 check "path winxp shows LOCAL XPSP3 and MISSING IE8" \
@@ -244,6 +255,12 @@ check "CLI apps dos lists required and recommended tools" \
   'CLI apps dos | grep -q "Required Utilities" && CLI apps dos | grep -q "HIMEMX" && CLI apps dos | grep -q "SHSUCDX" && CLI apps dos | grep -q "Recommended Everyday" && CLI apps dos | grep -q "VOLKOV" && CLI apps dos | grep -q "\[LOCAL\].*CTMOUSE"'
 check "CLI apps win98 lists NUSB and KernelEx" \
   'CLI apps win98 | grep -q "NUSB36" && CLI apps win98 | grep -q "KERNELX" && CLI apps win98 | grep -q "WINAMP"'
+check "CLI apps win95 lists DirectX 8.0a and not KernelEx" \
+  'CLI apps win95 | grep -q "DX80A" && CLI apps win95 | grep -q "8.0a" && ! CLI apps win95 | grep -q "KERNELX"'
+check "CLI apps win3x keeps HDA2 and drops SoftGPU and NUSB" \
+  'CLI apps win3x | grep -q "HDA2" && ! CLI apps win3x | grep -q "SOFTGPU" && ! CLI apps win3x | grep -q "NUSB36"'
+check "CLI apps win10 and win2003 exist" \
+  'CLI apps win10 | grep -q "LEGACYUPD" && CLI apps win2003 | grep -q "LEGACYUPD" && CLI path win8 | grep -q "Upgrade path for win8"'
 check "CLI apps winxp lists 7-Zip and Notepad++" \
   'CLI apps winxp | grep -q "7ZIPXP" && CLI apps winxp | grep -q "NOTEPAD" && CLI apps winxp | grep -q "SYSINT"'
 check "CLI apps --lookup still prints the catalog when AI lookup is absent" \
@@ -374,6 +391,8 @@ assert "path winxp pause" in scripts
 assert "apps winxp pause" in scripts
 assert "ai-discover --os win98 pause" in scripts
 assert "watchlist pause" in scripts
+assert "drivers pause" in scripts
+assert "slipstream tools-status pause" in scripts
 for i in sub["items"]:
     assert set(i) == {"index", "title", "description", "id", "prompt", "type", "group", "command", "args"}, i
     if i["type"] == "script":
@@ -384,8 +403,8 @@ PY
 }
 check "install.json 3-digit legacy_winupdate index and submenu" t_menu
 check "docs cover WUR, Legacy Update, WSUS Offline, DOS, win3x, paths" \
-  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md" && grep -q "modern-hardware" "${REPO}/doc/legacy_winupdate.md" && grep -q "ai-discover" "${REPO}/doc/legacy_winupdate.md" && grep -q "watchlist" "${REPO}/doc/legacy_winupdate.md" && grep -q "Glass9x" "${REPO}/doc/legacy_winupdate.md" && grep -q "ReBIOS" "${REPO}/doc/legacy_winupdate.md" && grep -q "cpuid_limit" "${REPO}/doc/legacy_winupdate.md" && grep -q "site:github.com\\|GitHub" "${REPO}/doc/legacy_winupdate.md"'
-check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md" && grep -q "watchlist" "${REPO}/README.md" && grep -q "ReBIOS" "${REPO}/README.md"'
+  'grep -q "Windows Update Restored" "${REPO}/doc/legacy_winupdate.md" && grep -q "Legacy Update" "${REPO}/doc/legacy_winupdate.md" && grep -q "WSUS Offline" "${REPO}/doc/legacy_winupdate.md" && grep -q "win3x" "${REPO}/doc/legacy_winupdate.md" && grep -q "/paths" "${REPO}/doc/legacy_winupdate.md" && grep -q "RNUPDATE.BAT" "${REPO}/doc/legacy_winupdate.md" && grep -q "/apps" "${REPO}/doc/legacy_winupdate.md" && grep -q "Required Utilities" "${REPO}/doc/legacy_winupdate.md" && grep -q "modern-hardware" "${REPO}/doc/legacy_winupdate.md" && grep -q "ai-discover" "${REPO}/doc/legacy_winupdate.md" && grep -q "watchlist" "${REPO}/doc/legacy_winupdate.md" && grep -q "Glass9x" "${REPO}/doc/legacy_winupdate.md" && grep -q "ReBIOS" "${REPO}/doc/legacy_winupdate.md" && grep -q "cpuid_limit" "${REPO}/doc/legacy_winupdate.md" && grep -q "site:github.com\\|GitHub" "${REPO}/doc/legacy_winupdate.md" && grep -q "slipstream" "${REPO}/doc/legacy_winupdate.md" && grep -q "supply your own file" "${REPO}/doc/legacy_winupdate.md" && grep -q "legacyupdate.net" "${REPO}/doc/legacy_winupdate.md"'
+check "README documents the module" 'grep -q "Optional: Legacy Windows Update Mirror" "${REPO}/README.md" && grep -q "test-win-updates.sh" "${REPO}/README.md" && grep -q "8115" "${REPO}/README.md" && grep -q "watchlist" "${REPO}/README.md" && grep -q "ReBIOS" "${REPO}/README.md" && grep -q "retronas-win-slipstream" "${REPO}/README.md"'
 check "firewalld-zones lists retronas-winupdate" 'grep -q "retronas-winupdate.xml" "${ZONES}"'
 
 echo
