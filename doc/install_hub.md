@@ -137,8 +137,10 @@ retronas-install-hub other
 
 DOS targets: `286`, `386`, `486`, `pentium`, `86box`, `dosbox-x`, `qemu`,
 `vmware`, `virtualbox`. Generated files use a `[MENU]` with Max Conventional
-RAM, EMS Gaming, Network + CD-ROM, and Clean Boot. `MEMAUDIT.BAT` runs
-`MEM /C /P` and lists conventional RAM hogs.
+RAM, EMS Gaming, Network + CD-ROM, and Clean Boot. Max Conventional, EMS
+Gaming, and Network + CD-ROM load CuteMouse once from `AUTOEXEC.BAT` as
+`CTMOUSE.EXE` (`LH` when the target has upper memory). Clean Boot loads no
+mouse driver. `MEMAUDIT.BAT` runs `MEM /C /P` and lists conventional RAM hogs.
 
 Win98SE profiles include `[vcache] MaxFileCache=524288` and
 `[386Enh] MaxPhysPage=40000`. When `/opt/retronas/bin/retronas-ai-lookup`
