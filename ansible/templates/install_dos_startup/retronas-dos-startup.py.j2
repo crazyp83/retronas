@@ -761,21 +761,22 @@ def config_header_msdos(menu, win98=False):
         "REM RetroNAS DOS startup menu for %s" % title,
         "[MENU]",
     ]
-    first_leaf = None
+    preferred = menu[0].get("default_id")
+    top_default = None
     for entry in menu:
         if entry["kind"] == "submenu":
             lines.append("SUBMENU=%s,%s" % (entry["block"], entry["title"]))
+            if top_default is None and any(choice["id"] == preferred for choice in entry["items"]):
+                top_default = entry["block"]
         else:
             choice = entry["choice"]
             lines.append("MENUITEM=%s,%s" % (choice["id"], entry["title"]))
-            if first_leaf is None:
-                first_leaf = choice["id"]
-    preferred = menu[0].get("default_id")
-    if preferred:
-        first_leaf = preferred
-    elif first_leaf is None:
-        first_leaf = menu[0]["items"][0]["id"]
-    lines.append("MENUDEFAULT=%s,15" % first_leaf)
+            if top_default is None and choice["id"] == preferred:
+                top_default = choice["id"]
+    if top_default is None:
+        first = menu[0]
+        top_default = first["block"] if first["kind"] == "submenu" else first["choice"]["id"]
+    lines.append("MENUDEFAULT=%s,15" % top_default)
     lines.append("MENUCOLOR=7,0")
     lines.append("")
     lines.append("[COMMON]")
@@ -791,13 +792,14 @@ def config_header_msdos(menu, win98=False):
         for choice in entry["items"]:
             lines.append("MENUITEM=%s,%s" % (choice["id"], choice["title"]))
         sub_ids = [choice["id"] for choice in entry["items"]]
-        sub_default = entry["items"][0]["id"]
-        for choice in entry["items"]:
-            if choice["mouse"] and choice["cdrom"]:
-                sub_default = choice["id"]
-                break
-        if sub_default not in sub_ids:
-            sub_default = entry["items"][0]["id"]
+        if preferred in sub_ids:
+            sub_default = preferred
+        else:
+            sub_default = sub_ids[0]
+            for choice in entry["items"]:
+                if choice["mouse"] and choice["cdrom"]:
+                    sub_default = choice["id"]
+                    break
         lines.append("MENUDEFAULT=%s,15" % sub_default)
         lines.append("")
     return lines

@@ -232,6 +232,81 @@ for os_name in (\"freedos\", \"msdos622\", \"win98dos\"):
 "'
 check "FreeDOS 286 profile does not load HIMEMX, JEMM386, or UDVD2" \
   'printf "%s\n" "{\"name\":\"fd286\",\"os\":\"freedos\",\"cpu\":\"286\",\"memory_kb\":4096,\"sound\":\"none\",\"network\":\"none\",\"mouse\":\"none\",\"cdrom\":true}" > "${T}/fd286.json" && cli save "${T}/fd286.json" && cli generate fd286 --out "${T}/out-fd286" && ! grep -E "HIMEMX|JEMM386|UDVD2" "${T}/out-fd286/FDCONFIG.SYS" && cli menu fd286 | grep -q "HIMEMX needs a 386"'
+check "MS-DOS and Windows 98 defaults stay inside their own menu" \
+  '"${PYTHON}" -c "
+import importlib.util
+spec = importlib.util.spec_from_file_location(\"builder\", \"${BIN}\")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def parse_menus(text):
+    blocks = {}
+    current = None
+    for line in text.splitlines():
+        if line.startswith(\"[\") and line.endswith(\"]\"):
+            current = line[1:-1]
+            blocks.setdefault(current, {\"items\": [], \"kind\": {}, \"default\": None})
+            continue
+        if current is None:
+            continue
+        if line.startswith(\"SUBMENU=\"):
+            name = line.split(\"=\", 1)[1].split(\",\", 1)[0]
+            blocks[current][\"items\"].append(name)
+            blocks[current][\"kind\"][name] = \"submenu\"
+        elif line.startswith(\"MENUITEM=\"):
+            name = line.split(\"=\", 1)[1].split(\",\", 1)[0]
+            blocks[current][\"items\"].append(name)
+            blocks[current][\"kind\"][name] = \"item\"
+        elif line.startswith(\"MENUDEFAULT=\"):
+            blocks[current][\"default\"] = line.split(\"=\", 1)[1].split(\",\", 1)[0]
+    return blocks
+
+def check_menu(text, preferred):
+    blocks = parse_menus(text)
+    menus = {name: block for name, block in blocks.items() if block[\"items\"] or block[\"default\"]}
+    assert \"MENU\" in menus
+    for name, block in menus.items():
+        assert block[\"default\"] in block[\"items\"], (name, block[\"default\"], block[\"items\"])
+        assert len(block[\"items\"]) <= 9, (name, len(block[\"items\"]))
+        for item, kind in block[\"kind\"].items():
+            assert item in blocks, item
+    here = \"MENU\"
+    seen = set()
+    while True:
+        block = menus[here]
+        nxt = block[\"default\"]
+        assert nxt in block[\"items\"]
+        if block[\"kind\"][nxt] == \"item\":
+            assert nxt == preferred, (nxt, preferred)
+            break
+        assert nxt not in seen
+        seen.add(nxt)
+        here = nxt
+
+profiles = [
+    {\"name\":\"ms-full\",\"os\":\"msdos622\",\"cpu\":\"486\",\"memory_kb\":16384,\"sound\":\"sb16\",\"network\":\"ne2000\",\"mouse\":\"ps2\",\"cdrom\":True,\"games\":[{\"name\":\"DOOM\",\"memory\":\"ems\",\"mouse\":True,\"cdrom\":False,\"sound\":True}]},
+    {\"name\":\"w98-full\",\"os\":\"win98dos\",\"cpu\":\"pentium\",\"memory_kb\":32768,\"sound\":\"sb16\",\"network\":\"rtl8139\",\"mouse\":\"ps2\",\"cdrom\":True,\"games\":[{\"name\":\"DOOM\",\"memory\":\"ems\",\"mouse\":True,\"cdrom\":False,\"sound\":True}]},
+    {\"name\":\"ms-286\",\"os\":\"msdos622\",\"cpu\":\"286\",\"memory_kb\":2048,\"sound\":\"none\",\"network\":\"none\",\"mouse\":\"serial\",\"cdrom\":False},
+    {\"name\":\"ms-xt\",\"os\":\"msdos622\",\"cpu\":\"8086\",\"memory_kb\":640,\"sound\":\"none\",\"network\":\"none\",\"mouse\":\"none\",\"cdrom\":False},
+    {\"name\":\"ms-later\",\"os\":\"msdos622\",\"cpu\":\"486\",\"memory_kb\":16384,\"sound\":\"sb16\",\"network\":\"ne2000\",\"mouse\":\"ps2\",\"cdrom\":True,\"menu_choices\":[\"EMSM\",\"EMSN\",\"XMSMC\",\"XMSM\",\"NET\"]},
+    {\"name\":\"w98-direct\",\"os\":\"win98dos\",\"cpu\":\"486\",\"memory_kb\":16384,\"sound\":\"sb16\",\"network\":\"ne2000\",\"mouse\":\"ps2\",\"cdrom\":True,\"menu_choices\":[\"NET\",\"SAFE\",\"MAXMEM\"]},
+]
+for raw in profiles:
+    profile = mod.normalize_profile(raw)
+    choices = mod.build_choices(profile)
+    preferred = mod.preferred_choice_id(choices)
+    text = mod.generate_files(profile)[2][\"CONFIG.SYS\"]
+    check_menu(text, preferred)
+    if raw[\"name\"] == \"ms-full\":
+        assert \"MENUDEFAULT=EMSMENU,15\" in text
+        assert \"[EMSMENU]\" in text
+    if raw[\"name\"] == \"ms-later\":
+        top = text.split(\"[XMSMENU]\", 1)[0]
+        sub = text.split(\"[XMSMENU]\", 1)[1].split(\"\\n[\", 1)[0]
+        assert \"MENUDEFAULT=XMSMENU,15\" in top
+        assert \"MENUDEFAULT=XMSMC,15\" in sub
+        assert \"MENUDEFAULT=EMSMC,15\" not in text
+"'
 check "MS-DOS 286 profile still loads HIMEM.SYS" \
   'grep -q "HIMEM.SYS" "${T}/out-ms/CONFIG.SYS"'
 check "generated startup files do not probe A: or rewrite the boot menu" \
