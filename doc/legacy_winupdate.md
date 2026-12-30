@@ -190,8 +190,38 @@ Watchlist entries are marked `experimental` and store links/status only:
 - `Glass XP` and `Glass 7` sibling watchlist entries
 - Marcos Saraiva (`@msaraivaf` / `github.com/mrsaraiva`):
   `MS-DOS 6.22 on aarch64` and `Mindows`
+- `ReBIOS` (`github.com/ReBIOS-Project/ReBIOS`): GPL-2.0 CSMWrap
+  replacement for regular x86 PCs. Recreates a legacy BIOS so DOS,
+  Windows 3.x, 98, ME, NT 4.0, 2000, and XP can boot on 64-bit
+  UEFI-only machines.
 
 RetroNAS never bundles these projects and never links leaked OS source.
+
+### ReBIOS setup notes
+
+Links only. Get the current files from the
+[ReBIOS repository](https://github.com/ReBIOS-Project/ReBIOS) and the
+[releases page](https://github.com/ReBIOS-Project/ReBIOS/releases).
+RetroNAS does not download, bundle, or mirror ReBIOS, and has not
+tested it on real hardware. The project is young and changing quickly.
+
+- License: GPL-2.0. Drop-in replacement for CSMWrap.
+- Firmware: 64-bit x86 UEFI only. There is no 32-bit EFI build.
+- CPU: Intel VT-x with EPT and unrestricted guest, or AMD-V with
+  nested paging. Enable virtualization in firmware.
+- IOMMU: Intel VT-d or AMD-Vi must be enabled.
+- Secure Boot: leave it off unless you self-sign the EFI application.
+- Ventoy is not supported.
+- Deploy: copy `rebios.efi` to `/EFI/BOOT/BOOTX64.EFI` on a FAT
+  partition of the OS drive, or write `rebios-usb.img` to its own USB
+  stick and boot that stick in UEFI mode.
+- Graphics: does not run with Intel Broadwell integrated graphics, or
+  with some Ironlake-era ones (Arrandale, and Clarkdale when firmware
+  sets up no shadow GTT for VT-d). Sandy Bridge integrated graphics
+  can start, but Linux i915 / Xorg may crash because ReBIOS hides
+  VT-d from the OS.
+- Windows NT 4.0 may need `cpuid_limit = true` in `rebios.ini`.
+- Old Windows may still need its own drivers after it boots.
 
 Typical order: service pack → IE / TCP-IP stack → root certs →
 Legacy Update or Windows Update Restored → optional WSUS Offline.

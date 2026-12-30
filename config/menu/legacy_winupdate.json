@@ -152,7 +152,7 @@
       {
         "index": "14",
         "title": "Watchlist",
-        "description": "Show experimental Glass9x, AuroraCsm, Glass XP/7, and modern-hardware status links",
+        "description": "Show experimental Glass9x, AuroraCsm, Glass XP/7, ReBIOS, and modern-hardware status links",
         "id": "",
         "prompt": "",
         "type": "script",
