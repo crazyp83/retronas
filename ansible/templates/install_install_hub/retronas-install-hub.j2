@@ -465,7 +465,6 @@ def generate_dos_files(opts):
     umb = target != "286"
     dos_high = "DOS=HIGH,UMB" if umb else "DOS=HIGH"
     load = "LH " if umb else ""
-    mouse = "DEVICEHIGH=C:\\DOS\\CTMOUSE.SYS" if umb else "DEVICE=C:\\DOS\\CTMOUSE.SYS"
     himem = himem_line(target)
     emm = emm_line(target, False)
     emm_ems = emm_line(target, True)
@@ -498,7 +497,6 @@ def generate_dos_files(opts):
     if umb:
         config.append(emm)
     config.append(dos_high)
-    config.append(mouse)
     if cdrom:
         config.append(("DEVICEHIGH=" if umb else "DEVICE=") + "C:\\DRIVERS\\VIDE-CDD.SYS /D:MSCD001")
     config.append("")
@@ -509,7 +507,6 @@ def generate_dos_files(opts):
         config.append(dos_high)
     else:
         config.append("DOS=HIGH")
-    config.append(mouse)
     if cdrom:
         config.append(("DEVICEHIGH=" if umb else "DEVICE=") + "C:\\DRIVERS\\VIDE-CDD.SYS /D:MSCD001")
     config.append("")
@@ -520,7 +517,6 @@ def generate_dos_files(opts):
         config.append(dos_high)
     else:
         config.append("DOS=HIGH")
-    config.append(mouse)
     config.append(("DEVICEHIGH=" if umb else "DEVICE=") + "C:\\DRIVERS\\VIDE-CDD.SYS /D:MSCD001")
     config.append("")
     config.append("[CLEAN]")

@@ -159,6 +159,72 @@ check "286 stays on HIMEM.SYS without UMB" \
   'grep -q "HIMEM.SYS" "${T}/dos-286/CONFIG.SYS" && ! grep -q "DOS=HIGH,UMB" "${T}/dos-286/CONFIG.SYS"'
 check "AUTOEXEC uses SHSUCDX CTMOUSE and BLASTER" \
   'grep -q "SHSUCDX" "${T}/dos-486/AUTOEXEC.BAT" && grep -q "CTMOUSE" "${T}/dos-486/AUTOEXEC.BAT" && grep -q "BLASTER" "${T}/dos-486/AUTOEXEC.BAT"'
+check "each DOS boot choice loads at most one mouse driver" \
+  '"${PYTHON}" - "${T}" <<'"'"'PY'"'"'
+import os, re, sys
+root = sys.argv[1]
+mouse_re = re.compile(r"(?i)(?:^|[\s\\/=])(?:CTMOUSE|MOUSE)\.(?:SYS|EXE|COM)\b")
+targets = ("286", "386", "486", "pentium", "86box", "dosbox-x", "qemu", "vmware", "virtualbox")
+want_mouse = {"MAXCONV": 1, "EMSGAME": 1, "NETCD": 1, "CLEAN": 0}
+
+def sections(text, header_re):
+    current = None
+    out = {None: []}
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        line = raw.strip()
+        m = header_re.match(line)
+        if m:
+            current = m.group(1).upper()
+            out.setdefault(current, [])
+            continue
+        out.setdefault(current, []).append(line)
+    return out
+
+def mouse_loads(lines):
+    hits = []
+    for line in lines:
+        if not line or line.upper().startswith("REM") or line.upper().startswith("ECHO"):
+            continue
+        if mouse_re.search(line):
+            hits.append(line)
+    return hits
+
+errors = []
+for target in targets:
+    cfg_path = os.path.join(root, "dos-" + target, "CONFIG.SYS")
+    auto_path = os.path.join(root, "dos-" + target, "AUTOEXEC.BAT")
+    cfg = open(cfg_path, "r", encoding="ascii", errors="replace").read()
+    auto = open(auto_path, "r", encoding="ascii", errors="replace").read()
+    if re.search(r"(?i)CTMOUSE\.SYS", cfg + auto):
+        errors.append("%s still references CTMOUSE.SYS" % target)
+    cfg_sec = sections(cfg, re.compile(r"^\[([^\]]+)\]$"))
+    auto_sec = sections(auto, re.compile(r"^:([A-Za-z0-9_]+)$"))
+    common = mouse_loads(cfg_sec.get("COMMON", []) + cfg_sec.get(None, []))
+    auto_common = []
+    collecting = True
+    for line in auto.replace("\r\n", "\n").split("\n"):
+        if re.match(r"^:[A-Za-z0-9_]+$", line.strip()):
+            collecting = False
+            break
+        if collecting:
+            auto_common.append(line.strip())
+    common += mouse_loads(auto_common)
+    for choice, expect in want_mouse.items():
+        hits = common + mouse_loads(cfg_sec.get(choice, [])) + mouse_loads(auto_sec.get(choice, []))
+        if len(hits) != expect:
+            errors.append("%s %s loaded %d mouse driver(s): %s" % (target, choice, len(hits), hits))
+        elif expect == 1:
+            joined = " ".join(hits).upper()
+            if "CTMOUSE.EXE" not in joined:
+                errors.append("%s %s mouse is not CTMOUSE.EXE: %s" % (target, choice, hits))
+            umb = target != "286"
+            if umb and not hits[0].upper().startswith("LH "):
+                errors.append("%s %s CTMOUSE.EXE is not loaded high: %s" % (target, choice, hits[0]))
+            if (not umb) and hits[0].upper().startswith("LH "):
+                errors.append("%s %s used LH without UMB: %s" % (target, choice, hits[0]))
+if errors:
+    raise SystemExit("\n".join(errors))
+PY'
 check "QEMU AUTOEXEC uses NE2000 packet driver" 'grep -q "NE2000" "${T}/dos-qemu/AUTOEXEC.BAT"'
 check "VMware AUTOEXEC uses PCnet packet driver" 'grep -q "PCNTPK" "${T}/dos-vmware/AUTOEXEC.BAT"'
 check "VM profile enables FDAPM HLT" 'grep -q "FDAPM" "${T}/dos-qemu/AUTOEXEC.BAT"'
