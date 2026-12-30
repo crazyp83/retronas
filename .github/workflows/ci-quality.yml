@@ -341,11 +341,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Install Jinja2, mtools, and dosfstools
+      - name: Install Jinja2, PyYAML, mtools, and dosfstools
         run: |
+          python3 -m pip install --disable-pip-version-check jinja2 pyyaml
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            python3-jinja2 mtools dosfstools
+            mtools dosfstools
       - name: Offline DOS startup builder tests
         run: bash tests/test-dos-startup.sh
 
