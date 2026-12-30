@@ -210,7 +210,10 @@ def normalize_profile(raw):
     cpu = reject_controls(str(raw.get("cpu") or "486"), "cpu").strip().lower()
     if cpu not in CPU_CHOICES:
         raise BuilderError("cpu must be 8086, 286, 386, 486, pentium, or later")
-    memory_kb = as_int(raw.get("memory_kb"), "memory_kb", 256, 1048576, 4096)
+    if raw.get("memory_kb") in (None, "") and raw.get("memory_mb") not in (None, ""):
+        memory_kb = as_int(raw.get("memory_mb"), "memory_mb", 1, 1024, 4) * 1024
+    else:
+        memory_kb = as_int(raw.get("memory_kb"), "memory_kb", 256, 1048576, 4096)
     sound = reject_controls(str(raw.get("sound") or "none"), "sound").strip().lower()
     if sound not in SOUND_CHOICES:
         raise BuilderError("unknown sound card")
@@ -233,6 +236,13 @@ def normalize_profile(raw):
             paths[key] = validate_dos_path(incoming, key + " path", allow_empty=(key == "dosstart"))
         elif paths[key]:
             paths[key] = validate_dos_path(paths[key], key + " path", allow_empty=(key == "dosstart"))
+    if os_name == "freedos" and not raw.get("cd_driver_path"):
+        if cd_kind == "oakcdrom":
+            paths["cd_driver"] = validate_dos_path(r"C:\DRIVERS\OAKCDROM.SYS", "cd_driver path")
+        elif cd_kind == "user":
+            paths["cd_driver"] = validate_dos_path(
+                raw.get("cd_driver_path") or r"C:\DRIVERS\CDROM.SYS", "cd_driver path"
+            )
     packet_name, packet_args = packet_defaults(network)
     if raw.get("packet_driver"):
         packet_name = validate_dos_file(raw.get("packet_driver"), "packet_driver")
@@ -272,6 +282,8 @@ def normalize_profile(raw):
         )
         if games[-1]["memory"] not in ("ems", "xms", "basic", "max"):
             raise BuilderError("game memory must be ems, xms, basic, or max")
+    if len(games) > 9:
+        raise BuilderError("at most 9 game choices can be saved")
     load_order = reject_controls(str(raw.get("load_order") or "default"), "load_order").strip().lower()
     if load_order not in ("default", "mouse_first", "cd_first", "network_first"):
         raise BuilderError("unknown load_order")
@@ -299,13 +311,28 @@ def normalize_profile(raw):
     }
 
 
+def cpu_at_least_386(profile):
+    return profile["cpu"] in ("386", "486", "pentium", "later")
+
+
 def capabilities(profile):
     cpu = profile["cpu"]
     mem = profile["memory_kb"]
     xms = cpu in ("286", "386", "486", "pentium", "later") and mem > 1024
-    umb = cpu in ("386", "486", "pentium", "later") and xms
+    himem = profile["paths"]["himem"].upper()
+    # FreeDOS HIMEMX needs a 386. MS-DOS HIMEM.SYS can run on a 286.
+    if profile["os"] == "freedos" and himem.endswith("HIMEMX.EXE") and not cpu_at_least_386(profile):
+        xms = False
+    umb = cpu_at_least_386(profile) and xms
+    emm = profile["paths"]["emm"].upper()
+    if "JEMM" in emm and not cpu_at_least_386(profile):
+        umb = False
     ems_soft = umb
     ems = ems_soft or bool(profile.get("ems_hardware"))
+    cdrom = bool(profile["cdrom"])
+    cd_driver = profile["paths"]["cd_driver"].upper()
+    if cdrom and cd_driver.endswith("UDVD2.SYS") and not cpu_at_least_386(profile):
+        cdrom = False
     return {
         "xms": xms,
         "umb": umb,
@@ -313,7 +340,7 @@ def capabilities(profile):
         "ems_soft": ems_soft,
         "dos_high": cpu in ("286", "386", "486", "pentium", "later") and xms,
         "mouse": profile["mouse"] != "none",
-        "cdrom": bool(profile["cdrom"]),
+        "cdrom": cdrom,
         "sound": profile["sound"] != "none",
         "network": profile["network"] != "none",
         "cache": bool(profile["cache"]) and xms,
@@ -414,10 +441,15 @@ def omitted_notes(profile):
     if not cap["ems"]:
         notes.append("EMS choices are omitted: this processor cannot run EMM386/JEMM386 and no EMS board was marked.")
     if not cap["xms"]:
-        notes.append("XMS choices are omitted: XMS needs a 286 or later and more than 1024 KB of memory.")
+        if profile["os"] == "freedos" and profile["cpu"] in ("8086", "286"):
+            notes.append("XMS choices are omitted: FreeDOS HIMEMX needs a 386 or better.")
+        else:
+            notes.append("XMS choices are omitted: XMS needs a 286 or later and more than 1024 KB of memory.")
     if not cap["mouse"]:
         notes.append("Mouse choices are omitted: no mouse was selected.")
-    if not cap["cdrom"]:
+    if profile["cdrom"] and not cap["cdrom"]:
+        notes.append("CD-ROM choices are omitted: UDVD2 needs a 386 or better. Choose another CD-ROM driver to use one here.")
+    elif not cap["cdrom"]:
         notes.append("CD-ROM choices are omitted: no CD-ROM was selected.")
     if not cap["network"]:
         notes.append("The network choice is omitted: no network card was selected.")
@@ -497,7 +529,83 @@ def uses_umb(profile, choice):
     return False
 
 
-def config_header_freedos(choices):
+MENU_LIMIT = 9
+FREEDOS_SHELL = r"SHELL=C:\FDOS\BIN\COMMAND.COM C:\FDOS\BIN /E:2048 /P=C:\FDAUTO.BAT"
+
+
+def choice_group(choice):
+    cid = choice["id"]
+    if cid.startswith("EMS"):
+        return "ems"
+    if cid.startswith("XMS"):
+        return "xms"
+    if cid.startswith("BAS"):
+        return "basic"
+    if cid.startswith("G") and cid[1:].isdigit():
+        return "games"
+    return "top"
+
+
+def build_menu(choices):
+    """Group leaf choices so every menu level has at most 9 entries."""
+    buckets = {"ems": [], "xms": [], "basic": [], "games": [], "top": []}
+    for choice in choices:
+        buckets[choice_group(choice)].append(choice)
+    top = []
+
+    def add_group(key, title, block, marker, filename):
+        items = buckets[key]
+        if not items:
+            return
+        if len(items) == 1 and key != "games":
+            top.append({"kind": "leaf", "choice": items[0], "title": items[0]["title"]})
+            return
+        chunks = [items[i : i + MENU_LIMIT] for i in range(0, len(items), MENU_LIMIT)]
+        for index, chunk in enumerate(chunks, 1):
+            label = title if len(chunks) == 1 else "%s %s" % (title, index)
+            top.append(
+                {
+                    "kind": "submenu",
+                    "title": label,
+                    "block": block if len(chunks) == 1 else "%s%s" % (block, index),
+                    "marker": marker if len(chunks) == 1 else "%s%s" % (marker, index),
+                    "file": filename if len(chunks) == 1 else filename.replace(".", "%s." % index),
+                    "items": chunk,
+                }
+            )
+
+    add_group("ems", "EMS", "EMSMENU", "EMS", "FDEMS.SYS")
+    add_group("xms", "XMS", "XMSMENU", "XMS", "FDXMS.SYS")
+    add_group("basic", "Basic memory", "BASMENU", "BAS", "FDBAS.SYS")
+    for choice in buckets["top"]:
+        top.append({"kind": "leaf", "choice": choice, "title": choice["title"]})
+    add_group("games", "Games", "GAMEMENU", "GME", "FDGAMES.SYS")
+    if len(top) > MENU_LIMIT:
+        extras = [entry for entry in top if entry["kind"] == "leaf"]
+        kept = [entry for entry in top if entry["kind"] == "submenu"]
+        if extras:
+            kept.append(
+                {
+                    "kind": "submenu",
+                    "title": "Other choices",
+                    "block": "OTHERMENU",
+                    "marker": "OTH",
+                    "file": "FDOTHER.SYS",
+                    "items": [entry["choice"] for entry in extras],
+                }
+            )
+        top = kept
+    if len(top) > MENU_LIMIT:
+        raise BuilderError("too many top-level menu choices")
+    for number, entry in enumerate(top, 1):
+        entry["number"] = number
+        if entry["kind"] == "submenu":
+            for sub_number, choice in enumerate(entry["items"], 1):
+                choice["sub_number"] = sub_number
+    return top
+
+
+def config_header_freedos(entries, title):
     lines = [
         "REM RetroNAS DOS startup menu for FreeDOS",
         "FILES=40",
@@ -505,26 +613,45 @@ def config_header_freedos(choices):
         "LASTDRIVE=Z",
         "MENUCOLOR=7,0",
         "MENUDEFAULT=1,15",
-        "MENU RetroNAS startup menu",
+        "MENU %s" % title,
         "MENU",
     ]
-    for choice in choices:
-        lines.append("MENU %s - %s" % (choice["number"], choice["title"]))
+    for entry in entries:
+        lines.append("MENU %s - %s" % (entry["number"], entry["title"]))
     lines.append("MENU")
-    lines.append(r"SHELL=C:\FDOS\BIN\COMMAND.COM C:\FDOS\BIN /E:2048 /P=C:\FDAUTO.BAT")
+    lines.append(FREEDOS_SHELL)
     lines.append("")
     return lines
 
 
-def config_header_msdos(choices, win98=False):
+def freedos_leaf_lines(profile, choice, number):
+    lines = []
+    block, _high = choice_config_lines(profile, choice)
+    prefix = str(number)
+    for item in block:
+        lines.append("%s?%s" % (prefix, item))
+    lines.append("")
+    return lines
+
+
+def config_header_msdos(menu, win98=False):
     title = "Windows 98 DOS mode" if win98 else "MS-DOS 6.22"
     lines = [
         "REM RetroNAS DOS startup menu for %s" % title,
         "[MENU]",
     ]
-    for choice in choices:
-        lines.append("MENUITEM=%s,%s. %s" % (choice["id"], choice["number"], choice["title"]))
-    lines.append("MENUDEFAULT=%s,15" % choices[0]["id"])
+    first_leaf = None
+    for entry in menu:
+        if entry["kind"] == "submenu":
+            lines.append("SUBMENU=%s,%s" % (entry["block"], entry["title"]))
+        else:
+            choice = entry["choice"]
+            lines.append("MENUITEM=%s,%s" % (choice["id"], entry["title"]))
+            if first_leaf is None:
+                first_leaf = choice["id"]
+    if first_leaf is None:
+        first_leaf = menu[0]["items"][0]["id"]
+    lines.append("MENUDEFAULT=%s,15" % first_leaf)
     lines.append("MENUCOLOR=7,0")
     lines.append("")
     lines.append("[COMMON]")
@@ -533,6 +660,14 @@ def config_header_msdos(choices, win98=False):
     lines.append("LASTDRIVE=Z")
     lines.append("FCBS=4,0")
     lines.append("")
+    for entry in menu:
+        if entry["kind"] != "submenu":
+            continue
+        lines.append("[%s]" % entry["block"])
+        for choice in entry["items"]:
+            lines.append("MENUITEM=%s,%s" % (choice["id"], choice["title"]))
+        lines.append("MENUDEFAULT=%s,15" % entry["items"][0]["id"])
+        lines.append("")
     return lines
 
 
@@ -560,28 +695,41 @@ def choice_config_lines(profile, choice):
     return lines, high
 
 
-def generate_config(profile, choices):
+def generate_config(profile, choices, menu=None):
     os_name = profile["os"]
+    menu = menu or build_menu(choices)
     if os_name == "freedos":
-        lines = config_header_freedos(choices)
-        for choice in choices:
-            prefix = str(choice["number"])
-            block, _high = choice_config_lines(profile, choice)
-            for item in block:
-                if item.startswith("REM") or item.startswith("DOS="):
-                    lines.append("%s?%s" % (prefix, item))
-                elif item.startswith("DEVICEHIGH=") or item.startswith("DEVICE="):
-                    lines.append("%s?%s" % (prefix, item))
-                else:
-                    lines.append("%s?%s" % (prefix, item))
-            lines.append("")
+        lines = config_header_freedos(menu, "RetroNAS startup menu")
+        for entry in menu:
+            if entry["kind"] == "leaf":
+                lines.extend(freedos_leaf_lines(profile, entry["choice"], entry["number"]))
+            else:
+                lines.append("%s?REM Open the %s menu" % (entry["number"], entry["title"]))
+                lines.append("")
         return "\n".join(lines)
-    lines = config_header_msdos(choices, win98=(os_name == "win98dos"))
+    lines = config_header_msdos(menu, win98=(os_name == "win98dos"))
     for choice in choices:
         lines.append("[%s]" % choice["id"])
         block, _high = choice_config_lines(profile, choice)
         lines.extend(block)
         lines.append("")
+    return "\n".join(lines)
+
+
+def generate_freedos_submenu(profile, entry):
+    numbered = []
+    for choice in entry["items"]:
+        numbered.append(
+            {
+                "number": choice["sub_number"],
+                "title": choice["title"],
+                "kind": "leaf",
+                "choice": choice,
+            }
+        )
+    lines = config_header_freedos(numbered, "RetroNAS %s" % entry["title"])
+    for choice in entry["items"]:
+        lines.extend(freedos_leaf_lines(profile, choice, choice["sub_number"]))
     return "\n".join(lines)
 
 
@@ -603,8 +751,6 @@ def autoexec_loads(profile, choice, high):
         net = load + pkt + ((" " + args) if args else "")
     if choice["sound"]:
         sound = []
-        if profile["blaster"]:
-            sound.append("SET BLASTER=" + profile["blaster"])
         if profile["sound_command"]:
             sound.append(load + profile["sound_command"])
         if profile["os"] == "win98dos" and profile["paths"]["dosstart"]:
@@ -646,164 +792,249 @@ def autoexec_loads(profile, choice, high):
     return unique
 
 
-def generate_autoexec(profile, choices):
+def leaf_autoexec_lines(profile, choice, restore_menu=False, markers=None):
+    high = uses_umb(profile, choice)
+    if choice["id"] in ("NET", "SOUND", "CACHE") and capabilities(profile)["umb"]:
+        high = True
+    lines = []
+    if restore_menu:
+        lines.append("IF EXIST C:\\RNBOOT\\MENUS\\TOP.SYS COPY C:\\RNBOOT\\MENUS\\TOP.SYS C:\\FDCONFIG.SYS")
+        lines.append("IF EXIST A:\\FDCONFIG.SYS IF EXIST C:\\RNBOOT\\MENUS\\TOP.SYS COPY C:\\RNBOOT\\MENUS\\TOP.SYS A:\\FDCONFIG.SYS")
+        for marker in markers or ():
+            lines.append("IF EXIST C:\\RNBOOT\\MENU.%s DEL C:\\RNBOOT\\MENU.%s" % (marker, marker))
+    lines.append("ECHO %s" % choice["title"])
+    if profile["blaster"] and choice["memory"] != "safe":
+        lines.append("SET BLASTER=" + profile["blaster"])
+    for cmd in autoexec_loads(profile, choice, high):
+        lines.append(cmd)
+    if choice["memory"] == "safe":
+        lines.append("ECHO Safe mode: no memory manager, mouse, CD-ROM, sound, or network.")
+    lines.append("GOTO END")
+    lines.append("")
+    return lines
+
+
+def generate_autoexec(profile, choices, menu=None):
+    menu = menu or build_menu(choices)
     lines = [
         "@ECHO OFF",
         "REM RetroNAS DOS startup AUTOEXEC",
         "SET PATH=C:\\DOS;C:\\FDOS\\BIN;C:\\DRIVERS;C:\\NET;C:\\WINDOWS\\COMMAND",
         "SET TEMP=C:\\TEMP",
         "SET TMP=C:\\TEMP",
-        "IF EXIST C:\\ IF NOT EXIST C:\\TEMP\\NUL MD C:\\TEMP",
-        "GOTO %CONFIG%",
-        "",
+        "IF NOT EXIST C:\\TEMP\\NUL MD C:\\TEMP",
     ]
-    for choice in choices:
-        high = uses_umb(profile, choice)
-        if choice["id"] in ("NET", "SOUND", "CACHE") and capabilities(profile)["umb"]:
-            high = True
-        label = choice["key"]
-        lines.append(":%s" % label)
-        lines.append("ECHO %s" % choice["title"])
-        for cmd in autoexec_loads(profile, choice, high):
-            lines.append(cmd)
-        if choice["memory"] == "safe":
-            lines.append("ECHO Safe mode: no memory manager, mouse, CD-ROM, sound, or network.")
+    markers = [entry["marker"] for entry in menu if entry["kind"] == "submenu"]
+    if profile["os"] == "freedos":
+        for entry in menu:
+            if entry["kind"] == "submenu":
+                lines.append("IF EXIST C:\\RNBOOT\\MENU.%s GOTO L%s" % (entry["marker"], entry["marker"]))
+        lines.append("GOTO TOP")
+        lines.append("")
+        lines.append(":TOP")
+        for entry in menu:
+            lines.append('IF "%%CONFIG%%"=="%s" GOTO T%s' % (entry["number"], entry["number"]))
         lines.append("GOTO END")
         lines.append("")
+        for entry in menu:
+            lines.append(":T%s" % entry["number"])
+            if entry["kind"] == "submenu":
+                lines.append("ECHO %s" % entry["title"])
+                lines.append(
+                    "IF NOT EXIST C:\\RNBOOT\\MENUS\\%s GOTO END" % entry["file"]
+                )
+                lines.append("COPY C:\\RNBOOT\\MENUS\\%s C:\\FDCONFIG.SYS" % entry["file"])
+                lines.append("IF EXIST A:\\FDCONFIG.SYS COPY C:\\RNBOOT\\MENUS\\%s A:\\FDCONFIG.SYS" % entry["file"])
+                lines.append("ECHO menu> C:\\RNBOOT\\MENU.%s" % entry["marker"])
+                lines.append("IF EXIST C:\\FDOS\\BIN\\FDAPM.COM C:\\FDOS\\BIN\\FDAPM.COM WARMBOOT")
+                lines.append("IF EXIST C:\\FREEDOS\\BIN\\FDAPM.COM C:\\FREEDOS\\BIN\\FDAPM.COM WARMBOOT")
+                lines.append("IF EXIST A:\\FREEDOS\\BIN\\FDAPM.COM A:\\FREEDOS\\BIN\\FDAPM.COM WARMBOOT")
+                lines.append("ECHO Reboot the PC to open this menu.")
+                lines.append("GOTO END")
+            else:
+                lines.extend(leaf_autoexec_lines(profile, entry["choice"], restore_menu=True, markers=markers))
+            lines.append("")
+        for entry in menu:
+            if entry["kind"] != "submenu":
+                continue
+            lines.append(":L%s" % entry["marker"])
+            for choice in entry["items"]:
+                lines.append(
+                    'IF "%%CONFIG%%"=="%s" GOTO %s' % (choice["sub_number"], choice["id"])
+                )
+            lines.append("GOTO END")
+            lines.append("")
+            for choice in entry["items"]:
+                lines.append(":%s" % choice["id"])
+                lines.extend(leaf_autoexec_lines(profile, choice, restore_menu=True, markers=markers))
+    else:
+        lines.append("GOTO %CONFIG%")
+        lines.append("")
+        for choice in choices:
+            lines.append(":%s" % choice["id"])
+            lines.extend(leaf_autoexec_lines(profile, choice, restore_menu=False))
     lines.append(":END")
     lines.append("ECHO Startup choice finished. MEMSAVE.BAT writes a MEM report.")
     lines.append("")
     return "\n".join(lines)
 
 
-def generate_install_bat(profile):
+def startup_names(profile):
+    if profile["os"] == "freedos":
+        return ("FDCONFIG.SYS", "FDAUTO.BAT", "CONFIG.SYS", "AUTOEXEC.BAT")
+    return ("CONFIG.SYS", "AUTOEXEC.BAT")
+
+
+def startup_source(profile, name):
+    if profile["os"] == "win98dos":
+        return "C:\\RNDOS\\" + name
+    return "C:\\" + name
+
+
+def generate_install_bat(profile, menu=None):
     os_name = profile["os"]
-    if os_name == "freedos":
-        cfg = "FDCONFIG.SYS"
-        auto = "FDAUTO.BAT"
-        extra_cfg = "CONFIG.SYS"
-        extra_auto = "AUTOEXEC.BAT"
-    elif os_name == "win98dos":
-        cfg = "CONFIG.SYS"
-        auto = "AUTOEXEC.BAT"
-        extra_cfg = ""
-        extra_auto = ""
-    else:
-        cfg = "CONFIG.SYS"
-        auto = "AUTOEXEC.BAT"
-        extra_cfg = ""
-        extra_auto = ""
+    names = startup_names(profile)
     lines = [
         "@ECHO OFF",
         "REM RetroNAS DOS startup installer",
-        "REM Backs up current startup files, then copies this folder.",
         "ECHO RetroNAS startup installer",
+        "ECHO WARNING: this replaces the startup files used by the boot menu.",
+        "ECHO Special lines such as SCSI drivers, keyboard, and country settings",
+        "ECHO in those files are not copied into the new menu.",
+        "ECHO The first originals are kept in C:\\RNBOOT\\ORIG and are never overwritten.",
+        "ECHO Press Ctrl+C to stop, or",
+        "PAUSE",
         "IF NOT EXIST C:\\RNBOOT\\NUL MD C:\\RNBOOT",
-        "IF NOT EXIST C:\\RNBOOT\\BACKUP\\NUL MD C:\\RNBOOT\\BACKUP",
+        "IF NOT EXIST C:\\RNBOOT\\NUL GOTO FAIL",
+        "IF NOT EXIST C:\\RNBOOT\\ORIG\\NUL MD C:\\RNBOOT\\ORIG",
+        "IF NOT EXIST C:\\RNBOOT\\ORIG\\NUL GOTO FAIL",
         "IF NOT EXIST C:\\RNBOOT\\LAST\\NUL MD C:\\RNBOOT\\LAST",
+        "IF NOT EXIST C:\\RNBOOT\\LAST\\NUL GOTO FAIL",
     ]
     if os_name == "win98dos":
         lines.extend(
             [
+                "ECHO Windows 98 DOS mode files go in C:\\RNDOS.",
+                "ECHO The normal Windows CONFIG.SYS is left unchanged.",
                 "IF NOT EXIST C:\\RNDOS\\NUL MD C:\\RNDOS",
-                "ECHO Windows 98 DOS mode files go in C:\\RNDOS",
-                "ECHO Point the shortcut MS-DOS mode settings at C:\\RNDOS\\CONFIG.SYS",
-                "IF EXIST C:\\RNDOS\\CONFIG.SYS COPY C:\\RNDOS\\CONFIG.SYS C:\\RNBOOT\\BACKUP\\CONFIG.SYS",
-                "IF EXIST C:\\RNDOS\\AUTOEXEC.BAT COPY C:\\RNDOS\\AUTOEXEC.BAT C:\\RNBOOT\\BACKUP\\AUTOEXEC.BAT",
+                "IF NOT EXIST C:\\RNDOS\\NUL GOTO FAIL",
+            ]
+        )
+    if os_name == "freedos":
+        lines.append("IF NOT EXIST C:\\RNBOOT\\MENUS\\NUL MD C:\\RNBOOT\\MENUS")
+        lines.append("IF NOT EXIST C:\\RNBOOT\\MENUS\\NUL GOTO FAIL")
+    lines.append("IF EXIST C:\\RNBOOT\\ORIG\\SAVED.TXT GOTO HAVEORIG")
+    for name in names:
+        src = startup_source(profile, name)
+        lines.append("IF EXIST %s COPY %s C:\\RNBOOT\\ORIG\\%s" % (src, src, name))
+        lines.append("IF EXIST %s IF NOT EXIST C:\\RNBOOT\\ORIG\\%s GOTO FAIL" % (src, name))
+        lines.append("IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\ORIG\\%s COPY C:\\RNBOOT\\ORIG\\%s C:\\RNBOOT\\LAST\\%s" % (name, name, name, name))
+    lines.append("ECHO originals saved> C:\\RNBOOT\\ORIG\\SAVED.TXT")
+    lines.append("IF NOT EXIST C:\\RNBOOT\\ORIG\\SAVED.TXT GOTO FAIL")
+    lines.append(":HAVEORIG")
+    if os_name == "win98dos":
+        lines.extend(
+            [
                 "COPY CONFIG.SYS C:\\RNDOS\\CONFIG.SYS",
+                "IF NOT EXIST C:\\RNDOS\\CONFIG.SYS GOTO FAIL",
                 "COPY AUTOEXEC.BAT C:\\RNDOS\\AUTOEXEC.BAT",
-                "COPY RESTORE.BAT C:\\RNBOOT\\RESTORE.BAT",
-                "COPY MARKOK.BAT C:\\RNBOOT\\MARKOK.BAT",
+                "IF NOT EXIST C:\\RNDOS\\AUTOEXEC.BAT GOTO FAIL",
                 "COPY MEMSAVE.BAT C:\\RNDOS\\MEMSAVE.BAT",
-                "ECHO Install finished. Windows GUI startup files were left unchanged.",
-                "GOTO END",
             ]
         )
     else:
-        lines.extend(
-            [
-                "IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\BACKUP\\%s" % (cfg, cfg, cfg),
-                "IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\BACKUP\\%s" % (auto, auto, auto),
-            ]
-        )
-        if extra_cfg:
-            lines.append("IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\BACKUP\\%s" % (extra_cfg, extra_cfg, extra_cfg))
-            lines.append("IF EXIST C:\\%s COPY C:\\%s C:\\RNBOOT\\BACKUP\\%s" % (extra_auto, extra_auto, extra_auto))
-        lines.extend(
-            [
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\RNBOOT\\LAST\\%s"
-                % (cfg, cfg, cfg, cfg),
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\RNBOOT\\LAST\\%s"
-                % (auto, auto, auto, auto),
-            ]
-        )
-        if extra_cfg:
-            lines.append(
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\RNBOOT\\LAST\\%s"
-                % (extra_cfg, extra_cfg, extra_cfg, extra_cfg)
+        if os_name == "freedos":
+            lines.extend(
+                [
+                    "COPY FDCONFIG.SYS C:\\FDCONFIG.SYS",
+                    "IF NOT EXIST C:\\FDCONFIG.SYS GOTO FAIL",
+                    "COPY FDAUTO.BAT C:\\FDAUTO.BAT",
+                    "IF NOT EXIST C:\\FDAUTO.BAT GOTO FAIL",
+                    "COPY FDCONFIG.SYS C:\\RNBOOT\\MENUS\\TOP.SYS",
+                    "IF NOT EXIST C:\\RNBOOT\\MENUS\\TOP.SYS GOTO FAIL",
+                ]
             )
-            lines.append(
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\RNBOOT\\LAST\\%s"
-                % (extra_auto, extra_auto, extra_auto, extra_auto)
-            )
+            menu_files = []
+            for entry in menu or []:
+                if entry["kind"] == "submenu":
+                    menu_files.append(entry["file"])
+            if not menu_files:
+                menu_files = ["FDEMS.SYS", "FDXMS.SYS", "FDBAS.SYS", "FDGAMES.SYS", "FDOTHER.SYS"]
+            for menu_file in menu_files:
+                lines.append("IF EXIST %s COPY %s C:\\RNBOOT\\MENUS\\%s" % (menu_file, menu_file, menu_file))
+                lines.append("IF EXIST %s IF NOT EXIST C:\\RNBOOT\\MENUS\\%s GOTO FAIL" % (menu_file, menu_file))
         lines.extend(
             [
-                "COPY %s C:\\%s" % (cfg, cfg),
-                "COPY %s C:\\%s" % (auto, auto),
-            ]
-        )
-        if extra_cfg:
-            lines.append("IF EXIST %s COPY %s C:\\%s" % (extra_cfg, extra_cfg, extra_cfg))
-            lines.append("COPY AUTOEXEC.BAT C:\\AUTOEXEC.BAT")
-        lines.extend(
-            [
-                "COPY RESTORE.BAT C:\\RNBOOT\\RESTORE.BAT",
-                "COPY MARKOK.BAT C:\\RNBOOT\\MARKOK.BAT",
+                "IF EXIST CONFIG.SYS COPY CONFIG.SYS C:\\CONFIG.SYS",
+                "COPY AUTOEXEC.BAT C:\\AUTOEXEC.BAT",
+                "IF NOT EXIST C:\\AUTOEXEC.BAT GOTO FAIL",
                 "COPY MEMSAVE.BAT C:\\MEMSAVE.BAT",
-                "ECHO Install finished. Reboot, then run MARKOK if the new menu works.",
-                "ECHO If it fails, boot a floppy and run C:\\RNBOOT\\RESTORE.BAT",
             ]
         )
-    lines.extend(["", ":END", ""])
+    lines.extend(
+        [
+            "COPY RESTORE.BAT C:\\RNBOOT\\RESTORE.BAT",
+            "COPY RESTORIG.BAT C:\\RNBOOT\\RESTORIG.BAT",
+            "COPY RESTLAST.BAT C:\\RNBOOT\\RESTLAST.BAT",
+            "COPY MARKOK.BAT C:\\RNBOOT\\MARKOK.BAT",
+            "ECHO Install finished. Reboot, then run MARKOK if the new menu works.",
+            "ECHO To go back, run C:\\RNBOOT\\RESTORE.BAT",
+            "GOTO END",
+            "",
+            ":FAIL",
+            "ECHO Install stopped because a backup or copy failed.",
+            "ECHO The new startup files were not all copied.",
+            "",
+            ":END",
+            "",
+        ]
+    )
     return "\n".join(lines)
+
+
+def restore_lines(profile, folder):
+    lines = []
+    dest_root = "C:\\RNDOS\\" if profile["os"] == "win98dos" else "C:\\"
+    for name in startup_names(profile):
+        dest = dest_root + name
+        lines.append("IF EXIST C:\\RNBOOT\\%s\\%s COPY C:\\RNBOOT\\%s\\%s %s" % (folder, name, folder, name, dest))
+        lines.append(
+            "IF NOT EXIST C:\\RNBOOT\\%s\\%s IF EXIST %s DEL %s" % (folder, name, dest, dest)
+        )
+    return lines
 
 
 def generate_restore_bat(profile):
-    os_name = profile["os"]
     lines = [
         "@ECHO OFF",
-        "REM Restore the last working RetroNAS startup files",
-        "ECHO Restoring last working startup files",
+        "REM Restore original startup files or the last working setup",
+        "ECHO RetroNAS restore",
+        "ECHO O  Original startup files from the first install",
+        "ECHO L  Last working setup",
+        'IF "%1"=="O" GOTO ORIG',
+        'IF "%1"=="o" GOTO ORIG',
+        'IF "%1"=="L" GOTO LAST',
+        'IF "%1"=="l" GOTO LAST',
+        "ECHO Run RESTORE O to restore the originals.",
+        "ECHO Run RESTORE L to restore the last working setup.",
+        "ECHO Or run RESTORIG.BAT or RESTLAST.BAT.",
+        "GOTO END",
+        ":ORIG",
+        "ECHO Restoring original startup files",
     ]
-    if os_name == "win98dos":
-        lines.extend(
-            [
-                "IF EXIST C:\\RNBOOT\\LAST\\CONFIG.SYS COPY C:\\RNBOOT\\LAST\\CONFIG.SYS C:\\RNDOS\\CONFIG.SYS",
-                "IF EXIST C:\\RNBOOT\\LAST\\AUTOEXEC.BAT COPY C:\\RNBOOT\\LAST\\AUTOEXEC.BAT C:\\RNDOS\\AUTOEXEC.BAT",
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\CONFIG.SYS IF EXIST C:\\RNBOOT\\BACKUP\\CONFIG.SYS COPY C:\\RNBOOT\\BACKUP\\CONFIG.SYS C:\\RNDOS\\CONFIG.SYS",
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\AUTOEXEC.BAT IF EXIST C:\\RNBOOT\\BACKUP\\AUTOEXEC.BAT COPY C:\\RNBOOT\\BACKUP\\AUTOEXEC.BAT C:\\RNDOS\\AUTOEXEC.BAT",
-            ]
-        )
-    elif os_name == "freedos":
-        for name in ("FDCONFIG.SYS", "FDAUTO.BAT", "CONFIG.SYS", "AUTOEXEC.BAT"):
-            lines.append("IF EXIST C:\\RNBOOT\\LAST\\%s COPY C:\\RNBOOT\\LAST\\%s C:\\%s" % (name, name, name))
-            lines.append(
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\%s"
-                % (name, name, name, name)
-            )
-            lines.append(
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF NOT EXIST C:\\RNBOOT\\BACKUP\\%s IF EXIST C:\\%s DEL C:\\%s"
-                % (name, name, name, name)
-            )
-    else:
-        for name in ("CONFIG.SYS", "AUTOEXEC.BAT"):
-            lines.append("IF EXIST C:\\RNBOOT\\LAST\\%s COPY C:\\RNBOOT\\LAST\\%s C:\\%s" % (name, name, name))
-            lines.append(
-                "IF NOT EXIST C:\\RNBOOT\\LAST\\%s IF EXIST C:\\RNBOOT\\BACKUP\\%s COPY C:\\RNBOOT\\BACKUP\\%s C:\\%s"
-                % (name, name, name, name)
-            )
-    lines.extend(["ECHO Restore finished. Reboot.", ""])
+    lines.extend(restore_lines(profile, "ORIG"))
+    lines.extend(["ECHO Original startup files restored. Reboot.", "GOTO END", ":LAST", "ECHO Restoring last working setup"])
+    lines.extend(restore_lines(profile, "LAST"))
+    lines.extend(["ECHO Last working setup restored. Reboot.", "", ":END", ""])
     return "\n".join(lines)
+
+
+def generate_restorig_bat():
+    return "\n".join(["@ECHO OFF", "CALL C:\\RNBOOT\\RESTORE.BAT O", ""])
+
+
+def generate_restlast_bat():
+    return "\n".join(["@ECHO OFF", "CALL C:\\RNBOOT\\RESTORE.BAT L", ""])
 
 
 def generate_markok_bat(profile):
@@ -867,9 +1098,10 @@ def generate_readme(profile, choices):
         [
             "",
             "Copy this folder to the DOS PC, then run INSTALL.BAT.",
-            "INSTALL.BAT copies the current startup files to C:\\RNBOOT\\BACKUP first.",
+            "INSTALL.BAT warns that the current startup files will be replaced.",
+            "The first originals are saved in C:\\RNBOOT\\ORIG and are never overwritten.",
             "After a good boot, run MARKOK.BAT to keep that setup as last working.",
-            "RESTORE.BAT puts the last working files back.",
+            "RESTORE O restores the originals. RESTORE L restores the last working setup.",
             "MEMSAVE.BAT writes MEM /C output to C:\\RNBOOT\\MEMRPT.TXT.",
             "",
             "MS-DOS and Windows files must come from your own media.",
@@ -943,19 +1175,25 @@ def generate_files(profile):
     choices = build_choices(profile)
     if not choices:
         raise BuilderError("no menu choices could be built")
+    menu = build_menu(choices)
     files = {}
-    config = generate_config(profile, choices)
-    auto = generate_autoexec(profile, choices)
+    config = generate_config(profile, choices, menu)
+    auto = generate_autoexec(profile, choices, menu)
     if profile["os"] == "freedos":
         files["FDCONFIG.SYS"] = crlf(config)
         files["FDAUTO.BAT"] = crlf(auto)
         files["CONFIG.SYS"] = crlf(config)
         files["AUTOEXEC.BAT"] = crlf(auto)
+        for entry in menu:
+            if entry["kind"] == "submenu":
+                files[entry["file"]] = crlf(generate_freedos_submenu(profile, entry))
     else:
         files["CONFIG.SYS"] = crlf(config)
         files["AUTOEXEC.BAT"] = crlf(auto)
-    files["INSTALL.BAT"] = crlf(generate_install_bat(profile))
+    files["INSTALL.BAT"] = crlf(generate_install_bat(profile, menu))
     files["RESTORE.BAT"] = crlf(generate_restore_bat(profile))
+    files["RESTORIG.BAT"] = crlf(generate_restorig_bat())
+    files["RESTLAST.BAT"] = crlf(generate_restlast_bat())
     files["MARKOK.BAT"] = crlf(generate_markok_bat(profile))
     files["MEMSAVE.BAT"] = crlf(generate_memsave_bat())
     files["README.TXT"] = crlf(generate_readme(profile, choices))
@@ -1332,11 +1570,50 @@ class Store:
         return parsed, suggestion
 
 
+FIELD_LABELS = {
+    "freedos": "FreeDOS",
+    "msdos622": "MS-DOS 6.22",
+    "win98dos": "Windows 98 DOS mode",
+    "8086": "8086 or 8088",
+    "286": "286",
+    "386": "386",
+    "486": "486",
+    "pentium": "Pentium",
+    "later": "Later than Pentium",
+    "none": "None",
+    "sb": "Sound Blaster",
+    "sb16": "Sound Blaster 16",
+    "awe32": "Sound Blaster AWE32",
+    "ess": "ESS",
+    "custom": "Other",
+    "ne2000": "NE2000",
+    "3c509": "3Com 3C509",
+    "rtl8139": "Realtek RTL8139",
+    "serial": "Serial",
+    "ps2": "PS/2",
+    "bus": "Bus",
+}
+
+PAGE_STYLE = """
+body { margin: 0; background: #f6f3ec; color: #1c1915; font: 16px/1.45 sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+h1, h2 { line-height: 1.2; }
+label { display: block; margin: 0.7rem 0 0.2rem; }
+input, select { width: 100%; max-width: 24rem; box-sizing: border-box; font: inherit; padding: 0.4rem; }
+input[type=checkbox] { width: auto; }
+input[type=submit] { width: auto; margin-top: 0.6rem; padding: 0.45rem 0.8rem; }
+.note { background: #fff; border: 1px solid #d9d1c3; padding: 0.7rem; }
+"""
+
+
 def html_page(title, body):
     return (
-        "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n"
-        "<HTML><HEAD><TITLE>%s</TITLE></HEAD><BODY>\n%s\n</BODY></HTML>\n"
-        % (html.escape(title), body)
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>%s</title><style>%s</style></head>"
+        "<body><main>\n%s\n</main></body></html>\n"
+        % (html.escape(title), PAGE_STYLE, body)
     )
 
 
@@ -1344,8 +1621,72 @@ def option_list(values, selected):
     out = []
     for value in values:
         mark = " SELECTED" if value == selected else ""
-        out.append('<OPTION VALUE="%s"%s>%s</OPTION>' % (html.escape(value), mark, html.escape(value)))
+        label = FIELD_LABELS.get(value, value)
+        out.append('<OPTION VALUE="%s"%s>%s</OPTION>' % (html.escape(value), mark, html.escape(label)))
     return "".join(out)
+
+
+def profile_form(profile=None, confirm=False):
+    profile = profile or {}
+    memory_mb = ""
+    if profile.get("memory_kb"):
+        memory_mb = str(max(1, int(profile["memory_kb"]) // 1024))
+    else:
+        memory_mb = "4"
+    checked_cd = " CHECKED" if profile.get("cdrom", True) else ""
+    checked_ems = " CHECKED" if profile.get("ems_hardware") else ""
+    name_attr = ""
+    if profile.get("name"):
+        name_attr = ' VALUE="%s" READONLY' % html.escape(profile["name"], quote=True)
+    parts = [
+        '<FORM METHOD="POST" ACTION="/save">',
+        '<label>Profile name <INPUT NAME="name" SIZE="20" MAXLENGTH="32"%s></label>' % name_attr,
+        '<label>DOS <SELECT NAME="os">%s</SELECT></label>' % option_list(OS_CHOICES, profile.get("os") or "freedos"),
+        '<label>Processor <SELECT NAME="cpu">%s</SELECT></label>' % option_list(CPU_CHOICES, profile.get("cpu") or "486"),
+        '<label>Memory (MB) <INPUT NAME="memory_mb" VALUE="%s" SIZE="8"></label>' % html.escape(memory_mb, quote=True),
+        '<label>Sound card <SELECT NAME="sound">%s</SELECT></label>' % option_list(SOUND_CHOICES, profile.get("sound") or "none"),
+        '<label>Network card <SELECT NAME="network">%s</SELECT></label>' % option_list(NETWORK_CHOICES, profile.get("network") or "none"),
+        '<label>Mouse <SELECT NAME="mouse">%s</SELECT></label>' % option_list(MOUSE_CHOICES, profile.get("mouse") or "ps2"),
+        '<P><label><INPUT TYPE="CHECKBOX" NAME="cdrom" VALUE="1"%s> CD-ROM</label></P>' % checked_cd,
+        '<P><label><INPUT TYPE="CHECKBOX" NAME="ems_hardware" VALUE="1"%s> Hardware EMS board</label></P>' % checked_ems,
+    ]
+    if confirm:
+        parts.append(
+            '<P><label><INPUT TYPE="CHECKBOX" NAME="confirm" VALUE="replace"> Replace this profile and keep a timestamped backup</label></P>'
+        )
+        parts.append('<P><INPUT TYPE="SUBMIT" VALUE="Save changes"></P>')
+    else:
+        parts.append('<P><INPUT TYPE="SUBMIT" VALUE="Save profile"></P>')
+    parts.append("</FORM>")
+    return "\n".join(parts)
+
+
+def confirm_page(name, action, message, fields=None):
+    body = [
+        "<H1>Replace existing files?</H1>",
+        '<P class="note">%s</P>' % html.escape(message),
+        "<P>The current files are renamed with a timestamp before the new ones are written.</P>",
+        '<FORM METHOD="POST" ACTION="%s">' % html.escape(action, quote=True),
+        '<INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">' % html.escape(name, quote=True),
+        '<INPUT TYPE="HIDDEN" NAME="confirm" VALUE="replace">',
+    ]
+    for key, value in (fields or {}).items():
+        if key in ("name", "confirm"):
+            continue
+        if isinstance(value, list):
+            value = value[0] if value else ""
+        body.append(
+            '<INPUT TYPE="HIDDEN" NAME="%s" VALUE="%s">'
+            % (html.escape(str(key), quote=True), html.escape(str(value), quote=True))
+        )
+    body.extend(
+        [
+            '<P><INPUT TYPE="SUBMIT" VALUE="Replace and keep a backup"></P>',
+            "</FORM>",
+            '<P><A HREF="/profile?name=%s">Back</A></P>' % html.escape(name, quote=True),
+        ]
+    )
+    return html_page("Replace existing files", "\n".join(body))
 
 
 def render_home(store, message=""):
@@ -1358,24 +1699,14 @@ def render_home(store, message=""):
     body = [
         "<H1>RetroNAS DOS startup builder</H1>",
         "<P>Build a boot menu for FreeDOS, your own MS-DOS 6.22, or Windows 98 DOS mode.</P>",
+        '<P class="note">Installing replaces the PC startup files. Lines such as SCSI drivers, keyboard, and country settings are not copied into the new menu. INSTALL.BAT shows this warning before it copies anything.</P>',
     ]
     if message:
         body.append("<P><B>%s</B></P>" % html.escape(message))
     body.extend(
         [
             "<H2>New profile</H2>",
-            '<FORM METHOD="POST" ACTION="/save">',
-            '<P>Profile name: <INPUT NAME="name" SIZE="20" MAXLENGTH="32"></P>',
-            '<P>DOS: <SELECT NAME="os">%s</SELECT></P>' % option_list(OS_CHOICES, "freedos"),
-            '<P>Processor: <SELECT NAME="cpu">%s</SELECT></P>' % option_list(CPU_CHOICES, "486"),
-            '<P>Memory KB: <INPUT NAME="memory_kb" VALUE="4096" SIZE="8"></P>',
-            '<P>Sound: <SELECT NAME="sound">%s</SELECT></P>' % option_list(SOUND_CHOICES, "none"),
-            '<P>Network: <SELECT NAME="network">%s</SELECT></P>' % option_list(NETWORK_CHOICES, "none"),
-            '<P>Mouse: <SELECT NAME="mouse">%s</SELECT></P>' % option_list(MOUSE_CHOICES, "ps2"),
-            '<P><INPUT TYPE="CHECKBOX" NAME="cdrom" VALUE="1" CHECKED> CD-ROM</P>',
-            '<P><INPUT TYPE="CHECKBOX" NAME="ems_hardware" VALUE="1"> Hardware EMS board</P>',
-            '<P><INPUT TYPE="SUBMIT" VALUE="Save profile"></P>',
-            "</FORM>",
+            profile_form(),
             "<H2>Saved profiles</H2>",
             "<UL>%s</UL>" % ("\n".join(rows) if rows else "<LI>none</LI>"),
             "<P>JSON profile schema: <A HREF=\"/schema.json\">/schema.json</A></P>",
@@ -1399,8 +1730,15 @@ def render_profile(store, name, message=""):
         body.append("<P><B>%s</B></P>" % html.escape(message))
     body.extend(
         [
-            "<P>OS %s, CPU %s, memory %s KB</P>"
-            % (html.escape(profile["os"]), html.escape(profile["cpu"]), profile["memory_kb"]),
+            "<P>%s, %s, %s MB</P>"
+            % (
+                html.escape(FIELD_LABELS.get(profile["os"], profile["os"])),
+                html.escape(FIELD_LABELS.get(profile["cpu"], profile["cpu"])),
+                max(1, profile["memory_kb"] // 1024),
+            ),
+            '<P class="note">Installing replaces the startup files on the PC. SCSI, keyboard, and country lines in the old files are not kept. The first originals stay in C:\\RNBOOT\\ORIG.</P>',
+            "<H2>Edit this profile</H2>",
+            profile_form(profile, confirm=True),
             "<H2>Menu choices</H2><OL>%s</OL>" % items,
             "<H2>Omitted</H2><UL>%s</UL>" % (notes or "<LI>none</LI>"),
             '<FORM METHOD="POST" ACTION="/generate"><INPUT TYPE="HIDDEN" NAME="name" VALUE="%s">'
@@ -1535,20 +1873,56 @@ class Handler(BaseHTTPRequestHandler):
         try:
             fields, files = parse_form(self)
             if parsed.path == "/save":
-                profile = self.store.save_profile(fields, force=False)
+                force = fields.get("confirm") == "replace"
+                try:
+                    profile = self.store.save_profile(fields, force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        name = validate_profile_name(fields.get("name") or "")
+                        self._send(
+                            200,
+                            "text/html",
+                            confirm_page(
+                                name,
+                                "/save",
+                                "This profile already exists. Saving again keeps a timestamped backup of the old profile.",
+                                fields,
+                            ),
+                        )
+                        return
+                    raise
                 self._send(200, "text/html", render_profile(self.store, profile["name"], "Profile saved"))
                 return
             name = fields.get("name") or ""
+            force = fields.get("confirm") == "replace"
             if parsed.path == "/generate":
-                dest, _choices = self.store.generate(self.store.load_profile(name), force=False)
+                try:
+                    dest, _choices = self.store.generate(self.store.load_profile(name), force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/generate", "A generated folder already exists for this profile."))
+                        return
+                    raise
                 self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
                 return
             if parsed.path == "/floppy":
-                dest = self.store.make_image(name, "floppy", force=False)
+                try:
+                    dest = self.store.make_image(name, "floppy", force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/floppy", "A floppy image already exists for this profile."))
+                        return
+                    raise
                 self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
                 return
             if parsed.path == "/disk":
-                dest = self.store.make_image(name, "disk", force=False)
+                try:
+                    dest = self.store.make_image(name, "disk", force=force)
+                except BuilderError as exc:
+                    if (not force) and "already exists" in str(exc):
+                        self._send(200, "text/html", confirm_page(name, "/disk", "A disk image already exists for this profile."))
+                        return
+                    raise
                 self._send(200, "text/html", render_profile(self.store, name, "Wrote %s" % dest))
                 return
             if parsed.path == "/mem":

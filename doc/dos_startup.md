@@ -62,6 +62,21 @@ When the hardware allows them, the menu can include:
 - Safe mode
 - One extra choice per saved game profile
 
+MS-DOS 6.22 and Windows 98 DOS mode allow nine items on one menu.
+When a PC would need more, EMS, XMS, basic memory, and games are
+grouped under submenus. FreeDOS accepts only a single menu digit and
+has no native submenu, so choosing a group copies that group's
+`FDCONFIG.SYS` into place and reboots. The next boot shows that group.
+After a choice finishes, the main menu is restored for the following
+boot.
+
+A sound card sets `BLASTER` in every normal choice, including EMS and
+XMS. Safe mode leaves `BLASTER` unset.
+
+HIMEMX, JEMM386, and UDVD2 need a 386 or better, so FreeDOS profiles
+for an 8086 or 286 do not load them. MS-DOS `HIMEM.SYS` can run on a
+286, so a 286 MS-DOS profile still gets XMS.
+
 XMS-only choices load HIMEM without an EMS manager, so upper memory
 blocks are not created. EMS and most-free-memory choices load the EMS
 manager (`RAM` or `NOEMS`) and `DOS=HIGH,UMB` on a 386 or later.
@@ -82,7 +97,8 @@ settings at those files.
 ```
 
 Existing profiles, folders, and images are left alone unless you pass
-`--force`. `--force` first keeps a timestamped backup.
+`--force`. `--force` first keeps a timestamped backup. On the web page,
+a second write asks you to confirm the replace, then keeps that backup.
 
 The floppy and disk images are FAT data images. They are not bootable
 unless you add boot files from your own DOS media.
@@ -91,11 +107,20 @@ unless you add boot files from your own DOS media.
 
 Copy the generated folder to the PC and run `INSTALL.BAT`.
 
-1. Current startup files are copied to `C:\RNBOOT\BACKUP`.
-2. The first backup is also kept as `C:\RNBOOT\LAST` until you run `MARKOK.BAT`.
-3. New files are copied into place. Windows 98 DOS mode writes `C:\RNDOS`.
-4. `RESTORE.BAT` puts the last working files back.
-5. `MEMSAVE.BAT` writes `MEM /C` to `C:\RNBOOT\MEMRPT.TXT`.
+1. `INSTALL.BAT` warns that the startup files will be replaced. Lines
+   such as SCSI drivers, keyboard settings, and country settings in the
+   old files are not copied into the new menu.
+2. The first originals are copied to `C:\RNBOOT\ORIG` once. Later
+   installs never overwrite that folder. FreeDOS originals include
+   `FDCONFIG.SYS` and `FDAUTO.BAT` when those files exist.
+3. If a backup copy fails, the install stops before the new files are
+   treated as installed.
+4. New files are copied into place. Windows 98 DOS mode writes `C:\RNDOS`.
+5. After a good boot, `MARKOK.BAT` saves the current files as
+   `C:\RNBOOT\LAST`.
+6. `RESTORE O` or `RESTORIG.BAT` restores the first originals.
+   `RESTORE L` or `RESTLAST.BAT` restores the last working setup.
+7. `MEMSAVE.BAT` writes `MEM /C` to `C:\RNBOOT\MEMRPT.TXT`.
 
 Upload that report on the web page or run
 `retronas-dos-startup mem-suggest <profile> MEMRPT.TXT`.

@@ -2930,9 +2930,10 @@ JSON profile. Generated folders, floppy images, and disk images go under
 `{{ retronas_path }}/dos-startup`. Existing files are not overwritten
 unless you pass `--force`.
 
-The DOS installer backs up current startup files first and can restore
-the last working setup. MEM reports can be fed back for load-order
-suggestions. The builder does not invent free-memory figures.
+The DOS installer keeps the first original startup files and can restore
+either those originals or the last working setup. MEM reports can be fed
+back for load-order suggestions. The builder does not invent free-memory
+figures.
 
 MS-DOS and Windows files must come from your own media.
 

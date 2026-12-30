@@ -155,7 +155,7 @@ check "generate FreeDOS folder" 'cli generate office-486 --out "${T}/out-fd"'
 check "FreeDOS writes FDCONFIG.SYS and FDAUTO.BAT" \
   'test -f "${T}/out-fd/FDCONFIG.SYS" && test -f "${T}/out-fd/FDAUTO.BAT" && test -f "${T}/out-fd/INSTALL.BAT" && test -f "${T}/out-fd/RESTORE.BAT" && test -f "${T}/out-fd/MEMSAVE.BAT"'
 check "FreeDOS menu syntax" \
-  'grep -q "MENUDEFAULT=1,15" "${T}/out-fd/FDCONFIG.SYS" && grep -q "MENU 1 -" "${T}/out-fd/FDCONFIG.SYS" && grep -q "HIMEMX" "${T}/out-fd/FDCONFIG.SYS" && grep -q "JEMM386" "${T}/out-fd/FDCONFIG.SYS"'
+  'grep -q "MENUDEFAULT=1,15" "${T}/out-fd/FDCONFIG.SYS" && grep -q "MENU 1 -" "${T}/out-fd/FDCONFIG.SYS" && grep -q "HIMEMX" "${T}/out-fd/FDEMS.SYS" && grep -q "JEMM386" "${T}/out-fd/FDEMS.SYS"'
 check "mouse driver is loaded once per choice" \
   '"${PYTHON}" -c "
 from pathlib import Path
@@ -169,16 +169,74 @@ for block in blocks:
 "'
 check "DOS files use CRLF" \
   '"${PYTHON}" -c "d=open(\"${T}/out-fd/FDCONFIG.SYS\",\"rb\").read(); assert b\"\\r\\n\" in d"'
-check "TEMP directory is created only when drive C exists" \
-  'grep -q "IF EXIST C:\\\\ IF NOT EXIST C:\\\\TEMP\\\\NUL MD C:\\\\TEMP" "${T}/out-fd/FDAUTO.BAT" && ! grep -q "IF EXIST C:\\\\NUL" "${T}/out-fd/FDAUTO.BAT"'
+check "TEMP directory uses a simple existence check" \
+  'grep -q "IF NOT EXIST C:\\\\TEMP\\\\NUL MD C:\\\\TEMP" "${T}/out-fd/FDAUTO.BAT" && ! grep -q "IF EXIST C:\\\\ IF NOT EXIST" "${T}/out-fd/FDAUTO.BAT"'
 check "generate MS-DOS 6.22 files" \
   'cli generate at-286 --out "${T}/out-ms" && grep -q "MENUITEM=" "${T}/out-ms/CONFIG.SYS" && grep -q "HIMEM.SYS" "${T}/out-ms/CONFIG.SYS" && ! grep -q "EMM386" "${T}/out-ms/CONFIG.SYS" && ! grep -q "DOS=HIGH,UMB" "${T}/out-ms/CONFIG.SYS"'
 check "generate Windows 98 DOS mode files" \
   'cli generate win98-box --out "${T}/out-98" && grep -q "WINDOWS\\\\HIMEM.SYS" "${T}/out-98/CONFIG.SYS" && grep -q "C:\\\\RNDOS" "${T}/out-98/INSTALL.BAT" && grep -q "DOSSTART.BAT" "${T}/out-98/AUTOEXEC.BAT"'
-check "installer backs up before copy" \
-  'grep -q "RNBOOT\\\\BACKUP" "${T}/out-fd/INSTALL.BAT" && grep -q "LAST" "${T}/out-fd/RESTORE.BAT" && grep -q "DEL C:\\\\FDCONFIG.SYS" "${T}/out-fd/RESTORE.BAT"'
+check "installer keeps the first originals and warns before replacing files" \
+  'grep -q "RNBOOT\\\\ORIG" "${T}/out-fd/INSTALL.BAT" && grep -q "SAVED.TXT" "${T}/out-fd/INSTALL.BAT" && grep -q "WARNING" "${T}/out-fd/INSTALL.BAT" && grep -q "SCSI" "${T}/out-fd/INSTALL.BAT" && grep -q "GOTO FAIL" "${T}/out-fd/INSTALL.BAT" && grep -q "FDCONFIG.SYS" "${T}/out-fd/INSTALL.BAT" && grep -q "RESTORE O" "${T}/out-fd/RESTORE.BAT" && grep -q "ORIG" "${T}/out-fd/RESTORE.BAT" && grep -q "LAST" "${T}/out-fd/RESTORE.BAT"'
+check "BLASTER is set on normal choices and not in safe mode" \
+  '"${PYTHON}" -c "
+from pathlib import Path
+auto = Path(\"${T}/out-fd/FDAUTO.BAT\").read_text(errors=\"replace\").replace(\"\\r\\n\", \"\\n\")
+def block(label):
+    start = auto.index(\"\\n:\" + label + \"\\n\") + 1
+    end = auto.find(\"\\n:\", start + 1)
+    return auto[start:end]
+safe = block(\"T8\")
+ems = block(\"EMSMC\")
+assert \"Safe mode\" in safe and \"SET BLASTER\" not in safe
+assert \"SET BLASTER=A220 I5 D1 H5 P330 T6\" in ems
+"'
 check "second generate without --force is refused" \
   '! cli generate office-486 --out "${T}/out-fd"'
+check "fullest menus stay within 9 choices on every level" \
+  '"${PYTHON}" -c "
+import importlib.util
+spec = importlib.util.spec_from_file_location(\"builder\", \"${BIN}\")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+base = {\"cpu\":\"486\",\"memory_kb\":16384,\"sound\":\"sb16\",\"network\":\"ne2000\",\"mouse\":\"ps2\",\"cdrom\":True,\"games\":[{\"name\":\"DOOM\",\"memory\":\"ems\",\"mouse\":True,\"cdrom\":False,\"sound\":True}]}
+for os_name in (\"freedos\", \"msdos622\", \"win98dos\"):
+    profile = mod.normalize_profile(dict(base, name=\"full-\" + os_name[:4], os=os_name))
+    choices = mod.build_choices(profile)
+    menu = mod.build_menu(choices)
+    assert len(menu) <= 9, (os_name, len(menu))
+    for entry in menu:
+        if entry[\"kind\"] == \"submenu\":
+            assert len(entry[\"items\"]) <= 9, entry[\"title\"]
+    files = mod.generate_files(profile)[2]
+    if os_name == \"freedos\":
+        text = files[\"FDCONFIG.SYS\"]
+        items = [line for line in text.splitlines() if line.startswith(\"MENU \") and \" - \" in line]
+        assert len(items) <= 9, items
+        for name, data in files.items():
+            if name.startswith(\"FD\") and name.endswith(\".SYS\") and name != \"FDCONFIG.SYS\":
+                body = data
+                sub = [line for line in body.splitlines() if line.startswith(\"MENU \") and \" - \" in line]
+                assert len(sub) <= 9, name
+    else:
+        text = files[\"CONFIG.SYS\"]
+        block = None
+        counts = {}
+        for line in text.splitlines():
+            if line.startswith(\"[\") and line.endswith(\"]\"):
+                block = line
+                counts[block] = 0
+            elif block and (line.startswith(\"MENUITEM=\") or line.startswith(\"SUBMENU=\")):
+                counts[block] += 1
+        assert counts.get(\"[MENU]\", 0) <= 9, counts
+        for block, count in counts.items():
+            if block.endswith(\"MENU]\"):
+                assert count <= 9, (block, count)
+        assert \"GOTO %CONFIG%\" in files[\"AUTOEXEC.BAT\"]
+"'
+check "FreeDOS 286 profile does not load HIMEMX, JEMM386, or UDVD2" \
+  'printf "%s\n" "{\"name\":\"fd286\",\"os\":\"freedos\",\"cpu\":\"286\",\"memory_kb\":4096,\"sound\":\"none\",\"network\":\"none\",\"mouse\":\"none\",\"cdrom\":true}" > "${T}/fd286.json" && cli save "${T}/fd286.json" && cli generate fd286 --out "${T}/out-fd286" && ! grep -E "HIMEMX|JEMM386|UDVD2" "${T}/out-fd286/FDCONFIG.SYS" && cli menu fd286 | grep -q "HIMEMX needs a 386"'
+check "MS-DOS 286 profile still loads HIMEM.SYS" \
+  'grep -q "HIMEM.SYS" "${T}/out-ms/CONFIG.SYS"'
 
 echo "== validation"
 printf '%s\n' '{"name":"../etc","os":"freedos","cpu":"486","memory_kb":4096}' > "${T}/bad-name.json"
@@ -233,6 +291,10 @@ check "web rejects a traversal profile name" \
   'curl -s -o "${T}/trav.html" -w "%{http_code}" -X POST --data "name=../x&os=freedos&cpu=486&memory_kb=4096" "http://127.0.0.1:${PORT}/save" | grep -q 400'
 check "web profile page lists each choice once" \
   'curl -sf "http://127.0.0.1:${PORT}/profile?name=office-486" > "${T}/prof.html" && grep -q "EMS, mouse and CD-ROM" "${T}/prof.html" && ! grep -q "1. 1. EMS" "${T}/prof.html"'
+check "web page uses friendly labels and a phone viewport" \
+  'curl -sf "http://127.0.0.1:${PORT}/" > "${T}/home.html" && grep -q "MS-DOS 6.22" "${T}/home.html" && grep -q "Memory (MB)" "${T}/home.html" && grep -q "viewport" "${T}/home.html" && grep -q "SCSI" "${T}/home.html"'
+check "web generate asks before replacing an existing folder" \
+  'curl -sf -X POST --data "name=office-486" "http://127.0.0.1:${PORT}/generate" >/dev/null; curl -s -X POST --data "name=office-486" "http://127.0.0.1:${PORT}/generate" | grep -q "Replace existing files"'
 check "generated driver notes do not point at Phil's Computer Lab" \
   '! grep -qi "philscomputerlab" "${T}/out-fd/DRIVERS.TXT"'
 kill "${WEB_PID}" 2>/dev/null || true
