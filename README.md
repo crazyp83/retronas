@@ -1928,12 +1928,12 @@ More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
 ## Optional: ResFork (Classic Mac resource forks)
 
 The *Install* menu entry *resfork* (index 129) installs
-[ResFork](https://github.com/CraZyP-industries/resfork) v0.5.0. ResFork reads
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.8.1. ResFork reads
 and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
 codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
 a share, and serves a web UI. The installer also installs `unar` so
 `resfork unpack` and the `incoming/` watch daemon can extract StuffIt
-(`.sit`/`.sitx`/`.sea`) and Compact Pro (`.cpt`) archives.
+(`.sit`/`.sitx`/`.sea`), Compact Pro (`.cpt`), DiskDoubler, PackIt, and ZIP archives.
 
 v0.4.0 adds `POST /api/upload` and a Web UI **Upload File** button, pure-Go
 Bonjour/mDNS advertising of `_resfork._tcp.local.`, and pure-Go UDIF `.dmg`
@@ -1946,9 +1946,9 @@ images, a Finder Labels & Flags editor, and `snd ` WAV audio and MacRoman
 `TEXT` resource previews in the Web UI.
 
 On amd64 and arm64 the installer downloads the static Linux tarball from the
-v0.5.0 release and checks its SHA-256. Other architectures, or
+v0.8.1 release and checks its SHA-256. Other architectures, or
 `retronas_resfork_build_from_source: true`, build the pinned commit
-`956ba7346213ba98aeeba0e7d199d5c18a2d31c1` with Go. The binary is installed at
+`b3a82e94b201f790ca388e0bfbaacc93ccc51d07` with Go. The binary is installed at
 `/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
 
 `resfork.service` runs as the RetroNAS user and listens on TCP **8480**
@@ -1968,7 +1968,9 @@ max_upload_mb: 512
 allow_private_fetch: false
 ```
 
-Existing v0.2.0 and v0.3.0 config files keep working. Optional v0.3.0 keys
+Existing generated config files from earlier ResFork versions keep working.
+v0.8.1 stops with an error if config.yaml contains an unknown key. Internet
+Archive integration is off by default. Optional v0.3.0 keys
 `read_only`, `auth_token`, and `unar` may be added when needed; they are
 commented in the generated file and are not required. Leave `auth_token`
 unset unless you want Bearer/Basic auth on `/api/*` (`GET /healthz` stays

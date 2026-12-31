@@ -463,18 +463,22 @@ update_config_literal "retronas_save_vault_ai_identify"
 update_config_literal "retronas_save_vault_timer"
 update_config_literal "retronas_save_vault_watch"
 
-# The installer is pinned to 0.5.0. Existing 0.2.0, 0.3.0, and 0.4.0 pins must move with it.
+# The installer is pinned to 0.8.1. Existing 0.2.0, 0.3.0, 0.4.0, and 0.5.0 pins must move with it.
 if grep -q '^retronas_resfork_version: "0.2.0"' ${ANCFG}
 then
-  sed -i 's/^retronas_resfork_version: "0.2.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
+  sed -i 's/^retronas_resfork_version: "0.2.0"/retronas_resfork_version: "0.8.1"/' ${ANCFG}
 fi
 if grep -q '^retronas_resfork_version: "0.3.0"' ${ANCFG}
 then
-  sed -i 's/^retronas_resfork_version: "0.3.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
+  sed -i 's/^retronas_resfork_version: "0.3.0"/retronas_resfork_version: "0.8.1"/' ${ANCFG}
 fi
 if grep -q '^retronas_resfork_version: "0.4.0"' ${ANCFG}
 then
-  sed -i 's/^retronas_resfork_version: "0.4.0"/retronas_resfork_version: "0.5.0"/' ${ANCFG}
+  sed -i 's/^retronas_resfork_version: "0.4.0"/retronas_resfork_version: "0.8.1"/' ${ANCFG}
+fi
+if grep -q '^retronas_resfork_version: "0.5.0"' ${ANCFG}
+then
+  sed -i 's/^retronas_resfork_version: "0.5.0"/retronas_resfork_version: "0.8.1"/' ${ANCFG}
 fi
 
 # FidoNet / fsxNet node (binkd + Husky hpt). Passwords are never stored here.
