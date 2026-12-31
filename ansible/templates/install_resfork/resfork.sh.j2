@@ -284,8 +284,9 @@ in v0.3.0 and may be omitted. Optional v0.4.0 keys mdns, mdns_name, and
 max_upload_mb may also be omitted; the defaults are true, ResFork, and
 512. The optional v0.5.0 key allow_private_fetch may also be omitted;
 the default is false, so POST /api/fetch refuses private, loopback, and
-link-local addresses. Existing v0.2.0, v0.3.0, and v0.4.0 config files
-keep working.
+link-local addresses. Generated config files from earlier ResFork versions
+keep working. v0.8.1 stops with an error if config.yaml contains an unknown
+key. unar also unpacks DiskDoubler, PackIt, and ZIP archives.
 
 v0.4.0 accepts POST /api/upload (multipart or a raw body with X-Filename)
 into the watch folder, and the Web UI has an Upload File button. The
