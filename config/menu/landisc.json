@@ -20,7 +20,7 @@
       {
         "index": "02",
         "title": "Install",
-        "description": "Pull LanDisc 0.2.0 GHCR images (or build from source), render Compose files, open firewall ports, start retronas-landisc",
+        "description": "Pull LanDisc 0.6.0 GHCR images (or build from source), render Compose files, open firewall ports, start retronas-landisc",
         "id": "landisc",
         "prompt": "",
         "type": "install",

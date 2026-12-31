@@ -307,11 +307,11 @@ retronas_dos_xfs_packet_int: "0x60"
 # native Samba on TCP 445, native Netatalk on TCP 548, EmulatorJS on TCP 8088, and
 # Cockpit on TCP 9090. Docker Engine and `docker compose` must already be installed.
 #retronas_landisc_repo: "https://github.com/CraZyP-industries/landisc"
-#retronas_landisc_version: "v0.2.0"          # git tag used when image_mode is source
+#retronas_landisc_version: "v0.6.0"          # git tag used when image_mode is source
 #retronas_landisc_image_mode: "ghcr"         # ghcr (public multi-arch images) or source
-#retronas_landisc_image_tag: "0.2.0"
-#retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"
-#retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"
+#retronas_landisc_image_tag: "0.6.0"
+#retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.6.0"
+#retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.6.0"
 #retronas_landisc_install_path: "/opt/retronas/bin/landisc"
 #retronas_landisc_library: "/data/retronas/isos"
 #retronas_landisc_data_dir: "/var/lib/landisc"
@@ -328,6 +328,13 @@ retronas_dos_xfs_packet_int: "0x60"
 #retronas_landisc_name: "LANDISC"
 #retronas_landisc_workgroup: "WORKGROUP"
 #retronas_landisc_slots: 8
+#retronas_landisc_iscsi_advertise: ""               # optional host or host:port announced to iSCSI clients (NAT)
+#retronas_landisc_iscsi_reproduce_read_errors: true # reproduce stored read errors in raw images
+#retronas_landisc_iscsi_read_errors_off: []         # library images for which read errors are not reproduced
+#retronas_landisc_netdrive_enabled: false           # UDP NetDrive for LANDRV.SYS, LANCDX.COM, and Classic Mac driver
+#retronas_landisc_netdrive_listen: ":2002"
+#retronas_landisc_apps_catalog_path: ""             # optional catalog path inside the container
+#retronas_landisc_apps_lookup_enabled: false
 
 # BeigeBoot Share & Discovery (optional), see the BeigeBoot section of README.md
 # Folder layout, Samba share [beigeboot], SHA-256 manifest.json, services.json.

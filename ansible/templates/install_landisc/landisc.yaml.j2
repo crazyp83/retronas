@@ -8,6 +8,7 @@ server:
   log_format: text
 
 library:
+  # /library accepts optical images, MDS/MDF, audio CDs, and .ima/.vfd/.dsk/.flp floppies.
   path: /library
   rescan_interval: 5m
 
@@ -53,6 +54,16 @@ iscsi:
   listen: "{{ landisc_iscsi_listen }}"
   target_iqn: iqn.2026-12.productions.crazyp.landisc
   eject_delay: 2s
+  # Optional host or host:port announced to iSCSI clients, for NAT or port forwarding.
+  advertise: {{ landisc_iscsi_advertise | to_json }}
+  reproduce_read_errors: {{ 'true' if landisc_iscsi_reproduce_read_errors | bool else 'false' }}
+  # Library images (path or file name) for which read errors are not reproduced.
+  read_errors_off: {{ landisc_iscsi_read_errors_off | list | to_json }}
+
+# Optional read-only NetDrive UDP server for LANDRV.SYS, LANCDX.COM, and .LanDiscCD.
+netdrive:
+  enabled: {{ 'true' if landisc_netdrive_enabled | bool else 'false' }}
+  listen: {{ landisc_netdrive_listen | to_json }}
 
 # v0.2.0 network boot: dedicated install slot, iPXE, and Mac picker.
 # Live lookup stays off unless /etc/retronas/ai-lookup.env sets
@@ -68,3 +79,9 @@ boot:
     llm_api_key: ""
     llm_model: ""
     timeout: 8s
+
+apps:
+  # Optional JSON or YAML catalog path inside the container, merged over the built-in catalog.
+  catalog_path: {{ landisc_apps_catalog_path | to_json }}
+  lookup:
+    enabled: {{ 'true' if landisc_apps_lookup_enabled | bool else 'false' }}

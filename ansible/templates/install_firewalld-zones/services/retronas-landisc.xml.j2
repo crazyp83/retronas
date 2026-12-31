@@ -13,4 +13,7 @@
 {% if retronas_landisc_iscsi_enabled | default(true) | bool %}
   <port protocol="tcp" port="{{ retronas_landisc_iscsi_port | default(3260) }}"/>
 {% endif %}
+{% if retronas_landisc_netdrive_enabled | default(false) | bool %}
+  <port protocol="udp" port="{{ (retronas_landisc_netdrive_listen | default(':2002') | string).rsplit(':', 1)[-1] }}"/>
+{% endif %}
 </service>

@@ -13,4 +13,7 @@
 {% if landisc_iscsi_enabled | bool %}
   <port protocol="tcp" port="{{ landisc_iscsi_port }}"/>
 {% endif %}
+{% if landisc_netdrive_enabled | bool %}
+  <port protocol="udp" port="{{ landisc_netdrive_port }}"/>
+{% endif %}
 </service>

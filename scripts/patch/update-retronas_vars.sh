@@ -495,3 +495,21 @@ update_config_literal "retronas_fidonet_modem_enable"
 update_config_literal "retronas_fidonet_serial_device"
 update_config_literal "retronas_fidonet_serial_baud"
 update_config_literal "retronas_fidonet_bbs_link"
+
+# LanDisc is pinned to v0.6.0. Move existing installs that copied the old default pins.
+if grep -q '^retronas_landisc_version: "v0.2.0"' ${ANCFG}
+then
+  sed -i 's|^retronas_landisc_version: "v0.2.0"|retronas_landisc_version: "v0.6.0"|' ${ANCFG}
+fi
+if grep -q '^retronas_landisc_image_tag: "0.2.0"' ${ANCFG}
+then
+  sed -i 's|^retronas_landisc_image_tag: "0.2.0"|retronas_landisc_image_tag: "0.6.0"|' ${ANCFG}
+fi
+if grep -q '^retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"' ${ANCFG}
+then
+  sed -i 's|^retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"|retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.6.0"|' ${ANCFG}
+fi
+if grep -q '^retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"' ${ANCFG}
+then
+  sed -i 's|^retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"|retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.6.0"|' ${ANCFG}
+fi

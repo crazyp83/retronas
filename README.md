@@ -1590,8 +1590,16 @@ The *Install* menu entry *landisc* (index `122`) installs
 [LanDisc](https://github.com/CraZyP-industries/landisc) (MIT), a multi-slot
 network CD-ROM / ISO server for MS-DOS, Windows, Classic Mac OS, and macOS.
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and HFS/HFS+ images
-and presents each loaded disc as a normal network folder. RetroNAS does not
-include or download disc images.
+and presents each loaded disc as a normal network folder. This installer uses
+LanDisc v0.6.0. The same library also accepts MDS/MDF images, `.ima`, `.vfd`,
+`.dsk`, and `.flp` floppy images, and audio-only CDs from BIN/CUE, CloneCD, or
+Alcohol 120% images. No additional settings are needed for these formats.
+Floppy images cannot be loaded into optical CD-ROM slots. Audio CDs emulate
+playback controls; no sound is sent over iSCSI.
+See [disk image formats](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/formats.md),
+[MDS/MDF limits](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/protected-discs.md), and
+[CD audio](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/cd-audio.md).
+RetroNAS does not include or download disc images.
 
 Install Docker Engine and the Compose plugin first. The LanDisc installer
 does not install Docker. On Debian you can use `docker.io` and
@@ -1599,10 +1607,10 @@ does not install Docker. On Debian you can use `docker.io` and
 *Install* > *landisc* > *Install* (or `ansible-playbook ansible/install_landisc.yml`).
 
 By default the installer pulls the public multi-arch GHCR images
-`ghcr.io/crazyp-industries/landisc:0.2.0` and
-`ghcr.io/crazyp-industries/landisc-afp:0.2.0` (`linux/amd64` and
+`ghcr.io/crazyp-industries/landisc:0.6.0` and
+`ghcr.io/crazyp-industries/landisc-afp:0.6.0` (`linux/amd64` and
 `linux/arm64`). Set `retronas_landisc_image_mode: "source"` to clone
-`v0.2.0` into `/opt/retronas/bin/landisc` (override with
+`v0.6.0` into `/opt/retronas/bin/landisc` (override with
 `retronas_landisc_install_path`) and build those images locally.
 The installer creates `<retronas_path>/isos` for images and
 `/var/lib/landisc` for slot views and cache, renders `landisc.yaml` plus a
@@ -1617,7 +1625,7 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 | Setting | Default | Why |
 | --- | --- | --- |
 | `retronas_landisc_image_mode` | `ghcr` | Pull public GHCR images; `source` builds from the git tag |
-| `retronas_landisc_image_tag` | `0.2.0` | GHCR tag for both `landisc` and `landisc-afp` |
+| `retronas_landisc_image_tag` | `0.6.0` | GHCR tag for both `landisc` and `landisc-afp` |
 | `retronas_landisc_network_mode` | `bridge` | Host mode would bind container ports on the VM |
 | `retronas_landisc_http_port` | `8089` | Avoids EmulatorJS 8088 and Cockpit 9090; use 8080 if it is free |
 | `retronas_landisc_telnet_port` | `2323` | LanDisc Telnet menu |
@@ -1627,6 +1635,7 @@ therefore defaults to Docker **bridge** networking and remapped host ports:
 | `retronas_landisc_afp_port` | `5480` | Avoids native Netatalk on 548 |
 | `retronas_landisc_iscsi_enabled` | `true` | iPXE `sanboot` of the install slot needs the CD-ROM LUN |
 | `retronas_landisc_iscsi_port` | `3260` | Remap if the RetroNAS iSCSI Target module also uses 3260 |
+| `retronas_landisc_netdrive_enabled` | `false` | Set `true` to publish and open NetDrive UDP 2002 for `LANDRV.SYS`, `LANCDX.COM`, and the Classic Mac `.LanDiscCD` driver |
 
 LanDisc Samba inside the container always listens on 445/139. Remapping the
 host SMB port only works in bridge mode. Host networking (`network_mode: host`)
@@ -1637,12 +1646,34 @@ If you want DOS / Win9x clients on TCP 445, set `retronas_landisc_smb_enabled: f
 and share `/var/lib/landisc` (the slot views) with host Samba. Leave the AFP
 sidecar off while native Netatalk owns TCP 548, or enable it on port 5480.
 
+LanDisc itself uses SMB TCP 445/139, NetBIOS UDP 137/138, HTTP 8080,
+Telnet 2323, and iSCSI 3260. The optional AFP sidecar uses TCP 548.
+NetDrive uses UDP 2002 by default. The separate RetroNAS mTCP NetDrive service
+also uses UDP 2002, so do not run both on the same port.
+
+Additional optional settings are listed, commented out, in
+`ansible/retronas_vars.yml.default`:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `retronas_landisc_iscsi_advertise` | `""` | Host or host:port announced to iSCSI clients behind NAT or port forwarding |
+| `retronas_landisc_iscsi_reproduce_read_errors` | `true` | Reproduce stored read errors in raw images |
+| `retronas_landisc_iscsi_read_errors_off` | `[]` | Library image paths or file names for which read errors are not reproduced |
+| `retronas_landisc_netdrive_listen` | `":2002"` | NetDrive UDP listen address |
+| `retronas_landisc_apps_catalog_path` | `""` | Optional JSON or YAML app catalog path inside the container |
+| `retronas_landisc_apps_lookup_enabled` | `false` | Live lookup for unknown programs, using the shared lookup settings |
+
+`scripts/patch/update-retronas_vars.sh` moves existing LanDisc version and
+image settings that copied the old v0.2.0 defaults to v0.6.0. Other custom
+values are left unchanged. Run the installer again to apply the upgrade.
+
 After changing `retronas_landisc_*` in `retronas_vars.yml`, run the installer
 again so Compose, the firewalld service `retronas-landisc`, and the unit match.
 
 ### Using LanDisc
 
-Put ISO / CUE / IMG / TOAST files in `<retronas_path>/isos`. Then, with the
+Put ISO / CUE / IMG / TOAST files, MDS/MDF pairs, audio CDs, or
+`.ima` / `.vfd` / `.dsk` / `.flp` floppy images in `<retronas_path>/isos`. Then, with the
 defaults:
 
 * HTML 3.2 UI: `http://<retronas-ip>:8089/` or `/legacy`
@@ -1655,7 +1686,7 @@ defaults:
 * SMB: `\\<retronas-ip>\disc1` on TCP 4455
 * REST: `http://<retronas-ip>:8089/api/v1/slots`
 
-LanDisc v0.2.0 pins a dedicated `install` slot next to `disc1`–`disc8`.
+LanDisc pins a dedicated `install` slot next to `disc1`–`disc8`.
 Co-located host views live at `/var/lib/landisc/views/{disc1..disc4,install,_LANDISC}`
 and `/var/lib/landisc/views-mac/<slot>`. Point host Samba or Netatalk at those
 links if you want native ports 445/548.
@@ -1674,6 +1705,38 @@ DOS clients can swap discs through the `_LANDISC` share (`COMMAND.TXT`) or
 `LANDISC.BAT`. Windows 9x can use the HTML 3.2 UI. Classic Mac OS can use
 HTTP, `/boot/mac`, or AFP after you enable the sidecar. Modern macOS can use
 the UI, SMB, or `/mac/<slot>/`.
+
+### LanDisc client drivers and newer systems
+
+The native client drivers added in LanDisc v0.6.0 are experimental:
+
+* [Windows NT 4.0, 2000 and XP driver (experimental)](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-nt-driver.md)
+* [Windows 95, 98 and ME VxD driver (experimental)](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-9x-driver.md)
+* [MS-DOS and Windows 3.x LANCDX.COM driver (experimental)](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-3x-driver.md)
+* [Classic Mac OS .LanDiscCD driver (experimental)](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/drivers/classic-mac/landisccd/README.md)
+* [Windows 10 and 11 iSCSI](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-iscsi.md)
+* [Windows 10 and 11 SafeDiscShim](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/safediscshim.md)
+* [Modern macOS SMB](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/clients.md#modern-macos)
+* [Ripping discs with landisc-rip](https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/disc-rip.md)
+
+The Windows NT/2000/XP and Windows 9x drivers connect over iSCSI.
+`LANCDX.COM` runs on top of `LANDRV.SYS` and needs NetDrive. A fix for
+`LANCDX.COM` `/D:` device-name parsing
+([LanDisc PR #49](https://github.com/CraZyP-industries/landisc/pull/49)) was merged after v0.6.0 and is not included in
+this release. The Classic Mac `.LanDiscCD` driver also needs NetDrive, but it
+does not mount discs yet in v0.6.0; use the AFP share on Classic Mac OS for now.
+
+On Windows 11, turning off Smart App Control and restarting Windows stopped a
+crash in SafeDiscShim's `drvmgt.dll` during testing. Turning it off reduces
+Windows security; prefer a test VM with a snapshot and read the guide first.
+
+Modern macOS should use SMB. macOS shows the share as a network disk, not a
+CD-ROM drive. Refresh Finder or remount the share if an old listing remains
+after a disc swap.
+
+`landisc-rip` runs on a Linux or Windows client with a physical drive, not on
+the RetroNAS server. Build it on that client, rip your own disc, and copy the
+resulting image into the library.
 
 Helper commands (`<retronas_root>/scripts/landisc.sh`): `status`, `check`,
 `slots`, `logs`, `update`, `restart`, `guide`. Add `pause` when calling from

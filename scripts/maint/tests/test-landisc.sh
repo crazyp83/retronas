@@ -50,8 +50,8 @@ ctx = dict(
     landisc_conf_dir="/etc/retronas/landisc",
     landisc_network_mode="bridge",
     landisc_image_mode="ghcr",
-    landisc_image="ghcr.io/crazyp-industries/landisc:0.2.0",
-    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.2.0",
+    landisc_image="ghcr.io/crazyp-industries/landisc:0.6.0",
+    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.6.0",
     landisc_http_port=8089,
     landisc_telnet_port=2323,
     landisc_smb_enabled=True,
@@ -60,6 +60,14 @@ ctx = dict(
     landisc_afp_port=5480,
     landisc_iscsi_enabled=True,
     landisc_iscsi_port=3260,
+    landisc_iscsi_advertise="",
+    landisc_iscsi_reproduce_read_errors=True,
+    landisc_iscsi_read_errors_off=[],
+    landisc_netdrive_enabled=False,
+    landisc_netdrive_listen=":2002",
+    landisc_netdrive_port=2002,
+    landisc_apps_catalog_path="",
+    landisc_apps_lookup_enabled=False,
     landisc_iscsi_listen=":3260",
     landisc_name="LANDISC",
     landisc_workgroup="WORKGROUP",
@@ -84,6 +92,8 @@ def ansible_bool(value):
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
 env.filters["bool"] = ansible_bool
+import json
+env.filters["to_json"] = json.dumps
 open(dest, "w").write(env.from_string(open(src).read()).render(**ctx))
 PY
 }
@@ -114,7 +124,7 @@ check "service unit renders"              'render "${TPL}/retronas-landisc.servi
 check "firewalld xml renders"             'render "${TPL}/retronas-landisc.xml.j2" "${T}/retronas-landisc.xml"'
 check "zones firewalld xml renders"       'render "${REPO}/ansible/templates/install_firewalld-zones/services/retronas-landisc.xml.j2" "${T}/retronas-landisc-zones.xml"'
 check "default vars mention safe ports" \
-  'grep -q "retronas_landisc_http_port: 8089" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_smb_port: 4455" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_port: 5480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_enabled: false" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_network_mode: \"bridge\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_mode: \"ghcr\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_tag: \"0.2.0\"" "${REPO}/ansible/retronas_vars.yml.default"'
+  'grep -q "retronas_landisc_http_port: 8089" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_smb_port: 4455" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_port: 5480" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_afp_enabled: false" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_network_mode: \"bridge\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_mode: \"ghcr\"" "${REPO}/ansible/retronas_vars.yml.default" && grep -q "retronas_landisc_image_tag: \"0.6.0\"" "${REPO}/ansible/retronas_vars.yml.default"'
 check "playbook uses distinct local var names" \
   '! grep -E "retronas_landisc_[a-z_]+: \"\{\{ retronas_landisc_" "${PLAY}" && grep -q "landisc_http_port:" "${PLAY}"'
 
@@ -134,8 +144,8 @@ check "cache volume is /var/lib/landisc" 'grep -q "/var/lib/landisc:/var/lib/lan
 check "healthcheck uses landiscd healthcheck" 'grep -q "landiscd" "${T}/compose.yml" && grep -q "healthcheck" "${T}/compose.yml" && grep -q "127.0.0.1:8080/healthz" "${T}/compose.yml"'
 check "landisc.yaml keeps container HTTP on 8080 in bridge mode" 'grep -q "listen: \":8080\"" "${T}/landisc.yaml"'
 check "landisc.yaml enables SMB by default" 'grep -q "enabled: true" "${T}/landisc.yaml"'
-check "default compose pulls GHCR landisc 0.2.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc:0.2.0" "${T}/compose.yml" && ! grep -q "^    build:" "${T}/compose.yml"'
-check "default compose pulls GHCR landisc-afp 0.2.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc-afp:0.2.0" "${T}/compose.yml"'
+check "default compose pulls GHCR landisc 0.6.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc:0.6.0" "${T}/compose.yml" && ! grep -q "^    build:" "${T}/compose.yml"'
+check "default compose pulls GHCR landisc-afp 0.6.0" 'grep -q "image: ghcr.io/crazyp-industries/landisc-afp:0.6.0" "${T}/compose.yml"'
 check "compose loads optional ai-lookup.env" 'grep -q "path: /etc/retronas/ai-lookup.env" "${T}/compose.yml" && grep -q "required: false" "${T}/compose.yml"'
 check "override loads optional ai-lookup.env" 'grep -q "path: /etc/retronas/ai-lookup.env" "${T}/docker-compose.override.yml" && grep -q "required: false" "${T}/docker-compose.override.yml"'
 check "bridge compose publishes iSCSI 3260" 'grep -q "\"3260:3260\"" "${T}/compose.yml"'
@@ -185,7 +195,7 @@ check "playbook fails cleanly when Docker is missing" \
   'grep -q "docker compose" "${PLAY}" && grep -q "Install Docker" "${PLAY}" && grep -q "ansible_check_mode" "${PLAY}"'
 check "playbook clones CraZyP-industries/landisc" 'grep -q "https://github.com/CraZyP-industries/landisc" "${PLAY}"'
 check "playbook defaults to GHCR image mode" 'grep -q "retronas_landisc_image_mode | default('\''ghcr'\'')" "${PLAY}" && grep -q "ghcr.io/crazyp-industries/landisc:" "${PLAY}"'
-check "playbook defaults git version to v0.2.0" 'grep -q "default('\''v0.2.0'\'')" "${PLAY}"'
+check "playbook defaults git version to v0.6.0" 'grep -q "default('\''v0.6.0'\'')" "${PLAY}"'
 check "playbook writes pxe.env for the iPXE menu" 'grep -q "name: \"pxe.env\"" "${PLAY}"'
 check "playbook rebuilds the PXE menu when the helper exists" 'grep -q "pxe-rebuild-menu.sh" "${PLAY}"'
 check "playbook git clone disables submodules" \
@@ -227,12 +237,20 @@ ctx = dict(
     landisc_afp_port=5480,
     landisc_iscsi_enabled=True,
     landisc_iscsi_port=3260,
+    landisc_iscsi_advertise="",
+    landisc_iscsi_reproduce_read_errors=True,
+    landisc_iscsi_read_errors_off=[],
+    landisc_netdrive_enabled=False,
+    landisc_netdrive_listen=":2002",
+    landisc_netdrive_port=2002,
+    landisc_apps_catalog_path="",
+    landisc_apps_lookup_enabled=False,
     landisc_smb_enabled=True,
     landisc_afp_enabled=False,
     landisc_network_mode="bridge",
     landisc_image_mode="ghcr",
-    landisc_image="ghcr.io/crazyp-industries/landisc:0.2.0",
-    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.2.0",
+    landisc_image="ghcr.io/crazyp-industries/landisc:0.6.0",
+    landisc_afp_image="ghcr.io/crazyp-industries/landisc-afp:0.6.0",
     landisc_name="LANDISC",
 )
 def ansible_bool(value):
@@ -243,6 +261,8 @@ def ansible_bool(value):
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
 env.filters["bool"] = ansible_bool
+import json
+env.filters["to_json"] = json.dumps
 open(dest, "w").write(env.from_string(open(src).read()).render(**ctx))
 PY
 chmod 0755 "${RN_ROOT}/scripts/landisc.sh"
@@ -259,7 +279,7 @@ helper() {
 }
 OUT="$(helper status status 2>&1)" || true
 check "status status runs status" 'echo "${OUT}" | grep -q "RetroNAS LanDisc"'
-check "status prints GHCR image mode" 'echo "${OUT}" | grep -q "Image mode:" && echo "${OUT}" | grep -q "ghcr.io/crazyp-industries/landisc:0.2.0"'
+check "status prints GHCR image mode" 'echo "${OUT}" | grep -q "Image mode:" && echo "${OUT}" | grep -q "ghcr.io/crazyp-industries/landisc:0.6.0"'
 check "status prints iPXE and Mac boot URLs" 'echo "${OUT}" | grep -q "/boot/landisc.ipxe" && echo "${OUT}" | grep -q "/boot/ipxe-load" && echo "${OUT}" | grep -q "/boot/mac"'
 check "status prints co-located view paths" 'echo "${OUT}" | grep -q "views/{disc1..disc4,install,_LANDISC}" && echo "${OUT}" | grep -q "views-mac"'
 check "status reports missing optional ai-lookup.env" 'echo "${OUT}" | grep -q "ai-lookup.env"'
@@ -360,8 +380,166 @@ PY
 }
 check "install.json index 122 and landisc.json" t_menu
 check "README documents LanDisc" 'grep -q "Optional: LanDisc" "${REPO}/README.md" && grep -q "test-landisc.sh" "${REPO}/README.md" && grep -q "4455" "${REPO}/README.md" && grep -q "8089" "${REPO}/README.md"'
-check "README documents GHCR 0.2.0, PXE boot URLs, and ai-lookup.env" \
-  'grep -q "ghcr.io/crazyp-industries/landisc:0.2.0" "${REPO}/README.md" && grep -q "/boot/landisc.ipxe" "${REPO}/README.md" && grep -q "/boot/mac" "${REPO}/README.md" && grep -q "ai-lookup.env" "${REPO}/README.md" && grep -q "views-mac" "${REPO}/README.md"'
+check "README documents GHCR 0.6.0, PXE boot URLs, and ai-lookup.env" \
+  'grep -q "ghcr.io/crazyp-industries/landisc:0.6.0" "${REPO}/README.md" && grep -q "/boot/landisc.ipxe" "${REPO}/README.md" && grep -q "/boot/mac" "${REPO}/README.md" && grep -q "ai-lookup.env" "${REPO}/README.md" && grep -q "views-mac" "${REPO}/README.md"'
+
+echo "== v0.6.0 configuration, NetDrive, and migration"
+t_new_config() (
+  "${PYTHON}" - "${REPO}" "${T}" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+import xml.etree.ElementTree as ET
+import jinja2, yaml
+
+repo, tmp = map(Path, sys.argv[1:3])
+play = yaml.safe_load((repo / "ansible/install_landisc.yml").read_text())[0]
+tpl = repo / "ansible/templates/install_landisc"
+
+def abool(v):
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True, trim_blocks=True)
+env.filters["bool"] = abool
+env.filters["to_json"] = json.dumps
+
+def resolve(overrides):
+    c = dict(retronas_path="/data/retronas", retronas_user="retronas",
+             retronas_group="retronas", retronas_root="/opt/retronas")
+    c.update(overrides)
+    pending = {k: v for k, v in play["vars"].items() if isinstance(v, str)}
+    while pending:
+        progress = False
+        errors = {}
+        for k, v in list(pending.items()):
+            try:
+                if v.startswith("{{") and v.endswith("}}"):
+                    value = env.compile_expression(v[2:-2])(**c)
+                else:
+                    value = v
+            except jinja2.UndefinedError as e:
+                errors[k] = str(e)
+                continue
+            c[k] = value
+            del pending[k]
+            progress = True
+        if not progress:
+            raise AssertionError(errors)
+    return c
+
+custom = {
+    "retronas_landisc_iscsi_advertise": "example.test:3260",
+    "retronas_landisc_iscsi_reproduce_read_errors": False,
+    "retronas_landisc_iscsi_read_errors_off": ["game: one.cue", "other #2.mds"],
+    "retronas_landisc_netdrive_enabled": True,
+    "retronas_landisc_netdrive_listen": ":22002",
+    "retronas_landisc_apps_catalog_path": "/library/catalog.yaml",
+    "retronas_landisc_apps_lookup_enabled": True,
+}
+cases = [
+    ("default", {}, False, "2002"),
+    ("enabled", {"retronas_landisc_netdrive_enabled": True}, True, "2002"),
+    ("custom", custom, True, "22002"),
+]
+for name, overrides, enabled, port in cases:
+  for mode in ("bridge", "host"):
+    values = dict(overrides, retronas_landisc_network_mode=mode)
+    c = resolve(values)
+    assert c["landisc_version"] == "v0.6.0"
+    assert c["landisc_image"] == "ghcr.io/crazyp-industries/landisc:0.6.0"
+    assert c["landisc_afp_image"] == "ghcr.io/crazyp-industries/landisc-afp:0.6.0"
+    rendered = {}
+    for n in ("landisc.yaml", "compose.yml", "docker-compose.override.yml", "retronas-landisc.xml", "landisc.sh"):
+        rendered[n] = env.from_string((tpl / (n + ".j2")).read_text()).render(**c)
+    cfg = yaml.safe_load(rendered["landisc.yaml"])
+    assert cfg["netdrive"] == {"enabled": enabled, "listen": ":" + port}, cfg["netdrive"]
+    if name == "custom":
+        assert cfg["iscsi"]["advertise"] == custom["retronas_landisc_iscsi_advertise"]
+        assert cfg["iscsi"]["reproduce_read_errors"] is False
+        assert cfg["iscsi"]["read_errors_off"] == custom["retronas_landisc_iscsi_read_errors_off"]
+        assert cfg["apps"] == {"catalog_path": "/library/catalog.yaml", "lookup": {"enabled": True}}
+    else:
+        assert cfg["iscsi"]["advertise"] == ""
+        assert cfg["iscsi"]["reproduce_read_errors"] is True
+        assert cfg["iscsi"]["read_errors_off"] == []
+        assert cfg["apps"] == {"catalog_path": "", "lookup": {"enabled": False}}
+    assert cfg["library"]["path"] == "/library"
+
+    for n in ("compose.yml", "docker-compose.override.yml"):
+        compose = yaml.safe_load(rendered[n])
+        service = compose["services"]["landisc"]
+        if mode == "host":
+            assert service["network_mode"] == "host" and "ports" not in service
+        else:
+            expected = ["8089:8080", "2323:2323", "4455:445", "4455:139", "3260:3260"]
+            if enabled:
+                expected.append(port + ":" + port + "/udp")
+            assert service["ports"] == expected, service["ports"]
+        assert compose["services"]["landisc-afp"]["profiles"] == ["afp"]
+
+    zone = env.from_string((repo / "ansible/templates/install_firewalld-zones/services/retronas-landisc.xml.j2").read_text()).render(**overrides)
+    for xml in (rendered["retronas-landisc.xml"], zone):
+        ports = {(e.attrib["protocol"], e.attrib["port"]) for e in ET.fromstring(xml).findall("port")}
+        expected = {("tcp", "8089"), ("tcp", "2323"), ("tcp", "4455"), ("tcp", "3260")}
+        if enabled:
+            expected.add(("udp", port))
+        assert ports == expected, ports
+
+    helper = tmp / (name + "-" + mode + "-landisc.sh")
+    helper.write_text(rendered["landisc.sh"])
+    out = subprocess.check_output(["bash", str(helper), "guide"], text=True)
+    lines = [line.split() for line in out.splitlines() if line.startswith("  NetDrive ")]
+    assert lines == [["NetDrive", port + "/udp" if enabled else "disabled"]], lines
+    for doc in ("docs/windows-nt-driver.md", "docs/windows-9x-driver.md",
+                "docs/windows-3x-driver.md", "drivers/classic-mac/landisccd/README.md",
+                "docs/windows-iscsi.md", "docs/safediscshim.md",
+                "docs/clients.md#modern-macos", "docs/disc-rip.md"):
+        assert doc in out, doc
+        assert doc in (repo / "README.md").read_text(), doc
+PY
+)
+check "v0.6.0 defaults and custom settings render in bridge and host modes" t_new_config
+
+t_migration() (
+  "${PYTHON}" - "${REPO}" "${T}" <<'PY'
+import os, subprocess, sys
+from pathlib import Path
+import yaml
+repo, tmp = map(Path, sys.argv[1:3])
+update = (repo / "scripts/patch/update-retronas_vars.sh").read_text()
+marker = "# LanDisc is pinned to v0.6.0."
+section = marker + update.split(marker, 1)[1]
+cfg = tmp / "migration.yml"
+
+def run(text):
+    cfg.write_text(text)
+    env = dict(os.environ, ANCFG=str(cfg))
+    subprocess.run(["bash", "-c", section], env=env, check=True)
+    return cfg.read_text()
+
+old = (
+    'retronas_landisc_version: "v0.2.0"          # git tag used when image_mode is source\n'
+    'retronas_landisc_image_tag: "0.2.0"\n'
+    'retronas_landisc_image: "ghcr.io/crazyp-industries/landisc:0.2.0"\n'
+    'retronas_landisc_afp_image: "ghcr.io/crazyp-industries/landisc-afp:0.2.0"\n'
+)
+new = run(old)
+assert new == old.replace("0.2.0", "0.6.0"), new
+yaml.safe_load(new)
+assert run(new) == new
+custom = (
+    'retronas_landisc_version: "v0.5.0"\n'
+    'retronas_landisc_image_tag: "0.5.0"\n'
+    'retronas_landisc_image: "example.test/landisc:custom"\n'
+    'retronas_landisc_afp_image: "example.test/landisc-afp:custom"\n'
+    'retronas_resfork_version: "0.2.0"\n'
+)
+assert run(custom) == custom
+assert run("other: true\n") == "other: true\n"
+PY
+)
+check "migration updates old default LanDisc pins and preserves custom pins" t_migration
 
 echo "== source image mode"
 printf '%s\n' '{"landisc_image_mode": "source", "landisc_image": "retronas-landisc:local", "landisc_afp_image": "retronas-landisc-afp:local"}' > "${T}/source.json"
