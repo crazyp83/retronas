@@ -1,13 +1,15 @@
 # LanDisc multi-slot network CD-ROM / ISO server for RetroNAS.
 #
 # LanDisc (https://github.com/CraZyP-industries/landisc, MIT) turns a folder of
-# ISO / BIN-CUE / UDF / HFS images into hot-swappable network CD-ROM slots
-# for MS-DOS, Windows, Classic Mac OS, and modern macOS. v0.2.0 adds a pinned
+# ISO / BIN-CUE / UDF / HFS / MDS-MDF images into hot-swappable network CD-ROM
+# slots for MS-DOS, Windows, Classic Mac OS, and modern macOS. The library also
+# accepts .ima/.vfd/.dsk/.flp floppies and audio CDs. LanDisc has a pinned
 # install slot, iPXE / Mac NetBoot HTTP endpoints, and co-located view paths.
+# This installer is pinned to LanDisc v0.6.0.
 #
 # By default this installer pulls the public multi-arch GHCR images:
-#   ghcr.io/crazyp-industries/landisc:0.2.0
-#   ghcr.io/crazyp-industries/landisc-afp:0.2.0
+#   ghcr.io/crazyp-industries/landisc:0.6.0
+#   ghcr.io/crazyp-industries/landisc-afp:0.6.0
 # Set retronas_landisc_image_mode: "source" to clone the matching git tag and
 # build those images locally.
 #
@@ -16,7 +18,28 @@
 # and remapped host ports:
 #   HTTP 8089, Telnet 2323, SMB 4455, AFP sidecar off (5480 when enabled),
 #   iSCSI 3260 (needed for iPXE sanboot of the install slot).
+#   NetDrive is off by default; retronas_landisc_netdrive_enabled opens UDP 2002.
 # Host networking is optional and documented as colliding with those services.
+#
+# Client and disk image guides:
+#   Windows NT 4.0, 2000 and XP driver (experimental):
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-nt-driver.md
+#   Windows 95, 98 and ME VxD driver (experimental):
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-9x-driver.md
+#   MS-DOS and Windows 3.x LANCDX.COM driver (experimental):
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-3x-driver.md
+#   Classic Mac OS .LanDiscCD driver (experimental):
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/drivers/classic-mac/landisccd/README.md
+#   Windows 10 and 11 iSCSI:
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-iscsi.md
+#   Windows 10 and 11 SafeDiscShim:
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/safediscshim.md
+#   Modern macOS SMB:
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/clients.md#modern-macos
+#   Ripping discs with landisc-rip:
+#     https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/disc-rip.md
+# landisc-rip runs on a Linux or Windows client with a physical drive, not on
+# the RetroNAS server.
 #
 # Docker Engine and the Compose plugin are required. This playbook does not
 # install Docker. If they are missing, a real install fails with guidance;
@@ -37,11 +60,11 @@
     service_name: "retronas-landisc"
 
     landisc_repo: "{{ retronas_landisc_repo | default('https://github.com/CraZyP-industries/landisc') }}"
-    landisc_version: "{{ retronas_landisc_version | default('v0.2.0') }}"
+    landisc_version: "{{ retronas_landisc_version | default('v0.6.0') }}"
     landisc_image_mode: "{{ retronas_landisc_image_mode | default('ghcr') }}"
-    landisc_image_tag: "{{ retronas_landisc_image_tag | default('0.2.0') }}"
-    landisc_image: "{{ retronas_landisc_image | default(('retronas-landisc:local' if ((retronas_landisc_image_mode | default('ghcr')) == 'source') else ('ghcr.io/crazyp-industries/landisc:' ~ (retronas_landisc_image_tag | default('0.2.0'))))) }}"
-    landisc_afp_image: "{{ retronas_landisc_afp_image | default(('retronas-landisc-afp:local' if ((retronas_landisc_image_mode | default('ghcr')) == 'source') else ('ghcr.io/crazyp-industries/landisc-afp:' ~ (retronas_landisc_image_tag | default('0.2.0'))))) }}"
+    landisc_image_tag: "{{ retronas_landisc_image_tag | default('0.6.0') }}"
+    landisc_image: "{{ retronas_landisc_image | default(('retronas-landisc:local' if ((retronas_landisc_image_mode | default('ghcr')) == 'source') else ('ghcr.io/crazyp-industries/landisc:' ~ (retronas_landisc_image_tag | default('0.6.0'))))) }}"
+    landisc_afp_image: "{{ retronas_landisc_afp_image | default(('retronas-landisc-afp:local' if ((retronas_landisc_image_mode | default('ghcr')) == 'source') else ('ghcr.io/crazyp-industries/landisc-afp:' ~ (retronas_landisc_image_tag | default('0.6.0'))))) }}"
     landisc_dir: "{{ retronas_landisc_install_path | default(retronas_root + '/bin/landisc') }}"
     landisc_library: "{{ retronas_landisc_library | default(retronas_path + '/isos') }}"
     landisc_data_dir: "{{ retronas_landisc_data_dir | default('/var/lib/landisc') }}"
@@ -57,6 +80,14 @@
     landisc_afp_port: "{{ retronas_landisc_afp_port | default(5480) }}"
     landisc_iscsi_enabled: "{{ retronas_landisc_iscsi_enabled | default(true) }}"
     landisc_iscsi_port: "{{ retronas_landisc_iscsi_port | default(3260) }}"
+    landisc_iscsi_advertise: "{{ retronas_landisc_iscsi_advertise | default('') }}"
+    landisc_iscsi_reproduce_read_errors: "{{ retronas_landisc_iscsi_reproduce_read_errors | default(true) }}"
+    landisc_iscsi_read_errors_off: "{{ retronas_landisc_iscsi_read_errors_off | default([]) }}"
+    landisc_netdrive_enabled: "{{ retronas_landisc_netdrive_enabled | default(false) }}"
+    landisc_netdrive_listen: "{{ retronas_landisc_netdrive_listen | default(':2002') }}"
+    landisc_netdrive_port: "{{ (landisc_netdrive_listen | string).rsplit(':', 1)[-1] }}"
+    landisc_apps_catalog_path: "{{ retronas_landisc_apps_catalog_path | default('') }}"
+    landisc_apps_lookup_enabled: "{{ retronas_landisc_apps_lookup_enabled | default(false) }}"
     landisc_name: "{{ retronas_landisc_name | default('LANDISC') }}"
     landisc_workgroup: "{{ retronas_landisc_workgroup | default('WORKGROUP') }}"
     landisc_slots: "{{ retronas_landisc_slots | default(8) }}"
@@ -129,6 +160,12 @@
           - landisc_slots | int <= 32
           - landisc_name is match('^[A-Za-z0-9_-]{1,15}$')
           - landisc_workgroup is match('^[A-Za-z0-9_-]{1,15}$')
+          - landisc_netdrive_port is match('^[0-9]{1,5}$')
+          - landisc_netdrive_port | int >= 1
+          - landisc_netdrive_port | int <= 65535
+          - landisc_iscsi_read_errors_off is iterable
+          - landisc_iscsi_read_errors_off is not string
+          - landisc_iscsi_read_errors_off is not mapping
           - landisc_dir | length > 1
           - landisc_library | length > 1
           - landisc_data_dir | length > 1
@@ -139,6 +176,8 @@
           retronas_landisc_image_mode must be ghcr or source, ports must be
           1-65535, retronas_landisc_slots 1-32, and retronas_landisc_name /
           retronas_landisc_workgroup 1-15 letters, digits, underscore or hyphen.
+          retronas_landisc_netdrive_listen must end in a port from 1-65535,
+          and retronas_landisc_iscsi_read_errors_off must be a list.
 
     - name: "{{ my_name }} - Warn about RetroNAS port collisions"
       ansible.builtin.debug:
@@ -324,6 +363,7 @@
           - "{{ ('SMB: \\\\<retronas-ip>\\disc1 on TCP ' ~ landisc_smb_port) if (landisc_smb_enabled | bool) else 'SMB: disabled (share ' ~ landisc_data_dir ~ '/views with host Samba if you want slots on TCP 445)' }}"
           - "{{ ('AFP sidecar: TCP ' ~ landisc_afp_port) if (landisc_afp_enabled | bool) else 'AFP sidecar: disabled (native Netatalk can keep TCP 548)' }}"
           - "{{ ('iSCSI CD-ROM: TCP ' ~ landisc_iscsi_port ~ ' (install slot iqn …:install)') if (landisc_iscsi_enabled | bool) else 'iSCSI: disabled (iPXE sanboot of installers needs it)' }}"
+          - "{{ ('NetDrive: UDP ' ~ landisc_netdrive_port) if (landisc_netdrive_enabled | bool) else 'NetDrive: disabled' }}"
           - "AI lookup env: /etc/retronas/ai-lookup.env (optional)"
           - "Helper: {{ retronas_root }}/scripts/landisc.sh status"
           - "{{ ('Source: ' ~ landisc_repo ~ ' ' ~ landisc_version) if (landisc_image_mode == 'source') else ('GHCR tag: ' ~ landisc_image_tag) }}"

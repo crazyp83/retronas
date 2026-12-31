@@ -31,6 +31,9 @@ services:
 {% if landisc_iscsi_enabled | bool %}
       - "{{ landisc_iscsi_port }}:3260"
 {% endif %}
+{% if landisc_netdrive_enabled | bool %}
+      - "{{ landisc_netdrive_port }}:{{ landisc_netdrive_port }}/udp"
+{% endif %}
 {% endif %}
     volumes:
       - {{ landisc_library }}:/library:ro

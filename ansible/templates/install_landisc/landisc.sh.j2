@@ -28,6 +28,8 @@ SMB_ENABLED="${LANDISC_SMB_ENABLED:-{{ '1' if landisc_smb_enabled | bool else '0
 AFP_ENABLED="${LANDISC_AFP_ENABLED:-{{ '1' if landisc_afp_enabled | bool else '0' }}}"
 ISCSI_ENABLED="${LANDISC_ISCSI_ENABLED:-{{ '1' if landisc_iscsi_enabled | bool else '0' }}}"
 ISCSI_PORT="${LANDISC_ISCSI_PORT:-{{ landisc_iscsi_port }}}"
+NETDRIVE_ENABLED="${LANDISC_NETDRIVE_ENABLED:-{{ '1' if landisc_netdrive_enabled | bool else '0' }}}"
+NETDRIVE_PORT="{{ landisc_netdrive_port }}"
 NETWORK_MODE="${LANDISC_NETWORK_MODE:-{{ landisc_network_mode }}}"
 IMAGE_MODE="${LANDISC_IMAGE_MODE:-{{ landisc_image_mode }}}"
 LANDISC_IMAGE="${LANDISC_IMAGE:-{{ landisc_image }}}"
@@ -141,6 +143,11 @@ print_endpoints() {
     echo "iSCSI CD-ROM:    ${ip}:${ISCSI_PORT}  (install slot for iPXE sanboot)"
   else
     echo "iSCSI CD-ROM:    disabled (iPXE sanboot of installers needs it)"
+  fi
+  if [ "${NETDRIVE_ENABLED}" = "1" ]; then
+    echo "NetDrive:        ${ip}:${NETDRIVE_PORT}  (UDP)"
+  else
+    echo "NetDrive:        disabled"
   fi
 }
 
@@ -358,8 +365,10 @@ cmd_guide() {
   cat <<EOF
 === LanDisc client guide ===
 
-Drop ISO / BIN-CUE / UDF / HFS images into:
+Drop ISO / BIN-CUE / UDF / HFS / MDS-MDF images into:
   ${LANDISC_LIBRARY}
+The library also accepts .ima/.vfd/.dsk/.flp floppies and audio CDs.
+Audio CDs emulate playback controls, but no sound is sent over iSCSI.
 
 RetroNAS defaults use Docker bridge networking so native Samba (TCP 445),
 native Netatalk (TCP 548), EmulatorJS (TCP 8088), and Cockpit (TCP 9090)
@@ -372,6 +381,7 @@ Current ports on this machine:
   SMB     $([ "${SMB_ENABLED}" = "1" ] && echo "${SMB_PORT}" || echo "disabled")
   AFP     $([ "${AFP_ENABLED}" = "1" ] && echo "${AFP_PORT}" || echo "disabled")
   iSCSI   $([ "${ISCSI_ENABLED}" = "1" ] && echo "${ISCSI_PORT}" || echo "disabled")
+  NetDrive $([ "${NETDRIVE_ENABLED}" = "1" ] && echo "${NETDRIVE_PORT}/udp" || echo "disabled")
 
 --- MS-DOS (_LANDISC / COMMAND.TXT and LANDISC.BAT) ---
 Load Microsoft Network Client 3.0, then map by IP (SMB port ${SMB_PORT}):
@@ -423,6 +433,40 @@ AFP (enable retronas_landisc_afp_enabled and reinstall):
   http://${ip}:${HTTP_PORT}/mac/disc1/
   http://${ip}:${HTTP_PORT}/images/
   afp://${ip}:${AFP_PORT}/     (when the AFP sidecar is enabled)
+
+--- Client drivers and modern systems ---
+NetDrive is off by default. DOS LANDRV.SYS, Windows 3.x LANCDX.COM (on top of
+LANDRV.SYS), and the Classic Mac .LanDiscCD driver need it.
+Set retronas_landisc_netdrive_enabled: true and run the installer again.
+The NT/2000/XP and Windows 9x drivers connect over iSCSI instead.
+The Classic Mac driver does not mount discs yet in v0.6.0; use AFP for now.
+The LANCDX /D: device-name fix (LanDisc PR 49) was merged after v0.6.0.
+
+Windows NT 4.0, 2000 and XP driver (experimental):
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-nt-driver.md
+Windows 95, 98 and ME VxD driver (experimental):
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-9x-driver.md
+MS-DOS and Windows 3.x LANCDX.COM driver (experimental):
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-3x-driver.md
+Classic Mac OS .LanDiscCD driver (experimental):
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/drivers/classic-mac/landisccd/README.md
+Windows 10 and 11 iSCSI:
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/windows-iscsi.md
+Windows 10 and 11 SafeDiscShim:
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/safediscshim.md
+Modern macOS SMB:
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/clients.md#modern-macos
+Ripping discs with landisc-rip:
+  https://github.com/CraZyP-industries/landisc/blob/v0.6.0/docs/disc-rip.md
+
+On Windows 11, turning off Smart App Control and restarting Windows stopped a
+crash in SafeDiscShim's drvmgt.dll during testing. Turning it off reduces
+Windows security; prefer a test VM with a snapshot.
+Modern macOS should use SMB. macOS shows the share as a network disk, not a
+CD-ROM drive.
+
+landisc-rip runs on a Linux or Windows client with a physical drive, not on
+the RetroNAS server. Copy the resulting image into the library.
 
 --- PXE / iPXE ---
 The RetroNAS iPXE menu chainloads:
