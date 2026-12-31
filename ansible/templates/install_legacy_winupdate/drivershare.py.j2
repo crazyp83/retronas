@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+# Curated driver-share catalog for the Legacy Windows Update Mirror.
+# Links by default. RetroNAS does not bundle Microsoft or vendor files.
+from __future__ import print_function
+
+import os
+
+# Folder names: DOS and Windows 3.x use 8.3 names. Later OS folders use long names.
+OS_SHARE = [
+    ("dos", "DOS", True),
+    ("win3x", "WIN3X", True),
+    ("win95", "WIN9X", False),
+    ("win98", "WIN9X", False),
+    ("winme", "WIN9X", False),
+    ("winnt4", "WINNT4", False),
+    ("win2000", "WIN2000", False),
+    ("winxp", "WINXP", False),
+    ("win2003", "WIN2003", False),
+    ("winvista", "VISTA", False),
+    ("win7", "WIN7", False),
+    ("win8", "WIN8", False),
+    ("win81", "WIN8", False),
+    ("win10", "WIN10", False),
+]
+
+CATS_83 = ("GRAPHICS", "SOUND", "NETWORK", "CHIPSET", "RUNTIME", "WRAPPERS")
+CATS_LONG = ("Graphics", "Sound", "Network", "Chipset", "Runtimes", "Game wrappers")
+
+# Each row: os_folder, category, name, url, license, sha256, link_only, notes
+# sha256 is filled only when this fork downloaded and hashed the file, or the
+# publisher checksum was re-checked against that download.
+CATALOG = [
+    ("DOS", "RUNTIME", "HimemX 3.40",
+     "https://github.com/Baron-von-Riedesel/HimemX/releases/download/v3.40/HimemX340.zip",
+     "GPL and/or Artistic", "e6e9913f26aec2e264bf514ddd1910cde319122cafeeda1b46cc0756beae25f8", False,
+     "XMS manager for DOS."),
+    ("DOS", "RUNTIME", "Jemm 5.87",
+     "https://github.com/Baron-von-Riedesel/Jemm/releases/download/v5.87/JemmB_v587.zip",
+     "Artistic (binaries package)", "2584e43d02b5ebfaecd1ecd734a8b79ebef37b7df54e211190aa29e6b469f073", False,
+     "EMS/UMB manager. JemmEx includes an XMM."),
+    ("DOS", "NETWORK", "mTCP 2026-12-23",
+     "https://github.com/mbbrutman/mTCP/releases/download/2026-12-23/mTCP_2026-12-23.zip",
+     "GPL-3.0", "046bfbed02051d308089cc65e058acf9a9a330d310440aaf4416d35ee9512c07", False,
+     "FTP and HTGET for DOS."),
+    ("DOS", "NETWORK", "EtherDFS 0.8.3",
+     "https://mateusz.fr/etherdfs/files/etherdfs-0.8.3.zip",
+     "see author page; redistribution unclear", "94f0be831b24ad2a65d38141432af08c8bfdc06fb692201460184ff53aae94a2", True,
+     "Map a RetroNAS folder as a DOS drive. Link only."),
+    ("DOS", "SOUND", "SBEMU 1.0.0-beta.7",
+     "https://github.com/crazii/SBEMU/releases/download/Release_1.0.0-beta.7/SBEMU.zip",
+     "GPL-2.0", "2dee18c990ff8b74a28259721e26e6c1ad794960c762a3addfed497f19672377", False,
+     "Sound Blaster emulation on HD Audio. Author claim, not tested here."),
+    ("DOS", "SOUND", "VSBHDA 2.0",
+     "https://github.com/Baron-von-Riedesel/VSBHDA/releases/download/v2.0/vsbhda20.zip",
+     "GPL-2.0", "9b937c3ccef55d70946aa0f9c0e391f8c76634a419cbc74e77e72c0a3d434c09", False,
+     "HD Audio helper for DOS. Author claim."),
+    ("DOS", "CHIPSET", "CuteMouse 2.1b4",
+     "https://ibiblio.org/pub/micro/pc-stuff/freedos/files/dos/mouse/2.1beta4/ctm21b4.zip",
+     "GPL-2.0", "e7c741f49ebb40df9b5fa2fe90c765dc59e86b17fd5223a792b09b26eade346f", False,
+     "DOS mouse driver."),
+    ("WIN3X", "GRAPHICS", "vbesvga.drv",
+     "https://github.com/PluMGMK/vbesvga.drv/releases/download/v1.0-beta6/vbesvga-release.zip",
+     "see project license", "08ce902c58063f91c2c5324c1cb765366163db6d4c7844336cf7db42a9b73ad7", False,
+     "VESA desktop driver for Windows 3.1. Needs a VESA BIOS."),
+    ("WIN3X", "GRAPHICS", "WINVBE 1.3",
+     "https://github.com/ages2001/WINVBE/releases/download/v1.3/WINVBE_v1.3.zip",
+     "see project license", "3a2a19af6d909e3fdbb455561913f0c2c95496e94957cf5968e6da9430623a23", False,
+     "VESA display helper. Author claim."),
+    ("WIN3X", "SOUND", "HDA2.DLL",
+     "",
+     "see author page; supply your own file", "", True,
+     "Watler HDA2.DLL. The author's readme says it is a wave driver for Windows 3.1. Supply your own file."),
+    ("WIN3X", "RUNTIME", "Win32s 1.30c",
+     "",
+     "Microsoft proprietary", "", True,
+     "Supply your own file. Last Win32s release for Windows 3.x."),
+    ("WIN3X", "CHIPSET", "patcher9x 0.9.91",
+     "https://github.com/JHRobotics/patcher9x/releases/download/v0.9.91/patcher9x-0.9.91-win32.zip",
+     "MIT", "6218b2da6a655103e0d06a6f65abce0072a78600080fabe6d5c0a1bd8e850c0e", False,
+     "CPU/RAM helper. Windows for Workgroups 3.11 support is an author claim."),
+    ("WIN9X", "CHIPSET", "patcher9x 0.9.91",
+     "https://github.com/JHRobotics/patcher9x/releases/download/v0.9.91/patcher9x-0.9.91-win32.zip",
+     "MIT", "6218b2da6a655103e0d06a6f65abce0072a78600080fabe6d5c0a1bd8e850c0e", False,
+     "Patch a copy of the install files before setup on fast CPUs or large RAM."),
+    ("WIN9X", "CHIPSET", "R. Loew PATCHMEM",
+     "https://rloewelectronics.com/",
+     "single-computer license; shared-network install forbidden", "", True,
+     "Link only. Do not place a copy on this share."),
+    ("WIN9X", "CHIPSET", "R. Loew PATCHATA / PATCH137",
+     "https://rloewelectronics.com/index-orig.html",
+     "single-computer license; shared-network install forbidden", "", True,
+     "Link only. Disks larger than 137 GB on 9x."),
+    ("WIN9X", "CHIPSET", "R. Loew TRIM",
+     "https://rloewelectronics.com/index-orig.html",
+     "single-computer license; shared-network install forbidden", "", True,
+     "Link only. SSD TRIM from DOS."),
+    ("WIN9X", "GRAPHICS", "SoftGPU 0.8.2025.53",
+     "https://github.com/JHRobotics/softgpu/releases/download/v0.8.2025.53/softgpu-0.8.2025.53.zip",
+     "MIT for project code; package includes Microsoft DirectX so link only",
+     "", True,
+     "Windows 95/98/Me only. Not for Windows 3.x. Unofficial. Link only."),
+    ("WIN9X", "GRAPHICS", "Velocity9x 1.14.0 Intel GMA",
+     "https://github.com/michaeldale/velocity9x/releases/download/v1.14.0/velocity9x-1.14.0-intel-gma.zip",
+     "GPL-3.0", "9ba55e8ed76839f27abb543901a7365a91636c81a7113a3ad4e6d879a8d37bfd", False,
+     "Hardware 3D on selected cards. Author claim. Other Velocity9x zips are on the same release page."),
+    ("WIN9X", "Runtimes", "DirectX 8.0a",
+     "https://archive.org/details/MS_DirectX",
+     "Microsoft proprietary", "", True,
+     "Last DirectX for Windows 95. DirectX 8.1 does not support Windows 95. Supply your own file or use the archive link."),
+    ("WIN9X", "Runtimes", "KernelEx 4.5.2",
+     "https://sourceforge.net/projects/kernelex/files/KernelEx/4.5.2/KernelEx-4.5.2.exe/download",
+     "GPL-2.0", "b4d4e6475ecf5e3099c0807ba85340a07dabdf9ac0d77b9f03fa5c37312c321b", False,
+     "Windows 98 and Me only. Not for Windows 95."),
+    ("WIN9X", "Chipset", "NUSB 3.6",
+     "",
+     "unofficial; supply your own file", "", True,
+     "Windows 98 SE and Me. Not for Windows 95 or Windows 3.x. Supply your own file."),
+    ("WIN9X", "Sound", "WDMHDA 0.27",
+     "https://github.com/andrew-hoffman/WDMHDA/releases/download/0.27/WDMHDA-027.zip",
+     "see project license", "624ee2c5b8e2244d4472d2f4e21c44b09b3ad7b28bca57e62f90cd99804bdc18", False,
+     "HD Audio for 98 SE / Me / 2000 / XP. Author claim. Not for Windows 3.x."),
+    ("WIN9X", "Chipset", "AHCINT 1.8",
+     "https://github.com/Retro-Driver-Consortium/rdc-ahciwin/releases/download/v1.8/AHCINT-v1.8.zip",
+     "GPL-3.0; README also says all rights reserved",
+     "97b543180ab806b651b44238642f4cce2eebca9d121d3cd990bc88959715edb4", True,
+     "Unofficial, unsigned. Link only unless you accept the license terms for a private copy."),
+    ("WIN9X", "Chipset", "RDC NVMe 3.6",
+     "https://github.com/Retro-Driver-Consortium/rdc-nvmewin/releases/download/v3.6/rdc-nvmewin-3.6.zip",
+     "BSD-3-Clause; MPL pieces",
+     "4a1ca32eaa58d3513d050591cf2111aaa8b5e5fbe8169383a1e92fb245e56776", False,
+     "Unofficial, unsigned. Experimental. Author warns of data loss."),
+    ("WINNT4", "Runtimes", "DirectX 3.0a",
+     "https://archive.org/details/MS_DirectX",
+     "Microsoft proprietary", "", True,
+     "Last DirectX for NT 4.0. Supply your own file."),
+    ("WIN2000", "Chipset", "AHCINT 1.8",
+     "https://github.com/Retro-Driver-Consortium/rdc-ahciwin/releases/download/v1.8/AHCINT-v1.8.zip",
+     "GPL-3.0; README also says all rights reserved",
+     "97b543180ab806b651b44238642f4cce2eebca9d121d3cd990bc88959715edb4", True,
+     "Text-mode storage. Unofficial, unsigned. Windows 2000 + this driver was not tested here."),
+    ("WIN2000", "Chipset", "RDC NVMe 3.6",
+     "https://github.com/Retro-Driver-Consortium/rdc-nvmewin/releases/download/v3.6/rdc-nvmewin-3.6.zip",
+     "BSD-3-Clause; MPL pieces",
+     "4a1ca32eaa58d3513d050591cf2111aaa8b5e5fbe8169383a1e92fb245e56776", False,
+     "Text-mode NVMe. Unofficial, unsigned. Not tested on Windows 2000 here."),
+    ("WIN2000", "Runtimes", "DirectX 9.0c February 2010",
+     "https://archive.org/details/MS_DirectX",
+     "Microsoft proprietary", "", True,
+     "Last DirectX for Windows 2000. June 2010 does not support 2000. Supply your own file."),
+    ("WIN2000", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Supported way to get Windows Update working again on Windows 2000 SP3/SP4 with IE6."),
+    ("WINXP", "Chipset", "AHCINT 1.8",
+     "https://github.com/Retro-Driver-Consortium/rdc-ahciwin/releases/download/v1.8/AHCINT-v1.8.zip",
+     "GPL-3.0; README also says all rights reserved",
+     "97b543180ab806b651b44238642f4cce2eebca9d121d3cd990bc88959715edb4", True,
+     "Unofficial, unsigned. Integrated on an XP VL SP3 disc in QEMU; setup saw the AHCI disk."),
+    ("WINXP", "Chipset", "RDC NVMe 3.6",
+     "https://github.com/Retro-Driver-Consortium/rdc-nvmewin/releases/download/v3.6/rdc-nvmewin-3.6.zip",
+     "BSD-3-Clause; MPL pieces",
+     "4a1ca32eaa58d3513d050591cf2111aaa8b5e5fbe8169383a1e92fb245e56776", False,
+     "Unofficial, unsigned. Integrated on an XP VL SP3 disc in QEMU; setup saw the NVMe disk."),
+    ("WINXP", "Runtimes", "DirectX June 2010",
+     "https://www.microsoft.com/en-us/download/details.aspx?id=8109",
+     "Microsoft proprietary", "", True,
+     "Official Microsoft page. Adds side-by-side files. Does not raise the DirectX version."),
+    ("WINXP", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Supported way to restore Windows Update on XP."),
+    ("WINXP", "Sound", "WDMHDA 0.27",
+     "https://github.com/andrew-hoffman/WDMHDA/releases/download/0.27/WDMHDA-027.zip",
+     "see project license", "624ee2c5b8e2244d4472d2f4e21c44b09b3ad7b28bca57e62f90cd99804bdc18", False,
+     "Optional HD Audio driver. XP already has KB888111 for many boards."),
+    ("WIN2003", "Runtimes", "DirectX June 2010",
+     "https://www.microsoft.com/en-us/download/details.aspx?id=8109",
+     "Microsoft proprietary", "", True,
+     "Official page. Server 2003 SP1 or later."),
+    ("WIN2003", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Legacy Update supports Windows Server 2003."),
+    ("VISTA", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Needs Vista SP2. Legacy Update can install missing pieces."),
+    ("WIN7", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Needs Windows 7 SP1."),
+    ("WIN7", "Game wrappers", "dgVoodoo2",
+     "",
+     "proprietary; supply your own file", "", True,
+     "Windows 7 and later. Supply your own file."),
+    ("WIN8", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "Supports Windows 8 and 8.1."),
+    ("WIN10", "Runtimes", "Legacy Update",
+     "https://github.com/LegacyUpdate/LegacyUpdate/releases/download/v1.14.1.0/LegacyUpdate-1.14.1.exe",
+     "see Legacy Update project", "b88576cdb8bbfa379893d1d442f96e225be7069ecce2b78df18771c90e8800b0", False,
+     "On Windows 10 this is mainly another way to open Windows Update."),
+    ("WIN10", "Runtimes", "DirectX June 2010",
+     "https://www.microsoft.com/en-us/download/details.aspx?id=8109",
+     "Microsoft proprietary", "", True,
+     "Optional files for older games."),
+]
+
+READMES = {
+    "DOS": """DOS driver share
+================
+Install order:
+1. Memory manager: HimemX, then JemmEx if you need EMS.
+2. Mouse: CuteMouse.
+3. Network: packet driver for your card, then mTCP or EtherDFS.
+4. Sound: SBEMU or VSBHDA if the machine has HD Audio.
+5. Set BLASTER and test a game.
+
+These notes are from project docs, not from tests on your hardware.
+Copy a file here only if the license allows it. Otherwise use the link.
+""",
+    "WIN3X": """Windows 3.x driver share
+========================
+Install order:
+1. Finish DOS setup first (memory, mouse, CD, network).
+2. Display: vbesvga.drv or WINVBE. Both need VESA.
+3. Optional HD Audio: Watler's HDA2.DLL. The author's readme says Windows 3.1. It is fiddly.
+4. Win32s and Video for Windows if a program needs them.
+
+SoftGPU, NUSB, and WDMHDA are not for Windows 3.x.
+""",
+    "WIN9X": """Windows 95 / 98 / Me driver share
+=================================
+Install order:
+1. patcher9x on a copy of the install files if the CPU or RAM is modern.
+2. Chipset, then one USB stack. NUSB 3.6 is for 98 SE and Me, not 95.
+3. Network.
+4. DirectX: 8.0a on Windows 95. 98 and Me can use 9.0c.
+5. One graphics driver. SoftGPU is for 9x, mostly in virtual machines.
+6. One sound driver. WDMHDA is for 98 SE and Me.
+7. Runtimes. KernelEx only on 98 or Me, and only if a program needs it.
+8. Game wrappers.
+
+R. Loew PATCHMEM, PATCH137, and TRIM: use the author link only.
+Those licenses forbid shared-network copies.
+""",
+    "WINNT4": """Windows NT 4.0 driver share
+===========================
+Install order:
+1. Storage drivers needed for setup.
+2. Service Pack 6a.
+3. Network.
+4. DirectX 3.0a.
+5. A display driver that still supports NT 4, or a VESA helper.
+6. Windows Installer 2.0 if a runtime needs it.
+
+Most modern game wrappers do not support NT 4.
+""",
+    "WIN2000": """Windows 2000 driver share
+=========================
+Install order:
+1. Service Pack 4.
+2. Chipset, USB, and network. AHCI/NVMe packages are unofficial and unsigned.
+3. Root certificates. Then Legacy Update (needs SP3 or SP4 and IE6).
+4. DirectX 9.0c February 2010.
+5. Graphics, then sound.
+6. Windows Installer 3.1, then .NET 2.0.
+
+Windows 2000 with the AHCI/NVMe text-mode drivers was not tested in this module.
+""",
+    "WINXP": """Windows XP driver share
+=======================
+Install order:
+1. Service Pack 3.
+2. Chipset, USB, and wired network.
+3. Root certificates. Then Legacy Update from legacyupdate.net.
+4. DirectX June 2010 extras if a game needs them.
+5. Graphics for your card.
+6. One HD Audio path: the Microsoft bus driver plus a codec, or WDMHDA.
+7. Windows Installer 4.5, .NET, Visual C++ runtimes.
+8. Game wrappers for each game.
+
+AHCI and NVMe drivers can go on a slipstreamed install disc.
+Graphics, sound, and Wi-Fi stay on this share.
+""",
+    "WIN2003": """Windows Server 2003 driver share
+================================
+Install order:
+1. Service Pack 2.
+2. Chipset, USB, and network.
+3. Certificates. Then Legacy Update.
+4. DirectX June 2010 if a desktop program needs it.
+5. Graphics and sound drivers confirmed for Server 2003.
+
+This is not a gaming target. Prefer XP or a virtual machine for games.
+""",
+    "VISTA": """Windows Vista driver share
+==========================
+Install order:
+1. Service Pack 2.
+2. Chipset, USB, and network.
+3. Root certificates. Then Legacy Update.
+4. DirectX June 2010 extras if needed.
+5. Graphics and HDMI audio from the graphics driver.
+6. Runtimes and wrappers.
+
+Later Windows is usually easier unless you need Vista itself.
+""",
+    "WIN7": """Windows 7 driver share
+======================
+Install order:
+1. Service Pack 1.
+2. Chipset, USB 3, and network.
+3. SHA-2 and TLS updates, then root certificates.
+4. Legacy Update.
+5. DirectX June 2010 extras if needed.
+6. Graphics, then sound.
+7. Universal CRT, .NET 4.8, Visual C++.
+8. Game wrappers. dgVoodoo2 needs Windows 7 or later.
+""",
+    "WIN8": """Windows 8 / 8.1 driver share
+============================
+Install order:
+1. On 8.1, install the 8.1 Update and its prerequisites.
+2. Chipset, USB, and network.
+3. Legacy Update.
+4. DirectX June 2010 extras if needed.
+5. Graphics and sound.
+6. .NET and Visual C++.
+7. Game wrappers.
+""",
+    "WIN10": """Windows 10 driver share
+=======================
+Install order:
+1. Current Windows 10 updates.
+2. Chipset, network, and storage drivers the PC still lacks.
+3. Current graphics driver.
+4. Sound from Windows or the vendor.
+5. DirectX June 2010 extras for older games.
+6. .NET 3.5 if needed, .NET 4.8.1, Visual C++ x86 and x64.
+7. Game wrappers.
+
+Legacy Update on Windows 10 is mainly another way to open Windows Update.
+""",
+}
+
+
+def cats_for(short_names):
+    return CATS_83 if short_names else CATS_LONG
+
+
+def cat_dirname(short_names, category):
+    mapping_long = {
+        "GRAPHICS": "Graphics", "SOUND": "Sound", "NETWORK": "Network",
+        "CHIPSET": "Chipset", "RUNTIME": "Runtimes", "Runtimes": "Runtimes",
+        "WRAPPERS": "Game wrappers", "Game wrappers": "Game wrappers",
+        "Graphics": "Graphics", "Sound": "Sound", "Network": "Network",
+        "Chipset": "Chipset",
+    }
+    mapping_83 = {
+        "Graphics": "GRAPHICS", "Sound": "SOUND", "Network": "NETWORK",
+        "Chipset": "CHIPSET", "Runtimes": "RUNTIME", "Game wrappers": "WRAPPERS",
+        "RUNTIME": "RUNTIME", "WRAPPERS": "WRAPPERS",
+    }
+    if short_names:
+        return mapping_83.get(category, category.upper()[:8])
+    return mapping_long.get(category, category)
+
+
+def write_share(root):
+    base = os.path.join(root, "drivers")
+    os.makedirs(base, exist_ok=True)
+    seen = set()
+    for _os, folder, short_names in OS_SHARE:
+        if folder in seen:
+            continue
+        seen.add(folder)
+        os.makedirs(os.path.join(base, folder), exist_ok=True)
+        for cat in cats_for(short_names):
+            os.makedirs(os.path.join(base, folder, cat), exist_ok=True)
+        readme = READMES.get(folder, "Driver share for %s.\n" % folder)
+        readme_name = "README.TXT" if short_names else "README.txt"
+        with open(os.path.join(base, folder, readme_name), "w") as handle:
+            handle.write(readme)
+            handle.write("\nHTTP: /drivers/%s/\n" % folder)
+            handle.write("Default is link mode. Add a local copy only if the license allows it.\n")
+    index_lines = [
+        "RetroNAS driver share",
+        "=====================",
+        "Layout: OS / Graphics, Sound, Network, Chipset, Runtimes, Game wrappers.",
+        "Old clients can use HTTP on port 8115, FTP, or the existing win-updates share.",
+        "Samba security settings are not changed by this module.",
+        "",
+    ]
+    for folder, _meta in READMES.items():
+        index_lines.append("  drivers/%s/" % folder)
+    with open(os.path.join(base, "README.txt"), "w") as handle:
+        handle.write("\n".join(index_lines) + "\n")
+
+    grouped = {}
+    for folder, category, name, url, license_name, sha256, link_only, notes in CATALOG:
+        grouped.setdefault(folder, []).append(
+            (category, name, url, license_name, sha256, link_only, notes)
+        )
+    short_map = {folder: short for _os, folder, short in OS_SHARE}
+    for folder, rows in grouped.items():
+        short_names = short_map.get(folder, False)
+        for category, name, url, license_name, sha256, link_only, notes in rows:
+            cat = cat_dirname(short_names, category)
+            dest_dir = os.path.join(base, folder, cat)
+            os.makedirs(dest_dir, exist_ok=True)
+            safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in name)[:40]
+            pointer = os.path.join(dest_dir, safe + (".TXT" if short_names else ".txt"))
+            lines = [
+                name,
+                "License: %s" % license_name,
+                "Link only: %s" % ("yes" if link_only or not url else "no, you may add a local copy if the license allows"),
+                "URL: %s" % (url or "supply your own file"),
+                "SHA-256: %s" % (sha256 or "not recorded"),
+                "Unofficial/unsigned: check the package. Community drivers are unofficial unless marked otherwise.",
+                notes,
+                "",
+            ]
+            if not url:
+                lines.insert(1, "Supply your own file.")
+            with open(pointer, "w") as handle:
+                handle.write("\n".join(lines))
+    return base

@@ -11,11 +11,21 @@ HOST="${WIN_UPDATES_HOST:-{{ win_updates_host }}}"
 PORT="${WIN_UPDATES_PORT:-{{ win_updates_port }}}"
 SOURCES="${WIN_UPDATES_SOURCES:-{{ win_updates_sources }}}"
 PY="${WIN_UPDATES_PY:-{{ retronas_root }}/bin/winupdate/winupdate.py}"
+SLIP="${WIN_SLIPSTREAM_PY:-{{ retronas_root }}/bin/winupdate/slipstream.py}"
 PYTHON="${PYTHON:-python3}"
 
 # Drop a duplicated first argument from script_runner / menu wrappers.
 if [ "${1:-}" != "" ] && [ "${1:-}" = "${2:-}" ]; then
   shift
+fi
+
+if [ "${1:-}" = "slipstream" ]; then
+  shift
+  export WIN_UPDATES_ROOT="${ROOT}"
+  if [ "${1:-}" = "build" ]; then
+    exec "${PYTHON}" "${SLIP}" "$@" --updates "${ROOT}"
+  fi
+  exec "${PYTHON}" "${SLIP}" "$@"
 fi
 
 exec "${PYTHON}" "${PY}" --root "${ROOT}" --host "${HOST}" --port "${PORT}" --sources "${SOURCES}" "$@"

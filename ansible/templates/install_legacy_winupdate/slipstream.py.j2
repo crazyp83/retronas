@@ -1,0 +1,1342 @@
+#!/usr/bin/env python3
+# RetroNAS slipstream helper for Windows 2000 and Windows XP install discs.
+# Never modifies the source image. Never searches for, logs, or inserts product keys.
+from __future__ import print_function
+
+import argparse
+import hashlib
+import os
+import platform
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+SUPPORTED = ("win2000", "winxp")
+EXPERIMENTAL = ("win2003",)
+LANG_FROM_SP = {
+    "enu": "en", "eng": "en", "deu": "de", "fra": "fr", "esn": "es",
+    "ita": "it", "jpn": "ja", "nld": "nl", "sve": "sv", "ptb": "pt",
+    "chs": "zh", "cht": "zh", "kor": "ko", "rus": "ru", "plk": "pl",
+}
+SAFE_NAME = re.compile(r"^[A-Za-z0-9._+-]+$")
+SHELL_META = re.compile(r"[;&|`$<>(){}!\n\r]")
+UNATTEND_NAMES = ("winnt.sif", "unattend.txt", "unattend.sif", "winnt.sif")
+SKIP_DRIVER_CLASS = ("display", "media", "nettrans", "netclient", "netservice")
+REFUSE_DRIVER_HINTS = ("wifi", "wlan", "wireless", "display", "vga", "audio", "sound")
+OS_LABEL = {"win2000": "Windows 2000", "winxp": "Windows XP", "win2003": "Windows Server 2003"}
+KNOWN_DRIVER_ZIPS = {
+    "ahcint-v1.8.zip": "97b543180ab806b651b44238642f4cce2eebca9d121d3cd990bc88959715edb4",
+    "rdc-nvmewin-3.6.zip": "4a1ca32eaa58d3513d050591cf2111aaa8b5e5fbe8169383a1e92fb245e56776",
+}
+PRODUCT_KEY = re.compile(r"\b[A-Z0-9]{5}(?:-[A-Z0-9]{5}){4}\b", re.I)
+
+
+class SlipstreamError(Exception):
+    pass
+
+
+def eprint(*args):
+    print(*args, file=sys.stderr)
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def host_arch():
+    return platform.machine().lower()
+
+
+def wine_supported_here():
+    arch = host_arch()
+    if arch in ("x86_64", "amd64", "i386", "i686", "x86"):
+        return True, arch
+    return False, arch
+
+
+def reject_unsafe_path(path, label="path"):
+    if path is None or path == "":
+        raise SlipstreamError("%s is empty" % label)
+    if "\x00" in path:
+        raise SlipstreamError("%s contains a NUL byte" % label)
+    if SHELL_META.search(path):
+        raise SlipstreamError("%s contains shell characters that are not allowed" % label)
+    parts = path.replace("\\", "/").split("/")
+    if ".." in parts:
+        raise SlipstreamError("%s must not contain .." % label)
+    return path
+
+
+def reject_unsafe_name(name, label="name"):
+    if not name or name in (".", ".."):
+        raise SlipstreamError("%s is not a usable file name" % label)
+    if "/" in name or "\\" in name or "\x00" in name:
+        raise SlipstreamError("%s must be a single file name" % label)
+    if SHELL_META.search(name):
+        raise SlipstreamError("%s contains shell characters that are not allowed" % label)
+    return name
+
+
+def which(name):
+    if hasattr(shutil, "which"):
+        return shutil.which(name)
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def run(cmd, env=None, timeout=None):
+    if not cmd or not isinstance(cmd, (list, tuple)):
+        raise SlipstreamError("internal command error")
+    for part in cmd:
+        if not isinstance(part, str):
+            raise SlipstreamError("internal command error")
+    proc = subprocess.run(
+        list(cmd),
+        env=env,
+        timeout=timeout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise SlipstreamError("command failed (%s): %s" % (cmd[0], err[:400]))
+    return proc
+
+
+def free_bytes(path):
+    fake = os.environ.get("SLIPSTREAM_FAKE_FREE_BYTES")
+    if fake not in (None, ""):
+        return int(fake)
+    target = path if os.path.isdir(path) else (os.path.dirname(path) or ".")
+    usage = shutil.disk_usage(os.path.abspath(target))
+    return usage.free
+
+
+def find_ci(directory, name):
+    if not os.path.isdir(directory):
+        return None
+    want = name.lower()
+    for entry in os.listdir(directory):
+        if entry.lower() == want:
+            return os.path.join(directory, entry)
+    return None
+
+
+def list_ci(directory):
+    if not os.path.isdir(directory):
+        return []
+    return os.listdir(directory)
+
+
+def read_text(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    for enc in ("latin1", "utf-8", "cp1252"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin1", "replace")
+
+
+def make_writable(path):
+    if not os.path.exists(path):
+        return
+    mode = os.stat(path).st_mode
+    os.chmod(path, mode | stat.S_IWUSR | stat.S_IRUSR)
+
+
+def write_text(path, text):
+    make_writable(path)
+    folder = os.path.dirname(path) or "."
+    make_writable(folder)
+    tmp = path + ".new"
+    with open(tmp, "w", encoding="latin1", newline="") as handle:
+        handle.write(text)
+    os.replace(tmp, path)
+
+
+def iso_volume_label(iso):
+    xorriso = which("xorriso")
+    if xorriso:
+        proc = subprocess.run(
+            [xorriso, "-indev", iso, "-toc"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+        text = proc.stdout or ""
+        match = re.search(r"Volume id\s*:\s*(.+)$", text, re.M | re.I)
+        if match:
+            return match.group(1).strip().strip("'\"")
+        match = re.search(r"Volume Id\s*:\s*(.+)$", text, re.M | re.I)
+        if match:
+            return match.group(1).strip().strip("'\"")
+    isoinfo = which("isoinfo")
+    if isoinfo:
+        proc = subprocess.run(
+            [isoinfo, "-d", "-i", iso],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+        match = re.search(r"Volume id:\s*(.+)$", proc.stdout or "", re.M | re.I)
+        if match:
+            return match.group(1).strip().strip("'\"")
+    return ""
+
+
+def iso_boot_info(iso):
+    xorriso = which("xorriso")
+    info = {"boot_image": None, "load_size": None, "platform": None}
+    if not xorriso:
+        return info
+    proc = subprocess.run(
+        [xorriso, "-indev", iso, "-report_el_torito", "plain"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+    )
+    text = proc.stdout or ""
+    path = re.search(r"El Torito img path\s*:\s+\d+\s+(\S+)", text)
+    if path:
+        info["boot_image"] = path.group(1)
+    # xorriso 1.5 plain report:
+    # El Torito boot img :   1  BIOS  y   none  0x0000  0x00      4          34
+    boot = re.search(
+        r"El Torito boot img\s*:\s+\d+\s+(\S+)\s+\S+\s+(\S+)\s+\S+\s+\S+\s+(\d+)\s+(\d+)",
+        text,
+    )
+    if boot:
+        info["platform"] = boot.group(1)
+        info["load_size"] = int(boot.group(3))
+    load = re.search(r"El Torito load size:\s+\d+\s+(\d+)", text)
+    if load and not info["load_size"]:
+        info["load_size"] = int(load.group(1))
+    plat = re.search(r"El Torito platform id\s*:\s*(.+)$", text, re.M)
+    if plat and not info["platform"]:
+        info["platform"] = plat.group(1).strip()
+    return info
+
+
+def extract_iso(iso, outdir):
+    os.makedirs(outdir, exist_ok=True)
+    xorriso = which("xorriso")
+    if xorriso:
+        run([
+            xorriso, "-osirrox", "on", "-overwrite", "on", "-indev", iso,
+            "-extract", "/", outdir,
+        ])
+        for dirpath, dirnames, filenames in os.walk(outdir):
+            make_writable(dirpath)
+            for name in filenames:
+                make_writable(os.path.join(dirpath, name))
+        return
+    seven = which("7z") or which("7za")
+    if seven:
+        run([seven, "x", "-y", "-o" + outdir, iso])
+        for dirpath, dirnames, filenames in os.walk(outdir):
+            make_writable(dirpath)
+            for name in filenames:
+                make_writable(os.path.join(dirpath, name))
+        return
+    raise SlipstreamError("Need xorriso or 7z to read the disc image. Install the slipstream tools first.")
+
+
+def extract_boot_image(iso, dest):
+    xorriso = which("xorriso")
+    if not xorriso:
+        raise SlipstreamError("Need xorriso to save the disc boot image.")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    boot_dir = dest + ".d"
+    if os.path.isdir(boot_dir):
+        shutil.rmtree(boot_dir)
+    os.makedirs(boot_dir, exist_ok=True)
+    run([
+        xorriso, "-osirrox", "on", "-indev", iso,
+        "-extract_boot_images", boot_dir,
+    ])
+    candidates = []
+    for dirpath, _, files in os.walk(boot_dir):
+        for name in files:
+            candidates.append(os.path.join(dirpath, name))
+    if not candidates:
+        raise SlipstreamError("This disc has no El Torito boot image.")
+    bios = [p for p in candidates if "catalog" not in os.path.basename(p).lower()]
+    chosen = sorted(bios or candidates)[0]
+    for path in bios:
+        if "img1" in os.path.basename(path).lower() or "bios" in os.path.basename(path).lower():
+            chosen = path
+            break
+    shutil.copy2(chosen, dest)
+    shutil.rmtree(boot_dir, ignore_errors=True)
+    return dest
+
+
+def tree_names(tree):
+    names = set()
+    if not os.path.isdir(tree):
+        return names
+    for entry in os.listdir(tree):
+        names.add(entry.upper())
+    return names
+
+
+def detect_from_tree(tree, volume_label=""):
+    names = tree_names(tree)
+    i386 = find_ci(tree, "I386")
+    amd64 = find_ci(tree, "AMD64")
+    ia64 = find_ci(tree, "IA64")
+    info = {
+        "os": "unknown",
+        "edition": "unknown",
+        "language": "unknown",
+        "service_pack": 0,
+        "architecture": "unknown",
+        "volume_label": volume_label or "",
+        "has_unattend": False,
+        "has_unattend_template": False,
+        "has_answer_file": False,
+        "markers": sorted(n for n in names if n.startswith("WIN51") or n.startswith("CDROM")),
+        "supported": False,
+        "experimental": False,
+        "reason": "",
+    }
+    if amd64 or ia64:
+        info["architecture"] = "x64" if amd64 else "ia64"
+        info["reason"] = "This disc is 64-bit. Slipstream supports 32-bit Windows 2000 and Windows XP only."
+        return info
+    if not i386:
+        info["reason"] = "This image does not look like a Windows 2000 or Windows XP install disc."
+        return info
+    info["architecture"] = "x86"
+
+    if any(n.startswith("WIN51I") or n == "WIN51" for n in names):
+        if "WIN51IS" in names or "WIN51IA" in names or "WIN51IB" in names or "WIN51ID" in names:
+            info["os"] = "win2003"
+            info["experimental"] = True
+            if "WIN51IS" in names:
+                info["edition"] = "standard"
+            elif "WIN51IA" in names:
+                info["edition"] = "enterprise"
+            elif "WIN51IB" in names:
+                info["edition"] = "web"
+            else:
+                info["edition"] = "datacenter"
+        elif "WIN51IC" in names:
+            info["os"] = "winxp"
+            info["edition"] = "home"
+        elif "WIN51IP" in names:
+            info["os"] = "winxp"
+            info["edition"] = "professional"
+        else:
+            info["os"] = "winxp"
+            info["edition"] = "unknown"
+    elif any(n.startswith("CDROM_") for n in names) or find_ci(tree, "CDROM_NT.5") or find_ci(tree, "CDROM_IP.5"):
+        info["os"] = "win2000"
+        if "CDROM_IP.5" in names or find_ci(tree, "CDROM_IP.5"):
+            info["edition"] = "professional"
+        elif "CDROM_IS.5" in names:
+            info["edition"] = "server"
+        elif "CDROM_IA.5" in names:
+            info["edition"] = "advanced-server"
+        else:
+            info["edition"] = "unknown"
+    else:
+        # Fall back to DOSNET / TXTSETUP product strings without printing file contents.
+        dosnet = find_ci(i386, "DOSNET.INF")
+        txt = find_ci(i386, "TXTSETUP.SIF")
+        blob = ""
+        if dosnet:
+            blob += read_text(dosnet)[:4000]
+        if txt:
+            blob += read_text(txt)[:4000]
+        low = blob.lower()
+        if "windows xp" in low or "winxp" in low:
+            info["os"] = "winxp"
+        elif "windows 2000" in low or "windows2000" in low:
+            info["os"] = "win2000"
+        elif "windows server 2003" in low or "windows .net" in low:
+            info["os"] = "win2003"
+            info["experimental"] = True
+        else:
+            info["reason"] = "Could not identify this disc as Windows 2000 or Windows XP."
+            return info
+
+    dosnet = find_ci(i386, "DOSNET.INF")
+    if dosnet:
+        text = read_text(dosnet)
+        match = re.search(r"^\s*ServicePack\s*=\s*([0-9]+)", text, re.M | re.I)
+        if match:
+            info["service_pack"] = int(match.group(1))
+        match = re.search(r"^\s*ProductType\s*=\s*([0-9]+)", text, re.M | re.I)
+        if match and info["edition"] == "unknown":
+            info["edition"] = "type-%s" % match.group(1)
+    marker_sp = service_pack_from_markers(names)
+    if marker_sp > info["service_pack"]:
+        info["service_pack"] = marker_sp
+
+    label = (volume_label or "").upper()
+    lang = "unknown"
+    match = re.search(r"[_-]([A-Z]{2})$", label)
+    if match:
+        lang = match.group(1).lower()
+    elif label.endswith("EN") or "VOL_EN" in label or label.endswith("_EN"):
+        lang = "en"
+    if lang == "unknown":
+        lang = language_from_tree(i386) or "unknown"
+    info["language"] = lang
+
+    # Stock discs carry I386/UNATTEND.TXT as a template. Do not read it.
+    if i386 and find_ci(i386, "UNATTEND.TXT"):
+        info["has_unattend_template"] = True
+    if find_ci(tree, "WINNT.SIF") or (i386 and find_ci(i386, "WINNT.SIF")):
+        info["has_answer_file"] = True
+    if find_ci(tree, "UNATTEND.TXT") or find_ci(tree, "UNATTEND.SIF"):
+        info["has_answer_file"] = True
+    info["has_unattend"] = info["has_unattend_template"] or info["has_answer_file"]
+
+    if info["os"] in SUPPORTED:
+        info["supported"] = True
+    elif info["os"] in EXPERIMENTAL:
+        info["reason"] = "Windows Server 2003 is experimental. Pass --experimental to continue."
+    else:
+        info["reason"] = "This disc is not Windows 2000 or Windows XP."
+    return info
+
+
+def service_pack_from_markers(names):
+    level = 0
+    mapping = {
+        "CDROM_SP.TST": 1,
+        "CDROMSP1.TST": 1,
+        "CDROMSP2.TST": 2,
+        "CDROMSP3.TST": 3,
+        "CDROMSP4.TST": 4,
+    }
+    for name, sp in mapping.items():
+        if name in names:
+            level = max(level, sp)
+    for name in names:
+        match = re.search(r"\.SP([0-9])$", name)
+        if match and name.startswith("WIN51"):
+            level = max(level, int(match.group(1)))
+    return level
+
+
+def language_from_tree(i386):
+    if not i386:
+        return None
+    for fname in ("TXTSETUP.SIF", "LAYOUT.INF", "DOSNET.INF"):
+        path = find_ci(i386, fname)
+        if not path:
+            continue
+        text = read_text(path)[:8000].lower()
+        if "lang\\english" in text or "language=english" in text or "english" in text and "windows" in text:
+            return "en"
+        match = re.search(r"language\s*=\s*([a-z]{2,})", text)
+        if match:
+            token = match.group(1)
+            return LANG_FROM_SP.get(token, token[:2])
+    return None
+
+
+def identify_path(path):
+    reject_unsafe_path(path, "disc path")
+    if not os.path.exists(path):
+        raise SlipstreamError("Disc image not found.")
+    if os.path.isdir(path):
+        return detect_from_tree(path, "")
+    label = iso_volume_label(path)
+    work = tempfile.mkdtemp(prefix="rnslip-id-")
+    try:
+        extract_iso(path, work)
+        return detect_from_tree(work, label)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def print_identify(info):
+    print("OS: %s" % info["os"])
+    print("Edition: %s" % info["edition"])
+    print("Language: %s" % info["language"])
+    print("Service pack: %s" % info["service_pack"])
+    print("Architecture: %s" % info["architecture"])
+    print("Volume label: %s" % (info["volume_label"] or "(none)"))
+    print("Stock unattend template (I386/UNATTEND.TXT): %s" % (
+        "yes" if info.get("has_unattend_template") else "no"
+    ))
+    print("Answer file (WINNT.SIF or root UNATTEND): %s" % (
+        "yes" if info.get("has_answer_file") else "no"
+    ))
+    if info.get("has_unattend_template"):
+        print("A stock disc often includes the I386/UNATTEND.TXT template.")
+    if info["has_unattend"]:
+        print("Unattend contents are not shown.")
+    if info["supported"]:
+        print("Supported: yes")
+    elif info["experimental"]:
+        print("Supported: experimental")
+        print("Reason: %s" % info["reason"])
+    else:
+        print("Supported: no")
+        print("Reason: %s" % (info["reason"] or "unsupported disc"))
+
+
+def sp_os_from_name(path):
+    name = os.path.basename(path).upper()
+    if "WINDOWSSERVER2003" in name or "W2K3" in name or "WIN2003" in name:
+        return "win2003"
+    if "WINDOWSXP" in name or name.startswith("XPSP") or re.search(r"(^|[^A-Z0-9])XPSP", name):
+        return "winxp"
+    if "WINDOWS2000" in name or "W2KSP" in name or name.startswith("W2KSP"):
+        return "win2000"
+    return None
+
+
+def sp_level_from_name(path):
+    name = os.path.basename(path).upper()
+    match = re.search(r"SP([0-9])", name)
+    if match:
+        return int(match.group(1))
+    match = re.search(r"SERVICE.?PACK.?([0-9])", name)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def check_service_pack_package(sp_path, disc_os):
+    if not os.path.isfile(sp_path):
+        raise SlipstreamError("Service pack file not found.")
+    package_os = sp_os_from_name(sp_path)
+    if not package_os:
+        raise SlipstreamError(
+            "Could not tell which Windows version this service pack is for. "
+            "Use a file whose name identifies Windows 2000, Windows XP, or Windows Server 2003."
+        )
+    if package_os != disc_os:
+        raise SlipstreamError(
+            "This service pack is for %s, but the disc is %s."
+            % (OS_LABEL.get(package_os, package_os), OS_LABEL.get(disc_os, disc_os))
+        )
+    level = sp_level_from_name(sp_path)
+    if level is None:
+        raise SlipstreamError(
+            "This file is not a service pack. The name does not say which service pack it is. "
+            "The Windows 2000 Update Rollup is not a service pack."
+        )
+    return level
+
+
+def sp_lang_from_name(path):
+    name = os.path.basename(path).lower()
+    match = re.search(r"[-_](enu|eng|deu|fra|esn|ita|jpn|nld|sve|ptb|chs|cht|kor|rus|plk)(?:[-_.]|$)", name)
+    if match:
+        return LANG_FROM_SP.get(match.group(1), match.group(1)[:2])
+    return None
+
+
+def parse_oem_sections(text):
+    sections = {}
+    current = None
+    for raw in text.splitlines():
+        line = raw.split(";")[0].rstrip()
+        if not line.strip():
+            continue
+        match = re.match(r"^\[(.+)\]\s*$", line.strip())
+        if match:
+            current = match.group(1).strip()
+            sections.setdefault(current, [])
+            continue
+        if current is not None:
+            sections[current].append(line.strip())
+    return sections
+
+
+def section_ci(sections, name):
+    want = name.lower()
+    for key, lines in sections.items():
+        if key.lower() == want:
+            return lines
+    return []
+
+
+def insert_after_header(text, header, lines):
+    pat = re.compile(r"^\[" + re.escape(header) + r"\]\s*$", re.M | re.I)
+    match = pat.search(text)
+    if not match:
+        raise SlipstreamError("missing section [%s]" % header)
+    nl = text.find("\n", match.end())
+    if nl < 0:
+        nl = len(text) - 1
+    ins = "\r\n".join(lines) + "\r\n"
+    return text[: nl + 1] + ins + text[nl + 1 :]
+
+
+def copy_break_hardlink(path):
+    tmp = path + ".tmpcopy"
+    shutil.copy2(path, tmp)
+    os.replace(tmp, path)
+
+
+def find_scsi_desc_section(text):
+    chosen = None
+    for match in re.finditer(r"^\[SCSI\]\s*$", text, re.M | re.I):
+        snippet = text[match.end() : match.end() + 400]
+        if '"' in snippet:
+            chosen = match
+            break
+    return chosen
+
+
+def dosnet_files_header(text):
+    heads = list(re.finditer(r"^\[Files\]\s*$", text, re.M | re.I))
+    if not heads:
+        raise SlipstreamError("DOSNET.INF has no [Files] section")
+    best = None
+    bestn = -1
+    for match in heads:
+        nxt = re.search(r"^\[", text[match.end() :], re.M)
+        end = match.end() + nxt.start() if nxt else len(text)
+        count = len(re.findall(r"^d1,", text[match.end() : end], re.M))
+        if count > bestn:
+            bestn = count
+            best = match
+    return best
+
+
+def driver_class_and_files(driver_dir):
+    oem = find_ci(driver_dir, "txtsetup.oem")
+    infs = [n for n in list_ci(driver_dir) if n.lower().endswith(".inf")]
+    klass = ""
+    files = []
+    hwids = []
+    service = ""
+    description = ""
+    kind = "pnp"
+    if oem:
+        kind = "textmode"
+        text = read_text(oem)
+        sections = parse_oem_sections(text)
+        disks = section_ci(sections, "Disks")
+        defaults = section_ci(sections, "Defaults")
+        scsi_default = ""
+        for line in defaults:
+            if line.lower().startswith("scsi"):
+                parts = line.split("=", 1)
+                if len(parts) == 2:
+                    scsi_default = parts[1].strip()
+        if not scsi_default:
+            for key in sections:
+                if key.lower().startswith("scsi.") and key.lower() != "scsi":
+                    scsi_default = key.split(".", 1)[1]
+                    break
+        service = scsi_default
+        scsi_lines = section_ci(sections, "SCSI")
+        chosen_line = None
+        for line in scsi_lines:
+            if "=" not in line:
+                continue
+            left = line.split("=", 1)[0].strip()
+            if service and left.lower() == service.lower():
+                chosen_line = line
+                break
+            if chosen_line is None:
+                chosen_line = line
+        if chosen_line:
+            left, right = [x.strip() for x in chosen_line.split("=", 1)]
+            if not service:
+                service = left
+            quoted = re.match(r'"([^"]*)"', right)
+            if quoted:
+                description = quoted.group(1)
+            else:
+                description = right.split(",")[0].strip().strip('"')
+        file_section = "Files.scsi." + service if service else ""
+        for line in section_ci(sections, file_section):
+            if "=" not in line:
+                continue
+            rhs = line.split("=", 1)[1]
+            parts = [p.strip() for p in rhs.split(",")]
+            if len(parts) >= 2:
+                files.append(parts[1])
+        for line in section_ci(sections, "HardwareIds.scsi." + service):
+            match = re.match(r'id\s*=\s*"([^"]+)"\s*,\s*"([^"]+)"', line, re.I)
+            if match:
+                hwids.append((match.group(1), match.group(2)))
+        if not files:
+            for name in list_ci(driver_dir):
+                if name.lower().endswith((".sys", ".dll", ".inf", ".oem")):
+                    files.append(name)
+    elif infs:
+        inf_path = os.path.join(driver_dir, infs[0])
+        text = read_text(inf_path)
+        match = re.search(r"^\s*Class\s*=\s*(\S+)", text, re.M | re.I)
+        if match:
+            klass = match.group(1).strip().lower()
+        for name in list_ci(driver_dir):
+            if name.lower().endswith((".sys", ".dll", ".inf", ".cat", ".pnf")):
+                files.append(name)
+        service = os.path.splitext(infs[0])[0]
+        description = service
+    else:
+        raise SlipstreamError("Driver folder needs txtsetup.oem or an .inf file.")
+    return {
+        "kind": kind,
+        "class": klass,
+        "files": files,
+        "hwids": hwids,
+        "service": service,
+        "description": description or service,
+    }
+
+
+def refuse_driver_if_needed(driver_dir, meta):
+    blob = (driver_dir + " " + meta.get("class", "") + " " + meta.get("description", "")).lower()
+    if meta.get("class") in SKIP_DRIVER_CLASS:
+        raise SlipstreamError("This driver looks like graphics, sound, or a network client. Those belong on the share after install, not on the disc.")
+    for hint in REFUSE_DRIVER_HINTS:
+        if hint in blob and meta.get("kind") != "textmode":
+            if hint in ("display", "vga", "audio", "sound", "wifi", "wlan", "wireless"):
+                raise SlipstreamError("Graphics, sound, and Wi-Fi drivers are not added to the install disc.")
+    return True
+
+
+def insert_textmode_driver(tree, driver_dir, service=None, description=None):
+    reject_unsafe_path(tree, "tree")
+    reject_unsafe_path(driver_dir, "driver folder")
+    i386 = find_ci(tree, "I386")
+    if not i386:
+        raise SlipstreamError("extracted tree has no I386 folder")
+    meta = driver_class_and_files(driver_dir)
+    refuse_driver_if_needed(driver_dir, meta)
+    svc = (service or meta["service"] or "oemdrv").lower()
+    desc = description or meta["description"] or svc
+    copied = []
+    for fname in meta["files"]:
+        reject_unsafe_name(os.path.basename(fname), "driver file")
+        src = find_ci(driver_dir, os.path.basename(fname))
+        if not src:
+            # Some OEM files live in a nested folder.
+            found = None
+            for dirpath, _, names in os.walk(driver_dir):
+                for name in names:
+                    if name.lower() == os.path.basename(fname).lower():
+                        found = os.path.join(dirpath, name)
+                        break
+                if found:
+                    break
+            src = found
+        if not src:
+            raise SlipstreamError("driver file missing: %s" % os.path.basename(fname))
+        dstname = os.path.basename(fname).upper()
+        dst = os.path.join(i386, dstname)
+        if os.path.exists(dst):
+            os.remove(dst)
+        shutil.copy2(src, dst)
+        copied.append(dstname)
+    if meta["kind"] != "textmode":
+        return {"kind": "pnp", "files": copied, "service": svc}
+
+    txt = find_ci(i386, "TXTSETUP.SIF")
+    dos = find_ci(i386, "DOSNET.INF")
+    if not txt or not dos:
+        raise SlipstreamError("TXTSETUP.SIF or DOSNET.INF is missing")
+    copy_break_hardlink(txt)
+    copy_break_hardlink(dos)
+    text = read_text(txt)
+    text = insert_after_header(text, "SourceDisksFiles", ["%s = 1,,,,,,,4,0,0" % n.lower() for n in copied])
+    if meta["hwids"]:
+        text = insert_after_header(text, "HardwareIdsDatabase", ['%s = "%s"' % (hid, svc) for hid, _ in meta["hwids"]])
+    load_name = copied[0].lower() if copied else (svc + ".sys")
+    text = insert_after_header(text, "SCSI.Load", ["%s = %s,4" % (svc, load_name)])
+    chosen = find_scsi_desc_section(text)
+    if not chosen:
+        raise SlipstreamError("TXTSETUP.SIF has no [SCSI] description section")
+    nl = text.find("\n", chosen.end())
+    text = text[: nl + 1] + '%s = "%s"\r\n' % (svc, desc.replace('"', "")) + text[nl + 1 :]
+    write_text(txt, text)
+
+    raw = read_text(dos)
+    best = dosnet_files_header(raw)
+    nl = raw.find("\n", best.end())
+    add = "".join("d1,%s\r\n" % n.lower() for n in copied)
+    raw = raw[: nl + 1] + add + raw[nl + 1 :]
+    write_text(dos, raw)
+    return {"kind": "textmode", "files": copied, "service": svc, "hwids": len(meta["hwids"])}
+
+
+def insert_pnp_driver(tree, driver_dir, folder_name):
+    reject_unsafe_name(folder_name, "driver folder name")
+    dest = os.path.join(tree, "$OEM$", "$1", "Drivers", folder_name)
+    os.makedirs(dest, exist_ok=True)
+    copied = []
+    for dirpath, _, names in os.walk(driver_dir):
+        rel = os.path.relpath(dirpath, driver_dir)
+        target_dir = dest if rel == "." else os.path.join(dest, rel)
+        os.makedirs(target_dir, exist_ok=True)
+        for name in names:
+            reject_unsafe_name(name, "driver file")
+            shutil.copy2(os.path.join(dirpath, name), os.path.join(target_dir, name))
+            copied.append(name)
+    i386 = find_ci(tree, "I386")
+    sif = find_ci(tree, "WINNT.SIF") or (i386 and find_ci(i386, "WINNT.SIF"))
+    path_item = "Drivers\\" + folder_name
+    if sif:
+        text = read_text(sif)
+        if re.search(r"^\s*OemPnPDriversPath\s*=", text, re.M | re.I):
+            def add_path(match):
+                current = match.group(1).strip().strip('"')
+                parts = [p for p in current.split(";") if p]
+                if path_item not in parts:
+                    parts.append(path_item)
+                return 'OemPnPDriversPath="%s"' % ";".join(parts)
+            text = re.sub(r'^\s*OemPnPDriversPath\s*=\s*"?([^"\r\n]*)"?\s*$', add_path, text, flags=re.M | re.I)
+        else:
+            if "[Unattended]" not in text and "[unattended]" not in text.lower():
+                text += "\r\n[Unattended]\r\n"
+            text += 'OemPnPDriversPath="%s"\r\nOemPreinstall=Yes\r\n' % path_item
+        write_text(sif, text)
+    else:
+        target = os.path.join(i386 or tree, "WINNT.SIF")
+        write_text(
+            target,
+            "[Data]\r\nAutoPartition=0\r\nMsDosInitiated=0\r\nUnattendedInstall=No\r\n\r\n"
+            "[Unattended]\r\nOemPreinstall=Yes\r\nOemPnPDriversPath=\"%s\"\r\n" % path_item,
+        )
+    return {"kind": "pnp", "files": copied, "folder": folder_name}
+
+
+def wine_account():
+    user = os.environ.get("SLIPSTREAM_WINE_USER") or os.environ.get("RETRONAS_USER") or "retronas"
+    try:
+        import pwd
+        return pwd.getpwnam(user)
+    except Exception:
+        raise SlipstreamError(
+            "Wine should not run as root. Re-run this command as a normal user, or create the retronas user."
+        )
+
+
+def wine_env():
+    env = os.environ.copy()
+    env.setdefault("WINEDLLOVERRIDES", "winedbg.exe=d")
+    env.setdefault("WINEDEBUG", "-all")
+    prefix = os.environ.get("SLIPSTREAM_WINEPREFIX")
+    if os.geteuid() == 0:
+        account = wine_account()
+        env["HOME"] = account.pw_dir
+        env["USER"] = account.pw_name
+        env["LOGNAME"] = account.pw_name
+        if not prefix:
+            prefix = os.path.join(account.pw_dir, ".retronas-slipstream-wine")
+    elif not prefix:
+        prefix = os.path.join(os.path.expanduser("~"), ".retronas-slipstream-wine")
+    env["WINEPREFIX"] = prefix
+    return env
+
+
+def drop_root_prefix():
+    if os.geteuid() != 0:
+        return []
+    account = wine_account()
+    runuser = which("runuser")
+    if runuser:
+        return [runuser, "-u", account.pw_name, "--"]
+    sudo = which("sudo")
+    if sudo:
+        return [sudo, "-u", account.pw_name, "--"]
+    raise SlipstreamError("Wine should not run as root, and neither runuser nor sudo is available.")
+
+
+def grant_wine_access(path):
+    if os.geteuid() != 0 or not path or not os.path.exists(path):
+        return
+    account = wine_account()
+    if os.path.isdir(path):
+        for dirpath, dirnames, filenames in os.walk(path):
+            os.chown(dirpath, account.pw_uid, account.pw_gid)
+            os.chmod(dirpath, 0o755)
+            for name in filenames:
+                target = os.path.join(dirpath, name)
+                os.chown(target, account.pw_uid, account.pw_gid)
+                make_writable(target)
+        parent = os.path.dirname(path)
+        if parent:
+            os.chmod(parent, os.stat(parent).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return
+    os.chmod(path, os.stat(path).st_mode | stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+
+
+def redact_secrets(text):
+    if not text:
+        return ""
+    lines = []
+    for line in text.splitlines():
+        low = line.lower()
+        if "productkey" in low or "product key" in low or "unattend.txt" in low or "winnt.sif" in low:
+            lines.append("[redacted]")
+            continue
+        lines.append(PRODUCT_KEY.sub("[redacted-key]", line))
+    return "\n".join(lines)
+
+
+def wine_log_tail(text, limit=8):
+    clean = redact_secrets(text).strip()
+    if not clean:
+        return "(no output)"
+    lines = clean.splitlines()
+    return "\n".join(lines[-limit:])
+
+
+def integrate_service_pack(tree, sp_path):
+    ok, arch = wine_supported_here()
+    if not ok:
+        raise SlipstreamError(
+            "Service pack integration needs 32-bit Wine on an x86 or amd64 PC. This machine is %s." % arch
+        )
+    wine = which("wine")
+    if not wine:
+        raise SlipstreamError("Wine is not installed. Turn slipstream tools on from the menu or run: retronas-win-slipstream enable-tools")
+    reject_unsafe_path(sp_path, "service pack")
+    if not os.path.isfile(sp_path):
+        raise SlipstreamError("Service pack file not found.")
+    grant_wine_access(tree)
+    grant_wine_access(sp_path)
+    cmd = drop_root_prefix() + [wine, os.path.abspath(sp_path), "/integrate:" + os.path.abspath(tree)]
+    env = wine_env()
+    timeout = int(os.environ.get("SLIPSTREAM_WINE_TIMEOUT", "600"))
+    proc = subprocess.run(
+        cmd,
+        env=env,
+        timeout=timeout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
+    log_fd, log_path = tempfile.mkstemp(prefix="rnslip-wine-", suffix=".log")
+    with os.fdopen(log_fd, "w") as handle:
+        handle.write("exit code: %s\n" % proc.returncode)
+        handle.write("--- stdout ---\n")
+        handle.write(redact_secrets(proc.stdout or ""))
+        handle.write("\n--- stderr ---\n")
+        handle.write(redact_secrets(proc.stderr or ""))
+        handle.write("\n")
+    if proc.returncode != 0:
+        tail = wine_log_tail((proc.stderr or "") + "\n" + (proc.stdout or ""))
+        raise SlipstreamError(
+            "Service pack integration failed (exit %s).\n%s\nFull log: %s"
+            % (proc.returncode, tail, log_path)
+        )
+    try:
+        os.remove(log_path)
+    except OSError:
+        pass
+    return True
+
+
+def rebuild_iso(tree, boot_image, volume_label, out_iso, load_size):
+    xorriso = which("xorriso")
+    if not xorriso:
+        raise SlipstreamError("Need xorriso to rebuild the disc.")
+    reject_unsafe_path(out_iso, "output ISO")
+    stage = tempfile.mkdtemp(prefix="rnslip-iso-")
+    try:
+        src = os.path.join(stage, "src")
+        shutil.copytree(tree, src, symlinks=False)
+        bootdir = os.path.join(src, "[BOOT]")
+        if os.path.isdir(bootdir):
+            shutil.rmtree(bootdir)
+        os.makedirs(os.path.join(src, "BOOTIMG"), exist_ok=True)
+        shutil.copy2(boot_image, os.path.join(src, "BOOTIMG", "BOOT.BIN"))
+        label = volume_label or "WINSETUP"
+        # Keep the original volume label. Do not add ;1 suffixes, Rock Ridge, or Joliet.
+        cmd = [
+            xorriso, "-as", "mkisofs",
+            "-iso-level", "2", "-N", "-d", "--norock", "-relaxed-filenames",
+            "-V", label,
+            "-b", "BOOTIMG/BOOT.BIN", "-no-emul-boot",
+            "-boot-load-size", str(int(load_size or 4)),
+            "-o", out_iso, src,
+        ]
+        run(cmd)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def iso_listing(iso):
+    xorriso = which("xorriso")
+    if xorriso:
+        proc = subprocess.run(
+            [xorriso, "-indev", iso, "-find", "/", "-maxdepth", "3", "-name", "*"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+        return proc.stdout or ""
+    isoinfo = which("isoinfo")
+    if isoinfo:
+        proc = subprocess.run(
+            [isoinfo, "-f", "-i", iso],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+        return proc.stdout or ""
+    return ""
+
+
+def needed_space(iso_path, drivers):
+    size = os.path.getsize(iso_path) if os.path.isfile(iso_path) else 0
+    extra = 0
+    for item in drivers:
+        if os.path.isdir(item):
+            for dirpath, _, files in os.walk(item):
+                for name in files:
+                    extra += os.path.getsize(os.path.join(dirpath, name))
+        elif os.path.isfile(item):
+            extra += os.path.getsize(item)
+    # extract + work copy + output ISO + slack
+    return size * 3 + extra + 64 * 1024 * 1024
+
+
+def warn_known_driver_hash(driver_dir):
+    folders = []
+    current = os.path.abspath(driver_dir)
+    for _ in range(4):
+        folders.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    seen = set()
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            key = name.lower()
+            if key not in KNOWN_DRIVER_ZIPS or key in seen:
+                continue
+            seen.add(key)
+            path = os.path.join(folder, name)
+            if not os.path.isfile(path):
+                continue
+            digest = sha256_file(path)
+            if digest != KNOWN_DRIVER_ZIPS[key]:
+                eprint(
+                    "Warning: %s does not match the recorded SHA-256. "
+                    "Continuing because this may be your own driver."
+                    % name
+                )
+
+
+def find_updates_sp(os_name, updates_root):
+    if not updates_root or not os.path.isdir(updates_root):
+        return None
+    folder = os.path.join(updates_root, os_name)
+    names = []
+    if os_name == "winxp":
+        names = ["XPSP3.EXE", "WindowsXP-KB936929-SP3-x86-ENU.exe"]
+    elif os_name == "win2000":
+        names = ["W2KSP4.EXE", "W2KSP4_EN.EXE"]
+    elif os_name == "win2003":
+        names = ["W2K3SP2.EXE"]
+    for name in names:
+        hit = find_ci(folder, name)
+        if hit:
+            return hit
+    return None
+
+
+def plan_build(args):
+    reject_unsafe_path(args.iso, "disc path")
+    if args.out:
+        reject_unsafe_path(args.out, "output path")
+    if args.sp:
+        reject_unsafe_path(args.sp, "service pack")
+    for drv in args.driver or []:
+        reject_unsafe_path(drv, "driver folder")
+    if not os.path.isfile(args.iso):
+        raise SlipstreamError("Please give a local disc image file.")
+    info = identify_path(args.iso)
+    if info["architecture"] != "x86":
+        raise SlipstreamError(info["reason"] or "This disc is not 32-bit.")
+    if info["os"] in EXPERIMENTAL and not args.experimental:
+        raise SlipstreamError(info["reason"])
+    if info["os"] not in SUPPORTED and not (args.experimental and info["os"] in EXPERIMENTAL):
+        raise SlipstreamError(info["reason"] or "Unsupported disc.")
+    sp_path = args.sp
+    if not sp_path:
+        sp_path = find_updates_sp(info["os"], args.updates)
+    target_sp = info["service_pack"]
+    if sp_path:
+        named = check_service_pack_package(sp_path, info["os"])
+        if info["service_pack"] >= named:
+            raise SlipstreamError(
+                "This disc is already at service pack %s. Nothing to integrate." % info["service_pack"]
+            )
+        sp_lang = sp_lang_from_name(sp_path)
+        if sp_lang and info["language"] not in ("unknown", "") and info["language"] != sp_lang:
+            raise SlipstreamError(
+                "The service pack language (%s) does not match the disc language (%s)."
+                % (sp_lang, info["language"])
+            )
+        target_sp = named
+    drivers = []
+    for drv in args.driver or []:
+        if not os.path.isdir(drv):
+            raise SlipstreamError("Driver folder not found: %s" % drv)
+        meta = driver_class_and_files(drv)
+        refuse_driver_if_needed(drv, meta)
+        warn_known_driver_hash(drv)
+        drivers.append((drv, meta))
+    need = needed_space(args.iso, [d[0] for d in drivers] + ([sp_path] if sp_path else []))
+    free = free_bytes(args.out or args.iso)
+    plan = {
+        "info": info,
+        "sp_path": sp_path,
+        "target_sp": target_sp,
+        "drivers": drivers,
+        "need_bytes": need,
+        "free_bytes": free,
+        "out": args.out,
+    }
+    if free < need:
+        raise SlipstreamError(
+            "Not enough free space. Need about %d MB, have %d MB."
+            % (need // (1024 * 1024), free // (1024 * 1024))
+        )
+    return plan
+
+
+def print_plan(plan, dry_run=False):
+    info = plan["info"]
+    print("DRY RUN" if dry_run else "PLAN")
+    print("Original image stays unchanged.")
+    print("OS: %s %s" % (info["os"], info["edition"]))
+    print("Language: %s" % info["language"])
+    print("Current service pack: %s" % info["service_pack"])
+    if plan["sp_path"]:
+        print("Will integrate service pack: %s" % os.path.basename(plan["sp_path"]))
+    else:
+        print("No service pack file given. Disc service pack stays %s." % info["service_pack"])
+    if plan["drivers"]:
+        print("Drivers to add:")
+        for path, meta in plan["drivers"]:
+            label = meta.get("description") or meta.get("service") or os.path.basename(path.rstrip("/"))
+            print("  %s (%s, unofficial/unsigned unless the package says otherwise)" % (
+                label, meta["kind"]
+            ))
+    else:
+        print("No drivers selected.")
+    print("Volume label kept: %s" % (info["volume_label"] or "(from disc)"))
+    print("Free space check: need %d MB, have %d MB" % (
+        plan["need_bytes"] // (1024 * 1024), plan["free_bytes"] // (1024 * 1024)
+    ))
+    print("The tool's own Wine service pack step has not yet been run on a real disc.")
+    print("Not tested: full install to the desktop, full NVMe install, real hardware, wired network drivers.")
+
+
+def refuse_overwrite(args):
+    if args.out and os.path.abspath(args.out) == os.path.abspath(args.iso):
+        raise SlipstreamError("Output path must be a new file. The original image is never overwritten.")
+
+
+def build(args):
+    original_hash = sha256_file(args.iso)
+    refuse_overwrite(args)
+    plan = plan_build(args)
+    print_plan(plan, dry_run=args.dry_run)
+    if args.dry_run:
+        after = sha256_file(args.iso)
+        if after != original_hash:
+            raise SlipstreamError("internal error: original image changed during dry run")
+        print("Dry run finished. No files were written.")
+        return 0
+    if not args.out:
+        raise SlipstreamError("Please give --out for the new ISO.")
+    refuse_overwrite(args)
+    work = tempfile.mkdtemp(prefix="rnslip-work-")
+    try:
+        tree = os.path.join(work, "tree")
+        boot = os.path.join(work, "BOOT.BIN")
+        extract_iso(args.iso, tree)
+        boot_info = iso_boot_info(args.iso)
+        extract_boot_image(args.iso, boot)
+        load_size = boot_info.get("load_size") or 4
+        if plan["sp_path"]:
+            integrate_service_pack(tree, plan["sp_path"])
+            after_sp = detect_from_tree(tree, plan["info"]["volume_label"])
+            if after_sp["service_pack"] < plan["target_sp"]:
+                raise SlipstreamError(
+                    "Service pack integration finished, but the disc is still at service pack %s. Expected %s."
+                    % (after_sp["service_pack"], plan["target_sp"])
+                )
+        added = []
+        for index, (drv, meta) in enumerate(plan["drivers"], 1):
+            if meta["kind"] == "textmode":
+                result = insert_textmode_driver(tree, drv)
+            else:
+                result = insert_pnp_driver(tree, drv, "NIC%02d" % index)
+            added.append(result)
+        label = plan["info"]["volume_label"] or iso_volume_label(args.iso)
+        rebuild_iso(tree, boot, label, args.out, load_size)
+        after = sha256_file(args.iso)
+        if after != original_hash:
+            raise SlipstreamError("internal error: original image changed")
+        print("RESULT")
+        print("Wrote: %s" % args.out)
+        print("OS: %s %s" % (plan["info"]["os"], plan["info"]["edition"]))
+        print("Service pack now: %s" % plan["target_sp"])
+        print("Drivers added: %s" % (", ".join(r.get("service") or r.get("folder") or "?" for r in added) or "(none)"))
+        print("Original image SHA-256 unchanged: %s" % original_hash)
+        print("The tool's own Wine service pack step has not yet been run on a real disc.")
+        print("Not tested: full install to the desktop, full NVMe install, real hardware, wired network drivers.")
+        return 0
+    except Exception:
+        if args.out and os.path.isfile(args.out):
+            try:
+                os.remove(args.out)
+            except OSError:
+                pass
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def enable_tools(dry_run=False):
+    ok, arch = wine_supported_here()
+    if not ok:
+        raise SlipstreamError(
+            "Slipstream tools need an x86 or amd64 Debian PC. This machine is %s (for example ARM). Wine 32-bit is not available here."
+            % arch
+        )
+    commands = []
+    if os.path.isfile("/etc/debian_version"):
+        packages = ["wine", "xorriso", "p7zip-full", "genisoimage", "fonts-wine"]
+        if arch in ("x86_64", "amd64"):
+            commands.append(["dpkg", "--add-architecture", "i386"])
+            packages.extend(["wine32:i386", "wine64", "libwine:i386"])
+        else:
+            packages.append("wine32")
+        commands.append(["apt-get", "update"])
+        commands.append(["apt-get", "install", "-y"] + packages)
+    else:
+        raise SlipstreamError("Automatic tool install is written for Debian. Install wine, wine32, xorriso, and 7z yourself.")
+    print("These packages are installed only when you turn slipstream on:")
+    if arch in ("x86_64", "amd64"):
+        print("  wine, wine32:i386, wine64, libwine:i386, fonts-wine, xorriso, p7zip-full, genisoimage")
+    else:
+        print("  wine, wine32, fonts-wine, xorriso, p7zip-full, genisoimage")
+    if dry_run:
+        print("Dry run: no packages installed.")
+        return 0
+    if os.geteuid() != 0:
+        raise SlipstreamError("Installing Wine needs root. Run this from the RetroNAS menu, or with sudo.")
+    env = os.environ.copy()
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    for cmd in commands:
+        print("+", " ".join(cmd))
+        proc = subprocess.run(cmd, env=env)
+        if proc.returncode != 0:
+            raise SlipstreamError("Package install failed: %s" % cmd[0])
+    print("Slipstream tools are installed.")
+    return 0
+
+
+def tools_status():
+    ok, arch = wine_supported_here()
+    print("host architecture: %s" % arch)
+    print("wine supported on this architecture: %s" % ("yes" if ok else "no"))
+    for name in ("wine", "xorriso", "7z", "isoinfo"):
+        print("%s: %s" % (name, which(name) or "missing"))
+    if not ok:
+        print("This architecture cannot run the 32-bit Windows service pack under Wine.")
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="RetroNAS Windows 2000/XP disc slipstream")
+    sub = parser.add_subparsers(dest="cmd")
+    p_id = sub.add_parser("identify")
+    p_id.add_argument("iso")
+    p_build = sub.add_parser("build")
+    p_build.add_argument("iso")
+    p_build.add_argument("--out")
+    p_build.add_argument("--sp")
+    p_build.add_argument("--driver", action="append", default=[])
+    p_build.add_argument("--updates", default=os.environ.get("WIN_UPDATES_ROOT", ""))
+    p_build.add_argument("--dry-run", action="store_true")
+    p_build.add_argument("--experimental", action="store_true")
+    p_ins = sub.add_parser("insert-driver")
+    p_ins.add_argument("tree")
+    p_ins.add_argument("driver_dir")
+    p_ins.add_argument("--service")
+    p_ins.add_argument("--description")
+    p_en = sub.add_parser("enable-tools")
+    p_en.add_argument("--dry-run", action="store_true")
+    sub.add_parser("tools-status")
+    p_iso = sub.add_parser("rebuild-iso")
+    p_iso.add_argument("tree")
+    p_iso.add_argument("boot_image")
+    p_iso.add_argument("label")
+    p_iso.add_argument("out")
+    p_iso.add_argument("--load-size", type=int, default=4)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "identify":
+            info = identify_path(args.iso)
+            print_identify(info)
+            return 0 if info["supported"] or info["experimental"] else 2
+        if args.cmd == "build":
+            return build(args)
+        if args.cmd == "insert-driver":
+            meta = driver_class_and_files(args.driver_dir)
+            refuse_driver_if_needed(args.driver_dir, meta)
+            if meta["kind"] == "textmode":
+                result = insert_textmode_driver(args.tree, args.driver_dir, args.service, args.description)
+            else:
+                folder = (args.service or meta.get("service") or "NIC01")
+                folder = re.sub(r"[^A-Za-z0-9]", "", folder)[:8] or "NIC01"
+                result = insert_pnp_driver(args.tree, args.driver_dir, folder)
+            print("inserted %s driver %s files=%s" % (result["kind"], result.get("service") or result.get("folder"), ",".join(result.get("files") or [])))
+            return 0
+        if args.cmd == "enable-tools":
+            return enable_tools(dry_run=args.dry_run)
+        if args.cmd == "tools-status":
+            return tools_status()
+        if args.cmd == "rebuild-iso":
+            rebuild_iso(args.tree, args.boot_image, args.label, args.out, args.load_size)
+            print("wrote %s" % args.out)
+            return 0
+        parser.print_help()
+        return 1
+    except SlipstreamError as exc:
+        eprint("Refused: %s" % exc)
+        return 2
+    except subprocess.TimeoutExpired:
+        eprint("Refused: the service pack helper timed out.")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

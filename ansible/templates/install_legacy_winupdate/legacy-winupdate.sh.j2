@@ -7,6 +7,13 @@
 # Add "pause" to wait for Enter.
 #
 CLI="${WIN_UPDATES_CLI:-{{ retronas_root }}/bin/retronas-win-updates}"
+CONF="${WIN_UPDATES_CONF:-{{ win_updates_conf }}}"
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+ROOT="${WIN_UPDATES_ROOT:-{{ win_updates_path }}}"
+PORT="${WIN_UPDATES_PORT:-{{ win_updates_port }}}"
 PAUSE=0
 ARGS=()
 for arg in "$@"; do
@@ -48,11 +55,21 @@ Storage defaults to link (proxy online files, no local copy).
   retronas-win-updates sync --os winxp --mirror
   retronas-win-updates pin IE8XP
 
-Windows 2000-8.1:
+Windows 2000-10:
   1. Install ROOTSUPD / root certs
-  2. Install Legacy Update
+  2. Install Legacy Update from legacyupdate.net
   3. Import /clients/retronas-wu.reg
   4. Reboot and run Windows Update
+
+Driver share:
+  windows/updates/drivers/<OS>/
+  Graphics, Sound, Network, Chipset, Runtimes, Game wrappers
+  Links by default. R. Loew PATCHMEM, PATCH137 and TRIM are link only.
+
+Slipstream a Windows 2000 or XP disc you own:
+  retronas-win-slipstream identify /path/to/disc.iso
+  retronas-win-slipstream build /path/to/disc.iso --sp /path/to/sp.exe --out /path/to/new.iso --dry-run
+  Turn tools on first: retronas-win-slipstream enable-tools
 
 Windows 95/98/ME/NT 4.0:
   1. Append /clients/hosts to the Windows HOSTS file
@@ -73,6 +90,18 @@ case "${COMMAND}" in
   ai-discover) "${CLI}" ai-discover "$@" ;;
   watchlist) "${CLI}" watchlist "$@" ;;
   import) "${CLI}" import "$@" ;;
+  slipstream) "${CLI}" slipstream "$@" ;;
+  drivers)
+    "${CLI}" rebuild-index >/dev/null
+    echo "Driver share: ${ROOT:-}/drivers"
+    echo "HTTP: http://<retronas-ip>:${PORT:-8115}/drivers/"
+    echo "Samba: \\\\ <retronas-ip>\\win-updates\\drivers"
+    echo "FTP: ftp://<retronas-ip>/windows/updates/drivers/"
+    if [ -f "${ROOT:-}/drivers/README.txt" ]; then
+      echo
+      cat "${ROOT}/drivers/README.txt"
+    fi
+    ;;
   status|list|client-info|rebuild-index|verify-checksums|storage|prune)
     "${CLI}" "${COMMAND}" "$@"
     ;;
@@ -80,7 +109,7 @@ case "${COMMAND}" in
     "${CLI}" "${COMMAND}" "$@"
     ;;
   *)
-    echo "Usage: $0 status|list|client-info|rebuild-index|verify-checksums|path|apps|ai-discover|watchlist|sync|storage|prune|pin|evict|guide [pause]"
+    echo "Usage: $0 status|list|client-info|rebuild-index|verify-checksums|path|apps|ai-discover|watchlist|sync|storage|prune|pin|evict|slipstream|drivers|guide [pause]"
     maybe_pause
     exit 1
     ;;

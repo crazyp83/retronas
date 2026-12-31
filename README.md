@@ -2594,9 +2594,11 @@ Tests: `scripts/maint/tests/test-mac-updates.sh`.
 
 The *Install* menu entry *legacy-winupdate* (index `130`) creates a local
 HTTP/1.0 patch cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0, 2000,
-XP, Vista, 7 and 8.1. Vintage clients can browse
+XP, Server 2003, Vista, 7, 8, 8.1 and 10. Vintage clients can browse
 `http://<retronas-ip>:8115/`, the Samba share `[win-updates]`, or FTP
 `windows/updates/` without modern TLS.
+The same module can slipstream a Windows XP or 2000 disc you own, and it
+publishes a driver share under `windows/updates/drivers/`.
 
 RetroNAS does **not** include Microsoft binaries. Copy licensed service packs,
 root cert updates, Legacy Update / Windows Update Restored helpers, and
@@ -2605,8 +2607,8 @@ WSUS Offline CE repositories into the per-OS folders. Optional
 `/etc/retronas/win-updates-sources.json`.
 
 Folders: `dos/`, `win3x/`, `win95/`, `win98/`, `winme/`, `winnt4/`,
-`win2000/`, `winxp/`, `winvista/`, `win7/`, `win81/`, `wsusoffline/`,
-`legacyupdate/`, `wur/`, `certs/`, `clients/`.
+`win2000/`, `winxp/`, `win2003/`, `winvista/`, `win7/`, `win8/`, `win81/`,
+`win10/`, `drivers/`, `wsusoffline/`, `legacyupdate/`, `wur/`, `certs/`, `clients/`.
 
 Windows 2000–8.1 clients import `/clients/retronas-wu.reg` (`WUServer`,
 `WUStatusServer`, `UseWUServer=1`) after root certs and Legacy Update.
@@ -2625,9 +2627,10 @@ Full notes: `doc/legacy_winupdate.md`.
 
 CLI: `/opt/retronas/bin/retronas-win-updates` (`status`, `list`, `import`,
 `rebuild-index`, `verify-checksums`, `client-info`, `path`, `sync`,
-`storage`, `prune`, `pin`, `evict`, `apps`, `ai-discover`, `watchlist`).
+`storage`, `prune`, `pin`, `evict`, `apps`, `ai-discover`, `watchlist`,
+`slipstream`). Disc slipstream: `/opt/retronas/bin/retronas-win-slipstream`.
 
-Tests: `tests/test-win-updates.sh`.
+Tests: `tests/test-win-updates.sh` and `tests/test-win-slipstream.sh`.
 
 ## Optional: Meatloaf HTTP Disk Server
 

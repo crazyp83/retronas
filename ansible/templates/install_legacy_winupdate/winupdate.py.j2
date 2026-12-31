@@ -33,8 +33,8 @@ ADVERTISE = "{{ win_updates_advertise }}"
 
 OS_DIRS = [
     "dos", "win3x", "win95", "win98", "winme", "winnt4",
-    "win2000", "winxp", "winvista", "win7", "win81",
-    "wsusoffline", "legacyupdate", "wur", "certs", "clients",
+    "win2000", "winxp", "win2003", "winvista", "win7", "win8", "win81", "win10",
+    "wsusoffline", "legacyupdate", "wur", "certs", "clients", "drivers",
 ]
 
 OS_ALIASES = {
@@ -46,9 +46,12 @@ OS_ALIASES = {
     "winnt4": "winnt4", "nt4": "winnt4", "nt": "winnt4",
     "win2000": "win2000", "2000": "win2000", "win2k": "win2000",
     "winxp": "winxp", "xp": "winxp",
+    "win2003": "win2003", "2003": "win2003", "win2k3": "win2003",
     "winvista": "winvista", "vista": "winvista",
     "win7": "win7", "7": "win7",
-    "win81": "win81", "81": "win81", "win8": "win81", "8.1": "win81",
+    "win8": "win8", "8": "win8",
+    "win81": "win81", "81": "win81", "8.1": "win81",
+    "win10": "win10", "10": "win10",
     "wsusoffline": "wsusoffline", "wsus": "wsusoffline",
     "legacyupdate": "legacyupdate", "legacy": "legacyupdate",
     "wur": "wur", "windowsupdaterestored": "wur",
@@ -57,7 +60,7 @@ OS_ALIASES = {
 
 PATH_OS = [
     "dos", "win3x", "win95", "win98", "winme", "winnt4",
-    "win2000", "winxp", "winvista", "win7", "win81",
+    "win2000", "winxp", "win2003", "winvista", "win7", "win8", "win81", "win10",
 ]
 
 # Ordered upgrade steps. names are preferred 8.3 / short filenames.
@@ -65,12 +68,12 @@ PATHS = {
     "dos": [
         ("DOS622SU", "MS-DOS 6.22 Step-Up / updates", ["DOS622SU.EXE", "STEPUP.EXE", "62SETUP.EXE"]),
         ("DOSY2K", "MS-DOS Y2K patches", ["DOSY2K.EXE", "Y2KDOS.EXE"]),
-        ("HIMEMX", "HIMEMX extended memory manager", ["HIMEMX.EXE", "HIMEMX.ZIP"]),
+        ("HIMEMX", "HIMEMX extended memory manager", ["HIMEMX.EXE", "HIMEMX.ZIP", "HimemX340.zip"]),
         ("JEMM", "JEMM / JEMMEX memory manager", ["JEMMEX.EXE", "JEMM.ZIP"]),
         ("PKTDRV", "Packet drivers", ["PKTDRV.ZIP", "PACKET.ZIP"]),
         ("MTCP", "mTCP TCP/IP suite (HTGET/FTP)", ["MTCP.ZIP", "MTCPCFG.ZIP"]),
         ("ETHERDFS", "EtherDFS client", ["ETHERDFS.ZIP", "ETHDFS.EXE"]),
-        ("CTMOUSE", "CuteMouse driver", ["CTMOUSE.EXE", "CUTEMOUS.ZIP"]),
+        ("CTMOUSE", "CuteMouse driver", ["CTMOUSE.EXE", "CUTEMOUS.ZIP", "CTMOUSE.ZIP"]),
     ],
     "win3x": [
         ("W311UPD", "Windows 3.1 to 3.11 update", ["W311UPD.EXE", "WW0981.EXE"]),
@@ -110,39 +113,55 @@ PATHS = {
         ("W2KUR1", "Windows 2000 Update Rollup 1", ["W2KUR1.EXE"]),
         ("IE6W2K", "Internet Explorer 6 for Windows 2000", ["IE6W2K.EXE"]),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
-        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
         ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
     ],
     "winxp": [
         ("XPSP3", "Windows XP Service Pack 3", ["XPSP3.EXE", "WindowsXP-KB936929-SP3-x86-ENU.exe"]),
         ("IE8XP", "Internet Explorer 8 for Windows XP", ["IE8-XP.EXE", "IE8XP.EXE"]),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
-        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
         ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
     ],
     "winvista": [
         ("VISTASP2", "Windows Vista Service Pack 2", ["VISTASP2.EXE"]),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
-        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
         ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
     ],
     "win7": [
         ("WIN7SP1", "Windows 7 Service Pack 1", ["WIN7SP1.EXE"]),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
-        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
         ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
     ],
     "win81": [
         ("WIN81U1", "Windows 8.1 Update / servicing stack", ["WIN81U1.EXE", "WINBLUE.MSU"]),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
-        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
         ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "win2003": [
+        ("W2K3SP2", "Windows Server 2003 Service Pack 2", ["W2K3SP2.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "win8": [
+        ("WIN8UPD", "Windows 8 updates / servicing stack", ["WIN8UPD.EXE"]),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
+        ("WSUSOFF", "WSUS Offline CE client/repository", ["UpdateInstaller.exe", "WSUSOFF.EXE"]),
+    ],
+    "win10": [
+        ("WIN10UPD", "Windows 10 cumulative updates", ["WIN10UPD.EXE", "WIN10UPD.MSU"]),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe", "LegacyUpdate-1.14.1.exe"]),
     ],
 }
 
 SHARED_SEARCH = {
-    "ROOTSUPD": ["certs", "win95", "win98", "winme", "winnt4", "win2000", "winxp", "winvista", "win7", "win81"],
-    "LEGACYUPD": ["legacyupdate", "win2000", "winxp", "winvista", "win7", "win81"],
+    "ROOTSUPD": ["certs", "win95", "win98", "winme", "winnt4", "win2000", "winxp", "win2003", "winvista", "win7", "win8", "win81", "win10"],
+    "LEGACYUPD": ["legacyupdate", "win2000", "winxp", "win2003", "winvista", "win7", "win8", "win81", "win10"],
     "WSUSOFF": ["wsusoffline"],
     "WUR31": ["wur", "win95", "win98", "winme", "winnt4"],
 }
@@ -180,6 +199,9 @@ PATH_TAGS = {
     "VISTASP2": ("required", "system-update"),
     "WIN7SP1": ("required", "system-update"),
     "WIN81U1": ("required", "system-update"),
+    "W2K3SP2": ("required", "system-update"),
+    "WIN8UPD": ("required", "system-update"),
+    "WIN10UPD": ("required", "system-update"),
     "ROOTSUPD": ("required", "system-update"),
     "WUR31": ("required", "system-update"),
     "LEGACYUPD": ("required", "system-update"),
@@ -223,18 +245,17 @@ APPS = {
         ("CALMIRA", "Calmira II shell", ["CALMIRA.ZIP", "CALMIRA.EXE"], "recommended", "everyday", "Windows 95-like shell replacement for Windows 3.x."),
         ("PSP3", "Paint Shop Pro 3", ["PSP3.EXE", "PSP30.ZIP"], "recommended", "everyday", "Popular 16-bit image viewer and editor."),
         ("WINPLAY3", "WinPlay3 MP3 player", ["WINPLAY3.EXE", "WP3.ZIP"], "recommended", "everyday", "Lightweight MP3 player for Windows 3.x."),
-        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB RAM, WFW 3.11 support and vmm4gfix."),
-        ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP for Windows 3.x and 9x VMs."),
-        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver helper for modern chipsets."),
-        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "recommended", "modern-hardware", "USB 2.0 stack used when staging Windows 3.11 toward 98SE-era hardware."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE", "PATCHER9X.ZIP"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB RAM, WFW 3.11 support and vmm4gfix."),
+        ("VBESVGA", "vbesvga.drv VESA display", ["VBESVGA.ZIP", "VBESVGA.DRV"], "recommended", "modern-hardware", "VESA desktop driver for Windows 3.1. Needs a VESA BIOS."),
+        ("WINVBE", "WINVBE display helper", ["WINVBE.ZIP"], "recommended", "modern-hardware", "VESA display helper for Windows 3.x."),
+        ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "Link only. SATA, AHCI, NVMe and 48-bit LBA patches. License forbids shared-network copies."),
+        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Watler HDA2.DLL. The author's readme says it is a wave driver for Windows 3.1."),
     ],
     "win95": [
-        ("DX81", "DirectX 8.1 for Windows 95", ["DX81.EXE", "DX81NTeng.exe"], "required", "runtime", "Last DirectX runtime family that still targets Windows 95."),
+        ("DX80A", "DirectX 8.0a for Windows 95", ["DX80A.EXE", "DX80.EXE", "DX81.EXE"], "required", "runtime", "Last DirectX for Windows 95 is 8.0a. DirectX 8.1 does not support Windows 95. Supply your own file."),
         ("VB6RT", "Visual Basic 6 runtime", ["VB6RT.EXE", "VBRun60.exe"], "required", "runtime", "Needed by many late-90s utilities and games."),
         ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common Win9x tools."),
         ("USBUPD", "Windows 95 USB supplement", ["USBUPD.EXE", "usbsupp.exe"], "required", "system-update", "OHCI/UHCI USB support for later Windows 95 revisions."),
-        ("NUSB36", "NUSB 3.6 USB stack", ["NUSB36.EXE", "NUSB33.EXE"], "required", "system-update", "USB 2.0 stack commonly paired with 98SE; listed so 95-era installs can stage it for the next hop."),
         ("7ZIP95", "7-Zip for Windows 95", ["7ZIP95.EXE", "7Z920.EXE", "7Z465.EXE"], "required", "utility", "Last 7-Zip builds that still install on Windows 95."),
         ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
         ("WINAMP", "Winamp 2.95", ["WINAMP.EXE", "WINAMP295.EXE"], "recommended", "everyday", "Classic lightweight media player for Win9x."),
@@ -243,13 +264,11 @@ APPS = {
         ("DAEMON", "Daemon Tools 3.47", ["DAEMON.EXE", "DAEMON347.EXE"], "recommended", "utility", "Mount ISO images without burning discs."),
         ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
         ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
-        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
-        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE", "PATCHER9X.ZIP"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
         ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE"], "recommended", "modern-hardware", "From-scratch Windows 95/98SE DirectDraw, Direct3D, OpenGL and Glide driver."),
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "Lets Windows 95 boot on newer AMD CPUs."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "win98": [
         ("DX81", "DirectX 8.1 / 9.0c for Windows 98", ["DX81.EXE", "DX90C.EXE", "directx_9c.exe"], "required", "runtime", "DirectX runtime used by games and media apps."),
@@ -264,13 +283,12 @@ APPS = {
         ("DAEMON", "Daemon Tools 3.47", ["DAEMON.EXE", "DAEMON347.EXE"], "recommended", "utility", "Mount ISO images without burning discs."),
         ("RETROZ", "RetroZilla / Opera", ["RETROZ.EXE", "OPERA.EXE"], "recommended", "everyday", "Modern-enough browser for archived sites and LAN pages."),
         ("CPUZ", "CPU-Z / HWiNFO", ["CPUZ.EXE", "HWINF32.EXE"], "recommended", "maintenance", "CPU, board and sensor inventory."),
-        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME."),
-        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
-        ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE"], "recommended", "modern-hardware", "From-scratch Windows 98SE/95 DirectDraw, Direct3D, OpenGL and Glide driver."),
+        ("KERNELX", "KernelEx", ["KERNELX.EXE", "KERNELEX.EXE"], "recommended", "runtime", "Compatibility layer so some later Win32 apps run on 98/ME. Not for Windows 95."),
+        ("PATCHER9X", "PATCHER9X v0.9.91", ["PATCHER9X.EXE", "PATCHER9.EXE", "PATCHER9X.ZIP"], "recommended", "modern-hardware", "Fixes TLB invalidation on AMD Zen 2+ and Intel 11th-gen+, integrates rloew PATCHMEM for >512 MB / 1-2 GB+ RAM, and includes vmm4gfix."),
+        ("VELOCITY", "Velocity9x GPU driver", ["VELOCITY.EXE", "VELOC9X.EXE", "VELOCITY.ZIP"], "recommended", "modern-hardware", "From-scratch Windows 98SE/95 DirectDraw, Direct3D, OpenGL and Glide driver."),
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winme": [
         ("DX90C", "DirectX 9.0c for Windows ME", ["DX90C.EXE", "directx_9c.exe"], "required", "runtime", "Final DirectX 9 runtime for Windows ME."),
@@ -291,7 +309,6 @@ APPS = {
         ("SOFTGPU", "SoftGPU VESA 2D/3D", ["SOFTGPU.EXE", "SOFTGPU.ZIP"], "recommended", "modern-hardware", "VESA 2D/3D successor to VBEMP9x for modern GPUs and VMs."),
         ("FIX95CPU", "FIX95CPU AMD patch", ["FIX95CPU.EXE", "FIX95CPU.ZIP"], "recommended", "modern-hardware", "CPU compatibility helper kept with the 9x modern-hardware set."),
         ("RLOEWSAT", "rloew SATA / AHCI / NVMe / LBA patches", ["RLOEWSAT.EXE", "AHCI.EXE", "NVME.EXE"], "recommended", "modern-hardware", "SATA, AHCI, NVMe and 48-bit LBA patches for disks larger than 137 GB."),
-        ("HDA2", "HDA2.DLL Intel HD Audio", ["HDA2.DLL", "HDA2.EXE"], "recommended", "modern-hardware", "Intel HD Audio driver for modern chipsets."),
     ],
     "winnt4": [
         ("DOTNET", ".NET / runtime pack for NT 4.0", ["DOTNET.EXE", "NETFX.EXE"], "required", "runtime", "Period .NET or equivalent runtime pack where the OS supports it."),
@@ -382,6 +399,26 @@ APPS = {
         ("IMGBURN", "ImgBurn", ["IMGBURN.EXE"], "recommended", "utility", "Burn or write ISO images."),
         ("MYPAL", "Supermium / MyPal", ["MYPAL.EXE", "SUPERMIUM.EXE"], "recommended", "everyday", "Maintained browser for Windows 8.1."),
         ("EVTHING", "Everything search", ["EVTHING.EXE", "EVERYTHING.EXE"], "recommended", "everyday", "Instant filename search."),
+    ],
+    "win2003": [
+        ("DOTNET", ".NET Framework for Windows Server 2003", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX June 2010 extras", ["DXSETUP.EXE", "DX90C.EXE"], "required", "runtime", "Optional DirectX files. Supply your own file."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"], "required", "system-update", "Supported way to restore Windows Update on Server 2003."),
+    ],
+    "win8": [
+        ("DOTNET", ".NET Framework for Windows 8", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX runtime", ["DXSETUP.EXE", "DX90C.EXE"], "required", "runtime", "DirectX runtime for games and media."),
+        ("ROOTSUPD", "Root certificate update", ["ROOTSUPD.EXE"], "required", "system-update", "Refresh root CAs so browsers and updaters can validate TLS."),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"], "required", "system-update", "Supported way to restore Windows Update on Windows 8."),
+    ],
+    "win10": [
+        ("DOTNET", ".NET Framework for Windows 10", ["DOTNET.EXE", "dotnetfx.exe"], "required", "runtime", ".NET runtime used by many desktop apps."),
+        ("VCRUNTIME", "Visual C++ runtime", ["VCRUNTIME.EXE", "VCREDIST.EXE"], "required", "runtime", "MSVC runtime DLLs used by common tools."),
+        ("DXSETUP", "DirectX June 2010 extras", ["DXSETUP.EXE"], "recommended", "runtime", "Optional files for older games."),
+        ("LEGACYUPD", "Legacy Update installer", ["LEGACYUPD.EXE", "LegacyUpdate.exe"], "recommended", "system-update", "On Windows 10 this is mainly another way to open Windows Update."),
     ],
 }
 
@@ -862,7 +899,7 @@ def step_status(root, os_name):
             href = "proxy/%s" % (online_id or step_id)
             filename = online.get("filename") or names[0]
         else:
-            badge = "[MISSING]"
+            badge = "[MISSING] supply your own file"
             href = ""
         rows.append({
             "step": index,
@@ -951,7 +988,7 @@ def app_status(root, os_name):
             href = "proxy/%s/%s" % (os_name, online_id or item_id)
             filename = online.get("filename") or names[0]
         else:
-            badge = "[MISSING]"
+            badge = "[MISSING] supply your own file"
             href = ""
         rows.append({
             "id": item_id,
@@ -974,7 +1011,6 @@ def app_status(root, os_name):
 
 MODERN_HARDWARE_EXTRA = {
     "dos": ["HIMEMX", "JEMM"],
-    "win95": ["NUSB36"],
     "win98": ["NUSB36"],
     "winme": ["NUSB36"],
 }
@@ -1208,8 +1244,10 @@ def landing_page(root, port):
     url = base_url(port)
     parts = []
     parts.append("<P>LAN cache for MS-DOS, Windows 3.x, 95, 98/98SE, ME, NT 4.0, "
-                 "2000, XP, Vista, 7 and 8.1. Open this page in IE 3/4/5/6 or "
+                 "2000, XP, Server 2003, Vista, 7, 8, 8.1 and 10. Open this page in IE 3/4/5/6 or "
                  "download files with mTCP <TT>HTGET</TT>.</P>")
+    parts.append("<P>Driver share: <A HREF=\"/drivers/\">/drivers/</A>. "
+                 "Links by default. Add a local copy only if the license allows it.</P>")
     parts.append("<P>HTTP: <TT>%s/</TT><BR>Samba: <TT>\\\\%s\\win-updates</TT><BR>"
                  "FTP: <TT>ftp://%s/windows/updates/</TT></P>" % (
                      html_escape(url), html_escape(lan_ip()), html_escape(lan_ip())))
@@ -1228,7 +1266,7 @@ def landing_page(root, port):
     parts.append("<P>Required utilities and recommended everyday apps: <A HREF=\"/apps\">/apps</A></P>")
     parts.append("<H2>Built-in Windows Update clients</H2>")
     parts.append("<UL>")
-    parts.append("<LI>Windows 2000 / XP / Vista / 7 / 8.1: download "
+    parts.append("<LI>Windows 2000 / XP / Server 2003 / Vista / 7 / 8 / 8.1 / 10: download "
                  "<A HREF=\"/clients/retronas-wu.reg\">retronas-wu.reg</A>, "
                  "install root certs, then install "
                  "<A HREF=\"/legacyupdate/\">Legacy Update</A> so Automatic Updates "
@@ -1256,7 +1294,7 @@ def landing_page(root, port):
         rows = rows + extra_cached_files(root, os_name, known_paths) + extra_online_items(root, os_name, known_ids, known_paths)
         any_listed = False
         for row in rows:
-            if row.get("badge") == "[MISSING]":
+            if str(row.get("badge") or "").startswith("[MISSING]"):
                 continue
             any_listed = True
             href = row.get("href") or row.get("path") or ""
@@ -1271,7 +1309,7 @@ def landing_page(root, port):
     parts.append("<P>Windows 9x Start Menu - Windows Update uses IE 4/5/6. "
                  "After the hosts file points Microsoft Update names at RetroNAS, "
                  "the built-in tool reaches this HTTP/1.0 server or Windows Update Restored.</P>")
-    parts.append("<P>Windows 2000-8.1 Automatic Updates reads "
+    parts.append("<P>Windows 2000 through 10 Automatic Updates reads "
                  "<TT>HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate</TT> "
                  "(<TT>WUServer</TT>, <TT>WUStatusServer</TT>) and "
                  "<TT>AU\\UseWUServer=1</TT> from the .reg file. "
@@ -1284,7 +1322,7 @@ def paths_index_page(root):
     parts = ["<P>Ordered upgrade paths. [LOCAL] is hosted on RetroNAS. "
              "[CACHED] is an on-demand copy. [ONLINE LINK] is fetched through "
              "this HTTP/1.0 server without keeping the file. [MISSING] means "
-             "copy a licensed file into the OS folder or add a source URL.</P><UL>"]
+             "supply your own file: copy a licensed file into the OS folder or add a source URL.</P><UL>"]
     for os_name in PATH_OS:
         parts.append("<LI><A HREF=\"/paths/%s\">%s</A></LI>" % (os_name, os_name))
     parts.append("</UL>")
@@ -1303,7 +1341,7 @@ def paths_os_page(root, os_name):
     known_paths = set(row["path"] for row in rows if row.get("path"))
     rows = rows + extra_cached_files(root, os_name, known_paths) + extra_online_items(root, os_name, known_ids, known_paths)
     for row in rows:
-        badge = row.get("badge") or "[MISSING]"
+        badge = row.get("badge") or "[MISSING] supply your own file"
         if row.get("href"):
             link = "<A HREF=\"/%s\">%s</A>" % (html_escape(row["href"]), html_escape(row["filename"]))
         else:
@@ -1585,11 +1623,17 @@ Function DetectOS()
     If Left(ver, 3) = "4.0" Then DetectOS = "winnt4": Exit Function
     If Left(ver, 3) = "5.0" Then DetectOS = "win2000": Exit Function
     If Left(ver, 3) = "5.1" Then DetectOS = "winxp": Exit Function
-    If Left(ver, 3) = "5.2" Then DetectOS = "winxp": Exit Function
+    If Left(ver, 3) = "5.2" Then
+      If InStr(LCase(sh.RegRead("HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProductName")), "server") > 0 Then
+        DetectOS = "win2003": Exit Function
+      End If
+      DetectOS = "winxp": Exit Function
+    End If
     If Left(ver, 3) = "6.0" Then DetectOS = "winvista": Exit Function
     If Left(ver, 3) = "6.1" Then DetectOS = "win7": Exit Function
-    If Left(ver, 3) = "6.2" Then DetectOS = "win81": Exit Function
+    If Left(ver, 3) = "6.2" Then DetectOS = "win8": Exit Function
     If Left(ver, 3) = "6.3" Then DetectOS = "win81": Exit Function
+    If Left(ver, 4) = "10.0" Then DetectOS = "win10": Exit Function
   End If
   Err.Clear
   ver = sh.RegRead("HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\VersionNumber")
@@ -1744,7 +1788,139 @@ def wsus_soap(action, port):
     ) % body
 
 
+def vista_conflict_path(dest):
+    candidate = dest + ".from-vista"
+    if not os.path.exists(candidate):
+        return candidate
+    index = 2
+    while os.path.exists("%s.%d" % (candidate, index)):
+        index += 1
+    return "%s.%d" % (candidate, index)
+
+
+def migrate_vista_folder(root):
+    old = os.path.join(root, "vista")
+    new = os.path.join(root, "winvista")
+    if not os.path.isdir(old):
+        return 0
+    os.makedirs(new, exist_ok=True)
+    moved = 0
+    conflicts = []
+    for dirpath, dirnames, filenames in os.walk(old):
+        rel = os.path.relpath(dirpath, old)
+        dest_dir = new if rel == "." else os.path.join(new, rel)
+        os.makedirs(dest_dir, exist_ok=True)
+        for name in filenames:
+            src = os.path.join(dirpath, name)
+            dst = os.path.join(dest_dir, name)
+            if os.path.exists(dst):
+                kept = vista_conflict_path(dst)
+                shutil.move(src, kept)
+                conflicts.append((dst, kept))
+                moved += 1
+                continue
+            shutil.move(src, dst)
+            moved += 1
+    for dirpath, dirnames, filenames in os.walk(old, topdown=False):
+        try:
+            if not os.listdir(dirpath):
+                os.rmdir(dirpath)
+        except OSError:
+            pass
+    for kept_dest, kept_copy in conflicts:
+        print(
+            "Vista migration conflict: kept %s and saved the vista/ copy as %s"
+            % (kept_dest, kept_copy)
+        )
+    return moved
+
+
+def write_driver_share(root):
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import drivershare
+    except ImportError:
+        return False
+    drivershare.write_share(root)
+    return True
+
+
+def merge_sources(dest_path, shipped_path):
+    if not os.path.isfile(shipped_path):
+        raise SystemExit("shipped sources file missing: %s" % shipped_path)
+    with open(shipped_path, "r") as handle:
+        shipped = json.load(handle)
+    shipped_items = shipped.get("items") if isinstance(shipped, dict) else shipped
+    if not os.path.isfile(dest_path):
+        os.makedirs(os.path.dirname(dest_path) or ".", exist_ok=True)
+        with open(dest_path, "w") as handle:
+            json.dump(shipped, handle, indent=2)
+            handle.write("\n")
+        return "wrote new sources file"
+    with open(dest_path, "r") as handle:
+        local = json.load(handle)
+    if isinstance(local, dict) and "items" in local:
+        items = local["items"]
+    elif isinstance(local, list):
+        items = local
+        local = {"schema_version": 1, "items": items}
+    else:
+        raise SystemExit("local sources file is not valid")
+    obsolete = {
+        ("win3x", "SOFTGPU"), ("win3x", "NUSB36"),
+        ("win95", "KERNELX"), ("win95", "NUSB36"), ("win95", "DX81"),
+        ("win95", "HDA2"), ("win98", "HDA2"), ("winme", "HDA2"),
+    }
+    kept = []
+    for item in items:
+        os_name = item.get("os")
+        if os_name == "vista":
+            item["os"] = "winvista"
+        key = (canon_os(item.get("os")) or item.get("os"), item.get("id"))
+        if key in obsolete and not (item.get("url") or "").strip():
+            continue
+        kept.append(item)
+    items = kept
+    index = {}
+    for item in items:
+        index[(canon_os(item.get("os")) or item.get("os"), item.get("id"))] = item
+    added = 0
+    filled = 0
+    for item in shipped_items:
+        key = (canon_os(item.get("os")) or item.get("os"), item.get("id"))
+        current = index.get(key)
+        if current is None:
+            items.append(dict(item))
+            index[key] = items[-1]
+            added += 1
+            continue
+        if not (current.get("url") or "").strip() and (item.get("url") or "").strip():
+            current["url"] = item["url"]
+            if item.get("sha256"):
+                current["sha256"] = item["sha256"]
+            if item.get("filename"):
+                current["filename"] = item["filename"]
+            if item.get("dest"):
+                current["dest"] = item["dest"]
+            filled += 1
+        if item.get("title") and current.get("title") in (
+            "DirectX 8.1", "DirectX 8.1 for Windows 95", "KernelEx"
+        ):
+            current["title"] = item["title"]
+    local["items"] = items
+    tmp = dest_path + ".new"
+    with open(tmp, "w") as handle:
+        json.dump(local, handle, indent=2)
+        handle.write("\n")
+    os.replace(tmp, dest_path)
+    return "merged sources: added %d, filled %d empty URLs" % (added, filled)
+
+
 def write_generated(root, port, sources_path=None):
+    migrate_vista_folder(root)
+    write_driver_share(root)
     refresh_online_catalog(root, sources_path)
     clients = os.path.join(root, "clients")
     os.makedirs(clients, exist_ok=True)
@@ -2040,6 +2216,8 @@ def sync_updates(root, sources_path, os_filter="all", dry_run=False, port=None, 
         if wanted and item_os != wanted and item.get("os") != os_filter:
             if not (wanted == "winvista" and item.get("os") in ("vista", "winvista")):
                 continue
+        if item.get("os") == "vista":
+            item_os = "winvista"
         dest_rel = item.get("dest") or ("%s/%s" % (item_os, item.get("filename", "download.bin")))
         dest = os.path.join(root, dest_rel)
         url = (item.get("url") or "").strip()
@@ -2124,7 +2302,7 @@ def cmd_apps(root, os_name, lookup=False):
         extra = row.get("href") or row["filename"]
         print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
         print("    %s" % row["description"])
-        if lookup and row["badge"] == "[MISSING]":
+        if lookup and str(row["badge"]).startswith("[MISSING]"):
             looked = ai_lookup("%s %s" % (os_name, row["title"]))
             if looked:
                 print("    ai-lookup: %s" % looked)
@@ -2135,7 +2313,7 @@ def cmd_apps(root, os_name, lookup=False):
         extra = row.get("href") or row["filename"]
         print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
         print("    %s" % row["description"])
-        if lookup and row["badge"] == "[MISSING]":
+        if lookup and str(row["badge"]).startswith("[MISSING]"):
             looked = ai_lookup("%s %s" % (os_name, row["title"]))
             if looked:
                 print("    ai-lookup: %s" % looked)
@@ -2146,7 +2324,7 @@ def cmd_apps(root, os_name, lookup=False):
             extra = row.get("href") or row["filename"]
             print("  %s %s [%s] %s - %s" % (row["badge"], row["id"], row["category"], row["title"], extra))
             print("    %s" % row["description"])
-            if lookup and row["badge"] == "[MISSING]":
+            if lookup and str(row["badge"]).startswith("[MISSING]"):
                 looked = ai_lookup("%s %s" % (os_name, row["title"]))
                 if looked:
                     print("    ai-lookup: %s" % looked)
@@ -2184,7 +2362,7 @@ def cmd_path(root, os_name):
         raise SystemExit("unknown OS for path planner")
     print("Upgrade path for %s" % os_name)
     for row in step_status(root, os_name):
-        badge = row.get("badge") or ("[LOCAL]" if row["cached"] else "[MISSING]")
+        badge = row.get("badge") or ("[LOCAL]" if row["cached"] else "[MISSING] supply your own file")
         extra = row.get("href") or row["path"] or row["names"][0]
         print("%d. %s %s %s %s" % (row["step"], badge, row["id"], row["title"], extra))
     hw_rows = modern_hardware_status(root, os_name)
@@ -2208,7 +2386,9 @@ def cmd_client_info(port):
     print("Manifest example:  %s/api/manifest/winxp.txt" % url)
     print("Samba:             \\\\%s\\win-updates" % lan_ip())
     print("FTP:               ftp://%s/windows/updates/" % lan_ip())
-    print("Point Windows 2000-8.1 WUServer at %s after Legacy Update + root certs." % url)
+    print("Driver share:      %s/drivers/" % url)
+    print("Slipstream:        retronas-win-slipstream identify|build")
+    print("Point Windows 2000-10 WUServer at %s after Legacy Update + root certs." % url)
     print("Point Windows 9x/NT4 hosts at %s for windowsupdate.microsoft.com." % lan_ip())
 
 
@@ -2226,6 +2406,8 @@ def build_parser():
     p_imp.add_argument("os_name")
     p_imp.add_argument("directory")
     sub.add_parser("rebuild-index")
+    p_merge = sub.add_parser("merge-sources")
+    p_merge.add_argument("--shipped", default="")
     sub.add_parser("verify-checksums")
     sub.add_parser("client-info")
     p_path = sub.add_parser("path")
@@ -2276,7 +2458,13 @@ def main(argv=None):
         return 0
     if cmd == "rebuild-index":
         write_generated(root, args.port, args.sources)
-        print("rebuilt index, manifests, and client files")
+        print("rebuilt index, manifests, driver share, and client files")
+        return 0
+    if cmd == "merge-sources":
+        shipped = getattr(args, "shipped", "") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "win-updates-sources.default.json"
+        )
+        print(merge_sources(args.sources, shipped))
         return 0
     if cmd == "verify-checksums":
         ok, lines = verify_checksums(root)

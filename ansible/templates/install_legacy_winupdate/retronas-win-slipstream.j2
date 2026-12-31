@@ -1,0 +1,20 @@
+#!/bin/bash
+# RetroNAS Windows 2000/XP disc slipstream CLI
+CONF="${WIN_UPDATES_CONF:-{{ win_updates_conf }}}"
+if [ -f "${CONF}" ]; then
+  # shellcheck disable=SC1090
+  . "${CONF}"
+fi
+ROOT="${WIN_UPDATES_ROOT:-{{ win_updates_path }}}"
+PY="${WIN_SLIPSTREAM_PY:-{{ retronas_root }}/bin/winupdate/slipstream.py}"
+PYTHON="${PYTHON:-python3}"
+
+if [ "${1:-}" != "" ] && [ "${1:-}" = "${2:-}" ]; then
+  shift
+fi
+
+export WIN_UPDATES_ROOT="${ROOT}"
+if [ "${1:-}" = "build" ]; then
+  exec "${PYTHON}" "${PY}" "$@" --updates "${ROOT}"
+fi
+exec "${PYTHON}" "${PY}" "$@"
