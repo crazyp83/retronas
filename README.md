@@ -1991,7 +1991,7 @@ More detail: `doc/ipxbox.md`. Tests: `scripts/test-ipxbox.sh`.
 ## Optional: ResFork (Classic Mac resource forks)
 
 The *Install* menu entry *resfork* (index 129) installs
-[ResFork](https://github.com/CraZyP-industries/resfork) v0.8.1. ResFork reads
+[ResFork](https://github.com/CraZyP-industries/resfork) v0.9.0. ResFork reads
 and writes Classic Mac OS data forks, resource forks, and Finder Type/Creator
 codes. It unpacks MacBinary, BinHex, AppleSingle, and AppleDouble drops, audits
 a share, and serves a web UI. The installer also installs `unar` so
@@ -2008,10 +2008,17 @@ the share, with optional unpack and auto-fix), BlueSCSI / ZuluSCSI
 images, a Finder Labels & Flags editor, and `snd ` WAV audio and MacRoman
 `TEXT` resource previews in the Web UI.
 
+v0.9.0 adds built-in reading and extraction of Apple II ProDOS and DOS 3.3
+disk images, and native unpacking of ShrinkIt/NuFX and Binary II archives. No
+additional system package is needed for these formats. The new archive search
+connectors (Info-Mac Archive, Asimov Apple II Archive, Hotline, Macintosh
+Garden, Apple II Documentation Project, and Apple II Diskware) are off by
+default.
+
 On amd64 and arm64 the installer downloads the static Linux tarball from the
-v0.8.1 release and checks its SHA-256. Other architectures, or
+v0.9.0 release and checks its SHA-256. Other architectures, or
 `retronas_resfork_build_from_source: true`, build the pinned commit
-`b3a82e94b201f790ca388e0bfbaacc93ccc51d07` with Go. The binary is installed at
+`78be4984acae0f7d3602a85140ea41f9e2a9b0ac` with Go. The binary is installed at
 `/opt/retronas/bin/resfork` with a symlink at `/usr/local/bin/resfork`.
 
 `resfork.service` runs as the RetroNAS user and listens on TCP **8480**
@@ -2032,7 +2039,7 @@ allow_private_fetch: false
 ```
 
 Existing generated config files from earlier ResFork versions keep working.
-v0.8.1 stops with an error if config.yaml contains an unknown key. Internet
+v0.9.0 stops with an error if config.yaml contains an unknown key. Internet
 Archive integration is off by default. Optional v0.3.0 keys
 `read_only`, `auth_token`, and `unar` may be added when needed; they are
 commented in the generated file and are not required. Leave `auth_token`
