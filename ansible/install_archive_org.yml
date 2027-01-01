@@ -1,0 +1,277 @@
+# Optional archive.org share for RetroNAS.
+#
+# Hand-picked archive.org items appear as read-only files. rclone mounts
+# the Internet Archive backend anonymously. Data is fetched when a file
+# is read. A bounded cache keeps recently read parts.
+#
+#   ansible-playbook ansible/install_archive_org.yml
+#
+# Debian 12/13 rclone 1.60.1 already includes the internetarchive backend.
+# If the installed rclone cannot use that backend, this playbook installs
+# an official rclone build after checking SHA256SUMS.
+
+- hosts: localhost
+  gather_facts: true
+
+  vars:
+    my_name: "archive_org"
+    my_file: "install_archive_org"
+    module_name: "archive_org"
+
+    archive_org_path: "{{ retronas_archive_org_path | default(retronas_path + '/archive-org') }}"
+    archive_org_host: "{{ retronas_archive_org_host | default('0.0.0.0') }}"
+    archive_org_port: "{{ retronas_archive_org_port | default(8129) }}"
+    archive_org_smb_port: "{{ retronas_archive_org_smb_port | default(4456) }}"
+    archive_org_conf: "{{ retronas_archive_org_conf | default('/etc/retronas/archive-org.conf') }}"
+    archive_org_items: "{{ retronas_archive_org_items | default('/etc/retronas/archive-org-items.txt') }}"
+    archive_org_rclone_conf: "{{ retronas_archive_org_rclone_conf | default('/etc/retronas/archive-org-rclone.conf') }}"
+    archive_org_cache_max_size: "{{ retronas_archive_org_cache_max_size | default('512M') }}"
+    archive_org_cache_max_age: "{{ retronas_archive_org_cache_max_age | default('24h') }}"
+    archive_org_chunk_size: "{{ retronas_archive_org_chunk_size | default('64k') }}"
+    archive_org_encrypt_modern: "{{ retronas_archive_org_encrypt_modern | default(true) }}"
+    archive_org_rclone_version: "{{ retronas_archive_org_rclone_version | default('1.76.1') }}"
+
+    packages:
+      - python3
+      - curl
+      - fuse3
+      - samba
+      - smbclient
+      - rclone
+      - ca-certificates
+      - unzip
+
+    paths:
+      - { name: "bin", dest: "{{ retronas_root }}" }
+      - { name: "scripts", dest: "{{ retronas_root }}" }
+      - { name: "archive-org", dest: "{{ retronas_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "local", dest: "{{ archive_org_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "share", dest: "{{ archive_org_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "remote", dest: "{{ archive_org_path }}", owner: "root", group: "root", mode: "0755" }
+      - { name: "cache", dest: "{{ archive_org_path }}", owner: "root", group: "root", mode: "0755" }
+      - { name: "state", dest: "{{ archive_org_path }}", owner: "root", group: "root", mode: "0755" }
+      - { name: "romm", dest: "{{ archive_org_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "2775" }
+      - { name: "retronas-archive-org-smb", dest: "/var/lib", owner: "root", group: "root", mode: "0755" }
+      - { name: "private", dest: "/var/lib/retronas-archive-org-smb", owner: "root", group: "root", mode: "0700" }
+      - { name: "retronas-archive-org-smb", dest: "/var/cache", owner: "root", group: "root", mode: "0755" }
+
+    templates:
+      - { name: "retronas-archive-org.py", dest: "{{ retronas_root }}/bin", mode: "0755" }
+      - { name: "archive-org.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "archive-org-mount.sh", dest: "{{ retronas_root }}/scripts", mode: "0755" }
+      - { name: "retronas-archive-org-mount.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-archive-org-web.service", dest: "/etc/systemd/system" }
+      - { name: "retronas-archive-org-smb.service", dest: "/etc/systemd/system" }
+      - { name: "archive-org.conf", dest: "/etc/retronas", force: "no" }
+      - { name: "archive-org-items.txt", dest: "/etc/retronas", force: "no" }
+      - { name: "archive-org-smb.conf", dest: "/etc/retronas" }
+      - { name: "README.txt", dest: "{{ archive_org_path }}", owner: "{{ retronas_user }}", group: "{{ retronas_group }}", mode: "0644" }
+      - { name: "archive_org.md", dest: "{{ retronas_root }}/doc" }
+
+    firewalld_templates:
+      - { name: retronas-archive-org }
+
+    firewalld_rules:
+      - { zone: retro, service: retronas-archive-org }
+      - { zone: modern, service: retronas-archive-org }
+
+  tasks:
+    - name: "{{ my_name }} - Load RetroNAS config"
+      ansible.builtin.include_vars: retronas_vars.yml
+
+    - name: "{{ my_name }} - resolve settings"
+      ansible.builtin.set_fact:
+        archive_org_path: "{{ retronas_archive_org_path | default(retronas_path + '/archive-org') }}"
+        archive_org_host: "{{ retronas_archive_org_host | default('0.0.0.0') }}"
+        archive_org_port: "{{ retronas_archive_org_port | default(8129) }}"
+        archive_org_smb_port: "{{ retronas_archive_org_smb_port | default(4456) }}"
+        archive_org_conf: "{{ retronas_archive_org_conf | default('/etc/retronas/archive-org.conf') }}"
+        archive_org_items: "{{ retronas_archive_org_items | default('/etc/retronas/archive-org-items.txt') }}"
+        archive_org_rclone_conf: "{{ retronas_archive_org_rclone_conf | default('/etc/retronas/archive-org-rclone.conf') }}"
+        archive_org_cache_max_size: "{{ retronas_archive_org_cache_max_size | default('512M') }}"
+        archive_org_cache_max_age: "{{ retronas_archive_org_cache_max_age | default('24h') }}"
+        archive_org_chunk_size: "{{ retronas_archive_org_chunk_size | default('64k') }}"
+        archive_org_encrypt_modern: "{{ retronas_archive_org_encrypt_modern | default(true) }}"
+        archive_org_rclone_version: "{{ retronas_archive_org_rclone_version | default('1.76.1') }}"
+
+    - name: "{{ my_name }} - Check ports"
+      ansible.builtin.assert:
+        that:
+          - archive_org_port | int >= 1024
+          - archive_org_port | int <= 65535
+          - archive_org_smb_port | int >= 1024
+          - archive_org_smb_port | int <= 65535
+          - archive_org_smb_port | int != 445
+          - archive_org_smb_port | int != 4455
+        fail_msg: >-
+          archive.org ports must be 1024-65535. The dedicated SMB port
+          must not be 445 or 4455.
+
+    - name: "{{ my_name }} - config directory"
+      ansible.builtin.file:
+        path: /etc/retronas
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - ansible.builtin.include_role:
+        name: "{{ iroles }}"
+      loop:
+        - retronas.role.package.latest
+        - retronas.role.paths
+        - retronas.role.templates
+      loop_control:
+        loop_var: "iroles"
+
+    - name: "{{ my_name }} - install helper binary name"
+      ansible.builtin.copy:
+        src: "{{ retronas_root }}/bin/retronas-archive-org.py"
+        dest: "{{ retronas_root }}/bin/retronas-archive-org"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+
+    - name: "{{ my_name }} - ensure /etc/fuse.conf exists"
+      ansible.builtin.copy:
+        dest: /etc/fuse.conf
+        content: "# created by RetroNAS archive-org\n"
+        force: false
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "{{ my_name }} - uncomment user_allow_other when it is disabled"
+      ansible.builtin.replace:
+        path: /etc/fuse.conf
+        regexp: '^[[:space:]]*#[[:space:]]*user_allow_other[[:space:]]*$'
+        replace: "user_allow_other"
+
+    - name: "{{ my_name }} - add user_allow_other when the line is missing"
+      ansible.builtin.lineinfile:
+        path: /etc/fuse.conf
+        line: "user_allow_other"
+        regexp: '^[[:space:]]*user_allow_other[[:space:]]*$'
+        insertafter: EOF
+
+    - name: "{{ my_name }} - check rclone internetarchive backend"
+      ansible.builtin.command: rclone help backend internetarchive
+      register: archive_org_rclone_backend
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ my_name }} - install official rclone when the distro build lacks internetarchive"
+      when: archive_org_rclone_backend.rc != 0
+      block:
+        - name: "{{ my_name }} - map CPU to rclone arch"
+          ansible.builtin.set_fact:
+            archive_org_rclone_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'armv7l': 'arm-v7', 'armv6l': 'arm-v6', 'i386': '386', 'i686': '386'}[ansible_architecture] | default('') }}"
+
+        - name: "{{ my_name }} - refuse an unknown CPU for the official rclone build"
+          ansible.builtin.assert:
+            that:
+              - archive_org_rclone_arch | length > 0
+            fail_msg: "No official rclone build is mapped for {{ ansible_architecture }}."
+
+        - name: "{{ my_name }} - download official rclone and SHA256SUMS"
+          ansible.builtin.get_url:
+            url: "{{ item.url }}"
+            dest: "{{ item.dest }}"
+            mode: "0644"
+          loop:
+            - url: "https://downloads.rclone.org/v{{ archive_org_rclone_version }}/rclone-v{{ archive_org_rclone_version }}-linux-{{ archive_org_rclone_arch }}.zip"
+              dest: "/tmp/retronas-rclone.zip"
+            - url: "https://downloads.rclone.org/v{{ archive_org_rclone_version }}/SHA256SUMS"
+              dest: "/tmp/retronas-rclone-SHA256SUMS"
+
+        - name: "{{ my_name }} - verify official rclone checksum"
+          ansible.builtin.shell: |
+            set -euo pipefail
+            want=$(awk -v f="rclone-v{{ archive_org_rclone_version }}-linux-{{ archive_org_rclone_arch }}.zip" '$2==f {print $1}' /tmp/retronas-rclone-SHA256SUMS)
+            test -n "$want"
+            echo "$want  /tmp/retronas-rclone.zip" | sha256sum -c -
+          args:
+            executable: /bin/bash
+          changed_when: false
+
+        - name: "{{ my_name }} - unpack official rclone"
+          ansible.builtin.unarchive:
+            src: /tmp/retronas-rclone.zip
+            dest: /tmp
+            remote_src: true
+
+        - name: "{{ my_name }} - install official rclone binary"
+          ansible.builtin.copy:
+            src: "/tmp/rclone-v{{ archive_org_rclone_version }}-linux-{{ archive_org_rclone_arch }}/rclone"
+            dest: /usr/bin/rclone
+            owner: root
+            group: root
+            mode: "0755"
+            remote_src: true
+
+    - name: "{{ my_name }} - write rclone remote for the allowed items"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-archive-org write-rclone"
+      changed_when: true
+
+    - name: "{{ my_name }} - refresh the share view"
+      ansible.builtin.command: "{{ retronas_root }}/bin/retronas-archive-org refresh"
+      register: archive_org_refresh
+      changed_when: true
+      failed_when: false
+
+    - name: "{{ my_name }} - start services"
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop:
+        - retronas-archive-org-mount.service
+        - retronas-archive-org-smb.service
+        - retronas-archive-org-web.service
+      failed_when: false
+
+    - name: "{{ my_name }} - Check for samba"
+      ansible.builtin.stat:
+        path: /etc/samba/smb.conf
+      register: archive_org_smb
+
+    - name: "{{ my_name }} - Samba modern share config"
+      ansible.builtin.template:
+        src: "templates/{{ my_file }}/retronas_archive_org.conf.j2"
+        dest: /etc/samba/retronas_archive_org.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: archive_org_smb.stat.exists
+
+    - name: "{{ my_name }} - Samba modern share include"
+      ansible.builtin.ini_file:
+        path: /etc/samba/smb.conf
+        section: archive-org
+        option: include
+        value: /etc/samba/retronas_archive_org.conf
+      when: archive_org_smb.stat.exists
+
+    - name: "{{ my_name }} - Reload samba"
+      ansible.builtin.command: smbcontrol smbd reload-config
+      when: archive_org_smb.stat.exists
+      failed_when: false
+      changed_when: true
+
+    - ansible.builtin.include_role:
+        name: retronas.role.firewalld.port
+
+    - ansible.builtin.import_role:
+        name: retronas.role.system-config
+
+    - name: "{{ my_name }} - Result"
+      ansible.builtin.debug:
+        msg:
+          - "archive.org share is ready at {{ archive_org_path }}."
+          - "Web page: http://<retronas-ip>:{{ archive_org_port }}/"
+          - "Modern share on port 445: \\\\ <retronas-ip>\\archive-org (RetroNAS login, SMB3 encryption)"
+          - "Dedicated SMB2 guest share: TCP {{ archive_org_smb_port }}"
+          - "DOS and Windows 9x support stays off until you enable it."
+          - "Docs: doc/archive_org.md"

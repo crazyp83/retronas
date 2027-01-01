@@ -350,6 +350,19 @@ jobs:
       - name: Offline DOS startup builder tests
         run: bash tests/test-dos-startup.sh
 
+  archive-org:
+    name: archive-org
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Jinja2 and PyYAML
+        run: python3 -m pip install --disable-pip-version-check jinja2 pyyaml
+      - name: Offline archive.org share tests
+        run: bash tests/test-archive-org.sh
+
   secret-scan:
     name: secret-scan
     runs-on: ubuntu-latest

@@ -1,0 +1,17 @@
+[Unit]
+Description=RetroNAS archive.org dedicated Samba (SMB2/3)
+After=network-online.target retronas-archive-org-mount.service
+Wants=network-online.target
+# The share still serves full local copies if the mount is down.
+
+[Service]
+Type=simple
+RuntimeDirectory=retronas-archive-org-smb
+ExecStartPre=/bin/mkdir -p /var/lib/retronas-archive-org-smb/private /var/cache/retronas-archive-org-smb /run/retronas-archive-org-smb/ncalrpc
+ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/retronas/archive-org-smb.conf
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

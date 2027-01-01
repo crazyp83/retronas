@@ -2,7 +2,7 @@
   "generated_from": "config/menu/install.json",
   "repository": "https://github.com/crazyp83/retronas",
   "branch": "testing",
-  "count": 171,
+  "count": 172,
   "categories": [
     "Apple & Macintosh",
     "Classic Computers",
@@ -1899,6 +1899,17 @@
       "command": "dos_startup",
       "category": "DOS & Windows",
       "keywords": "dos_startup dos-startup dos startup menu builder for freedos, ms-dos 6.22, and windows 98 dos mode dos & windows"
+    },
+    {
+      "index": "173",
+      "id": "archive_org",
+      "title": "archive-org",
+      "description": "Read-only archive.org share for hand-picked items, fetched when read",
+      "type": "dialog",
+      "group": "",
+      "command": "archive_org",
+      "category": "File Sharing",
+      "keywords": "archive_org archive-org read-only archive.org share for hand-picked items, fetched when read file sharing"
     }
   ]
 }

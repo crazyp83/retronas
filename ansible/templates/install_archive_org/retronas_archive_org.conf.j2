@@ -1,0 +1,16 @@
+## RetroNAS archive.org share for modern clients on the usual Samba port.
+## Read-only. Guest login is off. SMB3 encryption is required so DOS and
+## Windows 9x cannot open it. Samba guest sessions cannot use encryption.
+## Global Samba SMB1 / LANMAN / NTLM settings are not changed.
+comment = RetroNAS archive.org
+path = {{ archive_org_path }}/share
+browseable = yes
+guest ok = no
+read only = yes
+writeable = no
+follow symlinks = yes
+wide links = yes
+hosts allow = 127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+{% if archive_org_encrypt_modern | default(true) %}
+smb encrypt = required
+{% endif %}

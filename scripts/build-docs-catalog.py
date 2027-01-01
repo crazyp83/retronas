@@ -19,6 +19,7 @@ DEFAULT_OUT = REPO_ROOT / "docs" / "modules.json"
 # keyword rules, then "Tools & Utilities".
 CATEGORY_BY_ID = {
     "samba": "File Sharing",
+    "archive_org": "File Sharing",
     "nfs": "File Sharing",
     "proftpd": "File Sharing",
     "tftpd-hpa": "File Sharing",

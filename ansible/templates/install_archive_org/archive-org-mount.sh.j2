@@ -1,0 +1,65 @@
+#!/bin/bash
+# Start or stop the read-only archive.org rclone mount.
+# Recovers from a stale FUSE mount left by a crash or reboot.
+set -u
+
+ROOT="{{ archive_org_path }}"
+REMOTE="${ROOT}/remote"
+CONF="{{ archive_org_rclone_conf }}"
+BIN="{{ retronas_root }}/bin/retronas-archive-org"
+RCLONE="${ARCHIVE_ORG_RCLONE:-rclone}"
+
+is_mounted() {
+  if command -v mountpoint >/dev/null 2>&1; then
+    mountpoint -q "${REMOTE}"
+    return $?
+  fi
+  grep -q " ${REMOTE} " /proc/mounts
+}
+
+unmount_stale() {
+  if is_mounted; then
+    if command -v fusermount3 >/dev/null 2>&1; then
+      fusermount3 -uz "${REMOTE}" || true
+    elif command -v fusermount >/dev/null 2>&1; then
+      fusermount -uz "${REMOTE}" || true
+    else
+      umount -l "${REMOTE}" || true
+    fi
+  fi
+}
+
+cmd="${1:-start}"
+case "${cmd}" in
+  start)
+    mkdir -p "${REMOTE}" "${ROOT}/cache" "${ROOT}/share" "${ROOT}/local" "${ROOT}/state"
+    python3 "${BIN}" write-rclone
+    unmount_stale
+    exec "${RCLONE}" mount archiveorg: "${REMOTE}" \
+      --config "${CONF}" \
+      --read-only \
+      --allow-other \
+      --vfs-cache-mode full \
+      --vfs-cache-max-size "{{ archive_org_cache_max_size }}" \
+      --vfs-cache-max-age "{{ archive_org_cache_max_age }}" \
+      --vfs-read-chunk-size "{{ archive_org_chunk_size }}" \
+      --vfs-read-chunk-size-limit 1M \
+      --vfs-read-ahead 64k \
+      --buffer-size 64k \
+      --dir-cache-time 5m \
+      --attr-timeout 1s \
+      --cache-dir "${ROOT}/cache" \
+      --timeout 30s \
+      --contimeout 10s \
+      --retries 2 \
+      --low-level-retries 3 \
+      --umask 022
+    ;;
+  stop)
+    unmount_stale
+    ;;
+  *)
+    echo "usage: archive-org-mount.sh start|stop" >&2
+    exit 1
+    ;;
+esac

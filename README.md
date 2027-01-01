@@ -35,6 +35,7 @@ companion tool links.
   share, optional dial-up (`fidonet`, TCP 24554)
 * **Computer systems for RomM** — MS-DOS, Windows, Classic Mac OS, Mac OS X, OS/2, and network OS import (`computers-romm`)
 * **DOS startup builder** — boot menus for FreeDOS, MS-DOS 6.22, and Windows 98 DOS mode (`dos-startup`, TCP 8128)
+* **archive.org share** — hand-picked archive.org items as read-only files, fetched when read (`archive-org`, TCP 8129)
 * **160+ Install menu modules** on the `testing` branch
 
 ### Comparison
@@ -3003,6 +3004,22 @@ figures.
 MS-DOS and Windows files must come from your own media.
 
 Full notes: [doc/dos_startup.md](doc/dos_startup.md). Tests: `tests/test-dos-startup.sh`.
+
+
+## Optional: archive.org share
+
+The *Install* menu entry *archive-org* (index 173) shows a short list of
+archive.org items as read-only files. Clients do not download a separate
+copy first. The server fetches data when a file is read. A small cache
+keeps recently read parts.
+
+The web page is on TCP **8129**. Modern clients can open
+`\\<retronas-ip>\archive-org` and sign in with a RetroNAS user. A
+dedicated SMB2 guest share also listens on TCP **4456**. DOS and
+Windows 9x support is off by default. RomM view is off by default and
+does not change an existing RomM library.
+
+Full notes: [doc/archive_org.md](doc/archive_org.md). Tests: `tests/test-archive-org.sh`.
 
 
 

@@ -1,0 +1,15 @@
+## Optional DOS / Windows 9x share for archive.org files.
+## Uses the main RetroNAS Samba on port 445 because old clients cannot pick a port.
+## Global min protocol, lanman auth, and ntlm auth are not changed here.
+comment = RetroNAS archive.org DOS
+path = {{ archive_org_path }}/share
+browseable = yes
+guest ok = yes
+read only = yes
+writeable = no
+follow symlinks = yes
+wide links = yes
+mangled names = yes
+mangling method = hash2
+hosts allow = 127.0.0.1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+smb encrypt = off

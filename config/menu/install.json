@@ -1888,6 +1888,17 @@
         "group": "",
         "command": "dos_startup",
         "args": ""
+      },
+      {
+        "index": "173",
+        "title": "archive-org",
+        "description": "Read-only archive.org share for hand-picked items, fetched when read",
+        "id": "archive_org",
+        "prompt": "",
+        "type": "dialog",
+        "group": "",
+        "command": "archive_org",
+        "args": ""
       }
     ]
   }
