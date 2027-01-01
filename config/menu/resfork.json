@@ -21,7 +21,7 @@
             {
                 "index": "02",
                 "title": "Install/Update",
-                "description": "Install ResFork 0.8.1 and unar, write config, open TCP 8480, start the service",
+                "description": "Install ResFork 0.9.0 and unar, write config, open TCP 8480, start the service",
                 "id": "resfork",
                 "prompt": "",
                 "type": "install",

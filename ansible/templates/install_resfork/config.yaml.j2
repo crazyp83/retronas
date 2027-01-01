@@ -11,12 +11,19 @@
 #   max_upload_mb: 512   # POST /api/upload and Web UI Upload File size cap in MiB
 # Optional v0.5.0 key (omit it to keep the ResFork default below):
 #   allow_private_fetch: false  # let POST /api/fetch reach private, loopback, and link-local addresses
-# v0.8.1 stops with an error if this file contains an unknown key.
+# v0.9.0 stops with an error if this file contains an unknown key.
 # Internet Archive integration is off by default (archive_internet_archive_enabled: false).
 # Optional environment variables (this installer does not set them):
 #   RESFORK_AUTH_TOKEN                                  # server authentication token
 #   RESFORK_UNAR                                        # path or command name of unar
 #   RESFORK_ARCHIVE_ACCESS_KEY, RESFORK_ARCHIVE_SECRET_KEY  # Internet Archive keys
+# Optional v0.9.0 archive search connectors, all off by default:
+#   archive_info_mac_enabled: false          # Info-Mac Archive
+#   archive_asimov_enabled: false            # Asimov Apple II Archive
+#   archive_hotline_enabled: false           # Hotline (needs archive_hotline_servers)
+#   archive_macintosh_garden_enabled: false  # Macintosh Garden public FTP mirror
+#   archive_apple2_docs_enabled: false       # Apple II Documentation Project manuals
+#   archive_apple2_diskware_enabled: false   # Apple II Diskware
 listen: {{ resfork_listen }}
 watch: {{ resfork_watch }}
 root: {{ resfork_path }}

@@ -285,7 +285,7 @@ max_upload_mb may also be omitted; the defaults are true, ResFork, and
 512. The optional v0.5.0 key allow_private_fetch may also be omitted;
 the default is false, so POST /api/fetch refuses private, loopback, and
 link-local addresses. Generated config files from earlier ResFork versions
-keep working. v0.8.1 stops with an error if config.yaml contains an unknown
+keep working. v0.9.0 stops with an error if config.yaml contains an unknown
 key. unar also unpacks DiskDoubler, PackIt, and ZIP archives.
 
 v0.4.0 accepts POST /api/upload (multipart or a raw body with X-Filename)
@@ -300,6 +300,11 @@ BlueSCSI / ZuluSCSI image prep writes HD<id>0_512_<Label>.hda or
 CD<id>0_2048_<Label>.iso images. Fix Icons repairs Finder bundle and
 custom icon flags on the share and inside HFS disk images, and the Web UI
 can edit Finder labels and flags and preview snd audio and TEXT resources.
+
+v0.9.0 adds built-in reading and extraction of Apple II ProDOS and DOS 3.3
+disk images, and native unpacking of ShrinkIt/NuFX and Binary II archives.
+No additional system package is needed. The new archive search connectors
+are off by default; see the comments in config.yaml to enable them.
 
 backend xattr stores Finder info in user.org.netatalk.Metadata and the
 resource fork in user.org.netatalk.ResourceFork. That matches Netatalk 4
